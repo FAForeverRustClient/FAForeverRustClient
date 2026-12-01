@@ -8180,9 +8180,19 @@ export type PlayerLeaguePlacement = {
 export type PlayerLobbyRating = {
 	leaderboard: string,
 	rating: number,
-	/**  TrueSkill parameters passed to Forged Alliance for the in-game lobby. */
-	mean: number,
-	deviation: number,
+	/**
+	 *  TrueSkill parameters passed to Forged Alliance for the in-game lobby,
+	 *  exactly as the server sent them.
+	 *
+	 *  Not rounded to whole numbers (#816). Forged Alliance makes the rating
+	 *  it shows from this pair, `floor(mean - 3 * deviation)`, so a deviation
+	 *  rounded by up to half a point moved the in-game rating by up to one and
+	 *  a half, and with the mean's own rounding and the floor the game showed
+	 *  a rating up to three points off the one the client, the server and the
+	 *  website agree on.
+	 */
+	mean: number | null,
+	deviation: number | null,
 	/**  Zero when the lobby omitted the count. */
 	gamesPlayed: number,
 };
