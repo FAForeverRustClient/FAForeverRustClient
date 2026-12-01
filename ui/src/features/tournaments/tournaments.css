@@ -1447,7 +1447,7 @@
 /* The banner over the hero's right-hand side, whole, and faded into the
    surface from the left, so the title in front reads whatever the artwork is.
 
-   Whole rather than cropped (#815). Banners are drawn for the website, where
+   Whole rather than cropped (issue 815). Banners are drawn for the website, where
    they show at their own shape, about 3:1, and an organiser lays the artwork
    out over all of it. Cropped to cover a hero seven times as wide as it is
    tall, only the middle band survived, and which band depended on the
@@ -1479,7 +1479,7 @@
   opacity: 0.55;
   /* The picture's left edge melts into the surface instead of standing as
      a hard line in the middle of the hero. */
-  mask-image: linear-gradient(90deg, transparent, #000 30%);
+  mask-image: linear-gradient(90deg, transparent, black 30%);
 }
 
 .tournament-hero-backdrop::after {

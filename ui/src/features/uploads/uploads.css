@@ -231,7 +231,7 @@
   color: var(--color-error-text);
 }
 
-/* The facts behind a failure (#813): folded, because the sentence above is
+/* The facts behind a failure (issue 813): folded, because the sentence above is
    what the author reads, and this is what they pass on. */
 .upload-failure-details {
   margin-top: var(--space-2);
