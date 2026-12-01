@@ -14958,7 +14958,17 @@ export type UploadStatus = { type: "idle" } |
 } } |
 /**  Mods only: the archive is in storage and the API is being told. */
 { type: "finishing" } | { type: "succeeded" } | { type: "failed"; payload: {
+	/**  One sentence for the dialog. */
 	reason: string,
+	/**
+	 *  Everything known about the failure, for a FAF administrator rather
+	 *  than for the author: which request failed, its status, where it
+	 *  went and the server's whole answer. The dialog shows it folded,
+	 *  with a button to copy it (#813). Empty where there is nothing
+	 *  beyond the reason, such as a folder name refused before anything
+	 *  was sent.
+	 */
+	details?: string,
 } };
 
 export type UploadsCommand = { type: "open"; payload: {
