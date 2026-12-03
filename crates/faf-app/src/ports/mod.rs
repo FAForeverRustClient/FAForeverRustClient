@@ -31,6 +31,7 @@ pub mod notification_sounds;
 pub mod paths;
 pub mod player_card;
 pub mod process;
+pub mod rebuilt_engine;
 pub mod replay;
 pub mod reporting;
 pub mod reviews;
@@ -74,6 +75,10 @@ pub use paths::PathsPort;
 pub use player_card::PlayerCardPort;
 pub use process::{
     DiscoveredInstallPaths, GameLaunchParams, InstallPresence, ProcessPort, ReplayMetadata,
+};
+pub use rebuilt_engine::{
+    FakeRebuiltEngine, RebuiltEnginePort, RebuiltInstallOutcome, RebuiltInstallProgress,
+    RebuiltReleaseInfo,
 };
 pub use replay::{
     PreparationSink, ReplayDetailsPort, ReplayLibraryPort, ReplayPlaybackPort, ReplayVaultPort,
@@ -193,6 +198,8 @@ pub struct Ports {
     /// The Wine environment Forged Alliance runs in on Linux: checking the
     /// system, installing it, and switching game launches onto it.
     pub linux_runtime: Arc<dyn LinuxRuntimePort>,
+    /// Rebuilt engine (`faf-re`) GitHub release checker and installer.
+    pub rebuilt_engine: Arc<dyn RebuiltEnginePort>,
     /// The game-files cache the settings tab measures, expires and clears.
     /// A port so a test that loads settings cannot reach the real one.
     pub game_cache: Arc<dyn GameCachePort>,

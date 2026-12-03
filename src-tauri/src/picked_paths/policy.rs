@@ -819,7 +819,8 @@ pub(super) fn path_rule(command: &AppCommand) -> PathRule<'_> {
         )
         | AppCommand::Connectivity(
             ConnectivityCommand::RunCheck | ConnectivityCommand::RefreshRelayStatus,
-        ) => PathRule::NoSelection,
+        )
+        | AppCommand::RebuiltEngine(_) => PathRule::NoSelection,
     }
 }
 

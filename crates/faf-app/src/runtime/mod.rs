@@ -71,6 +71,7 @@ pub struct ServiceCtx {
     pub tutorials: services::tutorials::TutorialsContext,
     pub galactic_war: services::galactic_war::GalacticWarContext,
     pub linux_runtime: services::linux_runtime::LinuxRuntimeContext,
+    pub rebuilt_engine: services::rebuilt_engine::RebuiltEngineContext,
     pub map_generator: services::map_generator::MapGeneratorContext,
     pub client_update: services::client_update::ClientUpdateContext,
 }
@@ -485,6 +486,7 @@ impl App {
             tutorials: services::tutorials::TutorialsContext::default(),
             galactic_war: services::galactic_war::GalacticWarContext::default(),
             linux_runtime: services::linux_runtime::LinuxRuntimeContext::default(),
+            rebuilt_engine: services::rebuilt_engine::RebuiltEngineContext::default(),
             map_generator: services::map_generator::MapGeneratorContext::default(),
             client_update: services::client_update::ClientUpdateContext::default(),
         };
@@ -1090,6 +1092,7 @@ pub(crate) async fn dispatch(cmd: AppCommand, ctx: &ServiceCtx, sink: &EventSink
         AppCommand::Uploads(c) => services::uploads::handle(c, ctx, sink).await,
         AppCommand::GalacticWar(c) => services::galactic_war::handle(c, ctx, sink).await,
         AppCommand::LinuxRuntime(c) => services::linux_runtime::handle(c, ctx, sink).await,
+        AppCommand::RebuiltEngine(c) => services::rebuilt_engine::handle(c, ctx, sink).await,
         AppCommand::ClientUpdate(c) => services::client_update::handle(c, ctx, sink).await,
         AppCommand::Social(c) => services::social::handle(c, ctx, sink).await,
         AppCommand::Streams(c) => services::streams::handle(c, ctx, sink).await,

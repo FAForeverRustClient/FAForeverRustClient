@@ -6,6 +6,7 @@
 //! spawns the game; the fake is inert.
 
 use async_trait::async_trait;
+use faf_domain::state::settings::{EngineKind, RebuiltEngineArch, RebuiltEngineChannel};
 use faf_domain::state::{CompanionOutcome, CompanionProgram, CompanionRun};
 use std::path::{Path, PathBuf};
 use tokio::sync::mpsc;
@@ -197,6 +198,18 @@ pub trait ProcessPort: Send + Sync {
     /// full `/replay ... /init ... /nobugreport ...` list itself.
     async fn launch_replay(&self, args: Vec<String>) -> Result<(), String>;
 
+    /// Launch a replay on the specified `engine` (`Rebuilt` or `Classic`),
+    /// defaulting to [`Self::launch_replay`] for fakes that ignore engine kind.
+    async fn launch_replay_on(&self, args: Vec<String>, _engine: EngineKind) -> Result<(), String> {
+        self.launch_replay(args).await
+    }
+
+    /// Whether the rebuilt engine executable is installed and available for
+    /// replay playback without colliding with an active game slot.
+    fn rebuilt_replay_available(&self) -> bool {
+        false
+    }
+
     /// Kill the game process, if running. Idempotent.
     fn kill(&self);
 
@@ -279,6 +292,24 @@ pub trait ProcessPort: Send + Sync {
     /// defaulted to nothing for a launcher that starts no process.
     fn set_companions(&self, _companions: Vec<CompanionProgram>) {}
 
+    /// Update the active engine selection (`Classic` vs `Rebuilt`).
+    fn set_engine_selection(
+        &self,
+        _kind: EngineKind,
+        _arch: RebuiltEngineArch,
+        _channel: RebuiltEngineChannel,
+    ) {
+    }
+
+    /// Return the active engine selection (`Classic` vs `Rebuilt`).
+    fn engine_selection(&self) -> (EngineKind, RebuiltEngineArch, RebuiltEngineChannel) {
+        (
+            EngineKind::Classic,
+            RebuiltEngineArch::X64,
+            RebuiltEngineChannel::Release,
+        )
+    }
+
     /// Start one companion program now, without a game: Settings' "Test
     /// start". The process is the entry's from then on, so the next game does
     /// not start a second copy of it.
@@ -312,6 +343,13 @@ pub trait ProcessPort: Send + Sync {
     /// through this; the switches next to them are not paths and must not.
     fn game_argument_path(&self, path: &Path) -> String {
         path.display().to_string()
+    }
+
+    /// Variant of [`Self::game_argument_path`] for an explicit `engine`
+    /// selection (used when a replay falls back to `Classic` under Wine while
+    /// the global setting is `Rebuilt`).
+    fn game_argument_path_for(&self, path: &Path, _engine: EngineKind) -> String {
+        self.game_argument_path(path)
     }
 
     /// The directory the live install's patched files live under: the parent

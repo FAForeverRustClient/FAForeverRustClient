@@ -43,7 +43,7 @@ mod checksums;
 mod content_store;
 mod install;
 mod maps;
-mod rebuilt_engine;
+pub(crate) mod rebuilt_engine;
 mod replay_version;
 #[cfg(test)]
 mod test_support;
@@ -53,7 +53,7 @@ pub use cache::{
     clean_expired_cache_files, clear_game_cache, inspect_game_cache, read_installed_build,
     CacheManifestEntry, CachedFileInfo,
 };
-pub(crate) use install::{find_retail_install, steam_install_dir};
+pub(crate) use install::{find_retail_install, rewrite_fa_path_lua_paths, steam_install_dir};
 pub use install::{
     read_exe_version, require_game_libraries, require_original_game, set_force_affinity,
 };
@@ -145,7 +145,7 @@ async fn off_runtime<T: Send + 'static>(
 /// install's, so a map and a game install only wait on each other when they
 /// write into the same directory.
 #[derive(Clone)]
-pub(super) struct InstallLease {
+pub(crate) struct InstallLease {
     _held: Arc<tokio::sync::OwnedMutexGuard<()>>,
 }
 
@@ -157,7 +157,7 @@ type InstallLocks = HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>;
 static INSTALL_LOCKS: std::sync::Mutex<Option<InstallLocks>> = std::sync::Mutex::new(None);
 
 /// Wait until nothing else is writing into `target_dir`, then hold it.
-pub(super) async fn lease_install(target_dir: &Path) -> InstallLease {
+pub(crate) async fn lease_install(target_dir: &Path) -> InstallLease {
     let key = lease_keys_off_runtime(vec![target_dir.to_path_buf()])
         .await
         .into_iter()

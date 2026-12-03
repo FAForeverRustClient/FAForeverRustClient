@@ -1117,15 +1117,25 @@ fn sync_launch_preferences(ctx: &ServiceCtx, out: &EventSink) {
                 state.settings.game.steam_presence,
             )
         });
-    let (borderless_window, multiple_instances, force_affinity, companions) =
-        out.with_state(|state| {
-            (
-                state.settings.game.borderless_window,
-                state.settings.game.allow_multiple_instances,
-                state.settings.game.force_affinity,
-                state.settings.game.companions.clone(),
-            )
-        });
+    let (
+        borderless_window,
+        multiple_instances,
+        force_affinity,
+        companions,
+        engine_kind,
+        rebuilt_engine_arch,
+        rebuilt_engine_channel,
+    ) = out.with_state(|state| {
+        (
+            state.settings.game.borderless_window,
+            state.settings.game.allow_multiple_instances,
+            state.settings.game.force_affinity,
+            state.settings.game.companions.clone(),
+            state.settings.game.engine_kind,
+            state.settings.game.rebuilt_engine_arch,
+            state.settings.game.rebuilt_engine_channel,
+        )
+    });
     // Written into `fa_path.lua` by every install pass, replays included.
     ctx.ports.updater.set_force_affinity(force_affinity);
     ctx.ports.process.set_additional_arguments(arguments);
@@ -1133,6 +1143,11 @@ fn sync_launch_preferences(ctx: &ServiceCtx, out: &EventSink) {
     ctx.ports.process.set_borderless_window(borderless_window);
     ctx.ports.process.set_multiple_instances(multiple_instances);
     ctx.ports.process.set_companions(companions);
+    ctx.ports.process.set_engine_selection(
+        engine_kind,
+        rebuilt_engine_arch,
+        rebuilt_engine_channel,
+    );
     // The two halves of "run a Windows game on Linux" arrive from two
     // different preference groups, because that is where each one belongs: the
     // wrapper is about launching, the prefix is a path. The launcher needs

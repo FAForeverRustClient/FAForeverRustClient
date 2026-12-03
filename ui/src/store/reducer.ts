@@ -43,6 +43,7 @@ export function applyEvent(state: AppState, update: FrontendUpdate): AppState {
     case "Tutorials": return { ...state, tutorials: update.event };
     case "GalacticWar": return { ...state, galacticWar: update.event };
     case "LinuxRuntime": return { ...state, linuxRuntime: update.event };
+    case "RebuiltEngine": return { ...state, rebuiltEngine: update.event };
     case "Install": return { ...state, install: update.event };
     case "Connectivity": return { ...state, connectivity: update.event };
     case "Settings": return { ...state, settings: update.event.field === "all"

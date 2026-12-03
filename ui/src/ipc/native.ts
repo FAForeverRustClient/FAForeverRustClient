@@ -142,6 +142,11 @@ export const native = {
     return invoke("open_client_folder", { kind });
   },
 
+  /** Open the `fafre` directory where the rebuilt engine is installed. */
+  openRebuiltEngineFolder(): Promise<void> {
+    return invoke("open_rebuilt_engine_folder");
+  },
+
   /**
    * Copy a picked sound file into the client's own sounds directory.
    *

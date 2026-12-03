@@ -85,9 +85,9 @@ export type AdminArticle = {
 	updatedAt: number | null,
 };
 
-export type AppCommand = { kind: "Session"; command: SessionCommand } | { kind: "Auth"; command: AuthCommand } | { kind: "Nav"; command: NavCommand } | { kind: "Notifications"; command: NotificationCommand } | { kind: "Chat"; command: ChatCommand } | { kind: "Clan"; command: ClanCommand } | { kind: "Coop"; command: CoopCommand } | { kind: "Lobby"; command: LobbyCommand } | { kind: "Replays"; command: ReplayCommand } | { kind: "Maps"; command: MapsCommand } | { kind: "MapGenerator"; command: MapGeneratorCommand } | { kind: "Mods"; command: ModsCommand } | { kind: "Leaderboard"; command: LeaderboardCommand } | { kind: "PlayerCard"; command: PlayerCardCommand } | { kind: "Reporting"; command: ReportingCommand } | { kind: "Reviews"; command: ReviewsCommand } | { kind: "Social"; command: SocialCommand } | { kind: "Streams"; command: StreamsCommand } | { kind: "Tourney"; command: TourneyCommand } | { kind: "Training"; command: TrainingCommand } | { kind: "Tutorials"; command: TutorialsCommand } | { kind: "Changelog"; command: ChangelogCommand } | { kind: "UnitHistory"; command: UnitHistoryCommand } | { kind: "Events"; command: EventsCommand } | { kind: "Uploads"; command: UploadsCommand } | { kind: "GalacticWar"; command: GalacticWarCommand } | { kind: "LinuxRuntime"; command: LinuxRuntimeCommand } | { kind: "Guides"; command: GuidesCommand } | { kind: "ClientUpdate"; command: ClientUpdateCommand } | { kind: "Settings"; command: SettingsCommand } | { kind: "Connectivity"; command: ConnectivityCommand };
+export type AppCommand = { kind: "Session"; command: SessionCommand } | { kind: "Auth"; command: AuthCommand } | { kind: "Nav"; command: NavCommand } | { kind: "Notifications"; command: NotificationCommand } | { kind: "Chat"; command: ChatCommand } | { kind: "Clan"; command: ClanCommand } | { kind: "Coop"; command: CoopCommand } | { kind: "Lobby"; command: LobbyCommand } | { kind: "Replays"; command: ReplayCommand } | { kind: "Maps"; command: MapsCommand } | { kind: "MapGenerator"; command: MapGeneratorCommand } | { kind: "Mods"; command: ModsCommand } | { kind: "Leaderboard"; command: LeaderboardCommand } | { kind: "PlayerCard"; command: PlayerCardCommand } | { kind: "Reporting"; command: ReportingCommand } | { kind: "Reviews"; command: ReviewsCommand } | { kind: "Social"; command: SocialCommand } | { kind: "Streams"; command: StreamsCommand } | { kind: "Tourney"; command: TourneyCommand } | { kind: "Training"; command: TrainingCommand } | { kind: "Tutorials"; command: TutorialsCommand } | { kind: "Changelog"; command: ChangelogCommand } | { kind: "UnitHistory"; command: UnitHistoryCommand } | { kind: "Events"; command: EventsCommand } | { kind: "Uploads"; command: UploadsCommand } | { kind: "GalacticWar"; command: GalacticWarCommand } | { kind: "LinuxRuntime"; command: LinuxRuntimeCommand } | { kind: "RebuiltEngine"; command: RebuiltEngineCommand } | { kind: "Guides"; command: GuidesCommand } | { kind: "ClientUpdate"; command: ClientUpdateCommand } | { kind: "Settings"; command: SettingsCommand } | { kind: "Connectivity"; command: ConnectivityCommand };
 
-export type AppEvent = { kind: "Session"; event: SessionEvent } | { kind: "Auth"; event: AuthEvent } | { kind: "Nav"; event: NavEvent } | { kind: "Notifications"; event: NotificationEvent } | { kind: "Chat"; event: ChatEvent } | { kind: "Clan"; event: ClanEvent } | { kind: "Coop"; event: CoopEvent } | { kind: "Lobby"; event: LobbyEvent } | { kind: "Replays"; event: ReplayEvent } | { kind: "Maps"; event: MapsEvent } | { kind: "MapGenerator"; event: MapGeneratorEvent } | { kind: "Mods"; event: ModsEvent } | { kind: "Leaderboard"; event: LeaderboardEvent } | { kind: "PlayerCard"; event: PlayerCardEvent } | { kind: "Reporting"; event: ReportingEvent } | { kind: "Reviews"; event: ReviewsEvent } | { kind: "Social"; event: SocialEvent } | { kind: "Streams"; event: StreamsEvent } | { kind: "Tourney"; event: TourneyEvent } | { kind: "Training"; event: TrainingEvent } | { kind: "Tutorials"; event: TutorialsEvent } | { kind: "Changelog"; event: ChangelogEvent } | { kind: "UnitHistory"; event: UnitHistoryEvent } | { kind: "Events"; event: EventsEvent } | { kind: "Uploads"; event: UploadsEvent } | { kind: "GalacticWar"; event: GalacticWarEvent } | { kind: "LinuxRuntime"; event: LinuxRuntimeEvent } | { kind: "Guides"; event: GuidesEvent } | { kind: "ClientUpdate"; event: ClientUpdateEvent } | { kind: "Install"; event: InstallEvent } | { kind: "Settings"; event: SettingsEvent } | { kind: "Connectivity"; event: ConnectivityEvent };
+export type AppEvent = { kind: "Session"; event: SessionEvent } | { kind: "Auth"; event: AuthEvent } | { kind: "Nav"; event: NavEvent } | { kind: "Notifications"; event: NotificationEvent } | { kind: "Chat"; event: ChatEvent } | { kind: "Clan"; event: ClanEvent } | { kind: "Coop"; event: CoopEvent } | { kind: "Lobby"; event: LobbyEvent } | { kind: "Replays"; event: ReplayEvent } | { kind: "Maps"; event: MapsEvent } | { kind: "MapGenerator"; event: MapGeneratorEvent } | { kind: "Mods"; event: ModsEvent } | { kind: "Leaderboard"; event: LeaderboardEvent } | { kind: "PlayerCard"; event: PlayerCardEvent } | { kind: "Reporting"; event: ReportingEvent } | { kind: "Reviews"; event: ReviewsEvent } | { kind: "Social"; event: SocialEvent } | { kind: "Streams"; event: StreamsEvent } | { kind: "Tourney"; event: TourneyEvent } | { kind: "Training"; event: TrainingEvent } | { kind: "Tutorials"; event: TutorialsEvent } | { kind: "Changelog"; event: ChangelogEvent } | { kind: "UnitHistory"; event: UnitHistoryEvent } | { kind: "Events"; event: EventsEvent } | { kind: "Uploads"; event: UploadsEvent } | { kind: "GalacticWar"; event: GalacticWarEvent } | { kind: "LinuxRuntime"; event: LinuxRuntimeEvent } | { kind: "RebuiltEngine"; event: RebuiltEngineEvent } | { kind: "Guides"; event: GuidesEvent } | { kind: "ClientUpdate"; event: ClientUpdateEvent } | { kind: "Install"; event: InstallEvent } | { kind: "Settings"; event: SettingsEvent } | { kind: "Connectivity"; event: ConnectivityEvent };
 
 /**  The complete client state. One field per domain slice. */
 export type AppState = {
@@ -117,6 +117,7 @@ export type AppState = {
 	uploads: UploadsState,
 	galacticWar: GalacticWarState,
 	linuxRuntime: LinuxRuntimeState,
+	rebuiltEngine: RebuiltEngineState,
 	guides: GuidesState,
 	clientUpdate: ClientUpdateState,
 	settings: SettingsState,
@@ -2883,6 +2884,13 @@ export type EarlyFinish = {
 	unplayed?: string[] | null,
 };
 
+/**  Which Forged Alliance engine binary the client launches. */
+export type EngineKind =
+/**  Original Supreme Commander: Forged Alliance executable managed via FAF API. */
+"classic" |
+/**  Rebuilt open-source engine (`faf-re`) installed from GitHub Releases. */
+"rebuilt";
+
 /**  One leaderboard of [`EntrantRatings`]. */
 export type EntrantBoardRating = {
 	board: RatingKind,
@@ -3330,7 +3338,7 @@ export type FrontendMessage = { kind: "event"; revision: number; event: Frontend
 
 export type FrontendUpdate = { kind: "Session"; event: SessionState } | { kind: "Auth"; event: AuthState } |
 /**  Auth changes together with the reset chat and notification slices. */
-{ kind: "AccountSession"; event: AccountSessionUpdate } | { kind: "Nav"; event: NavState } | { kind: "Notifications"; event: NotificationState } | { kind: "Clan"; event: ClanState } | { kind: "Reporting"; event: ReportingState } | { kind: "Reviews"; event: ReviewsState } | { kind: "Streams"; event: StreamsState } | { kind: "Tutorials"; event: TutorialsState } | { kind: "GalacticWar"; event: GalacticWarState } | { kind: "LinuxRuntime"; event: LinuxRuntimeState } | { kind: "Install"; event: InstallState } | { kind: "Connectivity"; event: ConnectivityState } | { kind: "Settings"; event: SettingsUpdate } | { kind: "Chat"; event: ChatEvent } | { kind: "Lobby"; event: LobbyEvent } | { kind: "Replays"; event: ReplayEvent } | { kind: "Maps"; event: MapsEvent } | { kind: "Mods"; event: ModsEvent } | { kind: "Social"; event: SocialEvent } | { kind: "Tourney"; event: TourneyEvent } | { kind: "Changelog"; event: ChangelogEvent } | { kind: "UnitHistory"; event: UnitHistoryEvent } | { kind: "ClientUpdate"; event: ClientUpdateEvent } | { kind: "Guides"; event: GuidesEvent } | { kind: "Uploads"; event: UploadsEvent } | { kind: "Training"; event: TrainingEvent } | { kind: "PlayerCard"; event: PlayerCardEvent } | { kind: "Leaderboard"; event: LeaderboardEvent } | { kind: "MapGenerator"; event: MapGeneratorEvent } | { kind: "Events"; event: EventsEvent } | { kind: "Coop"; event: CoopEvent };
+{ kind: "AccountSession"; event: AccountSessionUpdate } | { kind: "Nav"; event: NavState } | { kind: "Notifications"; event: NotificationState } | { kind: "Clan"; event: ClanState } | { kind: "Reporting"; event: ReportingState } | { kind: "Reviews"; event: ReviewsState } | { kind: "Streams"; event: StreamsState } | { kind: "Tutorials"; event: TutorialsState } | { kind: "GalacticWar"; event: GalacticWarState } | { kind: "LinuxRuntime"; event: LinuxRuntimeState } | { kind: "RebuiltEngine"; event: RebuiltEngineState } | { kind: "Install"; event: InstallState } | { kind: "Connectivity"; event: ConnectivityState } | { kind: "Settings"; event: SettingsUpdate } | { kind: "Chat"; event: ChatEvent } | { kind: "Lobby"; event: LobbyEvent } | { kind: "Replays"; event: ReplayEvent } | { kind: "Maps"; event: MapsEvent } | { kind: "Mods"; event: ModsEvent } | { kind: "Social"; event: SocialEvent } | { kind: "Tourney"; event: TourneyEvent } | { kind: "Changelog"; event: ChangelogEvent } | { kind: "UnitHistory"; event: UnitHistoryEvent } | { kind: "ClientUpdate"; event: ClientUpdateEvent } | { kind: "Guides"; event: GuidesEvent } | { kind: "Uploads"; event: UploadsEvent } | { kind: "Training"; event: TrainingEvent } | { kind: "PlayerCard"; event: PlayerCardEvent } | { kind: "Leaderboard"; event: LeaderboardEvent } | { kind: "MapGenerator"; event: MapGeneratorEvent } | { kind: "Events"; event: EventsEvent } | { kind: "Coop"; event: CoopEvent };
 
 /**  Counts that outlive the current season. */
 export type GalacticWarAlltime = {
@@ -3790,6 +3798,12 @@ export type GamePreferences = {
 	 *  `ForceAffinity = "true"`. On by default, as in both reference clients.
 	 */
 	forceAffinity?: boolean,
+	/**  Which game engine binary to use for launches and compatible replays. */
+	engineKind?: EngineKind,
+	/**  Target architecture for the rebuilt engine (`faf-re`). */
+	rebuiltEngineArch?: RebuiltEngineArch,
+	/**  Release channel for the rebuilt engine (`faf-re`). */
+	rebuiltEngineChannel?: RebuiltEngineChannel,
 };
 
 /**
@@ -3817,6 +3831,9 @@ export type GamePreferencesPatch = {
 	companions?: CompanionProgram[],
 	autoUpdateMapAndMods?: boolean,
 	forceAffinity?: boolean,
+	engineKind?: EngineKind,
+	rebuiltEngineArch?: RebuiltEngineArch,
+	rebuiltEngineChannel?: RebuiltEngineChannel,
 };
 
 export type GeneralPreferences = {
@@ -4529,6 +4546,16 @@ export type InstalledMod = {
 	description: string,
 	modType: ModType,
 	enabled: boolean,
+};
+
+/**  Information about the currently installed `faf-re` build on disk. */
+export type InstalledRebuiltEngine = {
+	tag: string,
+	arch: RebuiltEngineArch,
+	channel: RebuiltEngineChannel,
+	testedGameVersions: number[],
+	oldestGameVersion: number | null,
+	latestGameVersion: number | null,
 };
 
 export type InviteStatus = "pending" | "accepted" | "declined";
@@ -9023,6 +9050,51 @@ export type Reaction = {
 	 */
 	senders: string[],
 };
+
+/**  Target architecture package for `faf-re` releases. */
+export type RebuiltEngineArch = "x64" | "x86" | "linuxX64";
+
+/**  Release channel for `faf-re` updates. */
+export type RebuiltEngineChannel = "release" | "nightly";
+
+export type RebuiltEngineCommand = { type: "refreshInstalled" } | { type: "checkForUpdates" } | { type: "enable"; payload: {
+	arch: RebuiltEngineArch,
+	channel: RebuiltEngineChannel,
+} } | { type: "installOrUpdate" } | { type: "cancel" } | { type: "rollback" };
+
+export type RebuiltEngineEvent = { type: "installedLoaded"; payload: {
+	installed: InstalledRebuiltEngine | null,
+	canRollback: boolean,
+} } | { type: "checkStarted" } | { type: "checkFinished"; payload: {
+	latestTag: string | null,
+} } | { type: "downloadStarted"; payload: {
+	totalBytes: number | null,
+} } | { type: "downloadProgress"; payload: {
+	downloadedBytes: number,
+	totalBytes: number | null,
+} } | { type: "extractingStarted" } | { type: "installed"; payload: {
+	installed: InstalledRebuiltEngine,
+	latestTag: string | null,
+	canRollback: boolean,
+} } | { type: "cancelled" } | { type: "failed"; payload: {
+	message: string,
+} };
+
+/**  State slice for `faf-re` management. */
+export type RebuiltEngineState = {
+	status: RebuiltEngineStatus,
+	installed: InstalledRebuiltEngine | null,
+	latestTag: string | null,
+	canRollback: boolean,
+};
+
+/**  Status of the local `faf-re` installation and update checks. */
+export type RebuiltEngineStatus = { type: "idle" } | { type: "checking" } | { type: "downloading"; payload: {
+	downloadedBytes: number,
+	totalBytes: number | null,
+} } | { type: "extracting" } | { type: "ready" } | { type: "error"; payload: {
+	message: string,
+} };
 
 /**  The reclaim of a [`MapAnalysis`]. */
 export type ReclaimPicture = {

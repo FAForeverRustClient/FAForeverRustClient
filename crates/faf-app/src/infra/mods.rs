@@ -1309,6 +1309,10 @@ fn game_prefs_in(local: &Path) -> PathBuf {
 /// nothing loads, and every mod toggle silently does nothing. The configured
 /// prefix therefore comes first: see [`wine_local_app_data`].
 pub(crate) fn game_prefs_path() -> PathBuf {
+    game_prefs_path_for(!cfg!(windows) && !crate::infra::game::is_native_linux_rebuilt_active())
+}
+
+pub(crate) fn game_prefs_path_for(wine: bool) -> PathBuf {
     if let Some(path) = crate::infra::paths::game_prefs_path() {
         return path;
     }
@@ -1317,7 +1321,7 @@ pub(crate) fn game_prefs_path() -> PathBuf {
             return PathBuf::from(path);
         }
     }
-    game_prefs_in(&game_local_app_data())
+    game_prefs_in(&game_local_app_data_for(wine))
 }
 
 /// The folder the game itself opens its preferences in, whichever file the
@@ -1326,16 +1330,16 @@ pub(crate) fn game_prefs_path() -> PathBuf {
 ///
 /// The game's `/prefs` argument names a file relative to this folder, not a
 /// path (#774), so the launcher needs the folder to say where a chosen file is.
-pub(crate) fn game_prefs_dir() -> PathBuf {
+pub(crate) fn game_prefs_dir_for(wine: bool) -> PathBuf {
     GAME_PREFS_DIR
         .iter()
-        .fold(game_local_app_data(), |path, part| path.join(part))
+        .fold(game_local_app_data_for(wine), |path, part| path.join(part))
 }
 
 /// `%LOCALAPPDATA%` as the game sees it: this machine's own on Windows, the
 /// prefix's off it (see [`game_prefs_path`]).
-fn game_local_app_data() -> PathBuf {
-    let local = if cfg!(windows) {
+fn game_local_app_data_for(wine: bool) -> PathBuf {
+    let local = if cfg!(windows) || !wine {
         None
     } else {
         wine_prefix_root().and_then(|prefix| wine_local_app_data(&prefix))
@@ -1353,7 +1357,10 @@ fn game_local_app_data() -> PathBuf {
 /// `wine` itself creates when nothing says otherwise. Only the first of these
 /// is a choice somebody made; the other two are where the answer usually is.
 pub(crate) fn resolved_wine_prefix() -> Option<PathBuf> {
-    (!cfg!(windows)).then(wine_prefix_root).flatten()
+    if cfg!(windows) || crate::infra::game::is_native_linux_rebuilt_active() {
+        return None;
+    }
+    wine_prefix_root()
 }
 
 fn wine_prefix_root() -> Option<PathBuf> {
@@ -1447,9 +1454,10 @@ static REPLAY_MODS_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic:
 /// Returns the generation of this override. The restore that belongs to it
 /// only acts while no later replay has replaced it: see
 /// [`restore_own_mods_after_replay`].
-pub(crate) async fn activate_replay_mods(
+pub(crate) async fn activate_replay_mods_for(
     own: Vec<String>,
     replay: &[String],
+    wine: bool,
 ) -> Result<u64, String> {
     {
         let mut saved = OWN_MODS_DURING_REPLAY.lock_or_recover();
@@ -1460,7 +1468,8 @@ pub(crate) async fn activate_replay_mods(
         }
     }
     let generation = REPLAY_MODS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-    write_active_mod_uids_to_disk(replay).await?;
+    let uids = replay.to_vec();
+    update_active_mod_uids_at(game_prefs_path_for(wine), move |active| *active = uids).await?;
     Ok(generation)
 }
 
@@ -1471,7 +1480,7 @@ pub(crate) async fn activate_replay_mods(
 /// that one owns the restore now. `None` restores unconditionally, which is
 /// what a replay *without* sim mods does before it launches, so it does not
 /// start with the previous replay's mods still active.
-pub(crate) async fn restore_own_mods_after_replay(generation: Option<u64>) {
+pub(crate) async fn restore_own_mods_after_replay_for(generation: Option<u64>, wine: bool) {
     let own = {
         let current = REPLAY_MODS_GENERATION.load(std::sync::atomic::Ordering::SeqCst);
         if generation.is_some_and(|expected| expected != current) {
@@ -1483,7 +1492,9 @@ pub(crate) async fn restore_own_mods_after_replay(generation: Option<u64>) {
         return;
     };
     REPLAY_MODS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    if let Err(reason) = write_active_mod_uids_to_disk(&own).await {
+    if let Err(reason) =
+        update_active_mod_uids_at(game_prefs_path_for(wine), move |active| *active = own).await
+    {
         tracing::warn!(%reason, "could not give the player's own mods back after a replay");
     }
 }
@@ -1681,8 +1692,8 @@ const FRESH_GAME_PREFS: &str =
 /// prefs back from memory when it exits, so a flag added while a game is
 /// running is gone again when that game closes; a launch is when the file is
 /// read, and the instance about to start is the one that has to see it.
-pub(crate) async fn allow_second_game_instance() -> Result<(), String> {
-    allow_second_game_instance_at(game_prefs_path()).await
+pub(crate) async fn allow_second_game_instance_for(wine: bool) -> Result<(), String> {
+    allow_second_game_instance_at(game_prefs_path_for(wine)).await
 }
 
 async fn allow_second_game_instance_at(path: PathBuf) -> Result<(), String> {

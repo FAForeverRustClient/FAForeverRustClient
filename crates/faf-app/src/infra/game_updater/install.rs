@@ -794,7 +794,43 @@ pub(super) fn documents_vault_dir() -> Option<PathBuf> {
 ///
 /// [`game_visible_path`]: crate::infra::game::game_visible_path
 fn slashed(path: &Path) -> String {
-    crate::infra::game::game_visible_path(path, !cfg!(windows)).replace('\\', "/")
+    let wine = !cfg!(windows) && !crate::infra::game::is_native_linux_rebuilt_active();
+    slashed_for(path, wine)
+}
+
+fn slashed_for(path: &Path, wine: bool) -> String {
+    crate::infra::game::game_visible_path(path, wine).replace('\\', "/")
+}
+
+/// Rewrite `fa_path` and `custom_vault_path` inside `target_dir/fa_path.lua`
+/// for the specified runtime (`wine = true` for `Z:/...` paths under Wine,
+/// `wine = false` for native Windows/Linux paths).
+pub(crate) fn rewrite_fa_path_lua_paths(target_dir: &Path, wine: bool) -> Result<(), String> {
+    let lua_path = target_dir.join("fa_path.lua");
+    let Ok(contents) = std::fs::read_to_string(&lua_path) else {
+        return Ok(());
+    };
+    let retail = retail_install_dir(target_dir);
+    let vault_path = documents_vault_dir().unwrap_or_else(|| target_dir.join("vault"));
+    let fa_line = format!("fa_path = \"{}\"", slashed_for(&retail, wine));
+    let vault_line = format!("custom_vault_path = \"{}\"", slashed_for(&vault_path, wine));
+    let updated: Vec<String> = contents
+        .lines()
+        .map(|line| {
+            if line.starts_with("fa_path = ") {
+                fa_line.clone()
+            } else if line.starts_with("custom_vault_path = ") {
+                vault_line.clone()
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
+    let mut out = updated.join("\n");
+    if contents.ends_with('\n') {
+        out.push('\n');
+    }
+    std::fs::write(&lua_path, out).map_err(|e| format!("could not update fa_path.lua: {e}"))
 }
 
 /// Whether every one of the version offsets in `exe_path` already holds

@@ -6539,12 +6539,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -69452,6 +69455,368 @@
       ]
     },
     {
+      "name": "the rebuilt engine is checked, downloaded, installed, and errors",
+      "steps": [
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "canRollback": false,
+                "installed": null
+              },
+              "type": "installedLoaded"
+            },
+            "kind": "RebuiltEngine"
+          },
+          "expected": {
+            "canRollback": false,
+            "installed": null,
+            "latestTag": null,
+            "status": {
+              "type": "idle"
+            }
+          },
+          "update": {
+            "event": {
+              "canRollback": false,
+              "installed": null,
+              "latestTag": null,
+              "status": {
+                "type": "idle"
+              }
+            },
+            "kind": "RebuiltEngine"
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "type": "checkStarted"
+            },
+            "kind": "RebuiltEngine"
+          },
+          "expected": {
+            "canRollback": false,
+            "installed": null,
+            "latestTag": null,
+            "status": {
+              "type": "checking"
+            }
+          },
+          "update": {
+            "event": {
+              "canRollback": false,
+              "installed": null,
+              "latestTag": null,
+              "status": {
+                "type": "checking"
+              }
+            },
+            "kind": "RebuiltEngine"
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "latestTag": "2026.12.001"
+              },
+              "type": "checkFinished"
+            },
+            "kind": "RebuiltEngine"
+          },
+          "expected": {
+            "canRollback": false,
+            "installed": null,
+            "latestTag": "2026.12.001",
+            "status": {
+              "type": "idle"
+            }
+          },
+          "update": {
+            "event": {
+              "canRollback": false,
+              "installed": null,
+              "latestTag": "2026.12.001",
+              "status": {
+                "type": "idle"
+              }
+            },
+            "kind": "RebuiltEngine"
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "totalBytes": 50000000
+              },
+              "type": "downloadStarted"
+            },
+            "kind": "RebuiltEngine"
+          },
+          "expected": {
+            "canRollback": false,
+            "installed": null,
+            "latestTag": "2026.12.001",
+            "status": {
+              "payload": {
+                "downloadedBytes": 0,
+                "totalBytes": 50000000
+              },
+              "type": "downloading"
+            }
+          },
+          "update": {
+            "event": {
+              "canRollback": false,
+              "installed": null,
+              "latestTag": "2026.12.001",
+              "status": {
+                "payload": {
+                  "downloadedBytes": 0,
+                  "totalBytes": 50000000
+                },
+                "type": "downloading"
+              }
+            },
+            "kind": "RebuiltEngine"
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "downloadedBytes": 25000000,
+                "totalBytes": 50000000
+              },
+              "type": "downloadProgress"
+            },
+            "kind": "RebuiltEngine"
+          },
+          "expected": {
+            "canRollback": false,
+            "installed": null,
+            "latestTag": "2026.12.001",
+            "status": {
+              "payload": {
+                "downloadedBytes": 25000000,
+                "totalBytes": 50000000
+              },
+              "type": "downloading"
+            }
+          },
+          "update": {
+            "event": {
+              "canRollback": false,
+              "installed": null,
+              "latestTag": "2026.12.001",
+              "status": {
+                "payload": {
+                  "downloadedBytes": 25000000,
+                  "totalBytes": 50000000
+                },
+                "type": "downloading"
+              }
+            },
+            "kind": "RebuiltEngine"
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "type": "extractingStarted"
+            },
+            "kind": "RebuiltEngine"
+          },
+          "expected": {
+            "canRollback": false,
+            "installed": null,
+            "latestTag": "2026.12.001",
+            "status": {
+              "type": "extracting"
+            }
+          },
+          "update": {
+            "event": {
+              "canRollback": false,
+              "installed": null,
+              "latestTag": "2026.12.001",
+              "status": {
+                "type": "extracting"
+              }
+            },
+            "kind": "RebuiltEngine"
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "canRollback": false,
+                "installed": {
+                  "arch": "x64",
+                  "channel": "release",
+                  "latestGameVersion": 3840,
+                  "oldestGameVersion": 3800,
+                  "tag": "2026.12.001",
+                  "testedGameVersions": [
+                    3835,
+                    3840
+                  ]
+                },
+                "latestTag": "2026.12.001"
+              },
+              "type": "installed"
+            },
+            "kind": "RebuiltEngine"
+          },
+          "expected": {
+            "canRollback": false,
+            "installed": {
+              "arch": "x64",
+              "channel": "release",
+              "latestGameVersion": 3840,
+              "oldestGameVersion": 3800,
+              "tag": "2026.12.001",
+              "testedGameVersions": [
+                3835,
+                3840
+              ]
+            },
+            "latestTag": "2026.12.001",
+            "status": {
+              "type": "ready"
+            }
+          },
+          "update": {
+            "event": {
+              "canRollback": false,
+              "installed": {
+                "arch": "x64",
+                "channel": "release",
+                "latestGameVersion": 3840,
+                "oldestGameVersion": 3800,
+                "tag": "2026.12.001",
+                "testedGameVersions": [
+                  3835,
+                  3840
+                ]
+              },
+              "latestTag": "2026.12.001",
+              "status": {
+                "type": "ready"
+              }
+            },
+            "kind": "RebuiltEngine"
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "type": "cancelled"
+            },
+            "kind": "RebuiltEngine"
+          },
+          "expected": {
+            "canRollback": false,
+            "installed": {
+              "arch": "x64",
+              "channel": "release",
+              "latestGameVersion": 3840,
+              "oldestGameVersion": 3800,
+              "tag": "2026.12.001",
+              "testedGameVersions": [
+                3835,
+                3840
+              ]
+            },
+            "latestTag": "2026.12.001",
+            "status": {
+              "type": "ready"
+            }
+          },
+          "update": {
+            "event": {
+              "canRollback": false,
+              "installed": {
+                "arch": "x64",
+                "channel": "release",
+                "latestGameVersion": 3840,
+                "oldestGameVersion": 3800,
+                "tag": "2026.12.001",
+                "testedGameVersions": [
+                  3835,
+                  3840
+                ]
+              },
+              "latestTag": "2026.12.001",
+              "status": {
+                "type": "ready"
+              }
+            },
+            "kind": "RebuiltEngine"
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "message": "checksum mismatch"
+              },
+              "type": "failed"
+            },
+            "kind": "RebuiltEngine"
+          },
+          "expected": {
+            "canRollback": false,
+            "installed": {
+              "arch": "x64",
+              "channel": "release",
+              "latestGameVersion": 3840,
+              "oldestGameVersion": 3800,
+              "tag": "2026.12.001",
+              "testedGameVersions": [
+                3835,
+                3840
+              ]
+            },
+            "latestTag": "2026.12.001",
+            "status": {
+              "payload": {
+                "message": "checksum mismatch"
+              },
+              "type": "error"
+            }
+          },
+          "update": {
+            "event": {
+              "canRollback": false,
+              "installed": {
+                "arch": "x64",
+                "channel": "release",
+                "latestGameVersion": 3840,
+                "oldestGameVersion": 3800,
+                "tag": "2026.12.001",
+                "testedGameVersions": [
+                  3835,
+                  3840
+                ]
+              },
+              "latestTag": "2026.12.001",
+              "status": {
+                "payload": {
+                  "message": "checksum mismatch"
+                },
+                "type": "error"
+              }
+            },
+            "kind": "RebuiltEngine"
+          }
+        }
+      ]
+    },
+    {
       "name": "settings apply each group",
       "steps": [
         {
@@ -69632,12 +69997,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -69956,12 +70324,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -70290,12 +70661,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -70628,12 +71002,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -70958,12 +71335,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -71299,12 +71679,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -71654,12 +72037,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -72001,12 +72387,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -72358,12 +72747,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -72794,12 +73186,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -73237,12 +73632,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -73633,12 +74031,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -74031,12 +74432,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -74598,12 +75002,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -92146,12 +92553,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -92493,12 +92903,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -92878,12 +93291,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -93283,12 +93699,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -93470,12 +93889,15 @@
                   "cacheSizeAlertGb": null,
                   "companions": [],
                   "confirmDownloadsBeforeJoining": true,
+                  "engineKind": "classic",
                   "forceAffinity": true,
                   "keepGeneratedMaps": false,
                   "keepGeneratedMapsLimit": 0,
                   "launchWrapper": "gamemoderun",
                   "mapGeneratorInstances": 0,
                   "pipeLiveReplay": false,
+                  "rebuiltEngineArch": "x64",
+                  "rebuiltEngineChannel": "release",
                   "showJoinProgress": true,
                   "showReplayProgress": true,
                   "steamPresence": false
@@ -93653,12 +94075,15 @@
               "cacheSizeAlertGb": null,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "gamemoderun",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -93805,12 +94230,15 @@
                 "cacheSizeAlertGb": null,
                 "companions": [],
                 "confirmDownloadsBeforeJoining": true,
+                "engineKind": "classic",
                 "forceAffinity": true,
                 "keepGeneratedMaps": false,
                 "keepGeneratedMapsLimit": 0,
                 "launchWrapper": "gamemoderun",
                 "mapGeneratorInstances": 0,
                 "pipeLiveReplay": false,
+                "rebuiltEngineArch": "x64",
+                "rebuiltEngineChannel": "release",
                 "showJoinProgress": true,
                 "showReplayProgress": true,
                 "steamPresence": false
@@ -94002,12 +94430,15 @@
               "cacheSizeAlertGb": null,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "gamemoderun",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -94338,12 +94769,15 @@
               "cacheSizeAlertGb": null,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "gamemoderun",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -94700,12 +95134,15 @@
               "cacheSizeAlertGb": null,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "gamemoderun",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -95055,12 +95492,15 @@
               "cacheSizeAlertGb": null,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "gamemoderun",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -95399,12 +95839,15 @@
               "cacheSizeAlertGb": null,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "gamemoderun",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -95745,12 +96188,15 @@
               "cacheSizeAlertGb": null,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "gamemoderun",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -96067,12 +96513,15 @@
                     "cacheSizeAlertGb": 10,
                     "companions": [],
                     "confirmDownloadsBeforeJoining": true,
+                    "engineKind": "classic",
                     "forceAffinity": true,
                     "keepGeneratedMaps": false,
                     "keepGeneratedMapsLimit": 0,
                     "launchWrapper": "",
                     "mapGeneratorInstances": 0,
                     "pipeLiveReplay": false,
+                    "rebuiltEngineArch": "x64",
+                    "rebuiltEngineChannel": "release",
                     "showJoinProgress": true,
                     "showReplayProgress": true,
                     "steamPresence": false
@@ -96378,12 +96827,15 @@
               "cacheSizeAlertGb": 10,
               "companions": [],
               "confirmDownloadsBeforeJoining": true,
+              "engineKind": "classic",
               "forceAffinity": true,
               "keepGeneratedMaps": false,
               "keepGeneratedMapsLimit": 0,
               "launchWrapper": "",
               "mapGeneratorInstances": 0,
               "pipeLiveReplay": false,
+              "rebuiltEngineArch": "x64",
+              "rebuiltEngineChannel": "release",
               "showJoinProgress": true,
               "showReplayProgress": true,
               "steamPresence": false
@@ -96687,12 +97139,15 @@
                   "cacheSizeAlertGb": 10,
                   "companions": [],
                   "confirmDownloadsBeforeJoining": true,
+                  "engineKind": "classic",
                   "forceAffinity": true,
                   "keepGeneratedMaps": false,
                   "keepGeneratedMapsLimit": 0,
                   "launchWrapper": "",
                   "mapGeneratorInstances": 0,
                   "pipeLiveReplay": false,
+                  "rebuiltEngineArch": "x64",
+                  "rebuiltEngineChannel": "release",
                   "showJoinProgress": true,
                   "showReplayProgress": true,
                   "steamPresence": false
@@ -138691,6 +139146,14 @@
       "profileStatus": "idle",
       "requestedLogin": ""
     },
+    "rebuiltEngine": {
+      "canRollback": false,
+      "installed": null,
+      "latestTag": null,
+      "status": {
+        "type": "idle"
+      }
+    },
     "replays": {
       "analysis": null,
       "analysisError": null,
@@ -138975,12 +139438,15 @@
         "cacheSizeAlertGb": 10,
         "companions": [],
         "confirmDownloadsBeforeJoining": true,
+        "engineKind": "classic",
         "forceAffinity": true,
         "keepGeneratedMaps": false,
         "keepGeneratedMapsLimit": 0,
         "launchWrapper": "",
         "mapGeneratorInstances": 0,
         "pipeLiveReplay": false,
+        "rebuiltEngineArch": "x64",
+        "rebuiltEngineChannel": "release",
         "showJoinProgress": true,
         "showReplayProgress": true,
         "steamPresence": false

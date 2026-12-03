@@ -27,6 +27,7 @@ pub mod notifications;
 pub mod player_activity;
 pub mod player_card;
 pub mod player_report;
+pub mod rebuilt_engine;
 pub mod replays;
 pub mod reporting;
 pub mod reviews;
@@ -145,6 +146,10 @@ pub use player_card::{
 pub use player_report::{
     build_player_report, PlayerFactionStat, PlayerMapTrend, PlayerPeriodStat, PlayerRelation,
     PlayerReport, PlayerRunback, PlayerStreak,
+};
+pub use rebuilt_engine::{
+    InstalledRebuiltEngine, RebuiltEngineCommand, RebuiltEngineEvent, RebuiltEngineState,
+    RebuiltEngineStatus,
 };
 pub use replays::{
     live_replay_delay_remaining, normalize_replay_path, replay_read_key, sort_vault_replays,
@@ -285,6 +290,7 @@ pub struct AppState {
     pub uploads: UploadsState,
     pub galactic_war: GalacticWarState,
     pub linux_runtime: LinuxRuntimeState,
+    pub rebuilt_engine: RebuiltEngineState,
     pub guides: GuidesState,
     pub client_update: ClientUpdateState,
     pub settings: SettingsState,

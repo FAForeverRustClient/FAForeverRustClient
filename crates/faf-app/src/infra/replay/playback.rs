@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use faf_domain::state::settings::EngineKind;
 use faf_domain::state::{LiveReplayTarget, ModType};
 use serde_json::Value;
 use tokio::io::AsyncReadExt;
@@ -178,6 +179,37 @@ impl ReplayPlayback {
         let mut warning = None;
 
         let target = self.preparation.install_dir();
+        let (configured_engine, _, _) = self.process.engine_selection();
+        let effective_engine = if configured_engine == EngineKind::Rebuilt
+            && target.is_some()
+            && self.process.rebuilt_replay_available()
+        {
+            let supported = self
+                .process
+                .game_install_dir()
+                .and_then(|dir| {
+                    crate::infra::rebuilt_engine_updater::installed_manifest_for_install_dir(&dir)
+                })
+                .is_some_and(|manifest| {
+                    crate::infra::rebuilt_engine_updater::is_replay_version_supported(
+                        &manifest,
+                        replay.game_version,
+                    )
+                });
+            if supported {
+                EngineKind::Rebuilt
+            } else {
+                tracing::info!(
+                    game_version = replay.game_version,
+                    "replay version is outside faf-re parity range; falling back to Classic engine"
+                );
+                EngineKind::Classic
+            }
+        } else {
+            EngineKind::Classic
+        };
+        let wine = !cfg!(windows) && effective_engine == EngineKind::Classic;
+
         if target.is_none() {
             // Every step below is skipped without it, and a replay launched
             // against an unmatched engine build opens FA on the main menu with
@@ -218,6 +250,10 @@ impl ReplayPlayback {
                 .map_err(|e| format!("could not prepare game for replay: {e}"))?
             {
                 warning = Some(warn);
+            }
+            if cfg!(not(windows)) {
+                self.preparation
+                    .sync_fa_path_lua_runtime(target_dir, wine)?;
             }
 
             // Old replays' init scripts predate the "custom vault path"
@@ -264,7 +300,7 @@ impl ReplayPlayback {
         // game hosted afterwards is not quietly carrying the replay's mods.
         let mut replay_mods_generation = None;
         if replay.sim_mods.is_empty() {
-            crate::infra::mods::restore_own_mods_after_replay(None).await;
+            crate::infra::mods::restore_own_mods_after_replay_for(None, wine).await;
         } else {
             match crate::infra::mods::list_installed_dir(&crate::infra::mods::mods_dir()).await {
                 Ok(installed) => {
@@ -288,7 +324,9 @@ impl ReplayPlayback {
                         .filter(|m| m.enabled)
                         .map(|m| m.uid.clone())
                         .collect();
-                    match crate::infra::mods::activate_replay_mods(own_uids, &active_uids).await {
+                    match crate::infra::mods::activate_replay_mods_for(own_uids, &active_uids, wine)
+                        .await
+                    {
                         Ok(generation) => replay_mods_generation = Some(generation),
                         Err(e) => {
                             warning = Some(format!("could not set this replay's active mods: {e}"))
@@ -305,30 +343,39 @@ impl ReplayPlayback {
         }
 
         let log_path = crate::infra::game_logs::next_path("replay", replay.uid)?;
+        let init_arg = match (effective_engine, target.as_deref()) {
+            (EngineKind::Rebuilt, Some(target_dir)) => self.process.game_argument_path_for(
+                &target_dir.join("bin").join(format!("init_{mod_name}.lua")),
+                effective_engine,
+            ),
+            _ => format!("init_{mod_name}.lua"),
+        };
         // Both of these are files on this machine that a Windows executable
         // has to open, so both are spelled the way that executable will see
         // them: identical on Windows, a `Z:` path under Wine.
         let mut args = vec![
             "/replay".to_string(),
-            self.process.game_argument_path(&replay.path),
+            self.process
+                .game_argument_path_for(&replay.path, effective_engine),
             "/init".to_string(),
-            format!("init_{mod_name}.lua"),
+            init_arg,
             "/nobugreport".to_string(),
             // Mirrors the Python client passing `/log "<LOG_FILE_REPLAY>"`,
             // without it FA writes no log at all, so a hang like the one
             // this session spent a long time diagnosing blind is otherwise
             // completely opaque (no crash, no stderr, nothing on disk).
             "/log".to_string(),
-            self.process.game_argument_path(&log_path),
+            self.process
+                .game_argument_path_for(&log_path, effective_engine),
         ];
         if let Some(uid) = replay.uid {
             args.push("/replayid".to_string());
             args.push(uid.to_string());
         }
-        if let Err(reason) = self.process.launch_replay(args).await {
+        if let Err(reason) = self.process.launch_replay_on(args, effective_engine).await {
             // Nothing is playing the replay, so nothing needs its mods.
             if let Some(generation) = replay_mods_generation {
-                crate::infra::mods::restore_own_mods_after_replay(Some(generation)).await;
+                crate::infra::mods::restore_own_mods_after_replay_for(Some(generation), wine).await;
             }
             return Err(reason);
         }
@@ -341,7 +388,11 @@ impl ReplayPlayback {
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                     if !process.replay_running() {
-                        crate::infra::mods::restore_own_mods_after_replay(Some(generation)).await;
+                        crate::infra::mods::restore_own_mods_after_replay_for(
+                            Some(generation),
+                            wine,
+                        )
+                        .await;
                         return;
                     }
                 }

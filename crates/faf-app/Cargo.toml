@@ -29,6 +29,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 open = "5"
 url = "2"
 sha2 = "0.10"
+ed25519-dalek = "2"
 # Git's blob ids, which GitHub's contents listing states per file: a lesson
 # on disk is compared with the repository without downloading it (see
 # infra/training.rs). Already in the tree through tungstenite and zip.
@@ -40,6 +41,7 @@ rand = "0.8"
 # locally-recorded replays still use (compression: null/absent).
 zstd = "0.14.3"
 flate2 = "1"
+tar = "0.4"
 # MD5 file-integrity checks for the game version updater (see infra/game_updater.rs).
 md5 = "0.7"
 # Extracts downloaded map zips into FA's replay-mode default search paths

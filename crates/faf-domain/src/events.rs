@@ -12,9 +12,9 @@ use crate::state::{
     AuthEvent, ChangelogEvent, ChatEvent, ClanEvent, ClientUpdateEvent, ConnectivityEvent,
     CoopEvent, EventsEvent, GalacticWarEvent, GuidesEvent, InstallEvent, LeaderboardEvent,
     LinuxRuntimeEvent, LobbyEvent, MapGeneratorEvent, MapsEvent, ModsEvent, NavEvent,
-    NotificationEvent, PlayerCardEvent, ReplayEvent, ReportingEvent, ReviewsEvent, SessionEvent,
-    SettingsEvent, SocialEvent, StreamsEvent, TourneyEvent, TrainingEvent, TutorialsEvent,
-    UnitHistoryEvent, UploadsEvent,
+    NotificationEvent, PlayerCardEvent, RebuiltEngineEvent, ReplayEvent, ReportingEvent,
+    ReviewsEvent, SessionEvent, SettingsEvent, SocialEvent, StreamsEvent, TourneyEvent,
+    TrainingEvent, TutorialsEvent, UnitHistoryEvent, UploadsEvent,
 };
 
 // No `Eq`: `ReplayEvent` carries an `f32` (vault replay review score).
@@ -49,6 +49,7 @@ pub enum AppEvent {
     Uploads(UploadsEvent),
     GalacticWar(GalacticWarEvent),
     LinuxRuntime(LinuxRuntimeEvent),
+    RebuiltEngine(RebuiltEngineEvent),
     Guides(GuidesEvent),
     ClientUpdate(ClientUpdateEvent),
     Install(InstallEvent),
@@ -221,6 +222,12 @@ impl From<UploadsEvent> for AppEvent {
 impl From<LinuxRuntimeEvent> for AppEvent {
     fn from(e: LinuxRuntimeEvent) -> Self {
         AppEvent::LinuxRuntime(e)
+    }
+}
+
+impl From<RebuiltEngineEvent> for AppEvent {
+    fn from(e: RebuiltEngineEvent) -> Self {
+        AppEvent::RebuiltEngine(e)
     }
 }
 

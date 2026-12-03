@@ -8183,6 +8183,50 @@ fn cases() -> Vec<Case> {
                 .into(),
             ],
         ),
+        // -- rebuilt engine ----------------------------------------------
+        case(
+            "the rebuilt engine is checked, downloaded, installed, and errors",
+            vec![
+                RebuiltEngineEvent::InstalledLoaded {
+                    installed: None,
+                    can_rollback: false,
+                }
+                .into(),
+                RebuiltEngineEvent::CheckStarted.into(),
+                RebuiltEngineEvent::CheckFinished {
+                    latest_tag: Some("2026.12.001".into()),
+                }
+                .into(),
+                RebuiltEngineEvent::DownloadStarted {
+                    total_bytes: Some(50_000_000),
+                }
+                .into(),
+                RebuiltEngineEvent::DownloadProgress {
+                    downloaded_bytes: 25_000_000,
+                    total_bytes: Some(50_000_000),
+                }
+                .into(),
+                RebuiltEngineEvent::ExtractingStarted.into(),
+                RebuiltEngineEvent::Installed {
+                    installed: InstalledRebuiltEngine {
+                        tag: "2026.12.001".into(),
+                        arch: settings::RebuiltEngineArch::X64,
+                        channel: settings::RebuiltEngineChannel::Release,
+                        tested_game_versions: vec![3835, 3840],
+                        oldest_game_version: Some(3800),
+                        latest_game_version: Some(3840),
+                    },
+                    latest_tag: Some("2026.12.001".into()),
+                    can_rollback: false,
+                }
+                .into(),
+                RebuiltEngineEvent::Cancelled.into(),
+                RebuiltEngineEvent::Failed {
+                    message: "checksum mismatch".into(),
+                }
+                .into(),
+            ],
+        ),
         // ── settings ─────────────────────────────────────────────────────
         case(
             "settings apply each group",
@@ -10805,6 +10849,11 @@ const EVENT_ENUM_SOURCES: &[(&str, &str, &str)] = &[
         "LinuxRuntime",
         "LinuxRuntimeEvent",
         include_str!("../src/state/linux_runtime.rs"),
+    ),
+    (
+        "RebuiltEngine",
+        "RebuiltEngineEvent",
+        include_str!("../src/state/rebuilt_engine.rs"),
     ),
     (
         "Guides",

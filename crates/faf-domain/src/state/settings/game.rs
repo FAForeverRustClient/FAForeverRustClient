@@ -252,6 +252,45 @@ pub struct GamePreferences {
     /// `ForceAffinity = "true"`. On by default, as in both reference clients.
     #[serde(default = "default_true")]
     pub force_affinity: bool,
+    /// Which game engine binary to use for launches and compatible replays.
+    #[serde(default)]
+    pub engine_kind: EngineKind,
+    /// Target architecture for the rebuilt engine (`faf-re`).
+    #[serde(default)]
+    pub rebuilt_engine_arch: RebuiltEngineArch,
+    /// Release channel for the rebuilt engine (`faf-re`).
+    #[serde(default)]
+    pub rebuilt_engine_channel: RebuiltEngineChannel,
+}
+
+/// Which Forged Alliance engine binary the client launches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum EngineKind {
+    /// Original Supreme Commander: Forged Alliance executable managed via FAF API.
+    #[default]
+    Classic,
+    /// Rebuilt open-source engine (`faf-re`) installed from GitHub Releases.
+    Rebuilt,
+}
+
+/// Target architecture package for `faf-re` releases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum RebuiltEngineArch {
+    #[default]
+    X64,
+    X86,
+    LinuxX64,
+}
+
+/// Release channel for `faf-re` updates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum RebuiltEngineChannel {
+    #[default]
+    Release,
+    Nightly,
 }
 
 /// The most generated maps a keep list may hold. Far past what anybody sets,
@@ -294,6 +333,9 @@ impl Default for GamePreferences {
             companions: Vec::new(),
             auto_update_map_and_mods: false,
             force_affinity: true,
+            engine_kind: EngineKind::default(),
+            rebuilt_engine_arch: RebuiltEngineArch::default(),
+            rebuilt_engine_channel: RebuiltEngineChannel::default(),
         }
     }
 }
@@ -357,6 +399,9 @@ preference_patch! {
         companions: Vec<CompanionProgram>,
         auto_update_map_and_mods: bool,
         force_affinity: bool,
+        engine_kind: EngineKind,
+        rebuilt_engine_arch: RebuiltEngineArch,
+        rebuilt_engine_channel: RebuiltEngineChannel,
     }
 }
 

@@ -113,6 +113,17 @@ impl ReplayPreparation {
         .await
     }
 
+    /// Ensure `target_dir/fa_path.lua` uses paths matching the runtime that
+    /// will play this replay (`wine = true` for Wine/Proton, `false` for
+    /// native Windows or native Linux `faf-re`).
+    pub(super) fn sync_fa_path_lua_runtime(
+        &self,
+        target_dir: &Path,
+        wine: bool,
+    ) -> Result<(), String> {
+        game_updater::rewrite_fa_path_lua_paths(target_dir, wine)
+    }
+
     /// Bring `target_dir` up to the current build of `mod_name`, for a stream
     /// that carries no version of its own. Not reported: live spectating has
     /// never shown preparation steps.
