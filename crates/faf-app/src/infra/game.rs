@@ -2733,9 +2733,11 @@ mod companion_tests {
         let game_exe = game_bin.join("ForgedAlliance.exe");
         std::fs::write(&game_exe, b"stub").unwrap();
 
-        let mut config = GameConfig::default();
-        config.game_path = game_exe.to_string_lossy().into_owned();
-        config.engine_kind = EngineKind::Classic;
+        let mut config = GameConfig {
+            game_path: game_exe.to_string_lossy().into_owned(),
+            engine_kind: EngineKind::Classic,
+            ..Default::default()
+        };
         assert!(resolve_rebuilt_executable_path(&config).is_none());
 
         config.engine_kind = EngineKind::Rebuilt;

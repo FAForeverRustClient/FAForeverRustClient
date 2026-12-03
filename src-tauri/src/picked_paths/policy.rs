@@ -9,10 +9,10 @@ use faf_domain::state::{
     AuthCommand, ChangelogCommand, ChatCommand, ClanCommand, ClientUpdateCommand,
     ConnectivityCommand, CoopCommand, EventsCommand, GalacticWarCommand, GeneratorOptions,
     GuidesCommand, LeaderboardCommand, LinuxRuntimeCommand, LobbyCommand, MapGeneratorCommand,
-    MapsCommand, ModsCommand, NavCommand, NotificationCommand, PlayerCardCommand, ReplayCommand,
-    ReportingCommand, ReviewsCommand, SessionCommand, SettingsCommand, SocialCommand,
-    StreamsCommand, TourneyCommand, TourneyRead, TourneyWrite, TrainingCommand, TutorialsCommand,
-    UnitHistoryCommand, UploadsCommand,
+    MapsCommand, ModsCommand, NavCommand, NotificationCommand, PlayerCardCommand,
+    RebuiltEngineCommand, ReplayCommand, ReportingCommand, ReviewsCommand, SessionCommand,
+    SettingsCommand, SocialCommand, StreamsCommand, TourneyCommand, TourneyRead, TourneyWrite,
+    TrainingCommand, TutorialsCommand, UnitHistoryCommand, UploadsCommand,
 };
 use faf_domain::AppCommand;
 
@@ -820,7 +820,17 @@ pub(super) fn path_rule(command: &AppCommand) -> PathRule<'_> {
         | AppCommand::Connectivity(
             ConnectivityCommand::RunCheck | ConnectivityCommand::RefreshRelayStatus,
         )
-        | AppCommand::RebuiltEngine(_) => PathRule::NoSelection,
+        | AppCommand::RebuiltEngine(
+            RebuiltEngineCommand::RefreshInstalled
+            | RebuiltEngineCommand::CheckForUpdates
+            | RebuiltEngineCommand::Enable {
+                arch: _,
+                channel: _,
+            }
+            | RebuiltEngineCommand::InstallOrUpdate
+            | RebuiltEngineCommand::Cancel
+            | RebuiltEngineCommand::Rollback,
+        ) => PathRule::NoSelection,
     }
 }
 
