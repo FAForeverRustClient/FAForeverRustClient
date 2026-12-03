@@ -429,6 +429,7 @@ slice_table! {
     uploads => "uploads",
     galactic_war => "galacticWar",
     linux_runtime => "linuxRuntime",
+    rebuilt_engine => "rebuiltEngine",
     guides => "guides",
     client_update => "clientUpdate",
     connectivity => "connectivity",

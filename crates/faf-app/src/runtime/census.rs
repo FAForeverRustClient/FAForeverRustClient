@@ -80,6 +80,7 @@ fn slice_sizes(state: &faf_domain::AppState) -> Option<(usize, String)> {
         uploads => "uploads",
         galactic_war => "galacticWar",
         linux_runtime => "linuxRuntime",
+        rebuilt_engine => "rebuiltEngine",
         guides => "guides",
         client_update => "clientUpdate",
         settings => "settings",

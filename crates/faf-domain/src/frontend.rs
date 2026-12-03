@@ -34,6 +34,7 @@ pub enum FrontendUpdate {
     Tutorials(Box<TutorialsState>),
     GalacticWar(Box<GalacticWarState>),
     LinuxRuntime(Box<LinuxRuntimeState>),
+    RebuiltEngine(Box<RebuiltEngineState>),
     Install(Box<InstallState>),
     Connectivity(Box<ConnectivityState>),
     Settings(Box<SettingsUpdate>),
@@ -73,6 +74,7 @@ impl FrontendUpdate {
             tutorials,
             galactic_war,
             linux_runtime,
+            rebuilt_engine,
             install,
             connectivity,
             chat,
@@ -135,6 +137,7 @@ impl FrontendUpdate {
             AppEvent::Tutorials(_) => Some(Self::Tutorials(boxed(tutorials))),
             AppEvent::GalacticWar(_) => Some(Self::GalacticWar(boxed(galactic_war))),
             AppEvent::LinuxRuntime(_) => Some(Self::LinuxRuntime(boxed(linux_runtime))),
+            AppEvent::RebuiltEngine(_) => Some(Self::RebuiltEngine(boxed(rebuilt_engine))),
             AppEvent::Install(_) => Some(Self::Install(boxed(install))),
             AppEvent::Connectivity(_) => Some(Self::Connectivity(boxed(connectivity))),
             AppEvent::Settings(event) => Some(Self::Settings(Box::new(
@@ -193,6 +196,7 @@ impl FrontendUpdate {
             | AppEvent::Tutorials(_)
             | AppEvent::GalacticWar(_)
             | AppEvent::LinuxRuntime(_)
+            | AppEvent::RebuiltEngine(_)
             | AppEvent::Install(_)
             | AppEvent::Connectivity(_)
             | AppEvent::Settings(_) => None,

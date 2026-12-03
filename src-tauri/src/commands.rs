@@ -71,6 +71,21 @@ pub(crate) fn open_client_folder(kind: String, app: tauri::AppHandle) -> Result<
         .map_err(|error| format!("could not open {}: {error}", path.display()))
 }
 
+#[tauri::command]
+pub(crate) fn open_rebuilt_engine_folder(
+    core: tauri::State<'_, Core>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    let game_path = core.0.with_state(|state| state.settings.game_path.clone());
+    let path = faf_app::infra::rebuilt_engine_updater::fafre_dir_for_game_path(&game_path)
+        .ok_or_else(|| "no Forged Alliance install directory configured".to_string())?;
+    std::fs::create_dir_all(&path)
+        .map_err(|error| format!("could not create {}: {error}", path.display()))?;
+    app.opener()
+        .open_path(path.to_string_lossy().into_owned(), None::<String>)
+        .map_err(|error| format!("could not open {}: {error}", path.display()))
+}
+
 /// Where one of the client's own folders is, as a path a file dialog can open.
 ///
 /// The same resolution as [`open_client_folder`], returned rather than

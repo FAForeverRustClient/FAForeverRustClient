@@ -11,10 +11,10 @@ use crate::state::{
     AuthCommand, ChangelogCommand, ChatCommand, ClanCommand, ClientUpdateCommand,
     ConnectivityCommand, CoopCommand, EventsCommand, GalacticWarCommand, GuidesCommand,
     LeaderboardCommand, LinuxRuntimeCommand, LobbyCommand, MapGeneratorCommand, MapsCommand,
-    ModsCommand, NavCommand, NotificationCommand, PlayerCardCommand, ReplayCommand,
-    ReportingCommand, ReviewsCommand, SessionCommand, SettingsCommand, SocialCommand,
-    StreamsCommand, TourneyCommand, TourneyRead, TourneyWrite, TrainingCommand, TutorialsCommand,
-    UnitHistoryCommand, UploadsCommand,
+    ModsCommand, NavCommand, NotificationCommand, PlayerCardCommand, RebuiltEngineCommand,
+    ReplayCommand, ReportingCommand, ReviewsCommand, SessionCommand, SettingsCommand,
+    SocialCommand, StreamsCommand, TourneyCommand, TourneyRead, TourneyWrite, TrainingCommand,
+    TutorialsCommand, UnitHistoryCommand, UploadsCommand,
 };
 
 // No `Eq`: `ReplayCommand` carries a `ReplayQuery`, which has an `f32`
@@ -50,6 +50,7 @@ pub enum AppCommand {
     Uploads(UploadsCommand),
     GalacticWar(GalacticWarCommand),
     LinuxRuntime(LinuxRuntimeCommand),
+    RebuiltEngine(RebuiltEngineCommand),
     Guides(GuidesCommand),
     ClientUpdate(ClientUpdateCommand),
     Settings(SettingsCommand),
@@ -227,6 +228,12 @@ impl From<UploadsCommand> for AppCommand {
 impl From<LinuxRuntimeCommand> for AppCommand {
     fn from(c: LinuxRuntimeCommand) -> Self {
         AppCommand::LinuxRuntime(c)
+    }
+}
+
+impl From<RebuiltEngineCommand> for AppCommand {
+    fn from(c: RebuiltEngineCommand) -> Self {
+        AppCommand::RebuiltEngine(c)
     }
 }
 

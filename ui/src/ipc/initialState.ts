@@ -778,6 +778,14 @@ export const INITIAL_STATE: AppState = {
       "type": "notNeeded"
     }
   },
+  "rebuiltEngine": {
+    "status": {
+      "type": "idle"
+    },
+    "installed": null,
+    "latestTag": null,
+    "canRollback": false
+  },
   "guides": {
     "auth": {
       "type": "signedOut"
@@ -952,7 +960,10 @@ export const INITIAL_STATE: AppState = {
       "allowMultipleInstances": false,
       "companions": [],
       "autoUpdateMapAndMods": false,
-      "forceAffinity": true
+      "forceAffinity": true,
+      "engineKind": "classic",
+      "rebuiltEngineArch": "x64",
+      "rebuiltEngineChannel": "release"
     },
     "discord": {
       "enabled": true,

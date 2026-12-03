@@ -15,13 +15,15 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use faf_domain::state::settings::EngineKind;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::infra::session::TokenStore;
 use crate::infra::{cache_dir, env_or, game_updater, maps};
 use crate::ports::{
-    GamePreparation, GameUpdaterPort, InstalledBuild, PreparationStep, ProcessPort, UpdateProgress,
+    GamePreparation, GameUpdaterPort, InstalledBuild, PreparationPhase, PreparationStep,
+    ProcessPort, RebuiltEnginePort, RebuiltInstallProgress, UpdateProgress,
 };
 
 /// Endpoints and install details the updater needs.
@@ -52,20 +54,31 @@ pub struct GameUpdaterClient {
     /// Consulted for the live install directory, so a path changed in Settings
     /// takes effect on the very next launch.
     process: Arc<dyn ProcessPort>,
+    rebuilt_engine: Arc<dyn RebuiltEnginePort>,
 }
 
 impl GameUpdaterClient {
-    pub fn new(config: UpdaterConfig, tokens: TokenStore, process: Arc<dyn ProcessPort>) -> Self {
+    pub fn new(
+        config: UpdaterConfig,
+        tokens: TokenStore,
+        process: Arc<dyn ProcessPort>,
+        rebuilt_engine: Arc<dyn RebuiltEnginePort>,
+    ) -> Self {
         Self {
             config,
             tokens,
             http: super::http::shared_http_client(),
             process,
+            rebuilt_engine,
         }
     }
 
-    pub fn faf(tokens: TokenStore, process: Arc<dyn ProcessPort>) -> Self {
-        Self::new(UpdaterConfig::faf(), tokens, process)
+    pub fn faf(
+        tokens: TokenStore,
+        process: Arc<dyn ProcessPort>,
+        rebuilt_engine: Arc<dyn RebuiltEnginePort>,
+    ) -> Self {
+        Self::new(UpdaterConfig::faf(), tokens, process, rebuilt_engine)
     }
 
     /// The whole run, as one fallible unit. `progress` is called with each
@@ -85,6 +98,55 @@ impl GameUpdaterClient {
             .get()
             .ok_or_else(|| "not logged in".to_string())?;
 
+        let (engine_kind, rebuilt_arch, rebuilt_channel) = self.process.engine_selection();
+        if engine_kind == EngineKind::Rebuilt {
+            let mut rx = self.rebuilt_engine.install_or_update(
+                rebuilt_channel,
+                rebuilt_arch,
+                false,
+                called_off.clone(),
+            );
+            while let Some(step) = rx.recv().await {
+                match step {
+                    RebuiltInstallProgress::Checking => {
+                        progress(PreparationStep::indeterminate(
+                            PreparationPhase::Asking,
+                            "Checking faf-re release on GitHub",
+                        ));
+                    }
+                    RebuiltInstallProgress::DownloadStarted { total_bytes } => {
+                        let _ = total_bytes;
+                        progress(PreparationStep::indeterminate(
+                            PreparationPhase::Downloading,
+                            "Downloading faf-re",
+                        ));
+                    }
+                    RebuiltInstallProgress::DownloadProgress {
+                        downloaded_bytes,
+                        total_bytes,
+                    } => {
+                        let total = total_bytes.unwrap_or(0) as usize;
+                        progress(PreparationStep::counted(
+                            PreparationPhase::Downloading,
+                            "Downloading faf-re",
+                            downloaded_bytes as usize,
+                            total,
+                        ));
+                    }
+                    RebuiltInstallProgress::Extracting => {
+                        progress(PreparationStep::indeterminate(
+                            PreparationPhase::Verifying,
+                            "Installing faf-re",
+                        ));
+                    }
+                    RebuiltInstallProgress::Finished(Ok(_)) => break,
+                    RebuiltInstallProgress::Finished(Err(error)) => {
+                        return Err(format!("could not prepare faf-re: {error}"));
+                    }
+                }
+            }
+        }
+
         game_updater::ensure_latest_game_version(
             &self.http,
             &token,
@@ -102,15 +164,13 @@ impl GameUpdaterClient {
 
         // Every file FAF ships is in place now, and the one thing that can
         // still keep the game from starting is the libraries the original
-        // game provides (#474). Said here, before the launch, rather than by
-        // a Windows error box after it. Windows only: under Wine a library
-        // can also come from the prefix, where the client cannot look, and
-        // Linux launches are left as they were. The original game first: its
-        // absence is why the libraries are missing too, and it is the one
-        // thing to fix.
+        // game provides (#474). `faf-re` is statically linked (`/MT`) and
+        // does not require `BugSplat.dll` or retail runtime DLLs.
         if cfg!(windows) {
             game_updater::require_original_game(&target_dir)?;
-            game_updater::require_game_libraries(&target_dir)?;
+            if engine_kind == EngineKind::Classic {
+                game_updater::require_game_libraries(&target_dir)?;
+            }
         }
 
         // Unlike the replay path, a failure here is fatal. There the map is a
@@ -162,12 +222,14 @@ impl GameUpdaterPort for GameUpdaterClient {
         let tokens = self.tokens.clone();
         let http = self.http.clone();
         let process = self.process.clone();
+        let rebuilt_engine = self.rebuilt_engine.clone();
         tokio::spawn(async move {
             let client = GameUpdaterClient {
                 config,
                 tokens,
                 http,
                 process,
+                rebuilt_engine,
             };
             // The synchronous callback can't await, so steps go through a
             // second channel that the loop below drains alongside the run.
@@ -285,6 +347,7 @@ mod tests {
             },
             TokenStore::new(),
             Arc::new(crate::infra::FakeGame),
+            Arc::new(crate::ports::FakeRebuiltEngine),
         );
 
         let mut rx = client

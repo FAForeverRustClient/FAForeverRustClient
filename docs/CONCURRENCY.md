@@ -69,8 +69,8 @@ Generated from `command_policy.rs`. Regenerate with `cargo test -p faf-app --lib
 
 | Lane | Policy patterns |
 |---|---|
-| `Ordinary` | 248 |
-| `Priority` | 34 |
+| `Ordinary` | 253 |
+| `Priority` | 35 |
 
 ### Priority commands
 
@@ -85,6 +85,7 @@ Generated from `command_policy.rs`. Regenerate with `cargo test -p faf-app --lib
 - `Maps::CancelInstall`, `Maps::CancelVaultLoad`
 - `Mods::CancelInstall`, `Mods::CancelVaultLoad`
 - `Nav::LinkShown`, `Nav::OpenLink`, `Nav::SelectChangelogClientRelease`, `Nav::SelectChangelogSection`, `Nav::SelectMapsSection`, `Nav::SelectModsSection`, `Nav::SelectReplaysSection`, `Nav::SelectSettingsSection`, `Nav::Select`
+- `RebuiltEngine::Cancel`
 - `Replays::CancelDownload`, `Replays::CancelLiveTracking`, `Replays::CancelReads`, `Replays::CancelWatch`
 - `Training::CancelLessonLaunch`
 - `Tutorials::CancelLaunch`
@@ -94,8 +95,8 @@ Generated from `command_policy.rs`. Regenerate with `cargo test -p faf-app --lib
 
 | Admission | Policy patterns |
 |---|---|
-| `Concurrent` | 192 |
-| `SingleFlight` | 24 |
+| `Concurrent` | 194 |
+| `SingleFlight` | 28 |
 | `Serial` | 20 |
 | `Latest` | 5 |
 | `ServiceGuarded` | 41 |
@@ -124,6 +125,7 @@ Generated from `command_policy.rs`. Regenerate with `cargo test -p faf-app --lib
 | `ClientReleaseNotes` | `SingleFlight` | `ClientUpdate::LoadNotes` |
 | `GalacticWar` | `SingleFlight` | `GalacticWar::Install`, `GalacticWar::Play` |
 | `LinuxRuntime` | `SingleFlight` | `LinuxRuntime::Prepare` |
+| `RebuiltEngine` | `SingleFlight` | `RebuiltEngine::CheckForUpdates`, `RebuiltEngine::Enable`, `RebuiltEngine::InstallOrUpdate`, `RebuiltEngine::Rollback` |
 | `GuidesSignIn` | `SingleFlight` | `Guides::SignIn` |
 | `GuidesVerdict` | `Serial` | `Guides::Accept`, `Guides::Reject` |
 | `TutorialLaunch` | `SingleFlight` | `Training::LaunchLesson`, `Tutorials::Launch` |
@@ -173,6 +175,7 @@ Generated from `command_policy.rs`. Regenerate with `cargo test -p faf-app --lib
 | `OfflineGame` | `Auth::LaunchOfflineGame` | `Auth::CancelOfflineGame` |
 | `GalacticWarInstall` | `GalacticWar::Install`, `GalacticWar::Play` | `GalacticWar::CancelInstall` |
 | `LinuxRuntime` | `LinuxRuntime::Prepare` | `LinuxRuntime::Cancel` |
+| `RebuiltEngine` | `RebuiltEngine::Enable`, `RebuiltEngine::InstallOrUpdate` | `RebuiltEngine::Cancel` |
 
 <!-- END GENERATED COMMAND POLICY -->
 

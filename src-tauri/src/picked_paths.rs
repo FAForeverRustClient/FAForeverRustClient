@@ -469,6 +469,9 @@ fn launch_change(patch: &GamePreferencesPatch, current: &GamePreferences) -> Opt
         allow_multiple_instances: _,
         auto_update_map_and_mods: _,
         force_affinity: _,
+        engine_kind: _,
+        rebuilt_engine_arch: _,
+        rebuilt_engine_channel: _,
     } = patch;
     let wrapper = launch_wrapper
         .as_deref()

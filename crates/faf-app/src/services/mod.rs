@@ -88,6 +88,7 @@ pub mod mods;
 pub mod nav;
 pub mod notifications;
 pub mod player_card;
+pub mod rebuilt_engine;
 pub mod reconnect;
 pub mod replays;
 pub mod reporting;

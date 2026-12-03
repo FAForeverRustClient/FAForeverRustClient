@@ -118,6 +118,7 @@ pub mod player_card;
 pub mod png;
 #[cfg(windows)]
 pub(crate) mod process_list;
+pub mod rebuilt_engine_updater;
 pub(crate) mod registry;
 pub mod relay;
 mod release_metadata;
@@ -720,6 +721,7 @@ pub fn fake_ports() -> Ports {
         client_update: Arc::new(FakeClientUpdates),
         galactic_war: Arc::new(FakeGalacticWar),
         linux_runtime: Arc::new(crate::ports::NoLinuxRuntime),
+        rebuilt_engine: Arc::new(crate::ports::FakeRebuiltEngine),
         game_cache: Arc::new(game_cache::NoGameCache),
         notification_sounds: Arc::new(notification_sounds::NoStoredSounds),
         game_logs: Arc::new(game_logs::NoGameLogs),
@@ -783,8 +785,14 @@ pub fn real_ports() -> Ports {
     // without real launch. Sharing the same `process` handle is the point,
     // it patches exactly the install that is about to be started, including
     // after the user repoints it in Settings.
-    let updater: Arc<dyn GameUpdaterPort> =
-        Arc::new(GameUpdaterClient::faf(tokens.clone(), process.clone()));
+    let rebuilt_engine: Arc<dyn crate::ports::RebuiltEnginePort> = Arc::new(
+        rebuilt_engine_updater::RebuiltEngineClient::faf(process.clone()),
+    );
+    let updater: Arc<dyn GameUpdaterPort> = Arc::new(GameUpdaterClient::faf(
+        tokens.clone(),
+        process.clone(),
+        rebuilt_engine.clone(),
+    ));
 
     // The map generator is always real. It does spawn a subprocess (Java), but
     // unlike the ice/process pair it needs no FA install and no adapter: and
@@ -929,6 +937,7 @@ pub fn real_ports() -> Ports {
         client_update,
         galactic_war,
         linux_runtime: Arc::new(linux_runtime::LinuxRuntimeGateway::new()),
+        rebuilt_engine,
         game_cache: Arc::new(game_cache::DiskGameCache),
         notification_sounds: Arc::new(notification_sounds::StoredSounds),
         game_logs: Arc::new(game_logs::DiskGameLogs),

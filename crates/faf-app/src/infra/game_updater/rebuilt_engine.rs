@@ -32,16 +32,41 @@ const RT_VERSION: u32 = 16;
 /// under a megabyte; a larger one is not an exe this is meant for.
 const MAX_RESOURCE_SECTION: u32 = 32 * 1024 * 1024;
 
+/// Whether `exe` is a native Linux ELF binary (`faf-re` Linux build).
+pub(crate) fn is_native_linux_elf(exe: &Path) -> bool {
+    let Ok(mut file) = File::open(exe) else {
+        return false;
+    };
+    let mut magic = [0_u8; 4];
+    file.read_exact(&mut magic).is_ok() && magic == *b"\x7fELF"
+}
+
 /// Whether `exe` is the rebuilt engine. `false` for anything unreadable.
-pub(super) fn is_rebuilt_engine(exe: &Path) -> bool {
-    product_name(exe).is_some_and(|name| name == PRODUCT_NAME)
+pub(crate) fn is_rebuilt_engine(exe: &Path) -> bool {
+    is_native_linux_elf(exe) || product_name(exe).is_some_and(|name| name == PRODUCT_NAME)
 }
 
 /// The `ProductName` of an executable's version resource.
 pub(super) fn product_name(exe: &Path) -> Option<String> {
+    string_file_info_value(exe, "ProductName")
+}
+
+/// The `FafTestedGameVersions` list from an executable's version resource.
+#[allow(dead_code)]
+pub(crate) fn tested_game_versions(exe: &Path) -> Vec<i32> {
+    string_file_info_value(exe, "FafTestedGameVersions")
+        .map(|raw| {
+            raw.split(',')
+                .filter_map(|part| part.trim().parse::<i32>().ok())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn string_file_info_value(exe: &Path, key: &str) -> Option<String> {
     let mut file = File::open(exe).ok()?;
     let resources = Resources::read(&mut file)?;
-    product_name_in(resources.version_info()?)
+    string_info_in(resources.version_info()?, key)
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
@@ -224,8 +249,8 @@ impl Block {
     }
 }
 
-/// `ProductName` from `StringFileInfo`, in whichever language table has it.
-fn product_name_in(info: &[u8]) -> Option<String> {
+/// Read a string value from `StringFileInfo`, in whichever language table has it.
+fn string_info_in(info: &[u8], target_key: &str) -> Option<String> {
     let root = Block::at(info, 0, info.len())?;
     for file_info in root.children(info) {
         if file_info.key != "StringFileInfo" {
@@ -233,7 +258,7 @@ fn product_name_in(info: &[u8]) -> Option<String> {
         }
         for table in file_info.children(info) {
             for string in table.children(info) {
-                if string.key == "ProductName" {
+                if string.key == target_key {
                     return Some(string.text(info));
                 }
             }

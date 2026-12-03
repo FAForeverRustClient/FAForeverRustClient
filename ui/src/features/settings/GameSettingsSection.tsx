@@ -9,6 +9,7 @@ import { SettingRow, SettingsGroup, SettingsSwitch } from "./SettingControls";
 import { gameNeedsALaunchWrapper, runsOnWindows } from "../../shared/platform";
 import { LinuxRuntimeSettings } from "./LinuxRuntimeSettings";
 import { CompanionProgramsSettings } from "./CompanionProgramsSettings";
+import { RebuiltEngineSettings } from "./RebuiltEngineSettings";
 
 /// Mirrors `faf_domain::state::settings::MAX_MAP_GENERATOR_INSTANCES`, so the
 /// list never offers a count the backend would quietly clamp.
@@ -241,6 +242,8 @@ export function GameSettingsSection() {
             label={t("settings.game.forceAffinity")}
           />
         </SettingRow>
+
+        <RebuiltEngineSettings />
 
         <SettingRow
           label={t("settings.game.pipeLiveReplay")}

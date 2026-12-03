@@ -32,9 +32,9 @@ use faf_domain::state::{
     AuthCommand, ChangelogCommand, ChatCommand, ClanCommand, ClientUpdateCommand,
     ConnectivityCommand, CoopCommand, EventsCommand, GalacticWarCommand, GuidesCommand,
     LeaderboardCommand, LinuxRuntimeCommand, LobbyCommand, MapGeneratorCommand, MapsCommand,
-    ModsCommand, NavCommand, NotificationCommand, PlayerCardCommand, ReplayCommand,
-    ReportingCommand, ReviewsCommand, SessionCommand, SettingsCommand, SiteRead, SocialCommand,
-    StreamsCommand, TourneyCommand, TourneyRead, TrainingCommand, TutorialsCommand,
+    ModsCommand, NavCommand, NotificationCommand, PlayerCardCommand, RebuiltEngineCommand,
+    ReplayCommand, ReportingCommand, ReviewsCommand, SessionCommand, SettingsCommand, SiteRead,
+    SocialCommand, StreamsCommand, TourneyCommand, TourneyRead, TrainingCommand, TutorialsCommand,
     UnitHistoryCommand, UploadsCommand,
 };
 use faf_domain::AppCommand;
@@ -97,6 +97,8 @@ pub(crate) enum Key {
     /// Checking and installing the Linux runtime: one run owns its directory
     /// and its record of what is installed.
     LinuxRuntime,
+    /// Checking, downloading, installing or rolling back `faf-re`.
+    RebuiltEngine,
     /// A GitHub device-flow sign-in: a second one would issue a second code
     /// and leave the one on screen dead.
     GuidesSignIn,
@@ -223,6 +225,8 @@ pub(crate) enum Pair {
     GalacticWarInstall,
     /// Checking and setting up the Linux runtime.
     LinuxRuntime,
+    /// Preflight checking and installing `faf-re`.
+    RebuiltEngine,
 }
 
 /// Which half of a [`Pair`] a command is.
@@ -360,6 +364,7 @@ pub(crate) fn policy(command: &AppCommand) -> CommandPolicy {
         AppCommand::Uploads(command) => uploads(command),
         AppCommand::GalacticWar(command) => galactic_war(command),
         AppCommand::LinuxRuntime(command) => linux_runtime(command),
+        AppCommand::RebuiltEngine(command) => rebuilt_engine(command),
         AppCommand::Guides(command) => guides(command),
         AppCommand::ClientUpdate(command) => client_update(command),
         AppCommand::Settings(command) => settings(command),
@@ -783,6 +788,19 @@ fn linux_runtime(command: &LinuxRuntimeCommand) -> CommandPolicy {
     match command {
         LinuxRuntimeCommand::Prepare => single_flight(Key::LinuxRuntime).starts(Pair::LinuxRuntime),
         LinuxRuntimeCommand::Cancel => release(Pair::LinuxRuntime),
+    }
+}
+
+fn rebuilt_engine(command: &RebuiltEngineCommand) -> CommandPolicy {
+    match command {
+        RebuiltEngineCommand::RefreshInstalled => ORDINARY,
+        RebuiltEngineCommand::CheckForUpdates | RebuiltEngineCommand::Rollback => {
+            single_flight(Key::RebuiltEngine)
+        }
+        RebuiltEngineCommand::Enable { .. } | RebuiltEngineCommand::InstallOrUpdate => {
+            single_flight(Key::RebuiltEngine).starts(Pair::RebuiltEngine)
+        }
+        RebuiltEngineCommand::Cancel => release(Pair::RebuiltEngine),
     }
 }
 
@@ -1692,6 +1710,14 @@ mod tests {
                     LinuxRuntimeCommand::Prepare.into(),
                     LinuxRuntimeCommand::Cancel.into(),
                 ),
+                Pair::RebuiltEngine => (
+                    RebuiltEngineCommand::Enable {
+                        arch: faf_domain::state::settings::RebuiltEngineArch::X64,
+                        channel: faf_domain::state::settings::RebuiltEngineChannel::Release,
+                    }
+                    .into(),
+                    RebuiltEngineCommand::Cancel.into(),
+                ),
             }
         }
 
@@ -1717,6 +1743,7 @@ mod tests {
             Pair::OfflineGame,
             Pair::GalacticWarInstall,
             Pair::LinuxRuntime,
+            Pair::RebuiltEngine,
         ];
         for pair in every_pair {
             let (start, release) = halves(&pair);

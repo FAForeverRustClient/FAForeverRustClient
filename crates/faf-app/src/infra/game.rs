@@ -32,6 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use faf_domain::state::settings::{EngineKind, RebuiltEngineArch, RebuiltEngineChannel};
 use faf_domain::state::{CompanionLaunchKind, CompanionProgram, CompanionRun, CompanionTiming};
 use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, Notify};
@@ -42,6 +43,14 @@ use crate::sync::LockExt;
 
 const MANAGED_EXE: &str = "ForgedAlliance.exe";
 const MAX_REFERENCE_CONFIG_BYTES: u64 = 2 * 1024 * 1024;
+
+static NATIVE_LINUX_REBUILT: AtomicBool = AtomicBool::new(false);
+
+/// Whether the active engine on Linux is the native ELF `faf-re` build
+/// (running without Wine/Proton).
+pub(crate) fn is_native_linux_rebuilt_active() -> bool {
+    NATIVE_LINUX_REBUILT.load(Ordering::Relaxed)
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct GameConfig {
@@ -65,6 +74,12 @@ pub struct GameConfig {
     /// The Wine prefix to run in (`WINEPREFIX`), from Settings, Paths. Empty
     /// leaves the child's environment as this process found it.
     pub wine_prefix: String,
+    /// Which game engine (`Classic` vs `Rebuilt`) to launch.
+    pub engine_kind: EngineKind,
+    /// Target architecture for `faf-re`.
+    pub rebuilt_engine_arch: RebuiltEngineArch,
+    /// Release channel for `faf-re`.
+    pub rebuilt_engine_channel: RebuiltEngineChannel,
 }
 
 impl GameConfig {
@@ -75,6 +90,9 @@ impl GameConfig {
             additional_arguments: Vec::new(),
             launch_wrapper: std::env::var("FAF_LAUNCH_WRAPPER").unwrap_or_default(),
             wine_prefix: String::new(),
+            engine_kind: EngineKind::default(),
+            rebuilt_engine_arch: RebuiltEngineArch::default(),
+            rebuilt_engine_channel: RebuiltEngineChannel::default(),
         }
     }
 }
@@ -401,13 +419,19 @@ impl GameProcess {
         }
 
         let config = self.config.lock_or_recover();
-        let wrapper = split_command(&config.launch_wrapper);
+        let native_elf = crate::infra::game_updater::rebuilt_engine::is_native_linux_elf(&exe);
+        let wrapper = if native_elf {
+            Vec::new()
+        } else {
+            split_command(&config.launch_wrapper)
+        };
         // Wrapped the way `game_argument_path` decides it: under a launch
         // command or the Linux runtime the game is a Windows program.
-        let wrapped = !wrapper.is_empty() || crate::infra::linux_runtime::active().is_some();
+        let wrapped =
+            !native_elf && (!wrapper.is_empty() || crate::infra::linux_runtime::active().is_some());
         let prefs = prefs_arguments(
             crate::infra::paths::game_prefs_path().as_deref(),
-            &crate::infra::mods::game_prefs_dir(),
+            &crate::infra::mods::game_prefs_dir_for(wrapped),
             &config.additional_arguments,
             wrapped,
         );
@@ -416,6 +440,7 @@ impl GameProcess {
             // Whether, not what: the launch command is a program of the
             // player's own, and the log is shared with bug reports.
             through_launch_command = !wrapper.is_empty(),
+            native_elf,
             "launching Forged Alliance"
         );
 
@@ -423,7 +448,8 @@ impl GameProcess {
         // the game through the runtime the client installed (see
         // `infra::linux_runtime`): Proton's Wine in the Steam Linux Runtime
         // container, with the environment faf-linux's wrappers set.
-        let runtime = if wrapper.is_empty() {
+        // Native Linux ELF builds of `faf-re` run directly without Wine.
+        let runtime = if !native_elf && wrapper.is_empty() {
             let arguments = config
                 .additional_arguments
                 .iter()
@@ -461,6 +487,16 @@ impl GameProcess {
             }
         };
         command.current_dir(&work_dir);
+        if native_elf {
+            let mut ld_path = work_dir.as_os_str().to_os_string();
+            if let Some(existing) = std::env::var_os("LD_LIBRARY_PATH") {
+                if !existing.is_empty() {
+                    ld_path.push(":");
+                    ld_path.push(existing);
+                }
+            }
+            command.env("LD_LIBRARY_PATH", ld_path);
+        }
         // The prefix decides where FA's `%LOCALAPPDATA%` is, and therefore
         // which `game.prefs` a launched game reads. Passing it to the child
         // rather than asking the user to export it keeps the client and the
@@ -789,7 +825,11 @@ impl ProcessPort for GameProcess {
 
     async fn launch_game(&self, params: GameLaunchParams) -> Result<(), String> {
         require_init_name(&params.featured_mod)?;
-        let path = self.config.lock_or_recover().game_path.clone();
+        let (path, is_rebuilt) = {
+            let config = self.config.lock_or_recover();
+            let is_rebuilt = config.engine_kind == EngineKind::Rebuilt;
+            (resolve_live_executable_path(&config), is_rebuilt)
+        };
         // Before the game can rewrite it on exit (issue 750).
         crate::infra::game_prefs_backup::backup_if_due();
         let log_path = crate::infra::game_logs::next_path("game", Some(params.game_id))?;
@@ -816,17 +856,20 @@ impl ProcessPort for GameProcess {
             .map(|recorder| recorder.savereplay_url(params.game_id, &params.player_login));
 
         allow_second_instance(&path).await;
-        let result = self.spawn(
-            Slot::Game,
-            &path,
-            &build_arguments(
-                &params,
-                &self.game_argument_path(&log_path),
-                savereplay.as_deref(),
-            ),
-            "game",
-            false,
+        let mut launch_args = build_arguments(
+            &params,
+            &self.game_argument_path(&log_path),
+            savereplay.as_deref(),
         );
+        if is_rebuilt
+            && !launch_args
+                .iter()
+                .any(|arg| arg.eq_ignore_ascii_case("/con"))
+        {
+            launch_args.push("/con".into());
+            launch_args.push("net_PeerFeatures=1;net_RejoinAccept=1".into());
+        }
+        let result = self.spawn(Slot::Game, &path, &launch_args, "game", false);
 
         // Held for the game's lifetime: dropping the recorder aborts its
         // listener, and FA connects seconds after launch.
@@ -856,14 +899,37 @@ impl ProcessPort for GameProcess {
     }
 
     async fn launch_replay(&self, args: Vec<String>) -> Result<(), String> {
+        self.launch_replay_on(args, EngineKind::Classic).await
+    }
+
+    async fn launch_replay_on(&self, args: Vec<String>, engine: EngineKind) -> Result<(), String> {
         // With several copies allowed, the replay already open stays open;
         // `spawn` moves it aside.
         if !self.multiple_instances.load(Ordering::Relaxed) {
             self.end_previous(Slot::Replay).await;
         }
-        let path = self.config.lock_or_recover().replay_game_path.clone();
-        allow_second_instance(&path).await;
+        let (path, wine) = {
+            let config = self.config.lock_or_recover();
+            let path = if engine == EngineKind::Rebuilt {
+                resolve_rebuilt_executable_path(&config)
+                    .unwrap_or_else(|| config.replay_game_path.clone())
+            } else {
+                config.replay_game_path.clone()
+            };
+            let wine = !cfg!(windows) && engine == EngineKind::Classic;
+            (path, wine)
+        };
+        allow_second_instance_for(&path, wine).await;
         self.spawn(Slot::Replay, &path, &args, "replay", false)
+    }
+
+    fn rebuilt_replay_available(&self) -> bool {
+        let config = self.config.lock_or_recover();
+        let Some(rebuilt_exe) = resolve_rebuilt_executable_path(&config) else {
+            return false;
+        };
+        let multiple = self.multiple_instances.load(Ordering::Relaxed);
+        multiple || !self.other_slot_holds(Slot::Replay, Path::new(&rebuilt_exe))
     }
 
     /// End the *game*, not whatever Forged Alliance happens to be running.
@@ -934,6 +1000,31 @@ impl ProcessPort for GameProcess {
         self.companions.set_entries(companions);
     }
 
+    fn set_engine_selection(
+        &self,
+        kind: EngineKind,
+        arch: RebuiltEngineArch,
+        channel: RebuiltEngineChannel,
+    ) {
+        NATIVE_LINUX_REBUILT.store(
+            !cfg!(windows) && kind == EngineKind::Rebuilt,
+            Ordering::Relaxed,
+        );
+        let mut config = self.config.lock_or_recover();
+        config.engine_kind = kind;
+        config.rebuilt_engine_arch = arch;
+        config.rebuilt_engine_channel = channel;
+    }
+
+    fn engine_selection(&self) -> (EngineKind, RebuiltEngineArch, RebuiltEngineChannel) {
+        let config = self.config.lock_or_recover();
+        (
+            config.engine_kind,
+            config.rebuilt_engine_arch,
+            config.rebuilt_engine_channel,
+        )
+    }
+
     async fn start_companion(&self, companion: CompanionProgram) -> CompanionRun {
         self.companions.start_now(&companion)
     }
@@ -943,13 +1034,27 @@ impl ProcessPort for GameProcess {
     }
 
     fn game_argument_path(&self, path: &Path) -> String {
-        let wrapped = !self
-            .config
-            .lock_or_recover()
-            .launch_wrapper
-            .trim()
-            .is_empty()
-            || crate::infra::linux_runtime::active().is_some();
+        let wrapped = !is_native_linux_rebuilt_active()
+            && (!self
+                .config
+                .lock_or_recover()
+                .launch_wrapper
+                .trim()
+                .is_empty()
+                || crate::infra::linux_runtime::active().is_some());
+        game_visible_path(path, wrapped)
+    }
+
+    fn game_argument_path_for(&self, path: &Path, engine: EngineKind) -> String {
+        let native_rebuilt = !cfg!(windows) && engine == EngineKind::Rebuilt;
+        let wrapped = !native_rebuilt
+            && (!self
+                .config
+                .lock_or_recover()
+                .launch_wrapper
+                .trim()
+                .is_empty()
+                || crate::infra::linux_runtime::active().is_some());
         game_visible_path(path, wrapped)
     }
 
@@ -1030,10 +1135,18 @@ fn end_launch(companions: Arc<Companions>, launch: LaunchId) {
 /// launch either: without the flag the game still starts, just not beside
 /// another copy.
 async fn allow_second_instance(game_path: &str) {
+    allow_second_instance_for(
+        game_path,
+        !cfg!(windows) && !is_native_linux_rebuilt_active(),
+    )
+    .await;
+}
+
+async fn allow_second_instance_for(game_path: &str, wine: bool) {
     if game_path.is_empty() || !Path::new(game_path).is_file() {
         return;
     }
-    if let Err(reason) = crate::infra::mods::allow_second_game_instance().await {
+    if let Err(reason) = crate::infra::mods::allow_second_game_instance_for(wine).await {
         tracing::warn!(%reason, "could not let a second Forged Alliance start");
     }
 }
@@ -1402,7 +1515,7 @@ fn newest_existing_executable(roots: &[PathBuf], suffix: &[&str]) -> Option<Stri
 /// to put it there: but the path must be shaped like an install, so a bare
 /// `ForgedAlliance.exe` with no directories above it yields `None` rather than
 /// an empty path that would patch into the working directory.
-fn install_dir_of(exe_path: &str) -> Option<PathBuf> {
+pub(crate) fn install_dir_of(exe_path: &str) -> Option<PathBuf> {
     if exe_path.is_empty() {
         return None;
     }
@@ -1417,6 +1530,45 @@ fn managed_install_dir_of(exe_path: &str) -> Option<PathBuf> {
     let exe = Path::new(exe_path);
     let install_dir = install_dir_of(exe_path)?;
     (!is_original_game_executable(exe)).then_some(install_dir)
+}
+
+fn resolve_rebuilt_executable_path(config: &GameConfig) -> Option<String> {
+    if config.engine_kind != EngineKind::Rebuilt {
+        return None;
+    }
+    let base_dir = managed_install_dir_of(&config.game_path)?;
+    let exe_name = if cfg!(target_os = "linux") {
+        "ForgedAlliance"
+    } else {
+        match config.rebuilt_engine_arch {
+            RebuiltEngineArch::X64 | RebuiltEngineArch::LinuxX64 => "main_x64.exe",
+            RebuiltEngineArch::X86 => "main.exe",
+        }
+    };
+    let path = base_dir.join("fafre").join(exe_name);
+    path.is_file().then(|| path.to_string_lossy().into_owned())
+}
+
+fn resolve_live_executable_path(config: &GameConfig) -> String {
+    if config.engine_kind != EngineKind::Rebuilt {
+        return config.game_path.clone();
+    }
+    let Some(base_dir) = managed_install_dir_of(&config.game_path) else {
+        return config.game_path.clone();
+    };
+    let exe_name = if cfg!(target_os = "linux") {
+        "ForgedAlliance"
+    } else {
+        match config.rebuilt_engine_arch {
+            RebuiltEngineArch::X64 | RebuiltEngineArch::LinuxX64 => "main_x64.exe",
+            RebuiltEngineArch::X86 => "main.exe",
+        }
+    };
+    base_dir
+        .join("fafre")
+        .join(exe_name)
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn managed_executable_is_present(path: &str) -> bool {
@@ -2571,5 +2723,53 @@ mod companion_tests {
         process.release_replay_replacement();
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(state.lock().unwrap().closed, [1001]);
+    }
+
+    #[test]
+    fn rebuilt_replay_resolution_requires_existing_binary_and_checks_slot() {
+        let temp = tempfile::tempdir().unwrap();
+        let game_bin = temp.path().join("bin");
+        std::fs::create_dir_all(&game_bin).unwrap();
+        let game_exe = game_bin.join("ForgedAlliance.exe");
+        std::fs::write(&game_exe, b"stub").unwrap();
+
+        let mut config = GameConfig {
+            game_path: game_exe.to_string_lossy().into_owned(),
+            engine_kind: EngineKind::Classic,
+            ..Default::default()
+        };
+        assert!(resolve_rebuilt_executable_path(&config).is_none());
+
+        config.engine_kind = EngineKind::Rebuilt;
+        assert!(resolve_rebuilt_executable_path(&config).is_none());
+
+        let fafre = temp.path().join("fafre");
+        std::fs::create_dir_all(&fafre).unwrap();
+        let exe_name = if cfg!(target_os = "linux") {
+            "ForgedAlliance"
+        } else {
+            "main_x64.exe"
+        };
+        let rebuilt_exe = fafre.join(exe_name);
+        std::fs::write(&rebuilt_exe, b"rebuilt").unwrap();
+
+        let resolved = resolve_rebuilt_executable_path(&config).expect("rebuilt exe");
+        assert_eq!(PathBuf::from(&resolved), rebuilt_exe);
+
+        let process = GameProcess::new(config);
+        assert!(process.rebuilt_replay_available());
+
+        // When a launch wrapper is set, Classic still wraps paths while Rebuilt
+        // keeps native POSIX paths off Windows.
+        process.set_launch_wrapper("wine".into(), String::new());
+        let sample = Path::new("/tmp/test.scfareplay");
+        let classic_arg = process.game_argument_path_for(sample, EngineKind::Classic);
+        let rebuilt_arg = process.game_argument_path_for(sample, EngineKind::Rebuilt);
+        assert!(classic_arg.starts_with("Z:"));
+        if cfg!(windows) {
+            assert!(rebuilt_arg.starts_with("Z:"));
+        } else {
+            assert_eq!(rebuilt_arg, "/tmp/test.scfareplay");
+        }
     }
 }

@@ -60,6 +60,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use faf_domain::state::settings::EngineKind;
 use faf_domain::state::LiveReplayTarget;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
@@ -279,7 +280,19 @@ impl LiveStreamer {
         // download between those two points would be spent buffering a live
         // stream nobody is reading yet.
         let mut warning = None;
-        match preparation.install_dir() {
+        let target_dir = preparation.install_dir();
+        let (configured_engine, _, _) = process.engine_selection();
+        let effective_engine = if configured_engine == EngineKind::Rebuilt
+            && target_dir.is_some()
+            && process.rebuilt_replay_available()
+        {
+            EngineKind::Rebuilt
+        } else {
+            EngineKind::Classic
+        };
+        let wine = !cfg!(windows) && effective_engine == EngineKind::Classic;
+
+        match target_dir.as_deref() {
             Some(target_dir) => {
                 // The gap behind "Ack! Unable to load replay from gpgnet".
                 // Live spectating never updated the install it launches, so
@@ -297,9 +310,12 @@ impl LiveStreamer {
                 // launching anyway just reproduces the refusal, with the user
                 // dropped on the main menu and no diagnostic anywhere.
                 preparation
-                    .update_to_latest(&token, &target_dir, &mod_name)
+                    .update_to_latest(&token, target_dir, &mod_name)
                     .await
                     .map_err(|e| format!("could not prepare the game for live spectating: {e}"))?;
+                if cfg!(not(windows)) {
+                    preparation.sync_fa_path_lua_runtime(target_dir, wine)?;
+                }
 
                 // Same gap `play_file` had before it got `ensure_map_available`:
                 // live-spectating never staged the game's map at all, so a custom
@@ -310,7 +326,7 @@ impl LiveStreamer {
                 // `target.map` is the FAF technical map name (e.g. `hoey.v0002`),
                 // the same shape `ensure_map_available` expects.
                 if let Some(warn) = preparation
-                    .ensure_replay_map(&target_dir, &target.map)
+                    .ensure_replay_map(target_dir, &target.map)
                     .await?
                 {
                     warning = Some(warn);
@@ -351,14 +367,21 @@ impl LiveStreamer {
         // string when the game runs through Wine: see
         // `ProcessPort::game_argument_path`. The source is a URL on both
         // transports here and needs no such treatment.
-        let log_argument = process.game_argument_path(&log_path);
+        let log_argument = process.game_argument_path_for(&log_path, effective_engine);
+        let init_arg = match (effective_engine, target_dir.as_deref()) {
+            (EngineKind::Rebuilt, Some(dir)) => process.game_argument_path_for(
+                &dir.join("bin").join(format!("init_{mod_name}.lua")),
+                effective_engine,
+            ),
+            _ => format!("init_{mod_name}.lua"),
+        };
         // Everything but the replay source is the same on both transports.
         let launch_args = |source: String| {
             vec![
                 "/replay".to_string(),
                 source,
                 "/init".to_string(),
-                format!("init_{mod_name}.lua"),
+                init_arg.clone(),
                 "/nobugreport".to_string(),
                 "/log".to_string(),
                 log_argument.clone(),
@@ -381,10 +404,13 @@ impl LiveStreamer {
                     .port();
 
                 process
-                    .launch_replay(launch_args(format!(
-                        "gpgnet://127.0.0.1:{port}/{}/{player}.SCFAreplay",
-                        target.uid
-                    )))
+                    .launch_replay_on(
+                        launch_args(format!(
+                            "gpgnet://127.0.0.1:{port}/{}/{player}.SCFAreplay",
+                            target.uid
+                        )),
+                        effective_engine,
+                    )
                     .await?;
 
                 let (stream, _) = tokio::time::timeout(READY_TIMEOUT, listener.accept())
@@ -410,7 +436,10 @@ impl LiveStreamer {
                     })?;
 
                 process
-                    .launch_replay(launch_args(LIVE_REPLAY_PIPE_PATH.to_string()))
+                    .launch_replay_on(
+                        launch_args(LIVE_REPLAY_PIPE_PATH.to_string()),
+                        effective_engine,
+                    )
                     .await?;
 
                 tokio::time::timeout(READY_TIMEOUT, pipe.connect())

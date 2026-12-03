@@ -182,6 +182,7 @@ pub fn run() {
                 commands::snapshot,
                 commands::open_log_folder,
                 commands::open_client_folder,
+                commands::open_rebuilt_engine_folder,
                 commands::client_folder_path,
                 commands::import_notification_sound,
                 commands::list_notification_sounds,
