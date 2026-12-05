@@ -24,7 +24,7 @@ import { useTranslation } from "../../../i18n/useTranslation";
 import {
   mapIsSubmittable,
   matchVaultMap,
-  tourneyMapImage,
+  tourneyCustomMapImage,
 } from "../../../shared/rules/tourneyRules";
 import { tourneyMapPicture } from "../mapPicture";
 import { MapSpec } from "../detail/MapsPanel";
@@ -71,7 +71,7 @@ export function MapDbPanel(props: MapDbPanelProps) {
         draft={draft}
         // The event's own upload only: a vault preview is not this map's
         // picture to remove.
-        currentImage={editing === undefined ? "" : tourneyMapImage(editing, props.assetBase, [])}
+        currentImage={editing === undefined ? "" : tourneyCustomMapImage(editing, props.assetBase)}
         busy={busy}
         onChange={setDraft}
         onSubmit={submit}
