@@ -26,8 +26,13 @@ use super::game_updater::is_base_game_map;
 /// name off the wire from naming any other file, and for a map the install
 /// does not have or whose preview does not decode.
 pub fn preview_png(original_game_dir: &Path, folder_name: &str) -> Option<Vec<u8>> {
-    let scmap = scmap_path(original_game_dir, folder_name)?;
-    match super::scmap::preview_png(&scmap) {
+    if original_game_dir.as_os_str().is_empty() || !is_base_game_map(folder_name) {
+        return None;
+    }
+    let folder = entry_named(&original_game_dir.join("maps"), folder_name)?;
+    let entries = super::map_files::scan_map_folder(&folder).ok()?;
+    let scmap = entries.scmap().ok()?;
+    match super::scmap::preview_png(scmap) {
         Ok(png) => Some(png),
         Err(error) => {
             tracing::debug!(%error, folder_name, "no preview in a base-game map");
@@ -52,19 +57,6 @@ pub fn preview_png_from(checked_game_dir: Option<String>, folder_name: &str) -> 
     preview_png(&game, folder_name)
 }
 
-/// `<game>/maps/SCMP_009/SCMP_009.scmap`, matched without regard to case: the
-/// game ships the folders upper case, and a case-sensitive file system (the
-/// game under Wine) would otherwise miss every one of them for a name the
-/// lobby sends lower case.
-fn scmap_path(original_game_dir: &Path, folder_name: &str) -> Option<PathBuf> {
-    if original_game_dir.as_os_str().is_empty() || !is_base_game_map(folder_name) {
-        return None;
-    }
-    let folder = entry_named(&original_game_dir.join("maps"), folder_name)?;
-    let scmap = entry_named(&folder, &format!("{folder_name}.scmap"))?;
-    scmap.is_file().then_some(scmap)
-}
-
 /// The entry of `dir` called `name`, ignoring ASCII case.
 fn entry_named(dir: &Path, name: &str) -> Option<PathBuf> {
     let exact = dir.join(name);
@@ -87,30 +79,9 @@ fn entry_named(dir: &Path, name: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    /// A one-pixel `.scmap` as far as its preview goes: the magic, the two
-    /// floats and the padding, the preview's length, and an uncompressed DDS
-    /// whose bytes are blue, green, red, alpha.
+    /// A one-pixel `.scmap` as far as its preview goes.
     fn scmap_bytes() -> Vec<u8> {
-        let mut dds = vec![0_u8; 128];
-        dds[0..4].copy_from_slice(b"DDS ");
-        dds[12..16].copy_from_slice(&1_u32.to_le_bytes());
-        dds[16..20].copy_from_slice(&1_u32.to_le_bytes());
-        dds[80..84].copy_from_slice(&0x41_u32.to_le_bytes());
-        dds[88..92].copy_from_slice(&32_u32.to_le_bytes());
-        for (at, mask) in [0x00ff_0000_u32, 0x0000_ff00, 0x0000_00ff, 0xff00_0000]
-            .into_iter()
-            .enumerate()
-        {
-            dds[92 + at * 4..96 + at * 4].copy_from_slice(&mask.to_le_bytes());
-        }
-        dds.extend_from_slice(&[1, 2, 3, 255]);
-
-        let mut file = b"Map\x1a".to_vec();
-        file.resize(30, 0);
-        file.extend_from_slice(&(dds.len() as u32).to_le_bytes());
-        file.extend_from_slice(&dds);
-        file.extend_from_slice(&60_u32.to_le_bytes());
-        file
+        super::super::scmap::scmap_with_preview([1, 2, 3, 255])
     }
 
     /// An original game holding `SCMP_009` the way the game ships it.

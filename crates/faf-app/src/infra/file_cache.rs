@@ -177,16 +177,44 @@ impl<T: Clone> FileCache<T> {
 
     /// `path` parsed, or `None` when it cannot be read. A file larger than
     /// `max_bytes` is one that cannot be read: it is refused before it is in
-    /// memory ([`read_bounded_to_string_async`]), and said so once per scan.
+    /// memory ([`read_bounded_to_string`]), and said so once per scan.
     ///
-    /// [`read_bounded_to_string_async`]: super::metadata_file::read_bounded_to_string_async
+    /// [`read_bounded_to_string`]: super::metadata_file::read_bounded_to_string
     pub async fn text(&self, path: &Path, max_bytes: u64, parse: fn(&str) -> T) -> Option<T> {
+        self.text_with(
+            path,
+            max_bytes,
+            super::metadata_file::read_bounded_to_string,
+            parse,
+        )
+        .await
+    }
+
+    /// Like [`Self::text`], decoding non-UTF-8 bytes lossily rather than
+    /// rejecting legacy Lua files.
+    pub async fn text_lossy(&self, path: &Path, max_bytes: u64, parse: fn(&str) -> T) -> Option<T> {
+        self.text_with(
+            path,
+            max_bytes,
+            super::metadata_file::read_bounded_to_string_lossy,
+            parse,
+        )
+        .await
+    }
+
+    async fn text_with(
+        &self,
+        path: &Path,
+        max_bytes: u64,
+        read: fn(&Path, u64) -> std::io::Result<String>,
+        parse: fn(&str) -> T,
+    ) -> Option<T> {
         let metadata = tokio::fs::metadata(path).await.ok()?;
         let modified = metadata.modified().ok()?;
         if let Some(known) = self.get(path, modified, metadata.len()) {
             return Some(known);
         }
-        let text = match super::metadata_file::read_bounded_to_string_async(path, max_bytes).await {
+        let text = match super::metadata_file::read_async_with(path, max_bytes, read).await {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => {
                 tracing::warn!(?path, %error, "skipping an oversized metadata file");
