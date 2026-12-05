@@ -2,7 +2,7 @@ import type { CoopFaction, CoopMission, MapInstallStatus, MapSummary } from "../
 import { t } from "../i18n";
 import { plainError } from "./plainError";
 import { useAppStore } from "../store/store";
-import { mapThumbnailUrl } from "./mapCatalogue";
+import { MAP_PREVIEW_PREFIX, mapThumbnailUrl } from "./mapCatalogue";
 import { native } from "../ipc/native";
 
 /** Preview used when a generated map has no rendered map image yet. */
@@ -375,13 +375,13 @@ export function mapThumbnailCandidates(
   // a map with no art at all whenever the vault record was missing (#385).
   const canonicalPreviewUrls = [
     officialKey
-      ? `https://content.faforever.com/maps/previews/${size}/${officialKey}.png`
+      ? `${MAP_PREVIEW_PREFIX}${size}/${officialKey}.png`
       : undefined,
     normalized
-      ? `https://content.faforever.com/maps/previews/${size}/${encodeURIComponent(normalized)}.png`
+      ? `${MAP_PREVIEW_PREFIX}${size}/${encodeURIComponent(normalized)}.png`
       : undefined,
     baseName !== normalized && baseName
-      ? `https://content.faforever.com/maps/previews/${size}/${encodeURIComponent(baseName)}.png`
+      ? `${MAP_PREVIEW_PREFIX}${size}/${encodeURIComponent(baseName)}.png`
       : undefined,
   ];
   // Chat uses the same unmarked small art as the reference clients. Do not

@@ -9,7 +9,7 @@ import { useMemo, useState } from "react";
 import { Icon } from "../../design-system/Icon";
 import { useTranslation } from "../../i18n/useTranslation";
 import { native } from "../../ipc/native";
-import { mapThumbnailUrl, type MapUrlSource } from "../mapCatalogue";
+import { MAP_PREVIEW_PREFIX, mapThumbnailUrl, type MapUrlSource } from "../mapCatalogue";
 import { isOfficialMap } from "../mapPresentation";
 import "./map-preview.css";
 
@@ -20,7 +20,7 @@ export type PreviewableMap = MapUrlSource & {
 
 export function MapPreview({ map, large = false }: { map: PreviewableMap; large?: boolean }) {
   const { t } = useTranslation();
-  const cdnFallback = `https://content.faforever.com/maps/previews/${large ? "large" : "small"}/${encodeURIComponent(map.folderName.toLowerCase())}.png`;
+  const cdnFallback = `${MAP_PREVIEW_PREFIX}${large ? "large" : "small"}/${encodeURIComponent(map.folderName.toLowerCase())}.png`;
   const smallUrl = mapThumbnailUrl(map);
   const largeUrl = mapThumbnailUrl(map, true);
   const primaryUrl = large
