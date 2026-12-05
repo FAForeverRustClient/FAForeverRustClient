@@ -17,6 +17,7 @@ pub mod gpgnet;
 pub mod irc;
 pub mod lobby;
 pub mod log_analysis;
+pub mod lua_lex;
 pub mod map_generator;
 pub mod map_generator_name;
 pub mod map_reclaim;

@@ -20,6 +20,8 @@
 
 use std::fmt;
 
+use super::lua_lex;
+
 /// A blueprint value. Lua has one number type, so integers read as `f64` too.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LuaValue {
@@ -287,25 +289,17 @@ impl<'a> Parser<'a> {
     /// The level of a long bracket opening at the current position, `[[` or
     /// `[==[`, without consuming it.
     fn long_bracket_level(&self) -> Option<usize> {
-        if self.byte(0) != Some(b'[') {
-            return None;
-        }
-        let mut level = 0;
-        while self.byte(1 + level) == Some(b'=') {
-            level += 1;
-        }
-        (self.byte(1 + level) == Some(b'[')).then_some(level)
+        lua_lex::long_bracket_level(self.source, self.position)
     }
 
     fn long_bracket(&mut self, level: usize) -> Result<String, BlueprintError> {
         self.advance(level + 2);
-        let close = format!("]{}]", "=".repeat(level));
         let start = self.position;
-        let Some(length) = self.text[start..].find(&close) else {
+        let Some(end) = lua_lex::find_long_bracket_close(self.source, start, level) else {
             return Err(self.error("unclosed long bracket".into()));
         };
-        let content = self.text[start..start + length].to_owned();
-        self.advance(length + close.len());
+        let content = self.text[start..end].to_owned();
+        self.advance((end - start) + level + 2);
         // Lua drops a newline straight after the opening bracket.
         Ok(content
             .strip_prefix("\r\n")
@@ -335,12 +329,7 @@ impl<'a> Parser<'a> {
     }
 
     fn skip_line(&mut self) {
-        while let Some(c) = self.byte(0) {
-            if c == b'\n' {
-                return;
-            }
-            self.advance(1);
-        }
+        self.position = lua_lex::skip_line(self.source, self.position);
     }
 
     fn peek(&mut self) -> Result<&Token, BlueprintError> {
@@ -371,6 +360,11 @@ impl<'a> Parser<'a> {
         let Some(c) = self.byte(0) else {
             return Ok(Token::End);
         };
+        if let Some(end) = lua_lex::scan_ident(self.source, self.position) {
+            let start = self.position;
+            self.advance(end - start);
+            return Ok(Token::Name(self.text[start..end].to_owned()));
+        }
         match c {
             b'\'' | b'"' => self.quoted(c),
             b'[' => match self.long_bracket_level() {
@@ -382,16 +376,6 @@ impl<'a> Parser<'a> {
             },
             b'0'..=b'9' => self.number(),
             b'.' if self.byte(1).is_some_and(|next| next.is_ascii_digit()) => self.number(),
-            c if c.is_ascii_alphabetic() || c == b'_' => {
-                let start = self.position;
-                while self
-                    .byte(0)
-                    .is_some_and(|c| c.is_ascii_alphanumeric() || c == b'_')
-                {
-                    self.advance(1);
-                }
-                Ok(Token::Name(self.text[start..self.position].to_owned()))
-            }
             b'{' | b'}' | b']' | b'=' | b',' | b';' | b'(' | b')' | b'+' | b'-' | b'*' | b'/'
             | b'%' | b'^' => {
                 self.advance(1);
