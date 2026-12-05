@@ -23,10 +23,10 @@ import type {
 import { useTranslation } from "../../../i18n/useTranslation";
 import {
   mapIsSubmittable,
-  matchVaultMap,
   tourneyCustomMapImage,
 } from "../../../shared/rules/tourneyRules";
-import { tourneyMapPicture } from "../mapPicture";
+import { useTourneyMapArt } from "../mapPicture";
+import { PlayableBoundsImage } from "../../../shared/components/PlayableBoundsImage";
 import { MapSpec } from "../detail/MapsPanel";
 import { withKnownSize } from "../mapSizePresentation";
 import { MapEditor } from "./MapEditor";
@@ -53,6 +53,7 @@ interface MapDbPanelProps {
 export function MapDbPanel(props: MapDbPanelProps) {
   const { event, vault, busy } = props;
   const { t } = useTranslation();
+  const mapArt = useTourneyMapArt(vault, props.assetBase);
   /** The row being edited, or a blank draft while adding by hand. */
   const [draft, setDraft] = useState<MapDraft | null>(null);
   const [picking, setPicking] = useState(false);
@@ -126,14 +127,13 @@ export function MapDbPanel(props: MapDbPanelProps) {
 
       <ul className="tournament-map-list">
         {event.mapDb.map((held) => {
-          const vaultMap = matchVaultMap(held, vault);
           // FAF's own preview first: it is the picture players already know
           // from the maps tab. The event's own copy is for maps never uploaded.
-          const preview = tourneyMapPicture(held, props.assetBase, vault);
-                  return (
+          const { url: preview, imgProps, vaultMap } = mapArt(held);
+          return (
             <li className="tournament-map-row" key={held.id}>
               {preview ? (
-                <img src={preview} alt="" loading="lazy" aria-hidden />
+                <PlayableBoundsImage src={preview} clip={imgProps} alt="" loading="lazy" aria-hidden />
               ) : (
                 <span className="tournament-pool-map-blank" aria-hidden />
               )}

@@ -23,11 +23,11 @@ import type { MapPool, PoolDraft, Tourney, MapSummary } from "../../../ipc/bindi
 import { useTranslation } from "../../../i18n/useTranslation";
 import { roundKeyLabel as roundLabel } from "../bracket/matchLabels";
 import {
-  matchVaultMap,
   roundPlan,
   type RoundKey,
 } from "../../../shared/rules/tourneyRules";
-import { tourneyMapPicture } from "../mapPicture";
+import { useTourneyMapArt } from "../mapPicture";
+import { PlayableBoundsImage } from "../../../shared/components/PlayableBoundsImage";
 
 interface MapPoolPanelProps {
   event: Tourney;
@@ -49,6 +49,7 @@ export function MapPoolPanel({
   onSavePool,
 }: MapPoolPanelProps) {
   const { t } = useTranslation();
+  const mapArt = useTourneyMapArt(vault, assetBase);
   const plan = roundPlan(event);
   const rounds = plan.keys;
   /**
@@ -254,15 +255,18 @@ export function MapPoolPanel({
                 {pool.mapIds.map((mapId) => {
                   const held = event.mapDb.find((candidate) => candidate.id === mapId);
                   if (held === undefined) return null;
-                  const vaultMap = matchVaultMap(held, vault);
-                  // FAF's own preview is preferred: it is the picture players
-                  // already recognise from the maps tab. The tournament
-                  // server's copy is the fallback for a map never uploaded.
-                  const preview = tourneyMapPicture(held, assetBase, vault);
+                  const { url: preview, imgProps, vaultMap } = mapArt(held);
                   return (
                     <li className="tournament-pool-map" key={mapId}>
                       {preview ? (
-                        <img src={preview} alt="" loading="lazy" aria-hidden />
+                        <PlayableBoundsImage
+                          className="tournament-pool-map-image"
+                          src={preview}
+                          clip={imgProps}
+                          alt=""
+                          loading="lazy"
+                          aria-hidden
+                        />
                       ) : (
                         <span className="tournament-pool-map-blank" aria-hidden />
                       )}

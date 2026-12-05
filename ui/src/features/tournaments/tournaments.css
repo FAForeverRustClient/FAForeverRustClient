@@ -1327,13 +1327,13 @@
   cursor: zoom-in;
 }
 
-.tournament-pool-map-zoom img {
+.tournament-pool-map-zoom > :is(img, .playable-bounds-frame) {
   display: block;
   transition: transform 150ms ease;
 }
 
-.tournament-pool-map-zoom:hover img,
-.tournament-pool-map-zoom:focus-visible img {
+.tournament-pool-map-zoom:hover > :is(img, .playable-bounds-frame),
+.tournament-pool-map-zoom:focus-visible > :is(img, .playable-bounds-frame) {
   transform: scale(1.04);
 }
 
@@ -2263,7 +2263,7 @@
   font-size: 12px;
 }
 
-.tournament-pool-map img,
+.tournament-pool-map-image,
 .tournament-pool-map-blank {
   width: 128px;
   height: 128px;
@@ -2737,10 +2737,10 @@
   font-size: 12px;
 }
 
-.tournament-veto-map > img,
+.tournament-veto-map > :is(img, .playable-bounds-frame),
 .tournament-veto-map > .tournament-pool-map-blank,
 .tournament-pool-map-zoom,
-.tournament-veto-pick > img,
+.tournament-veto-pick > :is(img, .playable-bounds-frame),
 .tournament-veto-pick > .tournament-pool-map-blank {
   flex: none;
   width: 64px;
@@ -2749,7 +2749,7 @@
   border-radius: var(--radius-sm);
 }
 
-.tournament-pool-map-zoom img {
+.tournament-pool-map-zoom > :is(img, .playable-bounds-frame) {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -2800,7 +2800,7 @@
   padding: var(--space-2);
 }
 
-.tournament-map-row img {
+.tournament-map-row > :is(img, .playable-bounds-frame) {
   width: 48px;
   height: 48px;
   object-fit: cover;
@@ -6002,8 +6002,8 @@
   color: var(--color-text);
 }
 
-.tournament-veto-map img.is-dim,
-.tournament-veto-log img.is-dim {
+.tournament-veto-map :is(img, .playable-bounds-frame).is-dim,
+.tournament-veto-log :is(img, .playable-bounds-frame).is-dim {
   opacity: 0.45;
   filter: grayscale(0.6);
 }
@@ -6046,9 +6046,9 @@
   font-weight: 600;
 }
 
-.tournament-veto-game-map img,
+.tournament-veto-game-map > :is(img, .playable-bounds-frame),
 .tournament-veto-game-map .tournament-pool-map-blank,
-.tournament-veto-log img,
+.tournament-veto-log-row > :is(img, .playable-bounds-frame),
 .tournament-veto-log .tournament-pool-map-blank {
   width: 34px;
   height: 34px;
@@ -6858,7 +6858,7 @@
   cursor: default;
 }
 
-.tournament-map-tile > img {
+.tournament-map-tile > :is(img, .playable-bounds-frame) {
   position: absolute;
   inset: 0;
   display: block;
@@ -6868,7 +6868,7 @@
   transition: transform 260ms ease;
 }
 
-.tournament-map-tile:hover:not(:disabled, .is-static) > img {
+.tournament-map-tile:hover:not(:disabled, .is-static) > :is(img, .playable-bounds-frame) {
   transform: scale(1.04);
 }
 
@@ -6947,11 +6947,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .tournament-map-tile,
-  .tournament-map-tile > img {
+  .tournament-map-tile > :is(img, .playable-bounds-frame) {
     transition: none;
   }
 
-  .tournament-map-tile:hover:not(:disabled, .is-static) > img {
+  .tournament-map-tile:hover:not(:disabled, .is-static) > :is(img, .playable-bounds-frame) {
     transform: none;
   }
 }

@@ -32,7 +32,8 @@ import {
   mayVeto,
   vetoTurn,
 } from "../../../shared/rules/tourneyRules";
-import { tourneyMapPicture } from "../mapPicture";
+import { useTourneyMapArt } from "../mapPicture";
+import { PlayableBoundsImage } from "../../../shared/components/PlayableBoundsImage";
 import { FactionGame } from "./FactionVeto";
 import { teamNameOf } from "./matchParts";
 import { vetoLog } from "./vetoPresentation";
@@ -73,6 +74,7 @@ export function VetoPanel(props: VetoPanelProps) {
   const veto = entry.veto !== null && event.veto.enabled ? entry.veto : null;
   const factions = entry.factionVeto !== null && factionVetoOn(event) ? entry.factionVeto : null;
   const [armed, setArmed] = useState<string | null>(null);
+  const mapArt = useTourneyMapArt(props.vault, props.assetBase);
   // A step taken by either side disarms: the armed card belonged to a turn
   // that is over.
   useEffect(() => setArmed(null), [veto?.stepIndex, veto?.done]);
@@ -85,14 +87,18 @@ export function VetoPanel(props: VetoPanelProps) {
 
   const held = (mapId: string) => event.mapDb.find((candidate) => candidate.id === mapId);
   const mapName = (mapId: string) => held(mapId)?.name ?? mapId;
-  const preview = (mapId: string) => {
-    const map = held(mapId);
-    return map === undefined ? "" : tourneyMapPicture(map, props.assetBase, props.vault);
-  };
   const thumb = (mapId: string, dim = false) => {
-    const image = preview(mapId);
-    return image ? (
-      <img className={dim ? "is-dim" : undefined} src={image} alt="" loading="lazy" decoding="async" aria-hidden />
+    const art = mapArt(held(mapId));
+    return art.url ? (
+      <PlayableBoundsImage
+        className={dim ? "is-dim" : undefined}
+        src={art.url}
+        clip={art.imgProps}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        aria-hidden
+      />
     ) : (
       <span className="tournament-pool-map-blank" aria-hidden />
     );

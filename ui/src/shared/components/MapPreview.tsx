@@ -17,6 +17,11 @@ import "./map-preview.css";
 export type PreviewableMap = MapUrlSource & {
   displayName?: string;
   previewUrl?: string;
+  /**
+   * Off for custom non-heightmap artwork (such as tournament uploads): only a
+   * map's own preview is clipped to its playable bounds. On by default.
+   */
+  clipPlayableBounds?: boolean;
 };
 
 export function MapPreview({ map, large = false }: { map: PreviewableMap; large?: boolean }) {
@@ -42,7 +47,9 @@ export function MapPreview({ map, large = false }: { map: PreviewableMap; large?
   const [walk, setWalk] = useState({ candidates, index: 0 });
   const index = walk.candidates === candidates ? walk.index : 0;
   const currentUrl = candidates[index];
-  const playableBounds = usePlayableBounds(map.folderName || map.displayName || "");
+  const playableBounds = usePlayableBounds(
+    map.clipPlayableBounds === false ? "" : map.folderName || map.displayName || "",
+  );
 
   if (!currentUrl) {
     return (
