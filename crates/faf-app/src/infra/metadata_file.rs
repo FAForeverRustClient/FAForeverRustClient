@@ -78,15 +78,31 @@ pub(crate) fn read_bounded_to_string(path: &Path, max_bytes: u64) -> std::io::Re
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
 }
 
+/// [`read_bounded`] as text decoded lossily from UTF-8, for legacy Lua files
+/// that carry Windows-1252 bytes in comments or descriptions.
+pub(crate) fn read_bounded_to_string_lossy(path: &Path, max_bytes: u64) -> std::io::Result<String> {
+    Ok(String::from_utf8_lossy(&read_bounded(path, max_bytes)?).into_owned())
+}
+
+/// `read` (one of the bounded readers above) on the blocking pool, for async
+/// callers.
+pub(crate) async fn read_async_with(
+    path: &Path,
+    max_bytes: u64,
+    read: fn(&Path, u64) -> std::io::Result<String>,
+) -> std::io::Result<String> {
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || read(&path, max_bytes))
+        .await
+        .map_err(std::io::Error::other)?
+}
+
 /// [`read_bounded_to_string`] on the blocking pool, for async callers.
 pub(crate) async fn read_bounded_to_string_async(
     path: &Path,
     max_bytes: u64,
 ) -> std::io::Result<String> {
-    let path = path.to_owned();
-    tokio::task::spawn_blocking(move || read_bounded_to_string(&path, max_bytes))
-        .await
-        .map_err(std::io::Error::other)?
+    read_async_with(path, max_bytes, read_bounded_to_string).await
 }
 
 fn too_large(path: &Path, max_bytes: u64) -> std::io::Error {

@@ -667,7 +667,16 @@ async fn list_installed_dir(dir: &std::path::Path) -> Result<Vec<InstalledMap>, 
         }
 
         reads.push(async move {
-            let scenario_info = find_and_parse_scenario_lua(&folder_path).await;
+            let files = tokio::task::spawn_blocking(move || {
+                super::map_files::scan_map_folder(&folder_path).ok()
+            })
+            .await
+            .ok()
+            .flatten();
+            let scenario_info = match files.as_ref() {
+                Some(files) => parse_first_scenario(&files.scenarios).await,
+                None => None,
+            };
             let display_name = scenario_info
                 .as_ref()
                 .and_then(|s| s.name.clone())
@@ -945,36 +954,26 @@ pub(super) async fn read_preview_data_url(path: &std::path::Path) -> Option<Stri
     ))
 }
 
-/// The first scenario file in `folder_path` that reads, of at most a few.
+/// The first scenario file in `paths` that reads, of at most a few.
 ///
 /// A map folder has one. A folder of thousands that each fail to read (too
-/// large, not UTF-8) cost a read attempt and a log line per scan apiece, so
-/// the look stops after `MAX_SCENARIO_CANDIDATES` and the map is listed by
-/// its folder name.
-async fn find_and_parse_scenario_lua(folder_path: &std::path::Path) -> Option<ScenarioInfo> {
-    const MAX_SCENARIO_CANDIDATES: usize = 4;
+/// large, unreadable) cost a read attempt and a log line per scan apiece, so
+/// the look stops after `MAX_CANDIDATES` and the map is listed by its folder
+/// name. Lossy UTF-8 keeps legacy Windows-1252 descriptions readable.
+async fn parse_first_scenario(paths: &[std::path::PathBuf]) -> Option<ScenarioInfo> {
     static CACHE: std::sync::OnceLock<super::file_cache::FileCache<ScenarioInfo>> =
         std::sync::OnceLock::new();
-    let mut rd = tokio::fs::read_dir(folder_path).await.ok()?;
-    let mut tried = 0;
-    while let Ok(Some(entry)) = rd.next_entry().await {
-        let name = entry.file_name().to_string_lossy().to_lowercase();
-        if name.ends_with("_scenario.lua") || name == "scenario.lua" {
-            if tried == MAX_SCENARIO_CANDIDATES {
-                return None;
-            }
-            tried += 1;
-            if let Some(info) = CACHE
-                .get_or_init(Default::default)
-                .text(
-                    &entry.path(),
-                    super::metadata_file::MAX_METADATA_BYTES,
-                    parse_scenario_lua,
-                )
-                .await
-            {
-                return Some(info);
-            }
+    let cache = CACHE.get_or_init(Default::default);
+    for path in paths {
+        if let Some(info) = cache
+            .text_lossy(
+                path,
+                super::metadata_file::MAX_METADATA_BYTES,
+                parse_scenario_lua,
+            )
+            .await
+        {
+            return Some(info);
         }
     }
     None

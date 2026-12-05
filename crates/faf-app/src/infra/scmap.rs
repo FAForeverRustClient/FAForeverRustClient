@@ -107,39 +107,47 @@ fn read_u32(file: &mut impl Read, what: &str) -> Result<u32, String> {
     Ok(u32::from_le_bytes(bytes))
 }
 
+/// The preview every real map carries, shrunk to one pixel: uncompressed,
+/// flags `0x41`, 32 bits, and the masks that make the bytes B, G, R, A.
+#[cfg(test)]
+fn bgra_dds(pixel: [u8; 4]) -> Vec<u8> {
+    let mut dds = vec![0_u8; 128];
+    dds[0..4].copy_from_slice(b"DDS ");
+    dds[12..16].copy_from_slice(&1_u32.to_le_bytes());
+    dds[16..20].copy_from_slice(&1_u32.to_le_bytes());
+    dds[80..84].copy_from_slice(&0x41_u32.to_le_bytes());
+    dds[88..92].copy_from_slice(&32_u32.to_le_bytes());
+    for (at, mask) in [0x00ff_0000_u32, 0x0000_ff00, 0x0000_00ff, 0xff00_0000]
+        .into_iter()
+        .enumerate()
+    {
+        dds[92 + at * 4..96 + at * 4].copy_from_slice(&mask.to_le_bytes());
+    }
+    dds.extend_from_slice(&pixel);
+    dds
+}
+
+/// A map file as far as the preview: the magic, the two floats and the
+/// padding, the preview's length and the preview itself.
+#[cfg(test)]
+fn map_with_preview(dds: &[u8]) -> Vec<u8> {
+    let mut file = SCMAP_MAGIC.to_vec();
+    file.resize(PREVIEW_LENGTH_AT as usize, 0);
+    file.extend_from_slice(&(dds.len() as u32).to_le_bytes());
+    file.extend_from_slice(dds);
+    file.extend_from_slice(&60_u32.to_le_bytes());
+    file
+}
+
+/// A map file whose one-pixel preview is `pixel`, stored B, G, R, A.
+#[cfg(test)]
+pub(super) fn scmap_with_preview(pixel: [u8; 4]) -> Vec<u8> {
+    map_with_preview(&bgra_dds(pixel))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A map file as far as the preview: the magic, the two floats and the
-    /// padding, the preview's length and the preview itself.
-    fn map_with_preview(dds: &[u8]) -> Vec<u8> {
-        let mut file = b"Map".to_vec();
-        file.resize(PREVIEW_LENGTH_AT as usize, 0);
-        file.extend_from_slice(&(dds.len() as u32).to_le_bytes());
-        file.extend_from_slice(dds);
-        file.extend_from_slice(&60_u32.to_le_bytes());
-        file
-    }
-
-    /// The preview every real map carries, shrunk to one pixel: uncompressed,
-    /// flags `0x41`, 32 bits, and the masks that make the bytes B, G, R, A.
-    fn bgra_dds(pixel: [u8; 4]) -> Vec<u8> {
-        let mut dds = vec![0_u8; 128];
-        dds[0..4].copy_from_slice(b"DDS ");
-        dds[12..16].copy_from_slice(&1_u32.to_le_bytes());
-        dds[16..20].copy_from_slice(&1_u32.to_le_bytes());
-        dds[80..84].copy_from_slice(&0x41_u32.to_le_bytes());
-        dds[88..92].copy_from_slice(&32_u32.to_le_bytes());
-        for (at, mask) in [0x00ff_0000_u32, 0x0000_ff00, 0x0000_00ff, 0xff00_0000]
-            .into_iter()
-            .enumerate()
-        {
-            dds[92 + at * 4..96 + at * 4].copy_from_slice(&mask.to_le_bytes());
-        }
-        dds.extend_from_slice(&pixel);
-        dds
-    }
 
     fn written(bytes: &[u8]) -> tempfile::TempPath {
         let mut file = tempfile::NamedTempFile::new().unwrap();

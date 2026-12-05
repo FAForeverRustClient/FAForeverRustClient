@@ -159,14 +159,14 @@ fn pack(blocks: &[Option<&[u8]>]) -> Vec<u8> {
 
 /// The map file of an installed map, or of one that came with the game.
 ///
-/// [`super::map_markers::installed_map`] checks the name and refuses a map
+/// [`super::map_files::installed_map`] checks the name and refuses a map
 /// whose layout the generator hides.
 fn read_scmap(folder_name: &str) -> Result<Vec<u8>, String> {
     let shipped = || {
         let game = super::game_updater::find_retail_install()?;
         super::official_map_preview::scmap_path(&game, folder_name)
     };
-    let path = match super::map_markers::installed_map(&super::maps::maps_dir(), folder_name) {
+    let path = match super::map_files::installed_map(&super::maps::maps_dir(), folder_name) {
         Ok(map) => map.scmap,
         Err(error) => shipped().ok_or(error)?,
     };
