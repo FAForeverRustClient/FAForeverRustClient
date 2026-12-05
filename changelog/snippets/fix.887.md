@@ -1,0 +1,3 @@
+- Restricted skirmish maps now show only their playable area in previews, pathing and reclaim.
+- Older installed maps now show their real name and size.
+- Hidden tournament maps stay blank until revealed.
