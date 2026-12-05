@@ -993,14 +993,24 @@ pub(crate) struct ScenarioInfo {
     pub map_type: Option<String>,
 }
 
+/// If a trimmed line assigns `key` (`key = ...`, allowing tabs/multiple spaces
+/// before `=`), return the value text after `=`.
+fn strip_lua_key_eq<'a>(trimmed: &'a str, key: &str) -> Option<&'a str> {
+    trimmed
+        .strip_prefix(key)?
+        .trim_start()
+        .strip_prefix('=')
+        .map(str::trim_start)
+}
+
 pub(crate) fn parse_scenario_lua(content: &str) -> ScenarioInfo {
+    use faf_domain::protocol::lua_lex::find_table_assignment;
     let mut info = ScenarioInfo::default();
 
     // 1. Name: name = '...' or name = "..."
     for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("name =") || trimmed.starts_with("name=") {
-            if let Some(val) = extract_quoted_string(trimmed) {
+        if let Some(after) = strip_lua_key_eq(line.trim(), "name") {
+            if let Some(val) = extract_quoted_string(after) {
                 if !val.is_empty() {
                     info.name = Some(val);
                     break;
@@ -1013,9 +1023,8 @@ pub(crate) fn parse_scenario_lua(content: &str) -> ScenarioInfo {
     // anything else in ScenarioInfo; `AIType` and friends do not start a
     // trimmed line with `type`.
     for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("type =") || trimmed.starts_with("type=") {
-            if let Some(val) = extract_quoted_string(trimmed) {
+        if let Some(after) = strip_lua_key_eq(line.trim(), "type") {
+            if let Some(val) = extract_quoted_string(after) {
                 if !val.is_empty() {
                     info.map_type = Some(val);
                     break;
@@ -1024,41 +1033,31 @@ pub(crate) fn parse_scenario_lua(content: &str) -> ScenarioInfo {
         }
     }
 
-    // 2. Size: size = { width, height }
-    if let Some(size_idx) = content.find("size =").or_else(|| content.find("size=")) {
-        let slice = &content[size_idx..];
-        // The closing brace is the one after the opening one: a `}` before
-        // it (a comment, another table) would otherwise slice backwards and
-        // panic the whole installed-maps scan on one map.
-        let braces = slice
-            .find('{')
-            .and_then(|start| slice[start..].find('}').map(|end| (start, start + end)));
-        if let Some((start, end)) = braces {
-            // The innermost table before that brace, should the first `{`
-            // found belong to an enclosing one.
-            let inner = slice[start + 1..end].rsplit('{').next().unwrap_or_default();
-            let dims = inner
-                .split(',')
-                .filter_map(|s| s.trim().parse::<i32>().ok())
-                .collect::<Vec<_>>();
-            if dims.len() >= 2 {
-                info.width = dims[0];
-                info.height = dims[1];
-            }
+    // 2. Size: size = { width, height } (comment- and string-aware so prose or
+    // comments mentioning `size =` do not shadow the table).
+    let mut pos = 0;
+    while let Some((inner, end)) = find_table_assignment(content, pos, b"size") {
+        pos = end;
+        let dims: Vec<i32> = inner
+            .split(',')
+            .filter_map(|s| {
+                s.trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .map(|v| v.round() as i32)
+            })
+            .collect();
+        if dims.len() >= 2 {
+            info.width = dims[0];
+            info.height = dims[1];
+            break;
         }
     }
 
     // 3. Map version: map_version = 1 or map_version = '1' or map_version = 1.0
     for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("map_version =") || trimmed.starts_with("map_version=") {
-            let after = if let Some(a) = trimmed.strip_prefix("map_version =") {
-                a.trim()
-            } else if let Some(a) = trimmed.strip_prefix("map_version=") {
-                a.trim()
-            } else {
-                ""
-            };
+        if let Some(after) = strip_lua_key_eq(line.trim(), "map_version") {
             let cleaned = after
                 .trim_matches(|c: char| c == '\'' || c == '"' || c == ',' || c.is_whitespace());
             if !cleaned.is_empty() {
@@ -1098,9 +1097,8 @@ pub(crate) fn parse_scenario_lua(content: &str) -> ScenarioInfo {
 
     // 5. Description
     for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("description =") || trimmed.starts_with("description=") {
-            if let Some(val) = extract_quoted_string(trimmed) {
+        if let Some(after) = strip_lua_key_eq(line.trim(), "description") {
+            if let Some(val) = extract_quoted_string(after) {
                 let cleaned = if let Some(loc_end) = val.find('>') {
                     if val.starts_with("<LOC") {
                         val[loc_end + 1..].trim().to_string()
@@ -2139,6 +2137,32 @@ ScenarioInfo = {
     }
 "#;
         assert_eq!(parse_scenario_lua(content).max_players, 2);
+    }
+
+    #[test]
+    fn parse_scenario_lua_handles_aligned_keys_comment_decoys_and_float_sizes() {
+        let content = r#"
+-- Note: size = 10x10 km
+ScenarioInfo = {
+    name        = 'Aligned Map',
+    description = 'Map size = 10x10 with type = custom in prose',
+    type        = 'skirmish',
+    size        = {512.0, 256.0},
+    map_version = 3,
+}
+"#;
+        let info = parse_scenario_lua(content);
+        assert_eq!(info.name.as_deref(), Some("Aligned Map"));
+        assert_eq!(info.map_type.as_deref(), Some("skirmish"));
+        assert_eq!((info.width, info.height), (512, 256));
+        assert_eq!(info.version.as_deref(), Some("3"));
+
+        // Multi-line size table with tabs before `=` still resolves.
+        let multiline =
+            "ScenarioInfo = {\n\ttype\t= 'skirmish',\n\tsize\t= {\n\t\t1024,\n\t\t512,\n\t},\n}\n";
+        let info = parse_scenario_lua(multiline);
+        assert_eq!(info.map_type.as_deref(), Some("skirmish"));
+        assert_eq!((info.width, info.height), (1024, 512));
     }
 
     #[tokio::test]
