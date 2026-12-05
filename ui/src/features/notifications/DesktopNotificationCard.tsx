@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { NotificationPopupCard } from "../../ipc/native";
+import { playableBoundsClipProps, toNormalizedBounds } from "../../shared/playableBounds";
+import { PlayableBoundsImage } from "../../shared/components/PlayableBoundsImage";
 import { TimedToast } from "./TimedToast";
 import "./desktopNotificationCard.css";
 
@@ -24,7 +26,16 @@ export function DesktopNotificationCard({ card, duration, dismissLabel, onIntera
     duration={duration} onExpire={() => onInteract("expire")}>
     <button className={`desktop-notification-main${art ? " has-art" : ""}`} type="button" onClick={() => onInteract(hasAction ? "dismiss" : "activate")}
       aria-label={hasAction ? `${card.title}. ${dismissLabel}` : undefined}>
-      {art && <img className="desktop-notification-art" src={art} alt="" draggable={false} onError={() => setBrokenArt(art)} />}
+      {art && (
+        <PlayableBoundsImage
+          className="desktop-notification-art"
+          src={art}
+          clip={playableBoundsClipProps(toNormalizedBounds(card.imagePlayableBounds))}
+          alt=""
+          draggable={false}
+          onError={() => setBrokenArt(art)}
+        />
+      )}
       <span className="desktop-notification-text">
         {/* The mark says where a card without a picture comes from, and tints a
             warning or an error; a picture says it already. */}
