@@ -31,7 +31,7 @@ const MAX_PICTURE_SIDE: u32 = 1024;
 /// The installed map `folder_name`, for the game install at `game_path`
 /// (whose `env` archives hold the props' values).
 pub fn map_analysis(folder_name: &str, game_path: &str) -> Result<MapAnalysis, String> {
-    let map = super::map_markers::installed_map(&super::maps::maps_dir(), folder_name)?;
+    let map = super::map_files::installed_map(&super::maps::maps_dir(), folder_name)?;
     let size = std::fs::metadata(&map.scmap)
         .map_err(|error| format!("could not read the map file: {error}"))?
         .len();
@@ -52,7 +52,7 @@ pub fn map_analysis(folder_name: &str, game_path: &str) -> Result<MapAnalysis, S
         .map(|(hydrocarbon, x, z)| Resource { hydrocarbon, x, z })
         .collect();
     let playable = navigation::playable_area(
-        &scenario_type(&map.scenario).unwrap_or_default(),
+        map.scenario.map_type.as_deref().unwrap_or_default(),
         first_area(&map.save),
     );
     let mesh = navigation::generate(&terrain, &resources, playable);
@@ -86,17 +86,6 @@ pub fn map_analysis(folder_name: &str, game_path: &str) -> Result<MapAnalysis, S
         has_water: mesh.has_water,
         layers,
         reclaim,
-    })
-}
-
-/// `type = 'skirmish',` in the scenario file.
-fn scenario_type(scenario: &str) -> Option<String> {
-    scenario.lines().find_map(|line| {
-        let rest = line.trim_start().strip_prefix("type")?;
-        let rest = rest.trim_start().strip_prefix('=')?.trim_start();
-        let quote = rest.chars().next().filter(|c| *c == '\'' || *c == '"')?;
-        let inner = &rest[1..];
-        Some(inner[..inner.find(quote)?].to_owned())
     })
 }
 
@@ -251,9 +240,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_scenario_type_and_the_first_area_are_read() {
-        let scenario = "ScenarioInfo = {\n    name = 'Dual Gap',\n    type = 'skirmish',\n    size = {512, 512},\n}";
-        assert_eq!(scenario_type(scenario).as_deref(), Some("skirmish"));
+    fn the_first_area_is_read() {
         let save = "Scenario = {\n  Areas = {\n    ['AREA_1'] = {\n      ['rectangle'] = RECTANGLE( 0, 16, 512, 496 ),\n    },\n  },\n}";
         assert_eq!(
             first_area(save),
