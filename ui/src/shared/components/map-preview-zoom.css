@@ -71,8 +71,11 @@
 /* Whatever image the caller put inside: the maps tab passes `MapPreview`, the
    lobby passes its own `MapThumbnail`. Inside the viewport it is the whole
    square and carries no frame of its own, because the viewport is the frame
-   now. */
-.map-preview-canvas img {
+   now. Clipped previews sit in `.playable-bounds-frame`, which must fill the
+   canvas the same way an unclipped `<img>` does. */
+.map-preview-canvas img,
+.map-preview-canvas > .playable-bounds-frame {
+  display: block;
   width: 100%;
   height: 100%;
   border: 0;

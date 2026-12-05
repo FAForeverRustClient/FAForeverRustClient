@@ -10,7 +10,8 @@ import { Icon } from "../../design-system/Icon";
 import { useTranslation } from "../../i18n/useTranslation";
 import { native } from "../../ipc/native";
 import { MAP_PREVIEW_PREFIX, mapThumbnailUrl, type MapUrlSource } from "../mapCatalogue";
-import { isOfficialMap } from "../mapPresentation";
+import { isOfficialMap, playableBoundsImgProps, usePlayableBounds } from "../mapPresentation";
+import { PlayableBoundsImage } from "./PlayableBoundsImage";
 import "./map-preview.css";
 
 export type PreviewableMap = MapUrlSource & {
@@ -41,6 +42,7 @@ export function MapPreview({ map, large = false }: { map: PreviewableMap; large?
   const [walk, setWalk] = useState({ candidates, index: 0 });
   const index = walk.candidates === candidates ? walk.index : 0;
   const currentUrl = candidates[index];
+  const playableBounds = usePlayableBounds(map.folderName || map.displayName || "");
 
   if (!currentUrl) {
     return (
@@ -57,11 +59,12 @@ export function MapPreview({ map, large = false }: { map: PreviewableMap; large?
     );
   }
   return (
-    <img
+    <PlayableBoundsImage
       key={currentUrl}
       className={large ? "map-vault-preview" : "map-vault-thumb"}
       src={currentUrl}
       alt={t("common.mapPreview", { name: map.displayName || map.folderName })}
+      clip={playableBoundsImgProps(currentUrl, playableBounds)}
       loading="lazy"
       decoding="async"
       onError={() => setWalk({ candidates, index: index + 1 })}

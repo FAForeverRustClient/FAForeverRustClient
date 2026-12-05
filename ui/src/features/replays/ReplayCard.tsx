@@ -216,6 +216,7 @@ export function ReplayMapThumb({
   emptyClassName,
   iconSize = 24,
   large = false,
+  clipPlayableBounds = true,
 }: {
   url: string | null | undefined;
   mapName: string;
@@ -223,6 +224,8 @@ export function ReplayMapThumb({
   emptyClassName: string;
   iconSize?: number;
   large?: boolean;
+  /** See `MapThumbnail`: off for the hero's wide backdrop. */
+  clipPlayableBounds?: boolean;
 }) {
   const vault = useAppStore((state) => state.state.maps.vault);
   return (
@@ -234,6 +237,7 @@ export function ReplayMapThumb({
       placeholderClassName={`${className} ${emptyClassName}`}
       iconSize={iconSize}
       large={large}
+      clipPlayableBounds={clipPlayableBounds}
     />
   );
 }
