@@ -9,20 +9,80 @@
 // this client generated the map, else the generator's placeholder.
 
 import type { TourneyMap, MapSummary } from "../../ipc/bindings";
+import { useAppStore } from "../../store/store";
+import type { PreviewableMap } from "../../shared/components/MapPreview";
+import { isMapPreviewUrl, mapNameFromPreviewUrl } from "../../shared/mapCatalogue";
 import {
   GENERATED_MAP_PLACEHOLDER_URL,
   extractGeneratedMapSeed,
   isGeneratedMap,
   isGeneratedMapPlaceholderUrl,
   mapThumbnailCandidates,
+  playableBoundsFor,
+  playableBoundsImgProps,
 } from "../../shared/mapPresentation";
-import { tourneyMapImage } from "../../shared/rules/tourneyRules";
+import type { PlayableBoundsImgProps } from "../../shared/playableBounds";
+import { matchVaultMap, tourneyCustomMapImage, tourneyMapImage } from "../../shared/rules/tourneyRules";
+
+export type TourneyMapArt = {
+  /** Resolved picture URL, or `""` when none is available (or masked). */
+  url: string;
+  /** Playable-bounds clipping and clipboard props for `<img>`. */
+  imgProps: PlayableBoundsImgProps;
+  /** Ready-to-pass `MapPreviewDialog` map descriptor. */
+  dialogMap: PreviewableMap;
+  /** Matched vault entry when available (reused by callers for display name/size). */
+  vaultMap: MapSummary | null;
+};
 
 /** The map's picture, or "" when there is none to show. */
 export function tourneyMapPicture(map: TourneyMap, assetBase: string, vault: MapSummary[]): string {
   const picture = tourneyMapImage(map, assetBase, vault);
   if (picture !== "" || !isGeneratedMap(map.name)) return picture;
   return mapThumbnailCandidates(vault, map.name)[0] ?? GENERATED_MAP_PLACEHOLDER_URL;
+}
+
+const EMPTY_TOURNEY_MAP_ART: TourneyMapArt = {
+  url: "",
+  imgProps: {},
+  dialogMap: { folderName: "", displayName: "" },
+  vaultMap: null,
+};
+
+/**
+ * Subscribe once and resolve a tournament map's picture, matched vault record,
+ * playable-bounds `<img>` props, and enlarged-dialog props in a single pass.
+ * Organiser-uploaded custom images skip playable-bounds clipping so cropped or
+ * annotated pictures are never sliced.
+ */
+export function useTourneyMapArt(vault: MapSummary[], assetBase: string) {
+  const installed = useAppStore((s) => s.state.maps.installed);
+  return (map: TourneyMap | undefined): TourneyMapArt => {
+    if (!map) return EMPTY_TOURNEY_MAP_ART;
+    const vaultMap = matchVaultMap(map, vault);
+    const url = map.masked ? "" : tourneyMapPicture(map, assetBase, vault);
+    // Custom when the picture shown is the organiser's own upload, whichever
+    // source `tourneyMapImage` let win; a copy of FAF's own preview is no
+    // custom picture.
+    const hasCustomImage =
+      url !== "" && url === tourneyCustomMapImage(map, assetBase) && !isMapPreviewUrl(url);
+    const folderName = vaultMap?.folderName ?? (hasCustomImage ? "" : (mapNameFromPreviewUrl(url) ?? ""));
+    const imgProps =
+      !url || hasCustomImage
+        ? {}
+        : playableBoundsImgProps(url, playableBoundsFor(folderName || map.name, installed));
+    return {
+      url,
+      imgProps,
+      vaultMap,
+      dialogMap: {
+        folderName,
+        displayName: map.name,
+        thumbnailUrlLarge: url,
+        clipPlayableBounds: !hasCustomImage,
+      },
+    };
+  };
 }
 
 /**
