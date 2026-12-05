@@ -39,7 +39,9 @@ use crate::infra::http::{
     UPLOAD_RESPONSE_DEADLINE,
 };
 use crate::infra::jsonapi::api_error_detail;
-use crate::infra::metadata_file::{read_bounded_to_string, MAX_METADATA_BYTES};
+use crate::infra::metadata_file::{
+    read_bounded_to_string, read_bounded_to_string_lossy, MAX_METADATA_BYTES,
+};
 use crate::infra::session::TokenStore;
 use crate::infra::{cache_dir, env_or};
 use crate::ports::UploadsPort;
@@ -280,26 +282,8 @@ async fn send_unless_called_off(
 /// yields no picture rather than a guess at which file was meant.
 fn read_map_preview(request: &UploadRequest) -> Result<String, String> {
     let folder = source_folder(request)?;
-    let mut found: Option<PathBuf> = None;
-    for entry in std::fs::read_dir(&folder)
-        .map_err(|error| format!("could not read the map folder: {error}"))?
-        .flatten()
-    {
-        let path = entry.path();
-        let is_scmap = path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("scmap"));
-        if !is_scmap {
-            continue;
-        }
-        if found.is_some() {
-            return Err("the folder holds more than one map file".to_string());
-        }
-        found = Some(path);
-    }
-    let scmap = found.ok_or_else(|| "the folder holds no map file".to_string())?;
-    crate::infra::scmap::preview_data_url(&scmap)
+    let entries = crate::infra::map_files::scan_map_folder(&folder)?;
+    crate::infra::scmap::preview_data_url(entries.scmap()?, entries.normalized_playable_bounds())
 }
 
 /// Resolve, and validate, the folder being published.
@@ -377,15 +361,11 @@ fn read_subject_name(request: &UploadRequest) -> Option<String> {
             crate::infra::mods::mod_info_name(&contents)?
         }
         UploadKind::Map => {
-            let scenario = std::fs::read_dir(&folder).ok()?.flatten().find(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .to_ascii_lowercase()
-                    .ends_with("_scenario.lua")
-            })?;
-            let contents = read_bounded_to_string(&scenario.path(), MAX_METADATA_BYTES).ok()?;
-            crate::infra::maps::parse_scenario_lua(&contents).name?
+            let entries = crate::infra::map_files::scan_map_folder(&folder).ok()?;
+            entries.scenarios.iter().find_map(|scenario| {
+                let contents = read_bounded_to_string_lossy(scenario, MAX_METADATA_BYTES).ok()?;
+                crate::infra::maps::parse_scenario_lua(&contents).name
+            })?
         }
     };
     let name = name.trim();

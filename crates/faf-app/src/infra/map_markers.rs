@@ -15,15 +15,11 @@
 //! the same reason: a save file is generated, its layout does not vary, and a
 //! map with a few hundred markers is a few thousand lines.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use faf_domain::native::MarkedMapPreview;
-use faf_domain::state::is_safe_folder_name;
 
-/// Refuse a save or scenario file larger than this. The largest save file in a
-/// real maps folder of 436 maps is a few megabytes; a corrupt one should not
-/// be read into memory whole.
-const MAX_LUA_BYTES: u64 = 32 * 1024 * 1024;
+use super::map_files::installed_map;
 
 /// Where each kind of marker is, as read from a `_save.lua`.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -43,11 +39,21 @@ pub fn marked_map_preview(folder_name: &str) -> Result<MarkedMapPreview, String>
 
 fn marked_map_preview_in(maps_dir: &Path, folder_name: &str) -> Result<MarkedMapPreview, String> {
     let map = installed_map(maps_dir, folder_name)?;
-    let (scmap, scenario, save) = (map.scmap, map.scenario, map.save);
-    let (width, height) =
-        map_size(&scenario).ok_or_else(|| "the map's scenario names no size".to_string())?;
-    let markers = parse_markers(&save);
-    let image = super::scmap::preview_data_url(&scmap)?;
+    let scenario = &map.scenario;
+    if scenario.width <= 0 || scenario.height <= 0 {
+        return Err("the map's scenario names no size".to_string());
+    }
+    let bounds = map.playable_bounds;
+    let mut markers = parse_markers(&map.save);
+    if let Some(bounds) = bounds {
+        let inside = |point: &[f32; 2]| bounds.contains(point[0], point[1]);
+        markers.mass.retain(inside);
+        markers.hydro.retain(inside);
+        markers.spawns.retain(inside);
+    }
+    let (width, height) = (scenario.width as f32, scenario.height as f32);
+    let normalized = bounds.and_then(|b| b.normalized(width, height));
+    let image = super::scmap::preview_data_url(&map.scmap, normalized)?;
     Ok(MarkedMapPreview {
         image,
         width,
@@ -55,111 +61,6 @@ fn marked_map_preview_in(maps_dir: &Path, folder_name: &str) -> Result<MarkedMap
         mass: markers.mass,
         hydro: markers.hydro,
         spawns: markers.spawns,
-    })
-}
-
-/// An installed map's three files: the `.scmap`'s path, and the scenario and
-/// save files read.
-pub(super) struct InstalledMap {
-    pub(super) scmap: PathBuf,
-    pub(super) scenario: String,
-    pub(super) save: String,
-}
-
-/// The installed map `folder_name`, refused where its name is not a folder
-/// name or the generator hides its layout.
-///
-/// The name arrives from the webview, so it goes through the same guard as an
-/// install or an uninstall before it is joined onto the maps folder.
-pub(super) fn installed_map(maps_dir: &Path, folder_name: &str) -> Result<InstalledMap, String> {
-    if !is_safe_folder_name(folder_name) {
-        return Err("that is not a map folder name".to_string());
-    }
-    if hides_its_layout(folder_name) {
-        return Err(HIDDEN_LAYOUT.to_string());
-    }
-    let folder = [
-        maps_dir.join(folder_name),
-        maps_dir.join(folder_name.to_lowercase()),
-    ]
-    .into_iter()
-    .find(|path| path.is_dir())
-    .ok_or_else(|| "the map is not installed".to_string())?;
-
-    let scmap = file_ending_in(&folder, ".scmap")?;
-    let scenario = read_lua(&file_ending_in(&folder, "_scenario.lua")?)?;
-    if scenario.contains(HIDDEN_LAYOUT_DESCRIPTION) {
-        return Err(HIDDEN_LAYOUT.to_string());
-    }
-    let save = read_lua(&file_ending_in(&folder, "_save.lua")?)?;
-    Ok(InstalledMap {
-        scmap,
-        scenario,
-        save,
-    })
-}
-
-const HIDDEN_LAYOUT: &str = "the generator hides this map's layout";
-
-/// How the generator opens the description of a map whose layout it hides,
-/// where any other map's begins with its seed.
-const HIDDEN_LAYOUT_DESCRIPTION: &str = "Map originally generated at";
-
-/// A tournament, blind or unexplored map: the generator writes a placeholder
-/// into its `.scmap` and no preview at all, so that nobody can scout it before
-/// the game. Its `_save.lua` still names every mass point, and drawing them
-/// would hand out exactly what the generator withholds, so these get no
-/// picture from here and the caller keeps its placeholder.
-///
-/// Known by the name, which carries a generation time instead of a style for
-/// exactly these maps; the scenario's description is checked as well, for a
-/// name from a generator newer than the decoder.
-fn hides_its_layout(folder_name: &str) -> bool {
-    faf_domain::protocol::map_generator_name::decode(folder_name)
-        .is_some_and(|decoded| decoded.visibility.is_some())
-}
-
-/// The one file in `folder` whose name ends in `suffix`. A map folder holds
-/// exactly one of each; a folder with two is not guessed at.
-fn file_ending_in(folder: &Path, suffix: &str) -> Result<PathBuf, String> {
-    let mut found: Option<PathBuf> = None;
-    for entry in std::fs::read_dir(folder)
-        .map_err(|error| format!("could not read the map folder: {error}"))?
-        .flatten()
-    {
-        let name = entry.file_name().to_string_lossy().to_lowercase();
-        if !name.ends_with(suffix) || !entry.path().is_file() {
-            continue;
-        }
-        if found.is_some() {
-            return Err(format!("the map folder holds more than one {suffix} file"));
-        }
-        found = Some(entry.path());
-    }
-    found.ok_or_else(|| format!("the map folder holds no {suffix} file"))
-}
-
-fn read_lua(path: &Path) -> Result<String, String> {
-    // Bounded on the read as well as on the stated size: a file that grew
-    // after it was measured is refused rather than read whole.
-    let bytes = super::metadata_file::read_bounded(path, MAX_LUA_BYTES)
-        .map_err(|error| format!("could not read {}: {error}", path.display()))?;
-    // Lossy: a map's description is sometimes in a legacy code page, and a
-    // stray byte in it says nothing about where the markers are.
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-/// `size = {1024, 1024},` in the scenario file.
-fn map_size(scenario: &str) -> Option<(f32, f32)> {
-    scenario.lines().find_map(|line| {
-        let rest = line.trim_start().strip_prefix("size")?;
-        let rest = rest.trim_start().strip_prefix('=')?;
-        let inner = rest.trim_start().strip_prefix('{')?;
-        let inner = &inner[..inner.find('}')?];
-        let mut numbers = inner.split(',').map(|part| part.trim().parse::<f32>());
-        let width = numbers.next()?.ok()?;
-        let height = numbers.next()?.ok()?;
-        (width > 0.0 && height > 0.0).then_some((width, height))
     })
 }
 
@@ -279,14 +180,6 @@ Scenario = {
     }
 
     #[test]
-    fn the_size_is_read_from_the_scenario() {
-        let scenario =
-            "ScenarioInfo = {\n  starts = true,\n  size = {1024, 512},\n  norushradius = 50.0,\n}";
-        assert_eq!(map_size(scenario), Some((1024.0, 512.0)));
-        assert_eq!(map_size("norushradius = 50.0"), None);
-    }
-
-    #[test]
     fn a_map_whose_layout_is_hidden_gets_no_markers() {
         // A tournament-style name from 1.22.2: a generation time where a
         // casual map carries its style.
@@ -295,7 +188,7 @@ Scenario = {
             "neroxis_map_generator_1.22.2_l5k24r7tlgih4_bieaeai_aaaaaadkzvo6q",
         )
         .unwrap_err();
-        assert_eq!(error, HIDDEN_LAYOUT);
+        assert_eq!(error, super::super::map_files::HIDDEN_LAYOUT);
     }
 
     #[test]

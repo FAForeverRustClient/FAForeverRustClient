@@ -288,6 +288,8 @@ export function NotificationCenter() {
     return () => window.clearTimeout(timer);
   }, [items, historyLifetime, expiryCheck, hideToast]);
 
+  const appState = useAppStore.getState().state;
+
   return (
     <div className="notification-center" ref={panelRef}>
       {gamePreviewId !== null && <Suspense fallback={null}><NotificationGameDialog id={gamePreviewId} onClose={() => setGamePreviewId(null)} /></Suspense>}
@@ -316,12 +318,22 @@ export function NotificationCenter() {
           <div className="notification-list">
             {items.length === 0 ? (
               <p className="notification-empty muted">{t("notifications.empty")}</p>
-            ) : items.map((item) => (
-              <NotificationCard key={item.id} item={fresh.has(item.id) ? { ...item, read: false } : item} artwork={notificationArtwork(item, useAppStore.getState().state)}
-                history use24HourTime={use24HourTime} onActivate={() => handleAction(item, true)}
-                onDismiss={() => { hideToast(item.id); dismiss(item.id); }}
-                recovery={item.kind === "error" ? <NotificationRecovery item={item} /> : undefined} />
-            ))}
+            ) : items.map((item) => {
+              const art = notificationArtwork(item, appState);
+              return (
+                <NotificationCard
+                  key={item.id}
+                  item={fresh.has(item.id) ? { ...item, read: false } : item}
+                  artwork={art.url}
+                  artworkBounds={art.bounds}
+                  history
+                  use24HourTime={use24HourTime}
+                  onActivate={() => handleAction(item, true)}
+                  onDismiss={() => { hideToast(item.id); dismiss(item.id); }}
+                  recovery={item.kind === "error" ? <NotificationRecovery item={item} /> : undefined}
+                />
+              );
+            })}
           </div>
         </section>
       )}
@@ -335,11 +347,21 @@ export function NotificationCenter() {
         aria-live="polite"
         aria-atomic="false"
       >
-        {toasts.map((item) => (
-          <NotificationCard key={item.id} item={item} artwork={notificationArtwork(item, useAppStore.getState().state)}
-            duration={(preferences.toastDurationSeconds ?? 5) * 1000} onActivate={() => handleAction(item)}
-            onDismiss={() => { hideToast(item.id); dismiss(item.id); }} onExpire={() => autoDismiss(item.id)} />
-        ))}
+        {toasts.map((item) => {
+          const art = notificationArtwork(item, appState);
+          return (
+            <NotificationCard
+              key={item.id}
+              item={item}
+              artwork={art.url}
+              artworkBounds={art.bounds}
+              duration={(preferences.toastDurationSeconds ?? 5) * 1000}
+              onActivate={() => handleAction(item)}
+              onDismiss={() => { hideToast(item.id); dismiss(item.id); }}
+              onExpire={() => autoDismiss(item.id)}
+            />
+          );
+        })}
       </div>
     </div>
   );

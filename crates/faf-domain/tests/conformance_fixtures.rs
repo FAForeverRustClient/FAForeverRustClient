@@ -7036,6 +7036,7 @@ fn cases() -> Vec<Case> {
                         description: None,
                         installed_at: None,
                         map_type: None,
+                        playable_bounds: None,
                     }],
                 }
                 .into(),
@@ -10032,6 +10033,7 @@ fn installed_map(folder_name: &str) -> InstalledMap {
         description: None,
         installed_at: None,
         map_type: None,
+        playable_bounds: None,
     }
 }
 

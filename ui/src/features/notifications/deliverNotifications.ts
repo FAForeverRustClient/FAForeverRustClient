@@ -4,6 +4,7 @@ import { t } from "../../i18n";
 import { stripHtmlTags } from "../chat/messages/chatFormat";
 import { deliveryFor } from "./notificationDelivery";
 import { notificationArtwork } from "./notificationArtwork";
+import type { NormalizedBounds } from "../../shared/playableBounds";
 import { actionLabel, notificationTone } from "./notificationPresentation";
 import { notificationBody, notificationTitle } from "./notificationText";
 import { playNotificationSound, soundForKind } from "./notificationSound";
@@ -31,9 +32,20 @@ export type DeliveryOptions = {
   test?: boolean;
 };
 
-export function popupCard(item: ClientNotification, artwork: string | null): NotificationPopupCard {
-  return { id: item.id, title: notificationTitle(item), body: stripHtmlTags(notificationBody(item)),
-    actionLabel: actionLabel(item.action), tone: notificationTone(item).trim(), imageUrl: artwork };
+export function popupCard(
+  item: ClientNotification,
+  artwork: string | null,
+  bounds: NormalizedBounds | null = null,
+): NotificationPopupCard {
+  return {
+    id: item.id,
+    title: notificationTitle(item),
+    body: stripHtmlTags(notificationBody(item)),
+    actionLabel: actionLabel(item.action),
+    tone: notificationTone(item).trim(),
+    imageUrl: artwork,
+    ...(bounds ? { imagePlayableBounds: [...bounds] } : {}),
+  };
 }
 
 /** Admission is shared by live notifications and synthetic local delivery tests. */
@@ -93,8 +105,11 @@ export async function deliverNotifications(items: ClientNotification[], options:
   let delivered = false;
   if (desktop.length && popupStyle) {
     try {
-      await native.showNotificationPopup(desktop.map((item) => popupCard(item,
-        options.artwork ? options.artwork(item) : notificationArtwork(item, state()))), t("notifications.popup.dismiss"), options.test ?? false);
+      await native.showNotificationPopup(desktop.map((item) => {
+        if (options.artwork) return popupCard(item, options.artwork(item), null);
+        const info = notificationArtwork(item, state());
+        return popupCard(item, info.url, info.bounds);
+      }), t("notifications.popup.dismiss"), options.test ?? false);
       delivered = true;
       record(desktop, "desktop");
     } catch (reason) { record(desktop, "desktopFailed", String(reason)); }

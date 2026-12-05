@@ -90,6 +90,9 @@ pub struct NotificationPopupCard {
     #[serde(default)]
     #[specta(optional)]
     pub image_url: Option<String>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub image_playable_bounds: Option<[f32; 4]>,
 }
 
 /// What the popup window shows: at most three cards, newest first.

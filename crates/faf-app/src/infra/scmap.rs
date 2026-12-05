@@ -43,9 +43,19 @@ const PREVIEW_LENGTH_AT: u64 = 16 + 4 + 4 + 6;
 /// corrupt length allocate freely.
 const MAX_PREVIEW_BYTES: u32 = 8 * 1024 * 1024;
 
-/// The preview of `path`, as a `data:image/png;base64,...` URL.
-pub fn preview_data_url(path: &Path) -> Result<String, String> {
-    let image = read_preview(path)?;
+fn read_preview_bounded(path: &Path, bounds: Option<[f32; 4]>) -> Result<DecodedImage, String> {
+    let mut image = read_preview(path)?;
+    if let Some(bounds) = bounds {
+        mask_outside_bounds(&mut image, bounds);
+    }
+    Ok(image)
+}
+
+/// The preview of `path` as a `data:image/png;base64,...` URL, optionally
+/// clearing pixels outside normalized `[x0, z0, x1, z1]` playable bounds to
+/// transparent.
+pub fn preview_data_url(path: &Path, bounds: Option<[f32; 4]>) -> Result<String, String> {
+    let image = read_preview_bounded(path, bounds)?;
     Ok(super::png::png_data_url(
         image.width,
         image.height,
@@ -53,15 +63,43 @@ pub fn preview_data_url(path: &Path) -> Result<String, String> {
     ))
 }
 
-/// The preview of `path` as PNG bytes, for a picture served by address
-/// rather than carried in the state as a `data:` URL.
-pub fn preview_png(path: &Path) -> Result<Vec<u8>, String> {
-    let image = read_preview(path)?;
+/// The preview of `path` as PNG bytes, for a picture served by address rather
+/// than carried in the state as a `data:` URL, optionally clearing pixels
+/// outside normalized `[x0, z0, x1, z1]` playable bounds to transparent.
+pub fn preview_png(path: &Path, bounds: Option<[f32; 4]>) -> Result<Vec<u8>, String> {
+    let image = read_preview_bounded(path, bounds)?;
     Ok(super::png::encode_png(
         image.width,
         image.height,
         &image.rgba,
     ))
+}
+
+/// Clear every pixel outside normalized `[x0, z0, x1, z1]` bounds to
+/// transparent `[0, 0, 0, 0]`.
+fn mask_outside_bounds(image: &mut DecodedImage, bounds: [f32; 4]) {
+    let (width, height) = (image.width as usize, image.height as usize);
+    if width == 0 || height == 0 || image.rgba.len() < width * height * 4 {
+        return;
+    }
+    // A cast saturates: a share below 0 lands on the first pixel, and one past
+    // 1 on no pixel at all, without a clamp.
+    let [x0, z0, x1, z1] = bounds;
+    let min_x = (x0 * width as f32).round() as usize;
+    let min_y = (z0 * height as f32).round() as usize;
+    let max_x = (x1 * width as f32).round() as usize;
+    let max_y = (z1 * height as f32).round() as usize;
+    if min_x >= max_x || min_y >= max_y {
+        return;
+    }
+    for y in 0..height {
+        for x in 0..width {
+            if x < min_x || x >= max_x || y < min_y || y >= max_y {
+                let offset = (y * width + x) * 4;
+                image.rgba[offset..offset + 4].fill(0);
+            }
+        }
+    }
 }
 
 fn read_preview(path: &Path) -> Result<DecodedImage, String> {
@@ -107,39 +145,47 @@ fn read_u32(file: &mut impl Read, what: &str) -> Result<u32, String> {
     Ok(u32::from_le_bytes(bytes))
 }
 
+/// The preview every real map carries, shrunk to one pixel: uncompressed,
+/// flags `0x41`, 32 bits, and the masks that make the bytes B, G, R, A.
+#[cfg(test)]
+fn bgra_dds(pixel: [u8; 4]) -> Vec<u8> {
+    let mut dds = vec![0_u8; 128];
+    dds[0..4].copy_from_slice(b"DDS ");
+    dds[12..16].copy_from_slice(&1_u32.to_le_bytes());
+    dds[16..20].copy_from_slice(&1_u32.to_le_bytes());
+    dds[80..84].copy_from_slice(&0x41_u32.to_le_bytes());
+    dds[88..92].copy_from_slice(&32_u32.to_le_bytes());
+    for (at, mask) in [0x00ff_0000_u32, 0x0000_ff00, 0x0000_00ff, 0xff00_0000]
+        .into_iter()
+        .enumerate()
+    {
+        dds[92 + at * 4..96 + at * 4].copy_from_slice(&mask.to_le_bytes());
+    }
+    dds.extend_from_slice(&pixel);
+    dds
+}
+
+/// A map file as far as the preview: the magic, the two floats and the
+/// padding, the preview's length and the preview itself.
+#[cfg(test)]
+fn map_with_preview(dds: &[u8]) -> Vec<u8> {
+    let mut file = SCMAP_MAGIC.to_vec();
+    file.resize(PREVIEW_LENGTH_AT as usize, 0);
+    file.extend_from_slice(&(dds.len() as u32).to_le_bytes());
+    file.extend_from_slice(dds);
+    file.extend_from_slice(&60_u32.to_le_bytes());
+    file
+}
+
+/// A map file whose one-pixel preview is `pixel`, stored B, G, R, A.
+#[cfg(test)]
+pub(super) fn scmap_with_preview(pixel: [u8; 4]) -> Vec<u8> {
+    map_with_preview(&bgra_dds(pixel))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A map file as far as the preview: the magic, the two floats and the
-    /// padding, the preview's length and the preview itself.
-    fn map_with_preview(dds: &[u8]) -> Vec<u8> {
-        let mut file = b"Map".to_vec();
-        file.resize(PREVIEW_LENGTH_AT as usize, 0);
-        file.extend_from_slice(&(dds.len() as u32).to_le_bytes());
-        file.extend_from_slice(dds);
-        file.extend_from_slice(&60_u32.to_le_bytes());
-        file
-    }
-
-    /// The preview every real map carries, shrunk to one pixel: uncompressed,
-    /// flags `0x41`, 32 bits, and the masks that make the bytes B, G, R, A.
-    fn bgra_dds(pixel: [u8; 4]) -> Vec<u8> {
-        let mut dds = vec![0_u8; 128];
-        dds[0..4].copy_from_slice(b"DDS ");
-        dds[12..16].copy_from_slice(&1_u32.to_le_bytes());
-        dds[16..20].copy_from_slice(&1_u32.to_le_bytes());
-        dds[80..84].copy_from_slice(&0x41_u32.to_le_bytes());
-        dds[88..92].copy_from_slice(&32_u32.to_le_bytes());
-        for (at, mask) in [0x00ff_0000_u32, 0x0000_ff00, 0x0000_00ff, 0xff00_0000]
-            .into_iter()
-            .enumerate()
-        {
-            dds[92 + at * 4..96 + at * 4].copy_from_slice(&mask.to_le_bytes());
-        }
-        dds.extend_from_slice(&pixel);
-        dds
-    }
 
     fn written(bytes: &[u8]) -> tempfile::TempPath {
         let mut file = tempfile::NamedTempFile::new().unwrap();
@@ -168,5 +214,33 @@ mod tests {
         dds.truncate(130);
         let path = written(&map_with_preview(&dds));
         assert!(read_preview(&path).is_err());
+    }
+
+    #[test]
+    fn pixels_outside_playable_bounds_are_cleared_to_transparent() {
+        // 4x4 opaque image: keep middle two rows (y = 1, 2) and middle two columns (x = 1, 2).
+        let mut image = DecodedImage {
+            width: 4,
+            height: 4,
+            rgba: [10_u8, 20, 30, 255].repeat(16),
+        };
+        mask_outside_bounds(&mut image, [0.25, 0.25, 0.75, 0.75]);
+
+        for y in 0..4usize {
+            for x in 0..4usize {
+                let offset = (y * 4 + x) * 4;
+                let pixel = &image.rgba[offset..offset + 4];
+                if (1..3).contains(&x) && (1..3).contains(&y) {
+                    assert_eq!(pixel, &[10, 20, 30, 255], "inside ({x}, {y})");
+                } else {
+                    assert_eq!(pixel, &[0, 0, 0, 0], "outside ({x}, {y})");
+                }
+            }
+        }
+
+        // Clamped out-of-range bounds covering the full image keep all remaining pixels intact.
+        let before = image.rgba.clone();
+        mask_outside_bounds(&mut image, [-0.5, -0.5, 1.5, 1.5]);
+        assert_eq!(image.rgba, before);
     }
 }

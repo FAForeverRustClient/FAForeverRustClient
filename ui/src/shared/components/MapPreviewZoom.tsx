@@ -9,6 +9,7 @@ import { MapThumbnail } from "./MapThumbnail";
 import { toggleFavoriteMap, useIsFavoriteMap } from "../favoriteMaps";
 import { requestMapVaultFocus } from "../mapVaultFocus";
 import { isGeneratedMap } from "../mapPresentation";
+import { parsePlayableBounds, type NormalizedBounds } from "../playableBounds";
 import { Button } from "../../design-system/Button";
 import "./map-preview-zoom.css";
 import {
@@ -47,7 +48,7 @@ const NO_VAULT: MapSummary[] = [];
  * visible image would turn a preview host that sends no CORS header into a
  * broken image rather than an uncopyable one.
  */
-async function copyImageToClipboard(url: string): Promise<void> {
+async function copyImageToClipboard(url: string, bounds: NormalizedBounds | null): Promise<void> {
   if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
     throw new Error("this webview cannot put an image on the clipboard");
   }
@@ -65,7 +66,21 @@ async function copyImageToClipboard(url: string): Promise<void> {
   canvas.height = image.naturalHeight;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("no 2d canvas context");
-  context.drawImage(image, 0, 0);
+  let drawn = false;
+  if (bounds) {
+    const [x0, z0, x1, z1] = bounds;
+    const sx = Math.round(x0 * canvas.width);
+    const sy = Math.round(z0 * canvas.height);
+    const sw = Math.round(x1 * canvas.width) - sx;
+    const sh = Math.round(z1 * canvas.height) - sy;
+    if (sw > 0 && sh > 0) {
+      context.drawImage(image, sx, sy, sw, sh, sx, sy, sw, sh);
+      drawn = true;
+    }
+  }
+  if (!drawn) {
+    context.drawImage(image, 0, 0);
+  }
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("preview could not be encoded as a PNG");
@@ -162,11 +177,13 @@ export function ZoomableImage({ label, children, leading, actions, overlay }: {
   };
 
   const copy = () => {
-    const url = viewportRef.current?.querySelector("img")?.currentSrc;
+    const img = viewportRef.current?.querySelector("img");
+    const url = img?.currentSrc;
     if (!url) {
       setCopied("failed");
       return;
     }
+    const bounds = parsePlayableBounds(img.dataset.playableBounds);
     // The image first, then its address.
     //
     // Putting a PNG on the clipboard needs a permission the webview is allowed
@@ -179,7 +196,7 @@ export function ZoomableImage({ label, children, leading, actions, overlay }: {
     // Which of the two happened is on the button, because pasting and finding
     // the wrong thing is worse than being told.
     ipc.run(
-      copyImageToClipboard(url).then(
+      copyImageToClipboard(url, bounds).then(
         () => setCopied("image"),
         () => navigator.clipboard.writeText(url).then(
           () => setCopied("link"),

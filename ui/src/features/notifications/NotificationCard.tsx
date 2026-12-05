@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import type { ClientNotification } from "../../ipc/bindings";
+import type { NormalizedBounds } from "../../shared/playableBounds";
 import { Icon } from "../../design-system/Icon";
 import { formatTime } from "../../shared/format/dates";
 import { renderFormattedText } from "../chat/messages/chatFormat";
@@ -10,9 +11,9 @@ import { TimedToast } from "./TimedToast";
 import { t } from "../../i18n";
 import "./notifications.css";
 
-export function NotificationCard({ item, artwork, history = false, use24HourTime = true,
+export function NotificationCard({ item, artwork, artworkBounds = null, history = false, use24HourTime = true,
   duration = 0, onActivate, onDismiss, onExpire = onDismiss, recovery }: {
-  item: ClientNotification; artwork: string | null; history?: boolean; use24HourTime?: boolean;
+  item: ClientNotification; artwork: string | null; artworkBounds?: NormalizedBounds | null; history?: boolean; use24HourTime?: boolean;
   duration?: number; onActivate: () => void; onDismiss: () => void; onExpire?: () => void; recovery?: ReactNode;
 }) {
   const idBase = useId();
@@ -41,7 +42,7 @@ export function NotificationCard({ item, artwork, history = false, use24HourTime
             onClick={onActivate}
           />
         )}
-        <NotificationArtwork url={artwork} />
+        <NotificationArtwork url={artwork} bounds={artworkBounds} />
         <span className="notification-text">
           {title}
           <span id={bodyId} className="notification-body" title={notificationBodyDetail(item) ?? undefined}>{renderFormattedText(bodyText)}</span>

@@ -36,8 +36,8 @@
 //!   `borderless` read.
 //! * **Files on disk**: `settings_file`, `paths`, `vault_install` (archives),
 //!   `game_updater` and `updater` (patching; `updater` holds the port impl,
-//!   `game_updater` its cache and manifest logic), `game_logs`, `scmap`,
-//!   `faf_content`, `notification_sounds`, `official_map_preview` (a
+//!   `game_updater` its cache and manifest logic), `game_logs`, `map_files`,
+//!   `scmap`, `faf_content`, `notification_sounds`, `official_map_preview` (a
 //!   base-game map's picture out of the original game). `registry` reads the Windows
 //!   registry values the original game's discovery needs.
 //! * **Fakes with no real counterpart in the same file**: `lobby_fake`,
@@ -105,6 +105,7 @@ pub mod linux_runtime;
 pub mod lobby_fake;
 pub mod lobby_ws;
 pub mod map_analysis;
+mod map_files;
 pub mod map_generator;
 pub mod map_markers;
 pub mod maps;

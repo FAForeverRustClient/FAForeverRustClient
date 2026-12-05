@@ -184,7 +184,11 @@ export function ResourceDetail({
       <div className="surface-panel training-detail-card">
         <header className="training-detail-hero">
           <div className="training-detail-hero-backdrop" aria-hidden>
-            <TrainingArt resource={resource} className="training-detail-hero-image" />
+            <TrainingArt
+              resource={resource}
+              className="training-detail-hero-image"
+              clipPlayableBounds={false}
+            />
           </div>
           <TrainingArt resource={resource} className="training-detail-art" />
           <div className="training-detail-headtext">

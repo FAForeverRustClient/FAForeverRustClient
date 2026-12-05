@@ -1,9 +1,22 @@
-import type { CoopFaction, CoopMission, MapInstallStatus, MapSummary } from "../ipc/bindings";
+import type {
+  CoopFaction,
+  CoopMission,
+  InstalledMap,
+  MapInstallStatus,
+  MapSummary,
+  PlayableBounds,
+} from "../ipc/bindings";
 import { t } from "../i18n";
 import { plainError } from "./plainError";
 import { useAppStore } from "../store/store";
-import { mapThumbnailUrl } from "./mapCatalogue";
-import { native } from "../ipc/native";
+import { MAP_PREVIEW_PREFIX, mapThumbnailUrl } from "./mapCatalogue";
+import { isOfficialMapPreviewUrl, native } from "../ipc/native";
+import {
+  normalizePlayableBounds,
+  playableBoundsClipProps,
+  type NormalizedBounds,
+  type PlayableBoundsImgProps,
+} from "./playableBounds";
 
 /** Preview used when a generated map has no rendered map image yet. */
 export const GENERATED_MAP_PLACEHOLDER_URL = "/assets/mapgen-placeholder.png";
@@ -40,6 +53,14 @@ export type OfficialMapInfo = {
   maxPlayers: number;
   width: number;
   height: number;
+  /**
+   * The area an active `SetPlayableArea` in the map's `_script.lua` names, in
+   * ogrids, copied from the game files. The shell works the same rectangle
+   * out of those files for its own picture of the map (`official-map`), but
+   * the preview service's picture is shown without the original game
+   * installed, so its clip cannot wait for them.
+   */
+  playableBounds?: PlayableBounds;
 };
 
 export const OFFICIAL_BASE_MAPS: OfficialMapInfo[] = [
@@ -55,9 +76,23 @@ export const OFFICIAL_BASE_MAPS: OfficialMapInfo[] = [
   { folderName: "scmp_010", displayName: "Sung Island", maxPlayers: 5, width: 1024, height: 1024 },
   { folderName: "scmp_011", displayName: "The Great Void", maxPlayers: 8, width: 2048, height: 2048 },
   { folderName: "scmp_012", displayName: "Theta Passage", maxPlayers: 2, width: 256, height: 256 },
-  { folderName: "scmp_013", displayName: "Winter Duel", maxPlayers: 2, width: 256, height: 256 },
+  {
+    folderName: "scmp_013",
+    displayName: "Winter Duel",
+    maxPlayers: 2,
+    width: 256,
+    height: 256,
+    playableBounds: { x0: 4, z0: 56, x1: 252, z1: 200 },
+  },
   { folderName: "scmp_014", displayName: "The Bermuda Locket", maxPlayers: 8, width: 1024, height: 1024 },
-  { folderName: "scmp_015", displayName: "Fields Of Isis", maxPlayers: 4, width: 512, height: 512 },
+  {
+    folderName: "scmp_015",
+    displayName: "Fields Of Isis",
+    maxPlayers: 4,
+    width: 512,
+    height: 512,
+    playableBounds: { x0: 4, z0: 120, x1: 508, z1: 396 },
+  },
   { folderName: "scmp_016", displayName: "Canis River", maxPlayers: 2, width: 256, height: 256 },
   { folderName: "scmp_017", displayName: "Syrtis Major", maxPlayers: 4, width: 512, height: 512 },
   { folderName: "scmp_018", displayName: "Sentry Point", maxPlayers: 3, width: 256, height: 256 },
@@ -375,13 +410,13 @@ export function mapThumbnailCandidates(
   // a map with no art at all whenever the vault record was missing (#385).
   const canonicalPreviewUrls = [
     officialKey
-      ? `https://content.faforever.com/maps/previews/${size}/${officialKey}.png`
+      ? `${MAP_PREVIEW_PREFIX}${size}/${officialKey}.png`
       : undefined,
     normalized
-      ? `https://content.faforever.com/maps/previews/${size}/${encodeURIComponent(normalized)}.png`
+      ? `${MAP_PREVIEW_PREFIX}${size}/${encodeURIComponent(normalized)}.png`
       : undefined,
     baseName !== normalized && baseName
-      ? `https://content.faforever.com/maps/previews/${size}/${encodeURIComponent(baseName)}.png`
+      ? `${MAP_PREVIEW_PREFIX}${size}/${encodeURIComponent(baseName)}.png`
       : undefined,
   ];
   // Chat uses the same unmarked small art as the reference clients. Do not
@@ -654,4 +689,109 @@ export function isOfficialMap(folderName: string): boolean {
 
 export function mapInstalled(map: MapSummary, installedFolders: Set<string>): boolean {
   return isOfficialMap(map.folderName) || installedFolders.has(map.folderName.toLocaleLowerCase());
+}
+
+const OFFICIAL_PLAYABLE_BOUNDS: ReadonlyMap<string, NormalizedBounds> = new Map(
+  OFFICIAL_BASE_MAPS.flatMap((map) => {
+    const normalized = normalizePlayableBounds(map.playableBounds, map.width, map.height);
+    return normalized ? [[map.folderName, normalized] as const] : [];
+  }),
+);
+
+type InstalledBoundsLookup = {
+  byFolderName: Map<string, NormalizedBounds | null>;
+  byBaseName: Map<string, NormalizedBounds | null>;
+  byDisplayName: Map<string, NormalizedBounds | null>;
+};
+
+const INSTALLED_BOUNDS_LOOKUPS = new WeakMap<readonly InstalledMap[], InstalledBoundsLookup>();
+
+function installedBoundsLookup(installed: readonly InstalledMap[]): InstalledBoundsLookup {
+  const cached = INSTALLED_BOUNDS_LOOKUPS.get(installed);
+  if (cached) return cached;
+
+  const lookup: InstalledBoundsLookup = {
+    byFolderName: new Map(),
+    byBaseName: new Map(),
+    byDisplayName: new Map(),
+  };
+  const bestBaseVersion = new Map<string, number>();
+  const bestDisplayVersion = new Map<string, number>();
+  for (const map of installed) {
+    const normalized = normalizePlayableBounds(map.playableBounds, map.width, map.height);
+    const folderName = normalizeMapName(map.folderName);
+    if (!lookup.byFolderName.has(folderName)) {
+      lookup.byFolderName.set(folderName, normalized);
+    }
+    const baseName = baseMapName(folderName);
+    const version = mapVersionOf(folderName) ?? 0;
+    const prevBase = bestBaseVersion.get(baseName);
+    if (prevBase === undefined || version > prevBase) {
+      bestBaseVersion.set(baseName, version);
+      lookup.byBaseName.set(baseName, normalized);
+    }
+    const displayName = map.displayName.trim().toLocaleLowerCase();
+    if (displayName) {
+      const prevDisplay = bestDisplayVersion.get(displayName);
+      if (prevDisplay === undefined || version > prevDisplay) {
+        bestDisplayVersion.set(displayName, version);
+        lookup.byDisplayName.set(displayName, normalized);
+      }
+    }
+  }
+  INSTALLED_BOUNDS_LOOKUPS.set(installed, lookup);
+  return lookup;
+}
+
+/**
+ * Normalized playable rectangle (`[x0, z0, x1, z1]` in `0..1`) for a map whose
+ * script restricts its playable area, or `null` when the full map is playable.
+ *
+ * Results are memoized per `installed` array reference so Zustand selectors
+ * return a stable tuple identity and never trigger spurious re-renders.
+ */
+export function playableBoundsFor(
+  mapName: string,
+  installed: readonly InstalledMap[],
+): NormalizedBounds | null {
+  const trimmed = mapName.trim();
+  if (!trimmed) return null;
+  const version = mapVersionOf(trimmed);
+  if (version === null) {
+    const official = officialMapFor(trimmed);
+    if (official) return OFFICIAL_PLAYABLE_BOUNDS.get(official.folderName) ?? null;
+  }
+  if (installed.length === 0) return null;
+  const lookup = installedBoundsLookup(installed);
+  const folder = normalizeMapName(trimmed);
+  if (lookup.byFolderName.has(folder)) {
+    return lookup.byFolderName.get(folder) ?? null;
+  }
+  if (version !== null) return null;
+  const base = baseMapName(folder);
+  if (lookup.byBaseName.has(base)) {
+    return lookup.byBaseName.get(base) ?? null;
+  }
+  return lookup.byDisplayName.get(trimmed.toLocaleLowerCase()) ?? null;
+}
+
+/** Subscribe to the memoized playable bounds for `mapName`. */
+export function usePlayableBounds(mapName: string): NormalizedBounds | null {
+  return useAppStore((state) => playableBoundsFor(mapName, state.state.maps.installed));
+}
+
+/**
+ * Common `<img>` props applying playable-bounds clipping and clipboard
+ * metadata. Skips both when the source is already pixel-masked by the backend
+ * (`official-map://` or a composed `blob:` URL) so edge markers are not clipped
+ * on copy.
+ */
+export function playableBoundsImgProps(
+  url: string,
+  bounds: NormalizedBounds | null,
+): PlayableBoundsImgProps {
+  if (!bounds || isGeneratedMapPlaceholderUrl(url) || isOfficialMapPreviewUrl(url) || url.startsWith("blob:")) {
+    return {};
+  }
+  return playableBoundsClipProps(bounds);
 }
