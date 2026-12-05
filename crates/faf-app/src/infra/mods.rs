@@ -1152,10 +1152,8 @@ pub(crate) fn mod_info_name(contents: &str) -> Option<String> {
 /// The level of a Lua long-string opener at the start of `value` (`[[` is 0,
 /// `[==[` is 2), and the text after it, or `None` when `value` is not one.
 fn long_string_opener(value: &str) -> Option<(usize, &str)> {
-    let rest = value.strip_prefix('[')?;
-    let level = rest.chars().take_while(|c| *c == '=').count();
-    let rest = rest[level..].strip_prefix('[')?;
-    Some((level, rest))
+    let level = faf_domain::protocol::lua_lex::long_bracket_level(value.as_bytes(), 0)?;
+    Some((level, &value[level + 2..]))
 }
 
 /// A quoted value's contents, or an unquoted value with its trailing
