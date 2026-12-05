@@ -7483,6 +7483,7 @@ export type NotificationPopupCard = {
 	muteLabel?: string | null,
 	tone: string,
 	imageUrl?: string | null,
+	imagePlayableBounds?: [(number | null), (number | null), (number | null), (number | null)] | null,
 };
 
 export type NotificationPreferences = {
