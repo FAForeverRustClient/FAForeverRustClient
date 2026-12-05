@@ -15,9 +15,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use faf_domain::native::{MapAnalysis, MapLayerPicture, ReclaimPicture};
 use faf_domain::protocol::blueprint::parse_blueprint;
+use faf_domain::protocol::map_bounds::PlayableBounds;
 use faf_domain::protocol::map_reclaim::{prop_key, prop_value, summarize_reclaim, PropValue};
-use faf_domain::protocol::navigation::{self, Area, NavGrid, Resource};
-use faf_domain::protocol::scmap::parse_scmap;
+use faf_domain::protocol::navigation::{self, NavGrid, Resource};
+use faf_domain::protocol::scmap::{parse_scmap, ScmapTerrain};
 
 /// The largest `.scmap` read. An 81 km map is a few hundred megabytes; more
 /// is not a map.
@@ -43,19 +44,10 @@ pub fn map_analysis(folder_name: &str, game_path: &str) -> Result<MapAnalysis, S
     let terrain = parse_scmap(&bytes)?;
     drop(bytes);
 
-    let markers = super::map_markers::parse_markers(&map.save);
-    let resources: Vec<Resource> = markers
-        .mass
-        .iter()
-        .map(|[x, z]| (false, *x, *z))
-        .chain(markers.hydro.iter().map(|[x, z]| (true, *x, *z)))
-        .map(|(hydrocarbon, x, z)| Resource { hydrocarbon, x, z })
-        .collect();
-    let playable = navigation::playable_area(
-        map.scenario.map_type.as_deref().unwrap_or_default(),
-        first_area(&map.save),
-    );
-    let mesh = navigation::generate(&terrain, &resources, playable);
+    let values = prop_values(game_path);
+    let (width, height) = (terrain.width, terrain.height);
+    let bounds = map.playable_bounds;
+    let (mesh, reclaim) = analyze_terrain(terrain, bounds, &map.save, &values);
 
     let mut layers = vec![picture_of(&mesh.land)];
     if mesh.has_water {
@@ -66,8 +58,42 @@ pub fn map_analysis(folder_name: &str, game_path: &str) -> Result<MapAnalysis, S
         ]);
     }
 
-    let values = prop_values(game_path);
+    let preview_bounds = bounds.and_then(|b| b.normalized(width as f32, height as f32));
+
+    Ok(MapAnalysis {
+        preview: super::scmap::preview_data_url(&map.scmap, preview_bounds)?,
+        width,
+        height,
+        has_water: mesh.has_water,
+        layers,
+        reclaim,
+    })
+}
+
+/// The mesh and the reclaim of `terrain`, leaving out every resource and prop
+/// outside `bounds`.
+fn analyze_terrain(
+    mut terrain: ScmapTerrain,
+    bounds: Option<PlayableBounds>,
+    save: &str,
+    values: &HashMap<String, PropValue>,
+) -> (navigation::MapNavigation, ReclaimPicture) {
+    let markers = super::map_markers::parse_markers(save);
+    let resources: Vec<Resource> = markers
+        .mass
+        .iter()
+        .map(|[x, z]| (false, *x, *z))
+        .chain(markers.hydro.iter().map(|[x, z]| (true, *x, *z)))
+        .filter(|(_, x, z)| bounds.is_none_or(|b| b.contains(*x, *z)))
+        .map(|(hydrocarbon, x, z)| Resource { hydrocarbon, x, z })
+        .collect();
+    let playable = bounds.map(PlayableBounds::as_area);
+    let mesh = navigation::generate(&terrain, &resources, playable);
+
     let bin = (terrain.width.max(terrain.height) / 128).max(4);
+    if let Some(b) = bounds {
+        terrain.props.retain(|prop| b.contains(prop.x, prop.z));
+    }
     let reclaim = summarize_reclaim(&terrain.props, terrain.width, terrain.height, bin, |key| {
         values.get(key).copied()
     });
@@ -78,29 +104,7 @@ pub fn map_analysis(folder_name: &str, game_path: &str) -> Result<MapAnalysis, S
         valued: reclaim.valued,
         image: heat_picture(reclaim.columns, reclaim.rows, &reclaim.mass_bins),
     };
-
-    Ok(MapAnalysis {
-        preview: super::scmap::preview_data_url(&map.scmap)?,
-        width: terrain.width,
-        height: terrain.height,
-        has_water: mesh.has_water,
-        layers,
-        reclaim,
-    })
-}
-
-/// The first `RECTANGLE( x0, z0, x1, z1 )` of the save file's areas.
-fn first_area(save: &str) -> Option<Area> {
-    let areas = &save[save.find("Areas")?..];
-    let inner = &areas[areas.find("RECTANGLE(")? + "RECTANGLE(".len()..];
-    let inner = &inner[..inner.find(')')?];
-    let mut numbers = inner.split(',').map(|part| part.trim().parse::<f32>().ok());
-    Some(Area {
-        x0: numbers.next()??,
-        z0: numbers.next()??,
-        x1: numbers.next()??,
-        z1: numbers.next()??,
-    })
+    (mesh, reclaim)
 }
 
 /// A layer as a picture: every region in its own colour, half transparent so
@@ -240,26 +244,79 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_first_area_is_read() {
-        let save = "Scenario = {\n  Areas = {\n    ['AREA_1'] = {\n      ['rectangle'] = RECTANGLE( 0, 16, 512, 496 ),\n    },\n  },\n}";
-        assert_eq!(
-            first_area(save),
-            Some(Area {
-                x0: 0.0,
-                z0: 16.0,
-                x1: 512.0,
-                z1: 496.0
-            })
-        );
-        assert_eq!(first_area("Scenario = { Areas = { } }"), None);
-    }
-
-    #[test]
     fn regions_get_distinct_colours_and_the_closed_ground_is_dark() {
         assert_eq!(region_colour(0), [0, 0, 0, 170]);
         assert_ne!(region_colour(1), region_colour(2));
         assert_eq!(region_colour(1)[3], 120);
         assert_eq!(hsl_to_rgb(0.0, 1.0, 0.5), [255, 0, 0]);
         assert_eq!(hsl_to_rgb(120.0, 1.0, 0.5), [0, 255, 0]);
+    }
+
+    #[test]
+    fn analysis_excludes_resources_and_props_outside_active_playable_bounds() {
+        use faf_domain::protocol::scmap::ScmapProp;
+
+        let (width, height) = (64_u32, 64_u32);
+        let blueprint = "/env/evergreen/props/rocks/rock01_prop.bp";
+        let terrain = ScmapTerrain {
+            version: 56,
+            width,
+            height,
+            height_scale: 1.0 / 128.0,
+            heights: vec![256; ((width + 1) * (height + 1)) as usize],
+            water_elevation: None,
+            terrain_types: vec![1; (width * height) as usize],
+            props: vec![
+                ScmapProp {
+                    blueprint: blueprint.into(),
+                    x: 32.0,
+                    z: 32.0,
+                },
+                ScmapProp {
+                    blueprint: blueprint.into(),
+                    x: 32.0,
+                    z: 4.0,
+                },
+            ],
+        };
+        let save = r"
+Scenario = {
+  MasterChain = {
+    ['_MASTERCHAIN_'] = {
+      Markers = {
+        ['Mass Inside'] = {
+          ['type'] = STRING( 'Mass' ),
+          ['position'] = VECTOR3( 32.0, 2.0, 32.0 ),
+        },
+        ['Mass Outside'] = {
+          ['type'] = STRING( 'Mass' ),
+          ['position'] = VECTOR3( 32.0, 2.0, 15.5 ),
+        },
+      },
+    },
+  },
+}
+";
+        let values = HashMap::from([(
+            prop_key(blueprint),
+            PropValue {
+                mass: 50.0,
+                energy: 10.0,
+            },
+        )]);
+        let bounds = PlayableBounds {
+            x0: 0,
+            z0: 16,
+            x1: 64,
+            z1: 52,
+        };
+
+        let (mesh, reclaim) = analyze_terrain(terrain, Some(bounds), save, &values);
+        let land_mass: u32 = mesh.land.regions.iter().map(|r| r.mass).sum();
+        assert_eq!(land_mass, 1, "out-of-bounds mass marker must be excluded");
+        assert_eq!(reclaim.props, 1);
+        assert_eq!(reclaim.valued, 1);
+        assert_eq!(reclaim.mass, 50.0);
+        assert_eq!(reclaim.energy, 10.0);
     }
 }

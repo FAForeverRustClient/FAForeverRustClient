@@ -26,8 +26,9 @@ use super::game_updater::is_base_game_map;
 /// name off the wire from naming any other file, and for a map the install
 /// does not have or whose preview does not decode.
 pub fn preview_png(original_game_dir: &Path, folder_name: &str) -> Option<Vec<u8>> {
-    let scmap = scmap_path(original_game_dir, folder_name)?;
-    match super::scmap::preview_png(&scmap) {
+    let entries = folder_entries(original_game_dir, folder_name)?;
+    let scmap = entries.scmap().ok()?;
+    match super::scmap::preview_png(scmap, entries.normalized_playable_bounds()) {
         Ok(png) => Some(png),
         Err(error) => {
             tracing::debug!(%error, folder_name, "no preview in a base-game map");
@@ -57,13 +58,23 @@ pub fn preview_png_from(checked_game_dir: Option<String>, folder_name: &str) -> 
 /// system (the game under Wine) would otherwise miss every one of them for a
 /// name the lobby sends lower case.
 pub(super) fn scmap_path(original_game_dir: &Path, folder_name: &str) -> Option<PathBuf> {
+    folder_entries(original_game_dir, folder_name)?
+        .scmap()
+        .ok()
+        .map(Path::to_path_buf)
+}
+
+fn folder_entries(
+    original_game_dir: &Path,
+    folder_name: &str,
+) -> Option<super::map_files::MapFolderEntries> {
     if original_game_dir.as_os_str().is_empty() || !is_base_game_map(folder_name) {
         return None;
     }
     let folder = entry_named(&original_game_dir.join("maps"), folder_name)?;
-    let entries = super::map_files::scan_map_folder(&folder).ok()?;
-    entries.scmap().ok().map(Path::to_path_buf)
+    super::map_files::scan_map_folder(&folder).ok()
 }
+
 /// The entry of `dir` called `name`, ignoring ASCII case.
 pub(super) fn entry_named(dir: &Path, name: &str) -> Option<PathBuf> {
     let exact = dir.join(name);

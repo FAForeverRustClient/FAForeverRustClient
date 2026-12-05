@@ -696,6 +696,23 @@ async fn list_installed_dir(dir: &std::path::Path) -> Result<Vec<InstalledMap>, 
 
             let map_type = scenario_info.as_ref().and_then(|s| s.map_type.clone());
             let description = scenario_info.and_then(|s| s.description);
+            // No blocking task for a map whose type takes no playable bounds,
+            // which is nearly every map.
+            let skirmish = map_type
+                .as_deref()
+                .is_some_and(faf_domain::protocol::map_bounds::is_skirmish_scenario);
+            let playable_bounds = match files {
+                Some(files) if skirmish => {
+                    let map_type = map_type.clone();
+                    tokio::task::spawn_blocking(move || {
+                        cached_playable_bounds(&files, map_type.as_deref(), width, height)
+                    })
+                    .await
+                    .ok()
+                    .flatten()
+                }
+                _ => None,
+            };
             // The folder's own modification time: an install unpacks into a fresh
             // folder, so this is when the map arrived (#453).
             let installed_at = entry
@@ -715,6 +732,7 @@ async fn list_installed_dir(dir: &std::path::Path) -> Result<Vec<InstalledMap>, 
                 description,
                 installed_at,
                 map_type,
+                playable_bounds,
             }
         });
     }
@@ -977,6 +995,46 @@ async fn parse_first_scenario(paths: &[std::path::PathBuf]) -> Option<ScenarioIn
         }
     }
     None
+}
+
+/// [`MapFolderEntries::playable_bounds`] for the installed-maps scan, through
+/// caches of the area each script names and where each save puts it, so a
+/// rescan reads only the files that changed. Blocking: run it off the runtime.
+///
+/// [`MapFolderEntries::playable_bounds`]: super::map_files::MapFolderEntries::playable_bounds
+fn cached_playable_bounds(
+    files: &super::map_files::MapFolderEntries,
+    map_type: Option<&str>,
+    width: i32,
+    height: i32,
+) -> Option<faf_domain::protocol::map_bounds::PlayableBounds> {
+    use super::file_cache::FileCache;
+    use super::map_files::{read_named_area_from_save, script_area_name};
+    use faf_domain::protocol::navigation::Area;
+    static SCRIPTS: std::sync::OnceLock<FileCache<Option<String>>> = std::sync::OnceLock::new();
+    static SAVES: std::sync::OnceLock<FileCache<(String, Option<Area>)>> =
+        std::sync::OnceLock::new();
+    let scripts = SCRIPTS.get_or_init(Default::default);
+    let saves = SAVES.get_or_init(Default::default);
+    files.playable_bounds(
+        map_type,
+        width,
+        height,
+        |path| {
+            scripts
+                .get_or_load(path, |_| true, || script_area_name(path))
+                .flatten()
+        },
+        |path, name| {
+            saves
+                .get_or_load(
+                    path,
+                    |(cached, _)| cached == name,
+                    || (name.to_owned(), read_named_area_from_save(path, name)),
+                )
+                .and_then(|(_, area)| area)
+        },
+    )
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -2181,5 +2239,89 @@ ScenarioInfo = {
             .await
             .is_err());
         assert!(fake.uninstall_map("x".into()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn list_installed_dir_resolves_playable_bounds_with_legacy_encoding_and_multiple_saves() {
+        use faf_domain::protocol::map_bounds::PlayableBounds;
+
+        let dir = tempfile::tempdir().unwrap();
+
+        let legacy = dir.path().join("legacy_bounded");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(
+            legacy.join("legacy_bounded_scenario.lua"),
+            b"ScenarioInfo = {\n  name = 'Legacy Bounded',\n  description = '\xa9 2008 Author',\n  type = 'skirmish',\n  size = {512, 512},\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            legacy.join("legacy_bounded_script.lua"),
+            b"-- \xa9 2008 Author\nfunction OnPopulate()\n  ScenarioFramework.SetPlayableArea('AREA_1', false)\nend\n",
+        )
+        .unwrap();
+        std::fs::write(
+            legacy.join("aaa_other_save.lua"),
+            "Scenario = { Areas = { ['UNRELATED'] = { ['rectangle'] = RECTANGLE(0, 0, 512, 512) } } }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            legacy.join("zzz_real_save.lua"),
+            "Scenario = { Areas = { ['AREA_1'] = { ['rectangle'] = RECTANGLE(4, 120, 508, 396) } } }\n",
+        )
+        .unwrap();
+
+        let commented = dir.path().join("commented_map");
+        std::fs::create_dir_all(&commented).unwrap();
+        std::fs::write(
+            commented.join("commented_map_scenario.lua"),
+            "ScenarioInfo = {\n  name = 'Commented',\n  type = 'skirmish',\n  size = {256, 256},\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            commented.join("commented_map_script.lua"),
+            "--ScenarioFramework.SetPlayableArea('AREA_1', false)\n",
+        )
+        .unwrap();
+        std::fs::write(
+            commented.join("commented_map_save.lua"),
+            "Scenario = { Areas = { ['AREA_1'] = { ['rectangle'] = RECTANGLE(4, 56, 252, 200) } } }\n",
+        )
+        .unwrap();
+
+        let coop = dir.path().join("coop_mission");
+        std::fs::create_dir_all(&coop).unwrap();
+        std::fs::write(
+            coop.join("coop_mission_scenario.lua"),
+            "ScenarioInfo = {\n  name = 'Coop',\n  type = 'campaign_coop',\n  size = {512, 512},\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            coop.join("coop_mission_script.lua"),
+            "function OnPopulate()\n  ScenarioFramework.SetPlayableArea('AREA_1', false)\nend\n",
+        )
+        .unwrap();
+        std::fs::write(
+            coop.join("coop_mission_save.lua"),
+            "Scenario = { Areas = { ['AREA_1'] = { ['rectangle'] = RECTANGLE(4, 120, 508, 396) } } }\n",
+        )
+        .unwrap();
+
+        let installed = list_installed_dir(dir.path()).await.expect("should list");
+        let by_folder: std::collections::HashMap<_, _> = installed
+            .into_iter()
+            .map(|m| (m.folder_name.clone(), m))
+            .collect();
+
+        assert_eq!(
+            by_folder["legacy_bounded"].playable_bounds,
+            Some(PlayableBounds {
+                x0: 4,
+                z0: 120,
+                x1: 508,
+                z1: 396,
+            })
+        );
+        assert_eq!(by_folder["commented_map"].playable_bounds, None);
+        assert_eq!(by_folder["coop_mission"].playable_bounds, None);
     }
 }
