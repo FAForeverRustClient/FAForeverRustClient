@@ -1,0 +1,4 @@
+- Map previews of skirmish maps with a smaller playable area, such as Fields of Isis, show only that area.
+- Pathing and reclaim for these maps leave out everything outside the playable area.
+- Some older installed maps show their real name and size instead of falling back to their folder name.
+- Hidden tournament maps show no picture in the round pool or veto panel until they are revealed.
