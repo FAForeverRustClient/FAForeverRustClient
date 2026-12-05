@@ -207,6 +207,7 @@ export function LiveReplayDetail({
             emptyClassName="replay-detail-hero-image-empty"
             iconSize={16}
             large
+            clipPlayableBounds={false}
           />
         </div>
         {/* The same preview the vault's panel has, and the same way in:
