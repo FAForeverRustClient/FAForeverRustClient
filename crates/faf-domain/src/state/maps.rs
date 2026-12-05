@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::protocol::map_bounds::PlayableBounds;
 use crate::protocol::vault_query::MapVaultQuery;
 use specta::Type;
 
@@ -99,6 +100,10 @@ pub struct InstalledMap {
     /// dialog leaves out (#599). `None` when the file does not say.
     #[serde(default)]
     pub map_type: Option<String>,
+    /// Restricted playable rectangle in ogrids when a skirmish map's
+    /// `_script.lua` actively restricts the map via `SetPlayableArea`.
+    #[serde(default)]
+    pub playable_bounds: Option<PlayableBounds>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -803,6 +808,7 @@ mod tests {
             description: None,
             installed_at: None,
             map_type: None,
+            playable_bounds: None,
         }
     }
 

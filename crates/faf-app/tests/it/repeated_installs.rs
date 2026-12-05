@@ -56,6 +56,7 @@ impl MapsPort for CountingMaps {
             description: None,
             installed_at: None,
             map_type: None,
+            playable_bounds: None,
         }])
     }
     async fn uninstall_map(&self, folder: String) -> Result<Vec<InstalledMap>, String> {

@@ -1,11 +1,15 @@
-//! Shared map-folder scanning and Lua reading.
+//! Shared map-folder scanning, Lua reading, and playable-area lookup.
 //!
 //! Used by `maps`, `map_markers`, `map_analysis`, `official_map_preview`, and
-//! `uploads` so folder classification, duplicate refusal, and hidden-layout
-//! guards live in one place.
+//! `uploads` so folder classification, duplicate refusal, hidden-layout guards,
+//! and the playable-bounds lookup live in one place.
 
 use std::path::{Path, PathBuf};
 
+use faf_domain::protocol::map_bounds::{
+    is_skirmish_scenario, named_area, playable_area_name, resolve_playable_area, PlayableBounds,
+};
+use faf_domain::protocol::navigation::Area;
 use faf_domain::state::is_safe_folder_name;
 
 use super::maps::{parse_scenario_lua, ScenarioInfo};
@@ -25,21 +29,35 @@ pub(super) const HIDDEN_LAYOUT: &str = "the generator hides this map's layout";
 /// where any other map's begins with its seed.
 const HIDDEN_LAYOUT_DESCRIPTION: &str = "Map originally generated at";
 
-/// An installed map: the `.scmap`'s path, its scenario parsed, and its save
-/// file read.
+/// An installed map: the `.scmap`'s path, its scenario parsed, its save file
+/// read, and the playable bounds its script sets.
 pub(super) struct InstalledMap {
     pub(super) scmap: PathBuf,
     pub(super) scenario: ScenarioInfo,
     pub(super) save: String,
+    /// See [`MapFolderEntries::playable_bounds`].
+    pub(super) playable_bounds: Option<PlayableBounds>,
 }
 
-/// The top-level `.scmap`, `_scenario.lua` and `_save.lua` candidates of a map
-/// folder, a bounded few of each, collected in a single directory read.
+/// The area an active `SetPlayableArea` in the `_script.lua` at `path` names.
+pub(super) fn script_area_name(path: &Path) -> Option<String> {
+    playable_area_name(&read_lua(path).ok()?)
+}
+
+/// `Areas[area_name]` of the `_save.lua` at `path`.
+pub(super) fn read_named_area_from_save(path: &Path, area_name: &str) -> Option<Area> {
+    named_area(&read_lua(path).ok()?, area_name)
+}
+
+/// The top-level `.scmap`, `_scenario.lua`, `_save.lua` and `_script.lua`
+/// candidates of a map folder, a bounded few of each, collected in a single
+/// directory read.
 #[derive(Default)]
 pub(super) struct MapFolderEntries {
     scmaps: Vec<PathBuf>,
     pub(super) scenarios: Vec<PathBuf>,
     saves: Vec<PathBuf>,
+    scripts: Vec<PathBuf>,
 }
 
 impl MapFolderEntries {
@@ -48,6 +66,7 @@ impl MapFolderEntries {
             MapFileKind::Scmap => &mut self.scmaps,
             MapFileKind::Scenario => &mut self.scenarios,
             MapFileKind::Save => &mut self.saves,
+            MapFileKind::Script => &mut self.scripts,
         };
         if list.len() < MAX_COLLECTED {
             list.push(path);
@@ -55,7 +74,12 @@ impl MapFolderEntries {
     }
 
     fn finalize(&mut self) {
-        for list in [&mut self.scmaps, &mut self.scenarios, &mut self.saves] {
+        for list in [
+            &mut self.scmaps,
+            &mut self.scenarios,
+            &mut self.saves,
+            &mut self.scripts,
+        ] {
             list.sort();
             list.truncate(MAX_CANDIDATES);
         }
@@ -65,6 +89,57 @@ impl MapFolderEntries {
     pub(super) fn scmap(&self) -> Result<&Path, String> {
         unique_path(&self.scmaps, ".scmap file")
     }
+
+    /// Script-verified playable bounds of a skirmish map `width` by `height`
+    /// ogrids: the area an active `SetPlayableArea` in the folder's
+    /// `_script.lua` names, where its `_save.lua` puts it. `None` for any
+    /// other map type, a script that restricts nothing, or an area that covers
+    /// the whole map.
+    ///
+    /// The one lookup every reader goes through. `area_name_in` reads a
+    /// script ([`script_area_name`]) and `area_in` finds the named area in a
+    /// save ([`read_named_area_from_save`]), so the installed-maps scan can
+    /// pass cached ones and a caller already holding the save need not read
+    /// it again. No script is read for another map type: a campaign's runs to
+    /// megabytes.
+    pub(super) fn playable_bounds(
+        &self,
+        map_type: Option<&str>,
+        width: i32,
+        height: i32,
+        area_name_in: impl FnMut(&Path) -> Option<String>,
+        mut area_in: impl FnMut(&Path, &str) -> Option<Area>,
+    ) -> Option<PlayableBounds> {
+        if !map_type.is_some_and(is_skirmish_scenario) {
+            return None;
+        }
+        let name = self
+            .scripts
+            .iter()
+            .map(PathBuf::as_path)
+            .find_map(area_name_in)?;
+        self.saves
+            .iter()
+            .find_map(|path| resolve_playable_area(width, height, area_in(path, &name)?))
+    }
+
+    /// [`Self::playable_bounds`] as normalized `[x0, z0, x1, z1]` fractions,
+    /// for a folder read straight from disk: its scenario gives the type and
+    /// the size.
+    pub(super) fn normalized_playable_bounds(&self) -> Option<[f32; 4]> {
+        let scenario = self
+            .scenarios
+            .iter()
+            .find_map(|path| Some(parse_scenario_lua(&read_lua(path).ok()?)))?;
+        self.playable_bounds(
+            scenario.map_type.as_deref(),
+            scenario.width,
+            scenario.height,
+            script_area_name,
+            read_named_area_from_save,
+        )?
+        .normalized(scenario.width as f32, scenario.height as f32)
+    }
 }
 
 /// Top-level map files recognized inside a map folder.
@@ -73,6 +148,7 @@ enum MapFileKind {
     Scmap,
     Scenario,
     Save,
+    Script,
 }
 
 /// Classify a top-level file name inside a map folder (case-insensitively).
@@ -84,13 +160,15 @@ fn classify_map_file(file_name: &std::ffi::OsStr) -> Option<MapFileKind> {
         Some(MapFileKind::Scenario)
     } else if name.ends_with("_save.lua") {
         Some(MapFileKind::Save)
+    } else if name.ends_with("_script.lua") {
+        Some(MapFileKind::Script)
     } else {
         None
     }
 }
 
-/// Scan `folder` once for its `.scmap`, `_scenario.lua` and `_save.lua`
-/// entries.
+/// Scan `folder` once for its `.scmap`, `_scenario.lua`, `_save.lua`, and
+/// `_script.lua` entries.
 pub(super) fn scan_map_folder(folder: &Path) -> Result<MapFolderEntries, String> {
     let mut entries = MapFolderEntries::default();
     for entry in std::fs::read_dir(folder)
@@ -146,10 +224,19 @@ pub(super) fn installed_map(maps_dir: &Path, folder_name: &str) -> Result<Instal
     }
     let scenario = parse_scenario_lua(&scenario);
     let save = read_lua(unique_path(&entries.saves, "_save.lua file")?)?;
+    // The folder's one save is read already: the area is looked up in it.
+    let playable_bounds = entries.playable_bounds(
+        scenario.map_type.as_deref(),
+        scenario.width,
+        scenario.height,
+        script_area_name,
+        |_, name| named_area(&save, name),
+    );
     Ok(InstalledMap {
         scmap,
         scenario,
         save,
+        playable_bounds,
     })
 }
 
