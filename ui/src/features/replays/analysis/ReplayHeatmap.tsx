@@ -14,6 +14,7 @@ import { Button } from "../../../design-system/Button";
 import { Icon } from "../../../design-system/Icon";
 import type { ReplayAnalysis, ReplayPoint } from "../../../ipc/bindings";
 import { useTranslation } from "../../../i18n/useTranslation";
+import { playableBoundsImgProps, usePlayableBounds } from "../../../shared/mapPresentation";
 import { ReplayChartFrame } from "./ReplayChartFrame";
 import { analysedPlayers, blurBins, commandName, formatGameTime, heatmapBins } from "./replayAnalysis";
 
@@ -77,6 +78,7 @@ export function ReplayHeatmap({
   mapAction?: HeatmapMapAction;
 }) {
   const { t } = useTranslation();
+  const playableBounds = usePlayableBounds(analysis.scenario.mapFolder);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const scratchRef = useRef<HTMLCanvasElement | null>(null);
   const players = useMemo(() => analysedPlayers(analysis), [analysis]);
@@ -158,7 +160,13 @@ export function ReplayHeatmap({
       >
         <div className="replay-heatmap-figure">
           {showMap && mapPreviewUrl && (
-            <img className="replay-heatmap-map" src={mapPreviewUrl} alt="" aria-hidden />
+            <img
+              className="replay-heatmap-map"
+              src={mapPreviewUrl}
+              {...playableBoundsImgProps(mapPreviewUrl, playableBounds)}
+              alt=""
+              aria-hidden
+            />
           )}
           <canvas
             ref={canvasRef}

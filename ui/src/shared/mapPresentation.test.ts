@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { VaultMap } from "../ipc/bindings";
+import type { InstalledMap, VaultMap } from "../ipc/bindings";
 import {
   GENERATED_MAP_PLACEHOLDER_URL,
   OFFICIAL_BASE_MAPS,
@@ -11,7 +11,9 @@ import {
   mapSize,
   mapSizeOf,
   mapThumbnailCandidates,
+  playableBoundsFor,
 } from "./mapPresentation";
+import { playableBoundsClipPath } from "./playableBounds";
 
 // Inside the desktop shell or not, per test. Outside, which is every test that
 // does not ask, `native.officialMapPreviewUrl` has no scheme to offer.
@@ -332,5 +334,94 @@ describe("a base-game map's picture from the original game", () => {
   it("is left out outside the desktop shell", () => {
     shell.inside = false;
     expect(mapThumbnailCandidates([], "scmp_009")[0]).toBe(SERVICE_SMALL);
+  });
+});
+
+describe("playableBoundsFor", () => {
+  it("resolves normalized playable bounds and clip-path for restricted official maps", () => {
+    const isis = playableBoundsFor("scmp_015", []);
+    expect(isis).toEqual([4 / 512, 120 / 512, 508 / 512, 396 / 512]);
+    expect(playableBoundsFor("SCMP_015", [])).toBe(isis);
+    expect(playableBoundsFor("Fields Of Isis", [])).toBe(isis);
+    expect(playableBoundsClipPath(isis)).toBe("inset(23.4375% 0.78125% 22.65625% 0.78125%)");
+
+    const winterDuel = playableBoundsFor("scmp_013", []);
+    expect(winterDuel).toEqual([4 / 256, 56 / 256, 252 / 256, 200 / 256]);
+    expect(playableBoundsFor("Winter Duel", [])).toBe(winterDuel);
+    expect(playableBoundsClipPath(winterDuel)).toBe("inset(21.875% 1.5625% 21.875% 1.5625%)");
+  });
+
+  it("resolves installed custom map bounds case-insensitively and returns null for unbounded maps", () => {
+    const installed: InstalledMap[] = [
+      {
+        folderName: "Narrow_Canyon.v0002",
+        displayName: "Narrow Canyon",
+        width: 512,
+        height: 512,
+        playableBounds: { x0: 0, z0: 128, x1: 512, z1: 384 },
+      },
+      {
+        folderName: "open_plain.v0001",
+        displayName: "Open Plain",
+        width: 512,
+        height: 512,
+        playableBounds: null,
+      },
+    ];
+
+    const canyon = playableBoundsFor("narrow_canyon.v0002", installed);
+    expect(canyon).toEqual([0, 0.25, 1, 0.75]);
+    expect(playableBoundsFor("NARROW_CANYON", installed)).toBe(canyon);
+    expect(playableBoundsClipPath(canyon)).toBe("inset(25% 0% 25% 0%)");
+
+    expect(playableBoundsFor("scmp_009", installed)).toBeNull();
+    expect(playableBoundsFor("open_plain.v0001", installed)).toBeNull();
+    expect(playableBoundsClipPath(null)).toBeUndefined();
+  });
+
+  it("prefers the newest installed version for unversioned lookups and avoids inheriting bounds across explicit versions", () => {
+    const installed: InstalledMap[] = [
+      {
+        folderName: "reworked.v0001",
+        displayName: "Reworked",
+        width: 512,
+        height: 512,
+        playableBounds: { x0: 0, z0: 128, x1: 512, z1: 384 },
+      },
+      {
+        folderName: "reworked.v0002",
+        displayName: "Reworked",
+        width: 512,
+        height: 512,
+        playableBounds: null,
+      },
+      {
+        folderName: "updated.v0001",
+        displayName: "Updated",
+        width: 512,
+        height: 512,
+        playableBounds: { x0: 0, z0: 128, x1: 512, z1: 384 },
+      },
+      {
+        folderName: "updated.v0002",
+        displayName: "Updated",
+        width: 512,
+        height: 512,
+        playableBounds: { x0: 64, z0: 64, x1: 448, z1: 448 },
+      },
+      {
+        folderName: "only_old.v0001",
+        displayName: "Only Old",
+        width: 512,
+        height: 512,
+        playableBounds: { x0: 0, z0: 128, x1: 512, z1: 384 },
+      },
+    ];
+
+    expect(playableBoundsFor("reworked", installed)).toBeNull();
+    expect(playableBoundsFor("reworked.v0001", installed)).toEqual([0, 0.25, 1, 0.75]);
+    expect(playableBoundsFor("updated", installed)).toEqual([64 / 512, 64 / 512, 448 / 512, 448 / 512]);
+    expect(playableBoundsFor("only_old.v0003", installed)).toBeNull();
+    expect(playableBoundsFor("only_old", installed)).toEqual([0, 0.25, 1, 0.75]);
   });
 });
