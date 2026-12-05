@@ -283,7 +283,7 @@ async fn send_unless_called_off(
 fn read_map_preview(request: &UploadRequest) -> Result<String, String> {
     let folder = source_folder(request)?;
     let entries = crate::infra::map_files::scan_map_folder(&folder)?;
-    crate::infra::scmap::preview_data_url(entries.scmap()?)
+    crate::infra::scmap::preview_data_url(entries.scmap()?, entries.normalized_playable_bounds())
 }
 
 /// Resolve, and validate, the folder being published.

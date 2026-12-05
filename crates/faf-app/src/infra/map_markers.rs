@@ -43,9 +43,17 @@ fn marked_map_preview_in(maps_dir: &Path, folder_name: &str) -> Result<MarkedMap
     if scenario.width <= 0 || scenario.height <= 0 {
         return Err("the map's scenario names no size".to_string());
     }
-    let markers = parse_markers(&map.save);
+    let bounds = map.playable_bounds;
+    let mut markers = parse_markers(&map.save);
+    if let Some(bounds) = bounds {
+        let inside = |point: &[f32; 2]| bounds.contains(point[0], point[1]);
+        markers.mass.retain(inside);
+        markers.hydro.retain(inside);
+        markers.spawns.retain(inside);
+    }
     let (width, height) = (scenario.width as f32, scenario.height as f32);
-    let image = super::scmap::preview_data_url(&map.scmap)?;
+    let normalized = bounds.and_then(|b| b.normalized(width, height));
+    let image = super::scmap::preview_data_url(&map.scmap, normalized)?;
     Ok(MarkedMapPreview {
         image,
         width,

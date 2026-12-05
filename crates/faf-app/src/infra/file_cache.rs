@@ -175,6 +175,26 @@ impl<T: Clone> FileCache<T> {
         }
     }
 
+    /// The value kept for `path` while its stamp and size hold and `reuse`
+    /// takes it, else `load`'s, kept. `None` only when `path`'s metadata
+    /// cannot be read. Blocking, for a caller already off the runtime; bounded
+    /// by entries only, for compact values derived from a file.
+    pub fn get_or_load(
+        &self,
+        path: &Path,
+        reuse: impl Fn(&T) -> bool,
+        load: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let metadata = std::fs::metadata(path).ok()?;
+        let modified = metadata.modified().ok()?;
+        if let Some(known) = self.get(path, modified, metadata.len()).filter(reuse) {
+            return Some(known);
+        }
+        let value = load();
+        self.insert(path.to_owned(), modified, metadata.len(), value.clone());
+        Some(value)
+    }
+
     /// `path` parsed, or `None` when it cannot be read. A file larger than
     /// `max_bytes` is one that cannot be read: it is refused before it is in
     /// memory ([`read_bounded_to_string`]), and said so once per scan.

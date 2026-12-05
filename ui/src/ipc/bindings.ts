@@ -4512,6 +4512,11 @@ export type InstalledMap = {
 	 *  dialog leaves out (#599). `None` when the file does not say.
 	 */
 	mapType?: string | null,
+	/**
+	 *  Restricted playable rectangle in ogrids when a skirmish map's
+	 *  `_script.lua` actively restricts the map via `SetPlayableArea`.
+	 */
+	playableBounds?: PlayableBounds | null,
 };
 
 /**
@@ -6142,9 +6147,9 @@ export type MapsState = {
 /**  A map's clean picture and its markers, in map units. */
 export type MarkedMapPreview = {
 	/**
-	 *  The `.scmap`'s own preview, as `data:image/png;base64,...`. It covers the
-	 *  whole map, `width` by `height`, including any area outside the playable
-	 *  one.
+	 *  The `.scmap`'s own preview, as `data:image/png;base64,...`, sized `width`
+	 *  by `height` with pixels outside any active playable area cleared to
+	 *  transparent.
 	 */
 	image: string,
 	/**  The map's extent in map units, from the scenario's `size`. */
@@ -7802,6 +7807,14 @@ export type PlayMode = "custom" | "coop" | "matchmaking" |
  *  bar is not the place to advertise a second client.
  */
 "galacticWar";
+
+/**  A skirmish map's playable rectangle in ogrids (`[x0, z0]` to `[x1, z1]`). */
+export type PlayableBounds = {
+	x0: number,
+	z0: number,
+	x1: number,
+	z1: number,
+};
 
 /**  An authenticated FAF player. Grows later (country, avatar, ratings…). */
 export type Player = {

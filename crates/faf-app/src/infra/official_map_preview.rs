@@ -32,7 +32,7 @@ pub fn preview_png(original_game_dir: &Path, folder_name: &str) -> Option<Vec<u8
     let folder = entry_named(&original_game_dir.join("maps"), folder_name)?;
     let entries = super::map_files::scan_map_folder(&folder).ok()?;
     let scmap = entries.scmap().ok()?;
-    match super::scmap::preview_png(scmap) {
+    match super::scmap::preview_png(scmap, entries.normalized_playable_bounds()) {
         Ok(png) => Some(png),
         Err(error) => {
             tracing::debug!(%error, folder_name, "no preview in a base-game map");

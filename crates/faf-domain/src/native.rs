@@ -65,9 +65,9 @@ pub struct ReclaimPicture {
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct MarkedMapPreview {
-    /// The `.scmap`'s own preview, as `data:image/png;base64,...`. It covers the
-    /// whole map, `width` by `height`, including any area outside the playable
-    /// one.
+    /// The `.scmap`'s own preview, as `data:image/png;base64,...`, sized `width`
+    /// by `height` with pixels outside any active playable area cleared to
+    /// transparent.
     pub image: String,
     /// The map's extent in map units, from the scenario's `size`.
     pub width: f32,
