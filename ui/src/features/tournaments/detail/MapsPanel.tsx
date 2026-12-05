@@ -20,9 +20,13 @@ import { MapPreviewDialog } from "../../../shared/components/MapPreviewZoom";
 import { useVaultNameLookup } from "../../../shared/hooks/useVaultNameLookup";
 import { ipc } from "../../../ipc/client";
 import { isGeneratedMap } from "../../../shared/mapPresentation";
+import type { PlayableBoundsImgProps } from "../../../shared/playableBounds";
 import { useAppStore } from "../../../store/store";
-import { matchVaultMap } from "../../../shared/rules/tourneyRules";
-import { canEnlargeMapPicture, generatedMapParts, tourneyMapPicture } from "../mapPicture";
+import {
+  canEnlargeMapPicture,
+  generatedMapParts,
+  useTourneyMapArt,
+} from "../mapPicture";
 import { labelForRoundKey } from "../bracket/matchLabels";
 import { needsSizeLookup, tourneyMapSize } from "../mapSizePresentation";
 import { formatMoment } from "../tourneyPresentation";
@@ -78,6 +82,7 @@ function MapTile({
   map,
   size,
   picture,
+  imgProps,
   emptyLabel,
   onOpen,
 }: {
@@ -85,6 +90,7 @@ function MapTile({
   /** From `tourneyMapSize`: the organiser's, else the one the client knows. */
   size: string;
   picture: string;
+  imgProps: PlayableBoundsImgProps;
   emptyLabel: string;
   onOpen: () => void;
 }) {
@@ -93,7 +99,7 @@ function MapTile({
   const content = (
     <>
       {picture !== "" ? (
-        <img src={picture} alt="" loading="lazy" decoding="async" />
+        <img src={picture} {...imgProps} alt="" loading="lazy" decoding="async" />
       ) : (
         <span className="tournament-map-tile-none">{emptyLabel}</span>
       )}
@@ -141,8 +147,8 @@ export function MapsPanel({ event, vault, assetBase, onManage }: MapsPanelProps)
   const organiser = event.viewer.organiser;
   const db = event.mapDb;
   const decoded = useAppStore((s) => s.state.mapGenerator.decoded);
+  const mapArt = useTourneyMapArt(vault, assetBase);
   const byId = (mapId: string) => db.find((held) => held.id === mapId);
-  const image = (map: TourneyMap) => (map.masked ? "" : tourneyMapPicture(map, assetBase, vault));
   const sizeOf = (map: TourneyMap) => tourneyMapSize(map, vault, decoded?.[map.name]?.mapSize);
 
   // Where a map is played directly (pinned to a round), and which pools hold
@@ -205,12 +211,14 @@ export function MapsPanel({ event, vault, assetBase, onManage }: MapsPanelProps)
     const unused = organiser && played.length === 0 && inPools(map.id).length === 0;
     const hasBody =
       tagged || facts.length > 0 || map.description !== "" || played.length > 0 || unused;
+    const art = mapArt(map);
     return (
       <article className="tournament-mapdb-card" key={map.id}>
         <MapTile
           map={map}
           size={sizeOf(map)}
-          picture={image(map)}
+          picture={art.url}
+          imgProps={art.imgProps}
           emptyLabel={noPicture(map)}
           onOpen={() => setEnlarged(map.id)}
         />
@@ -258,7 +266,7 @@ export function MapsPanel({ event, vault, assetBase, onManage }: MapsPanelProps)
   };
 
   const open = enlarged === null ? undefined : byId(enlarged);
-  const openPicture = open === undefined ? "" : image(open);
+  const openArt = open === undefined ? null : mapArt(open);
   const openMeta =
     open === undefined
       ? ""
@@ -353,12 +361,14 @@ export function MapsPanel({ event, vault, assetBase, onManage }: MapsPanelProps)
                         {pool.mapIds.map((mapId) => {
                           const map = byId(mapId);
                           if (map === undefined) return null;
+                          const art = mapArt(map);
                           return (
                             <MapTile
                               key={mapId}
                               map={map}
                               size={sizeOf(map)}
-                              picture={image(map)}
+                              picture={art.url}
+                              imgProps={art.imgProps}
                               emptyLabel={noPicture(map)}
                               onOpen={() => setEnlarged(mapId)}
                             />
@@ -401,13 +411,9 @@ export function MapsPanel({ event, vault, assetBase, onManage }: MapsPanelProps)
         </section>
       )}
 
-      {open !== undefined && canEnlargeMapPicture(openPicture) && (
+      {openArt !== null && canEnlargeMapPicture(openArt.url) && (
         <MapPreviewDialog
-          map={{
-            folderName: matchVaultMap(open, vault)?.folderName ?? "",
-            displayName: open.name,
-            thumbnailUrlLarge: openPicture,
-          }}
+          map={openArt.dialogMap}
           meta={openMeta === "" ? undefined : openMeta}
           onClose={() => setEnlarged(null)}
         />

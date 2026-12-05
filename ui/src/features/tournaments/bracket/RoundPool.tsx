@@ -8,11 +8,8 @@ import { MapPreviewDialog } from "../../../shared/components/MapPreviewZoom";
 import { Icon } from "../../../design-system/Icon";
 import type { MapPool, Tourney, MapSummary } from "../../../ipc/bindings";
 import { useTranslation } from "../../../i18n/useTranslation";
-import {
-  matchVaultMap,
-  poolForRound,
-} from "../../../shared/rules/tourneyRules";
-import { tourneyMapPicture } from "../mapPicture";
+import { poolForRound } from "../../../shared/rules/tourneyRules";
+import { useTourneyMapArt } from "../mapPicture";
 
 /**
  * The button that opens a round's map pool.
@@ -74,6 +71,7 @@ export function PoolPanel({
   const { t } = useTranslation();
   /** The map opened large, by its id in the event's database. */
   const [zoomed, setZoomed] = useState<string | null>(null);
+  const mapArt = useTourneyMapArt(vault, assetBase);
   const pool = given ?? poolForRound(event, roundKey);
   if (pool === null) return null;
   const bans = pool.sequence.filter((step) => step.action === "ban").length;
@@ -87,12 +85,10 @@ export function PoolPanel({
 
   const named = (mapId: string) => {
     const held = event.mapDb.find((candidate) => candidate.id === mapId);
-    if (held === undefined) return { name: mapId, image: "", folder: "" };
-    const vaultMap = matchVaultMap(held, vault);
+    const art = mapArt(held);
     return {
-      name: vaultMap?.displayName ?? held.name,
-      image: tourneyMapPicture(held, assetBase, vault),
-      folder: vaultMap?.folderName ?? "",
+      name: art.vaultMap?.displayName ?? held?.name ?? mapId,
+      art,
     };
   };
   const large = zoomed === null ? null : named(zoomed);
@@ -122,7 +118,7 @@ export function PoolPanel({
             // off a thumbnail.
             return (
               <li className="tournament-veto-map" key={mapId}>
-                {map.image === "" ? (
+                {map.art.url === "" ? (
                   <span className="tournament-pool-map-blank" aria-hidden />
                 ) : (
                   <button
@@ -132,7 +128,7 @@ export function PoolPanel({
                     aria-label={t("common.mapPreview", { name: map.name })}
                     onClick={() => setZoomed(mapId)}
                   >
-                    <img src={map.image} alt="" loading="lazy" aria-hidden />
+                    <img src={map.art.url} {...map.art.imgProps} alt="" loading="lazy" aria-hidden />
                   </button>
                 )}
                 <span className="tournament-veto-map-text">
@@ -178,7 +174,7 @@ export function PoolPanel({
       )}
       {large !== null && (
         <MapPreviewDialog
-          map={{ folderName: large.folder, displayName: large.name, thumbnailUrlLarge: large.image }}
+          map={{ ...large.art.dialogMap, displayName: large.name }}
           meta={pool.name}
           onClose={() => setZoomed(null)}
         />
