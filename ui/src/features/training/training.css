@@ -680,6 +680,15 @@ html[data-background="custom"] .training-collection-head {
   object-fit: contain;
 }
 
+/* Keep the element box 1:1 with the square map preview so clip-path inset
+   percentages align on all four edges inside the 16:9 card frame. */
+.training-art-image.has-playable-bounds {
+  width: auto;
+  max-width: 100%;
+  aspect-ratio: 1;
+  margin: 0 auto;
+}
+
 /* No picture, or every one tried has gone: a drawn cover. Its title on its
    kind's colour (`--color-training-*`), mixed into the theme's surfaces so a
    cover sits in a light theme as well as a dark one. */

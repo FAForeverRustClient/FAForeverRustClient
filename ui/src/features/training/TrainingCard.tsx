@@ -21,6 +21,8 @@ import { Icon } from "../../design-system/Icon";
 import type { TrainingResource } from "../../ipc/bindings";
 import { useTranslation } from "../../i18n/useTranslation";
 import { useAppStore } from "../../store/store";
+import { mapNameFromPreviewUrl } from "../../shared/mapCatalogue";
+import { playableBoundsImgProps, usePlayableBounds } from "../../shared/mapPresentation";
 import { artCandidates, coverColor, kindIcon, kindLabel } from "./trainingPresentation";
 import type { Series } from "./trainingSeries";
 
@@ -95,6 +97,7 @@ export function TrainingArt({
   kindMark = false,
   badge = null,
   className,
+  clipPlayableBounds = true,
 }: {
   resource: TrainingResource;
   /** The small kind glyph in the corner, for a tile scanned among others. */
@@ -102,6 +105,8 @@ export function TrainingArt({
   /** How many parts a series card stands for, over the picture's corner. */
   badge?: string | null;
   className?: string;
+  /** Disable playable-bounds clipping for decorative hero backdrops. */
+  clipPlayableBounds?: boolean;
 }) {
   const { t } = useTranslation();
   const vault = useAppStore((store) => store.state.maps.vault);
@@ -112,6 +117,9 @@ export function TrainingArt({
   const [failed, setFailed] = useState({ key, count: 0 });
   const index = failed.key === key ? failed.count : 0;
   const picture = candidates[index] ?? "";
+  const previewMap = clipPlayableBounds ? (mapNameFromPreviewUrl(picture) ?? "") : "";
+  const playableBounds = usePlayableBounds(previewMap);
+  const imgProps = previewMap ? playableBoundsImgProps(picture, playableBounds) : {};
   const frameClass = ["training-art", className].filter(Boolean).join(" ");
 
   // A stack of parts, said on the picture the way a streaming shelf marks a
@@ -159,8 +167,9 @@ export function TrainingArt({
         decoding="async"
       />
       <img
-        className="training-art-image"
+        className={imgProps.style ? "training-art-image has-playable-bounds" : "training-art-image"}
         src={picture}
+        {...imgProps}
         alt=""
         loading="lazy"
         decoding="async"
