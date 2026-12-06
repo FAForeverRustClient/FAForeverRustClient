@@ -32,11 +32,24 @@ const HOST_ADAPTERS: Record<HostAdapter, MessageKey> = {
 export function ConnectivitySettingsSection() {
   const { t } = useTranslation();
   const preferences = useAppStore((state) => state.state.settings.connectivity);
+  const engineKind = useAppStore((state) => state.state.settings.game.engineKind);
   const change = (next: ConnectivityPreferencesPatch) =>
     void save({ ...next, selectionVersion: 2 });
 
   return (
     <SettingsGroup>
+      {engineKind === "rebuilt" && (
+        <SettingRow
+          label={t("settings.connectivity.nativeNetwork")}
+          hint={t("settings.connectivity.nativeNetworkHint")}
+        >
+          <SettingsSwitch
+            checked={preferences.nativeNetwork}
+            onChange={(nativeNetwork) => change({ nativeNetwork })}
+            label={t("settings.connectivity.nativeNetwork")}
+          />
+        </SettingRow>
+      )}
       <SettingRow
         label={t("settings.connectivity.connectivityAdapter")}
         hint={t("settings.connectivity.connectivityAdapterHint")}

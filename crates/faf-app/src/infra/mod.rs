@@ -91,6 +91,7 @@ pub mod guides;
 mod history_cache;
 pub(crate) mod http;
 pub mod ice_java;
+pub mod ice_native;
 pub mod ice_pioneer;
 pub mod ice_select;
 mod interrupted_work;
@@ -952,11 +953,17 @@ pub fn real_ports() -> Ports {
 /// All adapters are constructed and handed to [`SelectableIce`], so the
 /// Settings toggle changes which one starts the next game without a restart.
 fn select_ice_adapter(tokens: &TokenStore, sessions: &IceSessionMemory) -> Arc<dyn IcePort> {
-    Arc::new(SelectableIce::new(
-        Arc::new(JavaAdapter::faf(tokens.clone()).remembering(sessions.clone())),
-        Arc::new(JavaAdapter::exp_faf(tokens.clone()).remembering(sessions.clone())),
-        Arc::new(PioneerAdapter::faf(tokens.clone()).remembering(sessions.clone())),
-    ))
+    Arc::new(
+        SelectableIce::new(
+            Arc::new(JavaAdapter::faf(tokens.clone()).remembering(sessions.clone())),
+            Arc::new(JavaAdapter::exp_faf(tokens.clone()).remembering(sessions.clone())),
+            Arc::new(PioneerAdapter::faf(tokens.clone()).remembering(sessions.clone())),
+        )
+        .with_native(Arc::new(ice_native::NativeIce::faf(
+            tokens.clone(),
+            sessions.clone(),
+        ))),
+    )
 }
 
 /// Treat a non-empty environment variable as enabled, matching the existing

@@ -1655,6 +1655,8 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "settings.connectivity.hostAdapterHint": "Mit Go oder Exp Java bekommt dein Spieltitel [go-adapter] bzw. [exp-java-adapter]: Spieler mit Dynamisch in diesem Client treten dann von selbst mit demselben Adapter bei, alle anderen müssen umstellen. Gilt ab dem nächsten Spiel.",
   "settings.connectivity.allowIpv6": "ICE-Adapter darf IPv6 verwenden",
   "settings.connectivity.allowIpv6Hint": "IPv6 verursacht bei manchen Spielern Verbindungsprobleme. Nur einschalten, wenn du mit IPv6 keine Verbindungsprobleme hast. Nur Java und Exp Java; gilt ab dem nächsten Spiel.",
+  "settings.connectivity.nativeNetwork": "Integriertes natives ICE (/nativenet)",
+  "settings.connectivity.nativeNetworkHint": "Nutzt das integrierte ICE-Netzwerk der neu erstellten Engine statt eines externen Java- oder Go-Adapters. Peer-Diagnose im Spiel über Strg+Umschalt+F11. Gilt ab dem nächsten Spiel.",
   "settings.connectivity.dynamic": "Dynamisch (folgt dem Host, empfohlen)",
   "settings.discord.richPresence": "Rich Presence",
   "settings.discord.richPresenceHint": "Das Spiel, das du hostest oder spielst, im Discord-Profil zeigen.",

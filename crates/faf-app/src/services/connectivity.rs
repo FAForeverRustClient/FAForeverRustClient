@@ -130,7 +130,11 @@ async fn run_check(ctx: &ServiceCtx, out: &EventSink) {
             forced: inventory.forced,
         },
     );
-    let (java, go) = needs(join, host, inventory.forced);
+    let (java, go) = if ctx.ports.ice.uses_native_network() {
+        (Need::Unused, Need::Unused)
+    } else {
+        needs(join, host, inventory.forced)
+    };
     if java != Need::Unused {
         let required = inventory
             .java_adapter

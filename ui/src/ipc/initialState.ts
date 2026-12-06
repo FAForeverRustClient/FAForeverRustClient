@@ -976,7 +976,8 @@ export const INITIAL_STATE: AppState = {
       "adapter": "dynamic",
       "hostAdapter": "java",
       "selectionVersion": 2,
-      "allowIpv6": false
+      "allowIpv6": false,
+      "nativeNetwork": true
     },
     "debug": {
       "iceAdapterDebugWindow": false,

@@ -6504,6 +6504,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -69970,6 +69971,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -70297,6 +70299,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -70634,6 +70637,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -70975,6 +70979,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -71308,6 +71313,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -71652,6 +71658,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -72010,6 +72017,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -72360,6 +72368,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -72720,6 +72729,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -73159,6 +73169,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -73605,6 +73616,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -74004,6 +74016,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -74405,6 +74418,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -74975,6 +74989,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -92526,6 +92541,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -92876,6 +92892,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -93264,6 +93281,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -93672,6 +93690,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -94048,6 +94067,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -94255,6 +94275,7 @@
                   "adapter": "go",
                   "allowIpv6": false,
                   "hostAdapter": "java",
+                  "nativeNetwork": true,
                   "selectionVersion": 2
                 }
               },
@@ -94403,6 +94424,7 @@
               "adapter": "go",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -94578,6 +94600,7 @@
                 "adapter": "go",
                 "allowIpv6": false,
                 "hostAdapter": "java",
+                "nativeNetwork": true,
                 "selectionVersion": 2
               }
             },
@@ -94742,6 +94765,7 @@
               "adapter": "go",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -95107,6 +95131,7 @@
               "adapter": "go",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -95465,6 +95490,7 @@
               "adapter": "go",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -95812,6 +95838,7 @@
               "adapter": "go",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -96161,6 +96188,7 @@
               "adapter": "go",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -96486,6 +96514,7 @@
                     "adapter": "dynamic",
                     "allowIpv6": false,
                     "hostAdapter": "java",
+                    "nativeNetwork": true,
                     "selectionVersion": 2
                   },
                   "debug": {
@@ -96800,6 +96829,7 @@
               "adapter": "dynamic",
               "allowIpv6": false,
               "hostAdapter": "java",
+              "nativeNetwork": true,
               "selectionVersion": 2
             },
             "debug": {
@@ -97112,6 +97142,7 @@
                   "adapter": "dynamic",
                   "allowIpv6": false,
                   "hostAdapter": "java",
+                  "nativeNetwork": true,
                   "selectionVersion": 2
                 },
                 "debug": {
@@ -139411,6 +139442,7 @@
         "adapter": "dynamic",
         "allowIpv6": false,
         "hostAdapter": "java",
+        "nativeNetwork": true,
         "selectionVersion": 2
       },
       "debug": {

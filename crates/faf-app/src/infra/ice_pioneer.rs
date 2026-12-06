@@ -313,6 +313,8 @@ impl IcePort for PioneerAdapter {
             game_port,
             to_lobby: to_lobby_rx,
             from_lobby: from_lobby_tx,
+            native_network: false,
+            force_relay: false,
             late_failure: None,
         })
     }
@@ -422,6 +424,8 @@ impl IcePort for FakeIce {
             game_port: 0,
             to_lobby: to_lobby_rx,
             from_lobby: from_lobby_tx,
+            native_network: false,
+            force_relay: false,
             late_failure: None,
         })
     }

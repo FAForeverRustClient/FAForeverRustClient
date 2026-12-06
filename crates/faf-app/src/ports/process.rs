@@ -26,6 +26,10 @@ pub struct GameLaunchParams {
     /// Server-provided `game_launch` args (e.g. `/numgames N`). Client-derived
     /// rating args are a later phase (see the plan's known gap).
     pub args: Vec<String>,
+    /// True when the session uses the rebuilt engine's built-in `/nativenet`.
+    pub native_network: bool,
+    /// True when `/nativenetrelay` should be passed alongside `/nativenet`.
+    pub force_relay: bool,
     /// What the recorded replay's header should say about this game.
     pub replay: ReplayMetadata,
 }

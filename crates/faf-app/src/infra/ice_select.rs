@@ -11,6 +11,7 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use faf_domain::state::settings::EngineKind;
 use faf_domain::state::{IceAdapter, RelayStatus};
 
 use crate::infra::env_or;
@@ -40,19 +41,30 @@ pub(crate) fn parse_adapter(raw: &str) -> IceAdapter {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RunningBackend {
+    Adapter(IceAdapter),
+    Native,
+}
+
 pub struct SelectableIce {
     java: Arc<dyn IcePort>,
     exp_java: Arc<dyn IcePort>,
     go: Arc<dyn IcePort>,
+    native: Option<Arc<dyn IcePort>>,
     /// The user's choice for joining. Ignored while [`adapter_override`]
     /// returns a value.
     preferred: Mutex<IceAdapter>,
     /// The user's choice for hosting, Java or Go. Ignored while
     /// [`adapter_override`] returns a value.
     preferred_host: Mutex<IceAdapter>,
+    /// Whether native ICE (`/nativenet`) is enabled when running the rebuilt engine.
+    native_network: Mutex<bool>,
+    /// Current game engine kind; native ICE is only active for [`EngineKind::Rebuilt`].
+    engine_kind: Mutex<EngineKind>,
     /// Which backend was last started, so [`IcePort::stop`] reaches the one
     /// that is actually running even if the preference changed meanwhile.
-    running: Mutex<Option<IceAdapter>>,
+    running: Mutex<Option<RunningBackend>>,
 }
 
 impl SelectableIce {
@@ -61,10 +73,18 @@ impl SelectableIce {
             java,
             exp_java,
             go,
+            native: None,
             preferred: Mutex::new(IceAdapter::default()),
             preferred_host: Mutex::new(IceAdapter::Java),
+            native_network: Mutex::new(true),
+            engine_kind: Mutex::new(EngineKind::default()),
             running: Mutex::new(None),
         }
+    }
+
+    pub fn with_native(mut self, native: Arc<dyn IcePort>) -> Self {
+        self.native = Some(native);
+        self
     }
 
     /// The backend a game starts on: the development override, else the
@@ -82,6 +102,10 @@ impl SelectableIce {
             .for_game(&params.game_title)
     }
 
+    fn uses_native_network_for(&self, params: &IceParams) -> bool {
+        self.uses_native_network() && self.selected(params) == IceAdapter::Java
+    }
+
     fn backend(&self, adapter: IceAdapter) -> &Arc<dyn IcePort> {
         match adapter {
             // `for_game` never returns `Dynamic`; Java is the safe reading of
@@ -96,6 +120,17 @@ impl SelectableIce {
 #[async_trait]
 impl IcePort for SelectableIce {
     async fn start(&self, params: IceParams) -> Result<ConnectivitySession, String> {
+        if self.uses_native_network_for(&params) {
+            if let Some(native) = &self.native {
+                tracing::info!("starting native ICE backend (/nativenet)");
+                let session = native
+                    .start(params)
+                    .await
+                    .map_err(|error| format!("Native ICE could not start: {error}"))?;
+                *self.running.lock_or_recover() = Some(RunningBackend::Native);
+                return Ok(session);
+            }
+        }
         let adapter = self.selected(&params);
         tracing::info!(backend = adapter.label(), "starting selected ICE backend");
         // No fallback to the other backend, Pioneer is experimental. That is
@@ -108,7 +143,7 @@ impl IcePort for SelectableIce {
             .map_err(|error| format!("{} could not start: {error}", adapter.label()))?;
         // Only recorded on success: a failed start leaves nothing to stop, and
         // claiming otherwise would send a later `stop` to the wrong backend.
-        *self.running.lock_or_recover() = Some(adapter);
+        *self.running.lock_or_recover() = Some(RunningBackend::Adapter(adapter));
         Ok(session)
     }
 
@@ -116,13 +151,21 @@ impl IcePort for SelectableIce {
         // Stop whichever one is up, not whichever one is currently preferred,
         // the user may have switched between starting a game and leaving it.
         match self.running.lock_or_recover().take() {
-            Some(adapter) => self.backend(adapter).stop(),
+            Some(RunningBackend::Native) => {
+                if let Some(native) = &self.native {
+                    native.stop();
+                }
+            }
+            Some(RunningBackend::Adapter(adapter)) => self.backend(adapter).stop(),
             // Nothing recorded: a start that failed part-way may still have
-            // left a process behind, so stop both rather than guess.
+            // left a process behind, so stop all rather than guess.
             None => {
                 self.java.stop();
                 self.exp_java.stop();
                 self.go.stop();
+                if let Some(native) = &self.native {
+                    native.stop();
+                }
             }
         }
     }
@@ -157,15 +200,34 @@ impl IcePort for SelectableIce {
         self.exp_java.set_allow_ipv6(allow);
     }
 
+    fn set_native_network(&self, enabled: bool) {
+        *self.native_network.lock_or_recover() = enabled;
+    }
+
+    fn set_engine_kind(&self, kind: EngineKind) {
+        *self.engine_kind.lock_or_recover() = kind;
+    }
+
+    fn uses_native_network(&self) -> bool {
+        adapter_override().is_none()
+            && self.native.is_some()
+            && *self.engine_kind.lock_or_recover() == EngineKind::Rebuilt
+            && *self.native_network.lock_or_recover()
+    }
+
     /// Asked of whichever backend is running. Pioneer has no status call, and
     /// saying so is more use than an empty table that looks like no peers.
     async fn relay_status(&self) -> RelayStatus {
         let running = *self.running.lock_or_recover();
         match running {
-            Some(IceAdapter::Go) => RelayStatus::Unsupported {
+            Some(RunningBackend::Native) => match &self.native {
+                Some(native) => native.relay_status().await,
+                None => RelayStatus::Idle,
+            },
+            Some(RunningBackend::Adapter(IceAdapter::Go)) => RelayStatus::Unsupported {
                 adapter: IceAdapter::Go,
             },
-            Some(adapter) => self.backend(adapter).relay_status().await,
+            Some(RunningBackend::Adapter(adapter)) => self.backend(adapter).relay_status().await,
             None => RelayStatus::Idle,
         }
     }
@@ -198,6 +260,8 @@ mod tests {
                 game_port: 1,
                 to_lobby,
                 from_lobby,
+                native_network: false,
+                force_relay: false,
                 late_failure: None,
             })
         }
@@ -407,5 +471,66 @@ mod tests {
         for raw in ["", "golang", "rust", "  "] {
             assert_eq!(parse_adapter(raw), IceAdapter::Java, "{raw:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn rebuilt_engine_uses_native_when_enabled_and_falls_back_when_disabled() {
+        if adapter_override().is_some() {
+            return;
+        }
+        let java = Arc::new(Counting::default());
+        let exp_java = Arc::new(Counting::default());
+        let go = Arc::new(Counting::default());
+        let native = Arc::new(Counting::default());
+        let ice = SelectableIce::new(java.clone(), exp_java.clone(), go.clone())
+            .with_native(native.clone());
+
+        // Classic engine ignores native_network=true and uses Java.
+        ice.set_engine_kind(EngineKind::Classic);
+        ice.set_native_network(true);
+        assert!(!ice.uses_native_network());
+        ice.start(params()).await.unwrap();
+        assert_eq!(java.started.load(Ordering::SeqCst), 1);
+        assert_eq!(native.started.load(Ordering::SeqCst), 0);
+        ice.stop();
+
+        // Rebuilt engine with native_network=true and Dynamic/Java uses Native.
+        ice.set_engine_kind(EngineKind::Rebuilt);
+        assert!(ice.uses_native_network());
+        ice.start(params()).await.unwrap();
+        assert_eq!(native.started.load(Ordering::SeqCst), 1);
+        ice.stop();
+        assert_eq!(native.stopped.load(Ordering::SeqCst), 1);
+
+        ice.set_backend(IceAdapter::Java);
+        ice.start(params()).await.unwrap();
+        assert_eq!(native.started.load(Ordering::SeqCst), 2);
+        ice.stop();
+
+        // Explicit Go / ExpJava or [go-adapter] Dynamic lobby bypasses Native.
+        ice.set_backend(IceAdapter::Go);
+        ice.start(params()).await.unwrap();
+        assert_eq!(go.started.load(Ordering::SeqCst), 1);
+        assert_eq!(native.started.load(Ordering::SeqCst), 2);
+        ice.stop();
+
+        ice.set_backend(IceAdapter::ExpJava);
+        ice.start(params()).await.unwrap();
+        assert_eq!(exp_java.started.load(Ordering::SeqCst), 1);
+        assert_eq!(native.started.load(Ordering::SeqCst), 2);
+        ice.stop();
+
+        ice.set_backend(IceAdapter::Dynamic);
+        ice.start(titled("4v4 [go-adapter]")).await.unwrap();
+        assert_eq!(go.started.load(Ordering::SeqCst), 2);
+        assert_eq!(native.started.load(Ordering::SeqCst), 2);
+        ice.stop();
+
+        // Rebuilt engine with native_network=false falls back to Java/Dynamic.
+        ice.set_native_network(false);
+        assert!(!ice.uses_native_network());
+        ice.start(params()).await.unwrap();
+        assert_eq!(java.started.load(Ordering::SeqCst), 2);
+        ice.stop();
     }
 }

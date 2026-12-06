@@ -78,6 +78,13 @@ pub struct ConnectivityPreferences {
     /// adapter is then started with `-Dorg.ice4j.ipv6.DISABLED=true`. This
     /// client used to start it without, so IPv6 was always on.
     pub allow_ipv6: bool,
+    /// Use the rebuilt engine's built-in native ICE networking (`/nativenet`)
+    /// instead of launching an external Java or Go ICE adapter process.
+    ///
+    /// On by default; only applies when [`super::GamePreferences::engine_kind`]
+    /// is [`super::EngineKind::Rebuilt`]. Classic Forged Alliance always uses
+    /// the configured external adapter.
+    pub native_network: bool,
 }
 
 const CONNECTIVITY_SELECTION_VERSION: u8 = 2;
@@ -89,6 +96,7 @@ impl Default for ConnectivityPreferences {
             host_adapter: IceAdapter::Java,
             selection_version: CONNECTIVITY_SELECTION_VERSION,
             allow_ipv6: false,
+            native_network: true,
         }
     }
 }
@@ -117,6 +125,8 @@ impl<'de> Deserialize<'de> for ConnectivityPreferences {
             host_adapter: Option<IceAdapter>,
             selection_version: u8,
             allow_ipv6: bool,
+            #[serde(default = "default_true")]
+            native_network: bool,
         }
 
         let wire = Wire::deserialize(deserializer)?;
@@ -143,6 +153,7 @@ impl<'de> Deserialize<'de> for ConnectivityPreferences {
             host_adapter,
             selection_version: CONNECTIVITY_SELECTION_VERSION,
             allow_ipv6: wire.allow_ipv6,
+            native_network: wire.native_network,
         })
     }
 }
@@ -209,6 +220,7 @@ preference_patch! {
         host_adapter: IceAdapter,
         selection_version: u8,
         allow_ipv6: bool,
+        native_network: bool,
     }
 }
 
@@ -337,5 +349,17 @@ mod tests {
             settings.connectivity.selection_version,
             CONNECTIVITY_SELECTION_VERSION
         );
+    }
+
+    #[test]
+    fn native_network_defaults_to_true_and_can_be_disabled() {
+        let legacy: SettingsState = serde_json::from_str(r#"{"connectivity":{}}"#).unwrap();
+        assert!(legacy.connectivity.native_network);
+        assert!(ConnectivityPreferences::default().native_network);
+
+        let patch: ConnectivityPreferencesPatch =
+            serde_json::from_str(r#"{"nativeNetwork":false}"#).unwrap();
+        let updated = patch.apply_to(ConnectivityPreferences::default());
+        assert!(!updated.native_network);
     }
 }

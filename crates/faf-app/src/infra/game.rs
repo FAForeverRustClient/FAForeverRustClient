@@ -356,6 +356,18 @@ impl GameProcess {
         what: &str,
         beside: bool,
     ) -> Result<(), String> {
+        self.spawn_with_additional(slot, game_path, None, args, what, beside)
+    }
+
+    fn spawn_with_additional(
+        &self,
+        slot: Slot,
+        game_path: &str,
+        additional_override: Option<&[String]>,
+        args: &[String],
+        what: &str,
+        beside: bool,
+    ) -> Result<(), String> {
         let _launch = self.launching.lock_or_recover();
         let multiple = self.multiple_instances.load(Ordering::Relaxed);
         let mut current = self.slot(slot).lock_or_recover();
@@ -449,9 +461,9 @@ impl GameProcess {
         // `infra::linux_runtime`): Proton's Wine in the Steam Linux Runtime
         // container, with the environment faf-linux's wrappers set.
         // Native Linux ELF builds of `faf-re` run directly without Wine.
+        let additional_args = additional_override.unwrap_or(&config.additional_arguments);
         let runtime = if !native_elf && wrapper.is_empty() {
-            let arguments = config
-                .additional_arguments
+            let arguments = additional_args
                 .iter()
                 .chain(&prefs)
                 .map(std::ffi::OsString::from)
@@ -472,7 +484,7 @@ impl GameProcess {
                 let mut command = Command::new(program);
                 command.args(rest).arg(&exe);
                 command
-                    .args(&config.additional_arguments)
+                    .args(additional_args)
                     .args(&prefs)
                     .args(args);
                 command
@@ -480,7 +492,7 @@ impl GameProcess {
             (None, None) => {
                 let mut command = Command::new(&exe);
                 command
-                    .args(&config.additional_arguments)
+                    .args(additional_args)
                     .args(&prefs)
                     .args(args);
                 command
@@ -861,15 +873,25 @@ impl ProcessPort for GameProcess {
             &self.game_argument_path(&log_path),
             savereplay.as_deref(),
         );
-        if is_rebuilt
-            && !launch_args
-                .iter()
-                .any(|arg| arg.eq_ignore_ascii_case("/con"))
-        {
-            launch_args.push("/con".into());
-            launch_args.push("net_PeerFeatures=1;net_RejoinAccept=1".into());
-        }
-        let result = self.spawn(Slot::Game, &path, &launch_args, "game", false);
+        let result = if is_rebuilt {
+            let mut additional_args = self.config.lock_or_recover().additional_arguments.clone();
+            apply_rebuilt_launch_args(
+                &mut additional_args,
+                &mut launch_args,
+                params.native_network,
+                params.force_relay,
+            );
+            self.spawn_with_additional(
+                Slot::Game,
+                &path,
+                Some(&additional_args),
+                &launch_args,
+                "game",
+                false,
+            )
+        } else {
+            self.spawn(Slot::Game, &path, &launch_args, "game", false)
+        };
 
         // Held for the game's lifetime: dropping the recorder aborts its
         // listener, and FA connects seconds after launch.
@@ -1788,6 +1810,50 @@ fn build_arguments(
     args
 }
 
+/// Append rebuilt-engine (`faf-re`) live-game flags: `/nativenet` (and
+/// `/nativenetrelay` when forced) plus merging `net_PeerFeatures=1;net_RejoinAccept=1`
+/// into any existing `/con` argument in either `additional_args` or `launch_args`.
+pub(crate) fn apply_rebuilt_launch_args(
+    additional_args: &mut Vec<String>,
+    launch_args: &mut Vec<String>,
+    native_network: bool,
+    force_relay: bool,
+) {
+    if native_network {
+        launch_args.push("/nativenet".into());
+        if force_relay {
+            launch_args.push("/nativenetrelay".into());
+        }
+    }
+
+    const REQUIRED_CON: &str = "net_PeerFeatures=1;net_RejoinAccept=1";
+    if merge_con_in(additional_args, REQUIRED_CON) || merge_con_in(launch_args, REQUIRED_CON) {
+        return;
+    }
+    launch_args.push("/con".into());
+    launch_args.push(REQUIRED_CON.into());
+}
+
+fn merge_con_in(args: &mut Vec<String>, required: &str) -> bool {
+    let Some(pos) = args.iter().position(|arg| arg.eq_ignore_ascii_case("/con")) else {
+        return false;
+    };
+    if pos + 1 < args.len() {
+        let existing = &mut args[pos + 1];
+        if existing.trim().is_empty() {
+            *existing = required.to_string();
+        } else if existing.trim_end().ends_with(';') {
+            existing.push_str(required);
+        } else {
+            existing.push(';');
+            existing.push_str(required);
+        }
+    } else {
+        args.push(required.into());
+    }
+    true
+}
+
 /// The command line for a single-player launch.
 ///
 /// Mirrors the Java client's `LaunchCommandBuilder` for `launchOfflineGame`:
@@ -1987,6 +2053,8 @@ mod tests {
             player_id: 1,
             player_login: "me".into(),
             args: vec!["/numgames".into(), "5".into()],
+            native_network: false,
+            force_relay: false,
             replay: Default::default(),
         }
     }
@@ -2771,5 +2839,64 @@ mod companion_tests {
         } else {
             assert_eq!(rebuilt_arg, "/tmp/test.scfareplay");
         }
+    }
+
+    #[test]
+    fn rebuilt_launch_args_add_nativenet_and_merge_existing_con() {
+        let mut additional = Vec::new();
+        let mut args = vec!["/init".into(), "init_faf.lua".into()];
+        apply_rebuilt_launch_args(&mut additional, &mut args, true, true);
+        assert!(args.contains(&"/nativenet".into()));
+        assert!(args.contains(&"/nativenetrelay".into()));
+        assert_eq!(
+            args.windows(2)
+                .find(|w| w[0] == "/con")
+                .map(|w| w[1].as_str()),
+            Some("net_PeerFeatures=1;net_RejoinAccept=1")
+        );
+
+        let mut additional_with_con = vec!["/con".into(), "cam_Free=1".into()];
+        let mut plain_args = vec!["/init".into(), "init_faf.lua".into()];
+        apply_rebuilt_launch_args(&mut additional_with_con, &mut plain_args, true, false);
+        assert_eq!(
+            additional_with_con,
+            vec!["/con", "cam_Free=1;net_PeerFeatures=1;net_RejoinAccept=1"]
+        );
+        assert!(!plain_args.iter().any(|a| a.eq_ignore_ascii_case("/con")));
+        assert!(plain_args.contains(&"/nativenet".into()));
+        assert!(!plain_args.contains(&"/nativenetrelay".into()));
+
+        let mut no_additional = Vec::new();
+        let mut with_user_con = vec!["/con".into(), "ren_ShowMemoryStats=1".into()];
+        apply_rebuilt_launch_args(&mut no_additional, &mut with_user_con, true, false);
+        assert!(with_user_con.contains(&"/nativenet".into()));
+        assert!(!with_user_con.contains(&"/nativenetrelay".into()));
+        assert_eq!(
+            with_user_con,
+            vec![
+                "/con",
+                "ren_ShowMemoryStats=1;net_PeerFeatures=1;net_RejoinAccept=1",
+                "/nativenet",
+            ]
+        );
+
+        let sample = GameLaunchParams {
+            game_id: 99,
+            game_port: 7237,
+            init_mode: 0,
+            featured_mod: "faf".into(),
+            player_id: 1,
+            player_login: "me".into(),
+            args: vec!["/numgames".into(), "5".into()],
+            native_network: false,
+            force_relay: false,
+            replay: Default::default(),
+        };
+        let mut no_extra = Vec::new();
+        let mut without_native = build_arguments(&sample, "game.log", None);
+        apply_rebuilt_launch_args(&mut no_extra, &mut without_native, false, true);
+        assert!(!without_native.iter().any(|a| a == "/nativenet"));
+        assert!(!without_native.iter().any(|a| a == "/nativenetrelay"));
+        assert!(without_native.iter().any(|a| a == "/con"));
     }
 }

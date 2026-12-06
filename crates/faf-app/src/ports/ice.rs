@@ -45,6 +45,12 @@ pub struct ConnectivitySession {
     pub to_lobby: mpsc::Receiver<RelayMsg>,
     /// Lobby game-target messages to feed into the adapter.
     pub from_lobby: mpsc::Sender<RelayMsg>,
+    /// True when the rebuilt engine's built-in native ICE (`/nativenet`) is
+    /// handling networking directly instead of an external adapter process.
+    pub native_network: bool,
+    /// True when the ICE session's `forceRelay` flag is set and `/nativenetrelay`
+    /// should be passed alongside `/nativenet`.
+    pub force_relay: bool,
     /// Set when the session was handed back before the adapter was up, so
     /// the game can start sooner: the Java adapter hands out the game's
     /// GPGNet port at once and comes up, ICE servers included, while the game
@@ -110,6 +116,19 @@ pub trait IcePort: Send + Sync {
     /// service like [`IcePort::set_backend`]; only the Java adapters have the
     /// switch.
     fn set_allow_ipv6(&self, _allow: bool) {}
+
+    /// Whether the player enabled native ICE networking for the rebuilt engine.
+    fn set_native_network(&self, _enabled: bool) {}
+
+    /// Which engine binary is currently selected, so [`SelectableIce`] only
+    /// uses native networking when [`EngineKind::Rebuilt`] is active.
+    fn set_engine_kind(&self, _kind: faf_domain::state::settings::EngineKind) {}
+
+    /// Whether the next launch will use built-in `/nativenet` instead of an
+    /// external ICE adapter.
+    fn uses_native_network(&self) -> bool {
+        false
+    }
 
     /// The running adapter's own view of its peers, for the live relay view.
     ///

@@ -2338,6 +2338,15 @@ export type ConnectivityPreferences = {
 	 *  client used to start it without, so IPv6 was always on.
 	 */
 	allowIpv6: boolean,
+	/**
+	 *  Use the rebuilt engine's built-in native ICE networking (`/nativenet`)
+	 *  instead of launching an external Java or Go ICE adapter process.
+	 *
+	 *  On by default; only applies when [`super::GamePreferences::engine_kind`]
+	 *  is [`super::EngineKind::Rebuilt`]. Classic Forged Alliance always uses
+	 *  the configured external adapter.
+	 */
+	nativeNetwork: boolean,
 };
 
 /**  A change to [`ConnectivityPreferences`]. */
@@ -2346,6 +2355,7 @@ export type ConnectivityPreferencesPatch = {
 	hostAdapter?: IceAdapter,
 	selectionVersion?: number,
 	allowIpv6?: boolean,
+	nativeNetwork?: boolean,
 };
 
 export type ConnectivityState = {

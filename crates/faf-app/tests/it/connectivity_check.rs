@@ -446,6 +446,7 @@ async fn joining_and_hosting_on_pioneer_checks_only_pioneer() {
                 host_adapter: IceAdapter::Go,
                 selection_version: 2,
                 allow_ipv6: false,
+                native_network: true,
             }
             .into(),
         }

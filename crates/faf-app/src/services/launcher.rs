@@ -209,6 +209,8 @@ pub async fn start(
         player_id: player.id,
         player_login: player.name.clone(),
         args: launch_arguments(launch, player_profile.as_ref()),
+        native_network: session.native_network,
+        force_relay: session.force_relay,
         replay: replay_metadata(launch, &player.name, ctx, out),
     };
     if let Err(e) = ctx.ports.process.launch_game(game_params).await {

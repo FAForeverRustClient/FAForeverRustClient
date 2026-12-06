@@ -908,6 +908,8 @@ impl IcePort for JavaAdapter {
             game_port,
             to_lobby: to_lobby_rx,
             from_lobby: from_lobby_tx,
+            native_network: false,
+            force_relay: false,
             late_failure: Some(failed_rx),
         })
     }
@@ -1012,7 +1014,7 @@ pub(crate) fn parse_status(answer: &Value) -> Option<RelaySnapshot> {
 
 pub(crate) struct IceServers {
     pub(crate) servers: Vec<Value>,
-    force_relay: bool,
+    pub(crate) force_relay: bool,
 }
 
 /// Waits between attempts at the ICE session when the API answers "try again".
@@ -1036,7 +1038,7 @@ const ICE_SESSION_RETRY_WAITS: [std::time::Duration; 4] = [
 ];
 
 /// [`fetch_ice_servers`], tried again while the API says it is busy.
-async fn fetch_ice_servers_retrying(
+pub(crate) async fn fetch_ice_servers_retrying(
     http: &reqwest::Client,
     api_base: &str,
     token: &str,

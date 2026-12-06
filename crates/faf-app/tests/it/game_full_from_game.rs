@@ -102,6 +102,8 @@ impl IcePort for GameVoice {
             game_port: 1,
             to_lobby,
             from_lobby,
+            native_network: false,
+            force_relay: false,
             late_failure: None,
         })
     }

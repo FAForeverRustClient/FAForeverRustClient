@@ -61,6 +61,7 @@ async fn choosing_an_adapter_reaches_the_port_and_is_stored() {
                 host_adapter: IceAdapter::Java,
                 selection_version: 1,
                 allow_ipv6: false,
+                native_network: true,
             }
             .into(),
         }
@@ -108,6 +109,7 @@ async fn both_backends_remain_selectable() {
                     host_adapter: IceAdapter::Java,
                     selection_version: 1,
                     allow_ipv6: false,
+                    native_network: true,
                 }
                 .into(),
             }

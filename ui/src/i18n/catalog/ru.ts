@@ -1712,6 +1712,8 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "settings.connectivity.hostAdapterHint": "При хостинге через Go или Exp Java добавляется [go-adapter] или [exp-java-adapter]. Игроки с режимом «Динамический» в этом клиенте подключатся через тот же адаптер; остальным нужно выбрать его. Действует со следующей игры.",
   "settings.connectivity.allowIpv6": "Разрешить ICE-адаптеру использовать IPv6",
   "settings.connectivity.allowIpv6Hint": "У некоторых игроков IPv6 вызывает проблемы с подключением. Включайте, только если у вас нет проблем с подключением по IPv6. Только Java и Exp Java; действует со следующей игры.",
+  "settings.connectivity.nativeNetwork": "Встроенный нативный ICE (/nativenet)",
+  "settings.connectivity.nativeNetworkHint": "Использовать встроенную сеть ICE пересобранного движка вместо внешнего Java- или Go-адаптера. Диагностика пиров в игре открывается по Ctrl+Shift+F11. Действует со следующей игры.",
   "settings.connectivity.dynamic": "Динамический (как у хоста, рекомендуется)",
   "settings.connectivity.java": "Java (faf-ice-adapter)",
   "settings.connectivity.expJava": "Exp Java (faf-ice-adapter 4.0.1, экспериментальный)",

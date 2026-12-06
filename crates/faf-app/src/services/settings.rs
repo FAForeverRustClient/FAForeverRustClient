@@ -1103,6 +1103,7 @@ fn sync_connectivity(ctx: &ServiceCtx, out: &EventSink) {
     ctx.ports.ice.set_backend(connectivity.adapter);
     ctx.ports.ice.set_host_backend(connectivity.hosting());
     ctx.ports.ice.set_allow_ipv6(connectivity.allow_ipv6);
+    ctx.ports.ice.set_native_network(connectivity.native_network);
 }
 
 fn sync_launch_preferences(ctx: &ServiceCtx, out: &EventSink) {
@@ -1148,6 +1149,7 @@ fn sync_launch_preferences(ctx: &ServiceCtx, out: &EventSink) {
         rebuilt_engine_arch,
         rebuilt_engine_channel,
     );
+    ctx.ports.ice.set_engine_kind(engine_kind);
     // The two halves of "run a Windows game on Linux" arrive from two
     // different preference groups, because that is where each one belongs: the
     // wrapper is about launching, the prefix is a path. The launcher needs
