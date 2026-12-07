@@ -1,0 +1,252 @@
+//! A date field in the regional format with a calendar one click away, as
+//! `ui/src/design-system/DateInput.tsx`.
+//!
+//! The field is typed in the order the system's region writes dates (or the
+//! client language's, where the system names none), shows that pattern while
+//! empty, and is read back as ISO with `datetime::date_field_value`. The
+//! calendar button inside its right edge opens a month to pick the day from;
+//! picking writes the day into the field as typing would, so the views that
+//! listen for changes hear it.
+
+use gpui_kit::base::{Calendar, CalendarEvent, CalendarItemKind, CalendarState, Date};
+use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::popover::{Popover, PopoverState};
+use gpui_kit::component::{Disableable, Sizable};
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+use jiff::civil::{self, Weekday};
+
+use crate::datetime;
+use crate::i18n::t;
+use crate::theme::{icon, tokens};
+use faf_domain::state::WeekStart;
+
+/// A new field for a date given as ISO `yyyy-mm-dd` (or empty), showing it
+/// in the regional order with the pattern as its placeholder.
+pub fn date_state(iso: &str, window: &mut Window, cx: &mut App) -> Entity<InputState> {
+    let text = datetime::date_field_text(iso);
+    cx.new(|cx| {
+        InputState::new(window, cx)
+            .placeholder(datetime::date_field_placeholder())
+            .default_value(text)
+    })
+}
+
+/// Put an ISO day (or empty) into a field made by [`date_state`], in the
+/// regional order and without telling its listeners.
+pub fn set_date(state: &Entity<InputState>, iso: &str, window: &mut Window, cx: &mut App) {
+    let text = datetime::date_field_text(iso);
+    state.update(cx, |input, cx| input.set_value(text, window, cx));
+}
+
+/// The ISO day a field made by [`date_state`] holds, or empty while it holds
+/// none or only part of one.
+pub fn date_value(state: &Entity<InputState>, cx: &App) -> String {
+    datetime::date_field_value(&state.read(cx).value())
+}
+
+/// `input` (built on `state`) with the calendar button inside its right
+/// edge, as the web's `.date-input-button`.
+pub fn date_input(
+    id: impl Into<SharedString>,
+    state: &Entity<InputState>,
+    input: Input,
+    disabled: bool,
+    cx: &App,
+) -> Input {
+    input.suffix(calendar_button(id.into(), state, disabled, cx))
+}
+
+fn calendar_button(
+    id: SharedString,
+    state: &Entity<InputState>,
+    disabled: bool,
+    cx: &App,
+) -> AnyElement {
+    let colors = tokens(cx);
+    let label = t("common.pickDate");
+    let button = crate::controls::button(SharedString::from(format!("{id}-pick")))
+        .ghost()
+        .xsmall()
+        .w(px(24.))
+        .h(px(24.))
+        .p_0()
+        .rounded(colors.radius("sm"))
+        .icon(icon("calendar").size(px(14.)).text_color(colors.muted))
+        .accessibility_label(label.clone())
+        .tooltip(label)
+        .disabled(disabled);
+    if disabled {
+        return button.into_any_element();
+    }
+    let state = state.clone();
+    // A click listener that does nothing, as `menu::AccessibleMenu` gives the
+    // dropdown triggers: with one, UI Automation offers Invoke, and a screen
+    // reader's Invoke is replayed as the press the popover opens on.
+    let button = button.on_click(|_, _, _| {});
+    Popover::new(SharedString::from(format!("{id}-calendar")))
+        .anchor(Anchor::TopRight)
+        .trigger(button)
+        .content(move |_, window, cx| {
+            let popover = cx.entity().downgrade();
+            let field = state.clone();
+            let host = window.use_keyed_state(
+                SharedString::from(format!("{id}-calendar-host")),
+                cx,
+                move |window, cx| CalendarHost::new(field, window, cx),
+            );
+            // Open on the field's day, as the web calendar opens on its value.
+            let shown = Date::Single(
+                datetime::parse_date_field(&state.read(cx).value()).and_then(
+                    |(year, month, day)| {
+                        civil::Date::new(
+                            i16::try_from(year).ok()?,
+                            i8::try_from(month).ok()?,
+                            i8::try_from(day).ok()?,
+                        )
+                        .ok()
+                    },
+                ),
+            );
+            let calendar = host.update(cx, |host, _| {
+                host.popover = Some(popover);
+                host.calendar.clone()
+            });
+            if calendar.read(cx).date() != shown {
+                calendar.update(cx, |calendar, cx| calendar.set_date(shown, window, cx));
+            }
+            month_view(&id, &calendar, cx)
+        })
+        .into_any_element()
+}
+
+/// Holds the calendar behind one field while its popover lives, and writes
+/// the picked day into the field.
+struct CalendarHost {
+    calendar: Entity<CalendarState>,
+    popover: Option<WeakEntity<PopoverState>>,
+    _picked: Subscription,
+}
+
+impl CalendarHost {
+    fn new(field: Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let calendar = cx.new(|cx| CalendarState::new(window, cx));
+        let picked = cx.subscribe_in(
+            &calendar,
+            window,
+            move |host: &mut Self, _, event: &CalendarEvent, window, cx| {
+                let CalendarEvent::Selected(Date::Single(Some(day))) = event else {
+                    return;
+                };
+                let iso = format!("{:04}-{:02}-{:02}", day.year(), day.month(), day.day());
+                let text = datetime::date_field_text(&iso);
+                field.update(cx, |input, cx| input.replace_all(text, window, cx));
+                if let Some(popover) = host.popover.as_ref().and_then(WeakEntity::upgrade) {
+                    popover.update(cx, |popover, cx| popover.dismiss(window, cx));
+                }
+            },
+        );
+        Self {
+            calendar,
+            popover: None,
+            _picked: picked,
+        }
+    }
+}
+
+/// The first day of the week the client shows (Settings, Events), kept by the
+/// shell so a calendar opened from any field starts its weeks where the
+/// Events grid does. The web's picker follows the system, which the setting
+/// defaults to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FirstWeekday(pub WeekStart);
+
+impl Global for FirstWeekday {}
+
+/// The month to pick from, in the client language and the client's tokens.
+fn month_view(id: &str, calendar: &Entity<CalendarState>, cx: &App) -> AnyElement {
+    let colors = tokens(cx).clone();
+    // Not the language: an English client on a German system writes its
+    // dates day first and starts its weeks on Monday.
+    let first_day = match cx.try_global::<FirstWeekday>().map(|first| first.0) {
+        Some(WeekStart::Sunday) => Weekday::Sunday,
+        _ => Weekday::Monday,
+    };
+    Calendar::new(SharedString::from(format!("{id}-month")), calendar)
+        .first_day_of_week(first_day)
+        .label(|kind, value| match kind {
+            CalendarItemKind::Previous => "‹".into(),
+            CalendarItemKind::Next => "›".into(),
+            CalendarItemKind::MonthToggle | CalendarItemKind::Month => {
+                datetime::month_name(value.clamp(1, 12) as u32).into()
+            }
+            CalendarItemKind::Weekday => datetime::weekday_short(value.rem_euclid(7) as u32).into(),
+            _ => value.to_string().into(),
+        })
+        .item({
+            let colors = colors.clone();
+            move |item, state, _, _| {
+                let kind = state.kind();
+                let item = match kind {
+                    CalendarItemKind::Previous => {
+                        item.clear_children().child(icon("arrowLeft").size(px(14.)))
+                    }
+                    CalendarItemKind::Next => item
+                        .clear_children()
+                        .child(icon("arrowRight").size(px(14.))),
+                    _ => item,
+                };
+                let wide = matches!(
+                    kind,
+                    CalendarItemKind::Month
+                        | CalendarItemKind::MonthToggle
+                        | CalendarItemKind::Year
+                        | CalendarItemKind::YearToggle
+                );
+                item.h(px(30.))
+                    .when(!wide, |item| item.w(px(30.)))
+                    .when(
+                        matches!(kind, CalendarItemKind::Month | CalendarItemKind::Year),
+                        |item| item.w_full().my(px(2.)),
+                    )
+                    .when(
+                        matches!(
+                            kind,
+                            CalendarItemKind::MonthToggle | CalendarItemKind::YearToggle
+                        ),
+                        |item| item.px(px(8.)).font_weight(FontWeight::MEDIUM),
+                    )
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(colors.radius("sm"))
+                    .text_size(px(12.))
+                    .text_color(colors.text)
+                    .when(kind == CalendarItemKind::Weekday, |item| {
+                        item.text_size(px(11.)).text_color(colors.muted)
+                    })
+                    .when(state.is_muted(), |item| {
+                        item.text_color(colors.subtle)
+                            .when(state.is_disabled(), |item| item.opacity(0.5))
+                    })
+                    .when(
+                        !state.is_active()
+                            && !state.is_disabled()
+                            && kind != CalendarItemKind::Weekday,
+                        |item| item.hover(|style| style.bg(colors.surface_hover)),
+                    )
+                    .when(state.is_today() && !state.is_active(), |item| {
+                        item.border_1().border_color(colors.border_strong)
+                    })
+                    .when(state.is_active(), |item| {
+                        item.bg(colors.accent).text_color(colors.accent_contrast)
+                    })
+                    .into_any_element()
+            }
+        })
+        .p(colors.space(2))
+        .gap(px(2.))
+        .w(px(248.))
+        .into_any_element()
+}

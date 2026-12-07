@@ -1,0 +1,82 @@
+[package]
+name = "faf-gpui"
+description = "Native GPUI frontend for the FAForever Rust Client, built on the unchanged faf-app core."
+# The client version, in step with the root `Cargo.toml`: the update check
+# compares it with the published releases, and the status bar shows it.
+version = "1.0.2"
+edition = "2021"
+license = "MIT"
+publish = false
+
+# A workspace of its own while the frontend is incomplete: it keeps the
+# client's Cargo.lock, CI jobs and target directory untouched, and nobody
+# building the Tauri client pays for GPUI's dependency tree.
+[workspace]
+
+# Line tables instead of full debug info (mirroring the root workspace), so
+# MSVC does not build a ~1 GB PDB on every relink. Dependencies get no debug
+# info and opt-level 2 so GPUI rendering, image decoding and vault catalogue
+# loading stay responsive in dev builds.
+[profile.dev]
+debug = 1
+
+[profile.dev.package."*"]
+debug = 0
+opt-level = 2
+
+[[bin]]
+name = "faf-gpui"
+path = "src/main.rs"
+
+# The executable's icon and version information (`build.rs`), the version
+# GPUI already uses for its manifest.
+[build-dependencies]
+embed-resource = "3"
+
+[dependencies]
+faf-app = { path = "../crates/faf-app" }
+faf-domain = { path = "../crates/faf-domain" }
+# GPUI's own crates.io release (`gpui` 0.2.2) is stale and ships no platform
+# backends. GPUI Kit bundles a pinned snapshot of Zed's GPUI (`gpui-pre`),
+# its platform crate, GPUI Base and GPUI Component in one dependency. Pinned
+# exactly: its API moves between releases.
+gpui-kit = "=0.11.0"
+# Calendar days for the date fields (`src/views/date_input.rs`): the
+# version GPUI Kit's calendar is built on.
+jiff = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+# Remote pictures (`src/http.rs`): the same reqwest the core already uses.
+reqwest = "0.12"
+anyhow = "1"
+# Frames for avatars enlarged pixel-sharp (`src/avatar.rs`): the version
+# GPUI decodes pictures with.
+image = { version = "0.25", default-features = false }
+# The single-instance token (`src/instance.rs`).
+getrandom = "0.3"
+# The client log file (`src/diagnostics.rs`), as the Tauri shell writes it.
+tracing-appender = "0.2"
+time = "0.3"
+dirs = "6"
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# The tray icon (`src/tray.rs`) and notifications (`src/notifications/`),
+# on the Windows API through the `windows` version GPUI already uses.
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }

@@ -1,0 +1,927 @@
+use crate::menu::AccessibleMenu;
+use std::{ops::Range, sync::LazyLock};
+
+use faf_domain::protocol::{deep_link::parse_deep_link, markup};
+use faf_domain::state::{chat::mentions, ChatCommand, ChatMessage, ChatMessageKind, NavCommand};
+use gpui_kit::base::Disableable;
+use gpui_kit::base::SelectableText;
+use gpui_kit::component::{
+    button::ButtonVariants,
+    menu::{ContextMenuExt, PopupMenuItem},
+    Sizable,
+};
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+
+use crate::datetime;
+use crate::i18n::{t, t_args};
+use crate::theme::{icon, tokens, Tokens};
+
+use super::model::{now_seconds, ChatModel};
+use super::people::{configured_color, nickname_color, player_menu};
+use super::ChatView;
+
+const EMOTICONS: &str = include_str!("../../../ui/src/shared/chatEmoticons.ts");
+
+/// Five minutes, matching `CONTINUATION_SECONDS` in `messageFilters.ts`.
+const CONTINUATION_SECONDS: i64 = 5 * 60;
+
+static ALIASES: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
+    // The quoted literals in each group start with its display glyph.
+    let Some((_, groups)) = EMOTICONS.split_once("const GROUPS:") else {
+        return Vec::new();
+    };
+    let Some((groups, _)) = groups.split_once("const GLYPHS") else {
+        return Vec::new();
+    };
+    groups
+        .split("],")
+        .flat_map(|group| {
+            let mut fields = literals(group);
+            let glyph = fields.next().unwrap_or_default();
+            fields.map(move |alias| (alias, glyph))
+        })
+        .collect()
+});
+
+static QUICK_REACTIONS: LazyLock<Vec<&str>> = LazyLock::new(|| {
+    EMOTICONS
+        .lines()
+        .find(|line| line.starts_with("export const QUICK_REACTIONS"))
+        .map(|line| literals(line).collect())
+        .unwrap_or_default()
+});
+
+fn literals(input: &str) -> impl Iterator<Item = &str> {
+    input.split('"').skip(1).step_by(2)
+}
+
+fn glyph(alias: &str) -> &str {
+    ALIASES
+        .iter()
+        .find(|(value, _)| *value == alias)
+        .map_or(alias, |(_, glyph)| glyph)
+}
+
+fn contains_anchor(text: &str) -> bool {
+    text.contains("<a ") || text.contains("<A ")
+}
+
+pub(super) fn body_text(message: &ChatMessage) -> String {
+    let content = if contains_anchor(&message.content) {
+        markup::to_plain_text(&message.content)
+    } else {
+        message.content.clone()
+    };
+    let mut display = if message.kind == ChatMessageKind::Action {
+        format!("* {} ", message.sender)
+    } else {
+        String::with_capacity(content.len())
+    };
+    // Retain whitespace when replacing whole-word emoticons.
+    let mut start = 0;
+    for (ix, ch) in content.char_indices() {
+        if ch.is_whitespace() {
+            display.push_str(glyph(&content[start..ix]));
+            display.push(ch);
+            start = ix + ch.len_utf8();
+        }
+    }
+    display.push_str(glyph(&content[start..]));
+    display
+}
+
+/// Local calendar date `(year, month, day)` of an RFC 3339 instant.
+pub(super) fn day_key(timestamp: &str) -> Option<(i64, u32, u32)> {
+    let seconds = datetime::parse_instant(timestamp)?;
+    let local = datetime::local(seconds);
+    Some((local.year, local.month, local.day))
+}
+
+/// Local calendar date of right now.
+pub(super) fn today_key() -> (i64, u32, u32) {
+    let local = datetime::local(i64::from(now_seconds()));
+    (local.year, local.month, local.day)
+}
+
+/// Whether `timestamp` opens a new calendar day in the log and gets a divider
+/// above it, matching `startsNewDay` in `chatFormat.tsx`.
+pub(super) fn starts_new_day(
+    timestamp: &str,
+    previous: Option<&str>,
+    today: (i64, u32, u32),
+) -> bool {
+    let Some(day) = day_key(timestamp) else {
+        return false;
+    };
+    match previous {
+        None => day != today,
+        Some(prev) => {
+            let Some(before) = day_key(prev) else {
+                return false;
+            };
+            before != day
+        }
+    }
+}
+
+/// What a day divider says: Today, Yesterday, or the weekday and full date
+/// in the client's active language (`chatFormat.tsx`).
+pub(super) fn day_label(timestamp: &str, today: (i64, u32, u32)) -> String {
+    let Some(seconds) = datetime::parse_instant(timestamp) else {
+        return String::new();
+    };
+    let local = datetime::local(seconds);
+    let day = (local.year, local.month, local.day);
+    if day == today {
+        return t("chat.day.today");
+    }
+    let yesterday =
+        datetime::civil_from_days(datetime::days_from_civil(today.0, today.1, today.2) - 1);
+    if day == yesterday {
+        return t("chat.day.yesterday");
+    }
+    datetime::full_date(&local)
+}
+
+/// Whether `message` continues the one immediately before it and omits its
+/// repeated sender name, matching `continuesPrevious` in `messageFilters.ts`.
+pub(super) fn continues_previous(message: &ChatMessage, previous: Option<&ChatMessage>) -> bool {
+    let Some(previous) = previous else {
+        return false;
+    };
+    if message.kind != ChatMessageKind::Message || previous.kind != ChatMessageKind::Message {
+        return false;
+    }
+    if !message.reply_to.is_empty() {
+        return false;
+    }
+    if message.sender != previous.sender {
+        return false;
+    }
+    let (Some(at), Some(before)) = (
+        datetime::parse_instant(&message.timestamp),
+        datetime::parse_instant(&previous.timestamp),
+    ) else {
+        return false;
+    };
+    let gap = at - before;
+    (0..=CONTINUATION_SECONDS).contains(&gap)
+}
+
+/// Whether a right-click on a message starts a reply, matching
+/// `repliesOnRightClick` in `MessageList.tsx`.
+pub(super) fn replies_on_right_click(
+    kind: ChatMessageKind,
+    msgid: &str,
+    replying_offered: bool,
+) -> bool {
+    replying_offered
+        && !msgid.is_empty()
+        && kind != ChatMessageKind::Info
+        && kind != ChatMessageKind::Error
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum Link {
+    Https(String),
+    InClient(String),
+    Game { uid: i32, live: bool },
+}
+
+impl Link {
+    fn parse(value: &str) -> Option<Self> {
+        if value
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace() || ch == '\\')
+        {
+            return None;
+        }
+        let (scheme, rest) = value.split_once("://")?;
+        match scheme.to_ascii_lowercase().as_str() {
+            "https" => {
+                let authority = rest.split(['/', '?', '#']).next()?;
+                if authority.is_empty() || authority.contains(['@', '%']) {
+                    return None;
+                }
+                Some(Self::Https(value.to_owned()))
+            }
+            "faf" => parse_deep_link(value)
+                .ok()
+                .map(|_| Self::InClient(value.to_owned())),
+            "fafgame" | "faflive" => {
+                let live = scheme.eq_ignore_ascii_case("faflive");
+                let (authority, path) = rest.split_once('/')?;
+                let (host, port) = authority.split_once(':').unwrap_or((authority, ""));
+                if host != "127.0.0.1" || (authority.contains(':') && port.parse::<u16>().is_err())
+                {
+                    return None;
+                }
+                let (path, query) = path.split_once('?')?;
+                let params: Vec<_> = query
+                    .split('#')
+                    .next()?
+                    .split('&')
+                    .filter_map(|pair| pair.split_once('='))
+                    .collect();
+                if !params.iter().any(|(key, _)| *key == "map")
+                    || !params.iter().any(|(key, _)| *key == "mod")
+                {
+                    return None;
+                }
+                let segments: Vec<_> = path.split('/').filter(|part| !part.is_empty()).collect();
+                let uid = match (live, segments.as_slice()) {
+                    (true, [uid, player])
+                        if player
+                            .strip_suffix(".SCFAreplay")
+                            .is_some_and(|name| !name.is_empty()) =>
+                    {
+                        *uid
+                    }
+                    (false, [_]) => params.iter().find(|(key, _)| *key == "uid")?.1,
+                    _ => return None,
+                };
+                if !uid.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return None;
+                }
+                let uid = uid.parse::<i32>().ok().filter(|id| *id > 0)?;
+                Some(Self::Game { uid, live })
+            }
+            _ => None,
+        }
+    }
+
+    fn label(&self) -> String {
+        match self {
+            Self::Https(url) => url.clone(),
+            Self::InClient(_) => t("chat.link.openInClient"),
+            Self::Game { live: true, .. } => t("chat.link.watchLive"),
+            Self::Game { live: false, .. } => t("chat.link.joinGame"),
+        }
+    }
+
+    fn open(&self, chat: &mut ChatView, window: &mut Window, cx: &mut Context<ChatView>) {
+        match self {
+            Self::Https(url) => cx.open_url(url),
+            Self::InClient(url) => chat.dispatch(cx, NavCommand::OpenLink { url: url.clone() }),
+            Self::Game { uid, live } => chat.open_game(*uid, *live, window, cx),
+        }
+    }
+}
+
+fn links(text: &str) -> impl Iterator<Item = (Range<usize>, Link)> + '_ {
+    let mut offset = 0;
+    std::iter::from_fn(move || loop {
+        let start = offset + text.get(offset..)?.find("://")?;
+        let word = text[..start]
+            .rsplit(|ch: char| !ch.is_ascii_alphabetic())
+            .next()?;
+        let begin = start - word.len();
+        let end = text[start + 3..]
+            .find(|ch: char| ch.is_whitespace() || matches!(ch, '<' | '>' | '"' | '\''))
+            .map_or(text.len(), |ix| start + 3 + ix);
+        offset = end;
+        let value = text[begin..end].trim_end_matches(['.', ',', ')', ']', '!', ';']);
+        if let Some(link) = Link::parse(value) {
+            return Some((begin..begin + value.len(), link));
+        }
+    })
+}
+
+fn search_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    // Map case-insensitive matches back to byte offsets in the displayed text.
+    let mut lower = String::new();
+    let mut boundaries = Vec::new();
+    for (at, ch) in text.char_indices() {
+        boundaries.push((lower.len(), at));
+        lower.extend(ch.to_lowercase());
+    }
+    boundaries.push((lower.len(), text.len()));
+    lower
+        .match_indices(query)
+        .filter_map(|(start, piece)| {
+            let begin = boundaries
+                .binary_search_by_key(&start, |(lower, _)| *lower)
+                .ok()?;
+            let end = boundaries
+                .binary_search_by_key(&(start + piece.len()), |(lower, _)| *lower)
+                .ok()?;
+            Some(boundaries[begin].1..boundaries[end].1)
+        })
+        .collect()
+}
+
+fn highlight(
+    model: &ChatModel,
+    sender: &str,
+    text: &str,
+    query: &str,
+    links: impl IntoIterator<Item = Range<usize>>,
+    current: bool,
+    theme: &Tokens,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let mut spans = Vec::new();
+    for range in search_ranges(text, query) {
+        spans.push((
+            range,
+            HighlightStyle {
+                background_color: Some(if current {
+                    theme.accent
+                } else {
+                    theme.surface_hover
+                }),
+                color: current.then_some(theme.accent_contrast),
+                ..Default::default()
+            },
+        ));
+    }
+    for range in links {
+        push_highlight(&mut spans, range, theme.accent);
+    }
+    let color = configured_color(&model.preferences.name_colors.pings)
+        .unwrap_or_else(|| theme.color("warn-text"));
+    if !sender.is_empty() {
+        let own = sender.eq_ignore_ascii_case(&model.username);
+        let is_nick = |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '[' | ']');
+        let mut start = 0;
+        for token in text.split_inclusive(|ch| !is_nick(ch)) {
+            let nick = token.trim_end_matches(|ch| !is_nick(ch));
+            if !nick.is_empty() && mentions(text, nick) {
+                let ping = if own {
+                    !nick.eq_ignore_ascii_case(&model.username)
+                        && (model.user(nick).is_some()
+                            || (model.active.is_private()
+                                && nick.eq_ignore_ascii_case(&model.active.name)))
+                } else {
+                    nick.eq_ignore_ascii_case(&model.username)
+                };
+                if ping {
+                    let begin = if text[..start].ends_with('@') {
+                        start - 1
+                    } else {
+                        start
+                    };
+                    push_highlight(&mut spans, begin..start + nick.len(), color);
+                }
+            }
+            start += token.len();
+        }
+    }
+    spans.sort_by_key(|(range, _)| range.start);
+    spans
+}
+
+fn push_highlight(
+    spans: &mut Vec<(Range<usize>, HighlightStyle)>,
+    range: Range<usize>,
+    color: Hsla,
+) {
+    if !spans
+        .iter()
+        .any(|(existing, _)| existing.start < range.end && range.start < existing.end)
+    {
+        spans.push((
+            range,
+            HighlightStyle {
+                color: Some(color),
+                ..Default::default()
+            },
+        ));
+    }
+}
+
+/// The local time of day a message was sent, on the player's clock.
+fn timestamp(value: &str, use_24_hours: bool) -> String {
+    datetime::parse_instant(value).map_or_else(
+        || value.to_owned(),
+        |seconds| datetime::clock(seconds, use_24_hours),
+    )
+}
+
+impl ChatView {
+    pub(super) fn start_reply(
+        &mut self,
+        msgid: String,
+        sender: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.reply = Some((msgid, sender));
+        self.focus_composer(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn render_message(
+        &mut self,
+        row: usize,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(&ix) = self.rows.get(row) else {
+            return div().into_any_element();
+        };
+        let message = &self.model.active.messages[ix];
+        let previous = row
+            .checked_sub(1)
+            .and_then(|prev_row| self.rows.get(prev_row))
+            .map(|&prev_ix| &self.model.active.messages[prev_ix]);
+        let new_day = starts_new_day(
+            &message.timestamp,
+            previous.map(|prev| prev.timestamp.as_str()),
+            self.today,
+        );
+        let continued = !new_day && continues_previous(message, previous);
+
+        let theme = tokens(cx).clone();
+        let content = body_text(message);
+        let raw_time = timestamp(&message.timestamp, self.model.preferences.use_24_hour_time);
+        let prev_time = previous
+            .map(|prev| timestamp(&prev.timestamp, self.model.preferences.use_24_hour_time))
+            .unwrap_or_default();
+        let show_time = self.model.preferences.show_timestamps
+            && (row == 0 || new_day || (!raw_time.is_empty() && raw_time != prev_time));
+        let full_time = datetime::short_date_time_of(&message.timestamp, "");
+
+        let color = match message.kind {
+            ChatMessageKind::Action | ChatMessageKind::Info => theme.muted,
+            ChatMessageKind::Notice => theme.text,
+            ChatMessageKind::Error => theme.color("error-text"),
+            ChatMessageKind::Message if message.sender.is_empty() => theme.text,
+            ChatMessageKind::Message => nickname_color(&self.model, &message.sender, &theme),
+        };
+        let current = self.matches.get(self.match_index) == Some(&ix);
+        let mut link_actions: Vec<_> = links(&content).collect();
+        if contains_anchor(&message.content) {
+            if let Some(link) = Link::parse(&markup::first_link_url(&message.content)) {
+                link_actions.push((0..0, link));
+            }
+        }
+        let styles = highlight(
+            &self.model,
+            &message.sender,
+            &content,
+            &self.query,
+            link_actions
+                .iter()
+                .filter(|(range, _)| !range.is_empty())
+                .map(|(range, _)| range.clone()),
+            current,
+            &theme,
+        );
+        let label = [raw_time.as_str(), &message.sender, &content]
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        let name = message.sender.clone();
+        let is_info_or_error =
+            matches!(message.kind, ChatMessageKind::Info | ChatMessageKind::Error);
+        let show_sender_text =
+            !continued && !is_info_or_error && message.kind != ChatMessageKind::Action;
+        let view = cx.weak_entity();
+
+        let sender_width = px(f32::from(self.model.preferences.sender_width).max(64.0));
+        let avatar_url = (show_sender_text && !name.is_empty())
+            .then(|| self.model.person(&name))
+            .flatten()
+            .map(|p| p.avatar_url.as_str())
+            .filter(|url| !url.is_empty())
+            .map(str::to_owned);
+        let avatar = div()
+            .flex_none()
+            .w(px(32.0))
+            .h(px(18.0))
+            .mt(px(1.0))
+            .overflow_hidden()
+            .children(avatar_url.map(|url| crate::avatar::avatar(url, 32., 18.)));
+        let sender = if show_sender_text && !name.is_empty() {
+            let login = name.clone();
+            let menu_name = name.clone();
+            let open_tip = t_args("chat.message.openConversation", &[("name", &name)]);
+            div()
+                .id(SharedString::from(format!("chat-sender-{}", message.id)))
+                .flex_none()
+                .w(sender_width)
+                .flex()
+                .justify_end()
+                .cursor_pointer()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(nickname_color(&self.model, &name, &theme))
+                .hover(|sender| sender.underline())
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(open_tip.clone()).build(window, cx)
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_conversation(login.clone(), window, cx);
+                }))
+                .on_mouse_down(MouseButton::Right, |_, _, cx| {
+                    // Let the sender's player menu win over the row's reply gesture.
+                    cx.stop_propagation();
+                })
+                .child(div().min_w_0().truncate().child(format!("{name}:")))
+                .context_menu(move |menu, _, cx| player_menu(menu, &view, &menu_name, cx))
+                .into_any_element()
+        } else if message.kind == ChatMessageKind::Action && !continued {
+            div()
+                .flex_none()
+                .w(sender_width)
+                .flex()
+                .justify_end()
+                .font_weight(FontWeight::BOLD)
+                .text_color(theme.subtle)
+                .child("*")
+                .into_any_element()
+        } else {
+            div().flex_none().w(sender_width).into_any_element()
+        };
+
+        let quote = self
+            .model
+            .active
+            .messages
+            .iter()
+            .enumerate()
+            .find(|(_, original)| {
+                !message.reply_to.is_empty() && original.msgid == message.reply_to
+            })
+            .map(|(index, original)| {
+                let excerpt: String = original.content.chars().take(120).collect();
+                (index, format!("{}: {excerpt}", original.sender))
+            });
+
+        let can_act = !is_info_or_error && !message.msgid.is_empty() && self.model.can_send();
+        let can_right_click_reply =
+            replies_on_right_click(message.kind, &message.msgid, self.model.can_send());
+        let reply_id_rc = message.msgid.clone();
+        let reply_sender_rc = message.sender.clone();
+
+        let body = div()
+            .id(SharedString::from(format!("chat-body-{}", message.id)))
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .text_color(color)
+            .when_some(quote, |body, (index, quote)| {
+                body.child(
+                    crate::controls::button("chat-reply-quote")
+                        .ghost()
+                        .small()
+                        .label(quote)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.reveal_message(index);
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(
+                SelectableText::new("chat-message-body", content)
+                    .document_order(row as u64)
+                    .highlights(styles),
+            )
+            .when(!link_actions.is_empty(), |body| {
+                body.child(
+                    div().flex().flex_wrap().gap(theme.space(1)).children(
+                        link_actions
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, (_, link))| {
+                                crate::controls::button(("chat-message-link", index))
+                                    .ghost()
+                                    .small()
+                                    .max_w_full()
+                                    .label(link.label())
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        link.open(this, window, cx)
+                                    }))
+                            }),
+                    ),
+                )
+            })
+            .children(self.render_reactions(message, cx));
+
+        let row_group = SharedString::from(format!("chat-row-{}", message.id));
+        let row_el = div()
+            .id(SharedString::from(format!("chat-message-{}", message.id)))
+            .w_full()
+            .group(row_group.clone())
+            .role(Role::ListItem)
+            .aria_label(label)
+            .relative()
+            .flex()
+            .items_start()
+            .gap(px(6.0))
+            .min_h(px(if continued { 0.0 } else { 24.0 }))
+            .px(px(7.0))
+            .pt(px(if continued { 0.0 } else { 2.0 }))
+            .pb(px(2.0))
+            .rounded(theme.radius("sm"))
+            .line_height(relative(1.45))
+            .hover(|row| row.bg(theme.surface_hover))
+            .when(current, |row| row.bg(theme.surface_raised))
+            .when(can_right_click_reply, |row| {
+                row.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, _, window, cx| {
+                        this.start_reply(reply_id_rc.clone(), reply_sender_rc.clone(), window, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+            })
+            .child(avatar)
+            .child(sender)
+            .child(body)
+            .when(self.model.preferences.show_timestamps, |row| {
+                let mut cell = div()
+                    .id(SharedString::from(format!("chat-time-{}", message.id)))
+                    .flex_none()
+                    .w(px(if self.model.preferences.use_24_hour_time {
+                        44.0
+                    } else {
+                        64.0
+                    }))
+                    .flex()
+                    .justify_end()
+                    .text_size(px(11.0))
+                    .text_color(theme.subtle);
+                if show_time {
+                    cell = cell.child(raw_time.clone());
+                    if !full_time.is_empty() {
+                        let tip = full_time.clone();
+                        cell = cell.tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
+                        });
+                    }
+                }
+                row.child(cell)
+            })
+            .when(can_act, |row| {
+                let msgid_react = message.msgid.clone();
+                let msgid_reply = message.msgid.clone();
+                let sender_reply = message.sender.clone();
+                let view = cx.weak_entity();
+                let actions_label = t_args("chat.message.actions", &[("name", &message.sender)]);
+                row.child(
+                    div()
+                        .id(SharedString::from(format!("chat-actions-{}", message.id)))
+                        .role(Role::Group)
+                        .aria_label(actions_label)
+                        .absolute()
+                        .top(px(-8.0))
+                        .right(px(6.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(2.0))
+                        .p(px(2.0))
+                        .bg(theme.surface_raised)
+                        .border_1()
+                        .border_color(theme.border)
+                        .rounded(theme.radius("md"))
+                        .shadow_sm()
+                        .opacity(0.0)
+                        .group_hover(row_group.clone(), |bar| bar.opacity(1.0))
+                        .child(
+                            crate::controls::button(SharedString::from(format!(
+                                "chat-react-{}",
+                                message.id
+                            )))
+                            .ghost()
+                            .small()
+                            .size(px(22.0))
+                            .icon(icon("smile").size(px(13.0)))
+                            .accessibility_label(t("chat.reaction.add"))
+                            .tooltip(t("chat.reaction.add"))
+                            .accessible_menu(move |menu, _, _| {
+                                QUICK_REACTIONS.iter().fold(menu, |menu, &emoji| {
+                                    let view = view.clone();
+                                    let id = msgid_react.clone();
+                                    menu.item(PopupMenuItem::new(glyph(emoji)).on_click(
+                                        move |_, _, cx| {
+                                            let _ = view.update(cx, |chat, cx| {
+                                                chat.react(id.clone(), emoji.to_owned(), false, cx)
+                                            });
+                                        },
+                                    ))
+                                })
+                            }),
+                        )
+                        .child(
+                            crate::controls::button(SharedString::from(format!(
+                                "chat-reply-{}",
+                                message.id
+                            )))
+                            .ghost()
+                            .small()
+                            .size(px(22.0))
+                            .icon(icon("reply").size(px(13.0)))
+                            .accessibility_label(t("chat.reply.start"))
+                            .tooltip(t("chat.reply.hint"))
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.start_reply(
+                                        msgid_reply.clone(),
+                                        sender_reply.clone(),
+                                        window,
+                                        cx,
+                                    );
+                                },
+                            )),
+                        ),
+                )
+            });
+
+        if !new_day {
+            return row_el.into_any_element();
+        }
+
+        let divider_text = day_label(&message.timestamp, self.today);
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .id(SharedString::from(format!("chat-day-{}", message.id)))
+                    .role(Role::Label)
+                    .aria_value(divider_text.clone())
+                    .flex()
+                    .items_center()
+                    .gap(theme.space(2))
+                    .mt(theme.space(3))
+                    .mb(theme.space(2))
+                    .child(div().flex_1().h(px(1.0)).bg(theme.border))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(11.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.subtle)
+                            .child(divider_text),
+                    )
+                    .child(div().flex_1().h(px(1.0)).bg(theme.border)),
+            )
+            .child(row_el)
+            .into_any_element()
+    }
+
+    fn render_reactions(&self, message: &ChatMessage, cx: &Context<Self>) -> Option<AnyElement> {
+        let reactions = self.model.active.reactions_for(&message.msgid);
+        if reactions.is_empty() {
+            return None;
+        }
+        let spacing = tokens(cx).space(1);
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(spacing)
+                .children(reactions.iter().enumerate().map(|(ix, reaction)| {
+                    let msgid = message.msgid.clone();
+                    let emoji = reaction.emoji.clone();
+                    let display = glyph(&emoji);
+                    let own = reaction
+                        .senders
+                        .iter()
+                        .any(|sender| sender.eq_ignore_ascii_case(&self.model.username));
+                    let label = if own {
+                        t_args("chat.reaction.remove", &[("emoji", display)])
+                    } else {
+                        t_args(
+                            "chat.reaction.by",
+                            &[("emoji", display), ("people", &reaction.senders.join(", "))],
+                        )
+                    };
+                    let button = crate::controls::button(("chat-reaction", ix))
+                        .small()
+                        .label(format!("{display} {}", reaction.senders.len()))
+                        .tooltip(label)
+                        .disabled(!self.model.can_send())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.react(msgid.clone(), emoji.clone(), own, cx)
+                        }));
+                    if own {
+                        button.secondary()
+                    } else {
+                        button.ghost()
+                    }
+                }))
+                .into_any_element(),
+        )
+    }
+
+    fn react(&self, msgid: String, emoji: String, remove: bool, cx: &App) {
+        let channel = self.model.active.name.clone();
+        self.dispatch(
+            cx,
+            if remove {
+                ChatCommand::Unreact {
+                    channel,
+                    msgid,
+                    emoji,
+                }
+            } else {
+                ChatCommand::React {
+                    channel,
+                    msgid,
+                    emoji,
+                }
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use faf_domain::state::{ChatMessage, ChatMessageKind};
+
+    use super::{continues_previous, day_label, replies_on_right_click, starts_new_day};
+
+    fn message(id: &str, sender: &str, timestamp: &str) -> ChatMessage {
+        ChatMessage {
+            id: id.into(),
+            sender: sender.into(),
+            content: "just a test ping".into(),
+            timestamp: timestamp.into(),
+            kind: ChatMessageKind::Message,
+            msgid: String::new(),
+            reply_to: String::new(),
+        }
+    }
+
+    #[test]
+    fn day_dividers_mark_boundaries_and_name_today_yesterday_and_older() {
+        let _guard = crate::i18n::lock_language();
+        crate::i18n::set_language("en");
+
+        let today = (2026, 11, 3);
+        assert!(!starts_new_day(
+            "2026-11-03T09:30:00Z",
+            Some("2026-11-03T08:30:00Z"),
+            today
+        ));
+        assert!(starts_new_day(
+            "2026-11-03T00:30:00Z",
+            Some("2026-11-02T23:30:00Z"),
+            today
+        ));
+        assert!(!starts_new_day("2026-11-03T09:30:00Z", None, today));
+        assert!(starts_new_day("2026-11-01T09:30:00Z", None, today));
+        assert!(!starts_new_day("", Some("2026-11-02T09:30:00Z"), today));
+        assert!(!starts_new_day("2026-11-03T09:30:00Z", Some(""), today));
+
+        assert_eq!(day_label("2026-11-03T09:30:00Z", today), "Today");
+        assert_eq!(day_label("2026-11-02T09:30:00Z", today), "Yesterday");
+        assert!(day_label("2026-11-01T09:30:00Z", today).contains("2026"));
+
+        let dec_first = (2026, 12, 1);
+        assert_eq!(day_label("2026-11-30T20:00:00Z", dec_first), "Yesterday");
+    }
+
+    #[test]
+    fn continues_previous_groups_runs_from_one_person_within_five_minutes() {
+        let first = message("1", "Seraphim-Noob", "2026-09-12T10:00:00Z");
+        let second = message("2", "Seraphim-Noob", "2026-09-12T10:00:20Z");
+        assert!(continues_previous(&second, Some(&first)));
+
+        let other = message("1", "Nuggets", "2026-09-12T10:00:00Z");
+        assert!(!continues_previous(&second, Some(&other)));
+
+        let later = message("2", "Seraphim-Noob", "2026-09-12T10:30:00Z");
+        assert!(!continues_previous(&later, Some(&first)));
+
+        assert!(!continues_previous(&first, None));
+
+        let mut action = second.clone();
+        action.kind = ChatMessageKind::Action;
+        assert!(!continues_previous(&action, Some(&first)));
+
+        let mut info = second.clone();
+        info.kind = ChatMessageKind::Info;
+        assert!(!continues_previous(&info, Some(&first)));
+
+        let mut reply = second.clone();
+        reply.reply_to = "abc".into();
+        assert!(!continues_previous(&reply, Some(&first)));
+
+        let bad_ts = message("1", "Seraphim-Noob", "not a time");
+        assert!(!continues_previous(&second, Some(&bad_ts)));
+    }
+
+    #[test]
+    fn replies_on_right_click_excludes_info_error_and_missing_msgid() {
+        assert!(replies_on_right_click(ChatMessageKind::Message, "m1", true));
+        assert!(replies_on_right_click(ChatMessageKind::Action, "m1", true));
+        assert!(!replies_on_right_click(ChatMessageKind::Info, "m1", true));
+        assert!(!replies_on_right_click(ChatMessageKind::Error, "m1", true));
+        assert!(!replies_on_right_click(ChatMessageKind::Message, "", true));
+        assert!(!replies_on_right_click(
+            ChatMessageKind::Message,
+            "m1",
+            false
+        ));
+    }
+}

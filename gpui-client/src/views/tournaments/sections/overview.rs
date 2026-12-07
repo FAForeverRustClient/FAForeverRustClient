@@ -1,0 +1,1424 @@
+use std::collections::{BTreeMap, HashSet};
+
+use faf_domain::state::tourney::{
+    BracketKind, BracketSide, Competition, FfaMode, Formation, MatchPlan, MatchStatus,
+    QualifierKind, TourneyCategory, TourneyMatch, TourneyStatus,
+};
+
+use super::super::super::site::rich_document;
+use super::*;
+use crate::i18n::{t_args, t_count, t_plural};
+use crate::theme::icon;
+
+pub(super) fn render(
+    event: &Tourney,
+    state: &TourneyState,
+    d: &DetailContext<'_>,
+    cx: &Context<TournamentsView>,
+) -> Div {
+    let colors = d.colors;
+    let base = &state.asset_base;
+    let mut main = stack(colors).gap(colors.space(4));
+    if event.imported {
+        main = main.child(
+            panel(colors)
+                .child(heading(
+                    "tourney-imported",
+                    t("tournaments.overview.importedHeading"),
+                ))
+                .child(muted(t("tournaments.overview.importedBody"), colors))
+                .children(shared::https_url(&event.source_url).map(|url| {
+                    actions(colors).child(
+                        button(
+                            "tourney-import-source",
+                            t("tournaments.overview.viewOnChallonge"),
+                        )
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
+                    )
+                })),
+        );
+    }
+    if let Some(post) = event
+        .news
+        .first()
+        .filter(|_| event.status != TourneyStatus::Finished)
+    {
+        main = main.child(
+            page_panel(colors)
+                .when(post.important, |panel| {
+                    panel.border_color(colors.warn.opacity(0.5))
+                })
+                .child(
+                    actions(colors)
+                        .child(
+                            actions(colors)
+                                .flex_1()
+                                .child(
+                                    heading(
+                                        "tourney-overview-news",
+                                        t("tournaments.overview.latestNews"),
+                                    )
+                                    .font_weight(FontWeight::BOLD),
+                                )
+                                .children(post.at.map(|when| {
+                                    muted(present::date(Some(when), true), colors)
+                                        .text_size(px(12.))
+                                })),
+                        )
+                        .child(
+                            jump(
+                                "tourney-overview-all-news",
+                                "tournaments.overview.allNews",
+                                Section::News,
+                                cx,
+                            )
+                            .icon(crate::theme::icon("arrowRight").size(px(14.))),
+                        ),
+                )
+                .child(
+                    div()
+                        .border_t_1()
+                        .border_color(colors.border)
+                        .pt(colors.space(3))
+                        .child(rich_document(
+                            "tourney-overview-news-body",
+                            &post.body,
+                            base,
+                        )),
+                ),
+        );
+    }
+    main = main.child(format_panel(event, d.narrow_rules, colors));
+    let gallery = event
+        .desc_images
+        .iter()
+        .filter(|file| {
+            let path = format!("/desc-images/{file}");
+            ![
+                &event.description,
+                &event.rewards,
+                &event.sponsors,
+                &event.lobby_options,
+                &event.mods,
+            ]
+            .iter()
+            .any(|field| field.contains(&path))
+        })
+        .filter_map(|file| shared::asset_url(base, &format!("/desc-images/{file}")));
+    if !event.lobby_options.trim().is_empty() || !event.mods.trim().is_empty() {
+        main = main.child(
+            page_panel(colors)
+                .child(panel_label(
+                    "tourney-game-setup",
+                    t("tournaments.overview.gameSetup"),
+                    colors,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .gap(colors.space(3))
+                        .when(d.narrow, |cells| cells.flex_col())
+                        .children(
+                            [
+                                (
+                                    "tourney-lobby-options",
+                                    "tournaments.overview.lobbyOptions",
+                                    &event.lobby_options,
+                                ),
+                                (
+                                    "tourney-required-mods",
+                                    "tournaments.overview.mods",
+                                    &event.mods,
+                                ),
+                            ]
+                            .into_iter()
+                            .filter(|(_, _, source)| !source.trim().is_empty())
+                            .map(|(id, title, source)| {
+                                stack(colors)
+                                    .flex_1()
+                                    .p(colors.space(3))
+                                    .rounded(colors.radius("sm"))
+                                    .border_1()
+                                    .border_color(colors.border)
+                                    .child(panel_label((id, 0usize), t(title), colors))
+                                    .child(rich_document(id, source, base))
+                            }),
+                        ),
+                ),
+        );
+    }
+    if !event.description.trim().is_empty() {
+        main = main.child(document(
+            "tourney-briefing",
+            "tournaments.overview.briefing",
+            &event.description,
+            base,
+            colors,
+        ));
+    }
+    let mut gallery = gallery.peekable();
+    if gallery.peek().is_some() {
+        main = main.child(actions(colors).children(gallery.map(|url| {
+            img(SharedString::from(url))
+                .w(px(160.))
+                .h(px(112.))
+                .object_fit(ObjectFit::Contain)
+                .rounded(colors.radius("sm"))
+                .bg(colors.surface_raised)
+        })));
+    }
+    if matches!(
+        event.status,
+        TourneyStatus::Running | TourneyStatus::Finished
+    ) {
+        let recent = recent_results(event);
+        main = main.child(
+            panel(colors)
+                .child(
+                    actions(colors)
+                        .child(
+                            heading(
+                                "tourney-recent-results",
+                                t("tournaments.overview.recentResults"),
+                            )
+                            .flex_1(),
+                        )
+                        .child(jump(
+                            "tourney-overview-matches",
+                            "tournaments.section.matches",
+                            Section::Matches,
+                            cx,
+                        )),
+                )
+                .when(recent.is_empty(), |p| {
+                    p.child(muted(t("tournaments.overview.noResults"), colors))
+                })
+                .children(
+                    recent
+                        .into_iter()
+                        .map(|entry| result_row(event, entry, d.display, colors)),
+                ),
+        );
+    }
+
+    let mut aside = stack(colors).gap(colors.space(4));
+    for (division, label, champion) in champions(event) {
+        aside = aside.child(
+            panel(colors)
+                .child(heading(
+                    ("tourney-overview-champion", division as usize),
+                    label,
+                ))
+                .child(div().text_size(px(20.)).child(champion)),
+        );
+    }
+    if event.feeds_into.is_some() || !event.qualifiers.is_empty() {
+        aside = aside.child(
+            panel(colors)
+                .child(heading(
+                    "tourney-qualification",
+                    t("tournaments.overview.qualification"),
+                ))
+                .children(event.feeds_into.as_ref().map(|feeds| {
+                    div().child(t_args(
+                        if feeds.rule.kind == QualifierKind::Points {
+                            "tournaments.overview.feedsIntoPoints"
+                        } else {
+                            "tournaments.overview.feedsIntoTop"
+                        },
+                        &[
+                            ("count", &feeds.rule.n.to_string()),
+                            ("name", &feeds.parent_name),
+                        ],
+                    ))
+                }))
+                .when(!event.qualifiers.is_empty(), |p| {
+                    p.child(muted(t("tournaments.overview.drawsFrom"), colors))
+                })
+                .children(event.qualifiers.iter().map(|q| {
+                    div()
+                        .child(q.name.clone())
+                        .when(!q.qualified.is_empty(), |p| {
+                            p.child(muted(q.qualified.join(", "), colors))
+                        })
+                })),
+        );
+    }
+    if let Some(proposal) = event.proposal.as_ref().filter(|proposal| {
+        event.published
+            && !proposal.credit.is_empty()
+            && proposal
+                .state
+                .is_none_or(|phase| phase == faf_domain::state::tourney::ProposalState::Taken)
+    }) {
+        aside = aside.child(muted(
+            t_args("tournaments.proposal.credit", &[("name", &proposal.credit)]),
+            colors,
+        ));
+    }
+    if !event.rewards.trim().is_empty() {
+        let total = event.prize.map(present::prize_text).unwrap_or_default();
+        let (places, notes) = super::rewards::split(&event.rewards, &total);
+        if !places.is_empty() || !notes.is_empty() {
+            aside = aside.child(
+                page_panel(colors)
+                    .child(panel_label(
+                        "tourney-rewards",
+                        t("tournaments.overview.rewards"),
+                        colors,
+                    ))
+                    .when(!places.is_empty(), |panel| {
+                        panel.child(
+                            div().flex().flex_col().gap(px(6.)).children(
+                                places
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(index, reward)| reward_row(index, reward, base, colors)),
+                            ),
+                        )
+                    })
+                    .when(!notes.is_empty(), |p| {
+                        p.child(rich_document("tourney-reward-description", &notes, base))
+                    }),
+            );
+        }
+    }
+    if !event.sponsors.trim().is_empty() {
+        aside = aside.child(document(
+            "tourney-sponsors",
+            "tournaments.overview.sponsors",
+            &event.sponsors,
+            base,
+            colors,
+        ));
+    }
+    if !event.series_name.is_empty() {
+        aside = aside.child(
+            panel(colors)
+                .child(heading(
+                    "tourney-series-panel",
+                    t("tournaments.overview.series"),
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_x(colors.space(1))
+                        .child(t("tournaments.overview.partOfSeriesBefore"))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(event.series_name.clone()),
+                        )
+                        .child(t("tournaments.overview.partOfSeriesAfter")),
+                )
+                .children(event.series_id.clone().map(|series_id| {
+                    actions(colors).child(
+                        button(
+                            "tourney-series-editions",
+                            t("tournaments.overview.allEditions"),
+                        )
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.open_page(SitePage::Series(Some(series_id.clone())), cx)
+                        })),
+                    )
+                })),
+        );
+    }
+    let official = (event.category == TourneyCategory::Official).then_some([
+        ("art33adc81d9f78", "tournaments.links.payout"),
+        ("art8f783c6882c5", "tournaments.links.rules"),
+        ("art7e0d7816a012", "tournaments.links.conduct"),
+    ]);
+    aside = aside.child(
+        page_panel(colors)
+            .child(panel_label(
+                "tourney-overview-links",
+                t("tournaments.links.title"),
+                colors,
+            ))
+            .child(
+                div().flex().flex_col().min_w_0().children(
+                    std::iter::once((None, "tournaments.site.faq"))
+                        .chain(
+                            official
+                                .into_iter()
+                                .flatten()
+                                .map(|(id, key)| (Some(id), key)),
+                        )
+                        .enumerate()
+                        .map(|(index, (id, key))| link_row(index, id, key, colors, cx)),
+                ),
+            ),
+    );
+    div()
+        .flex()
+        .items_start()
+        .gap(colors.space(4))
+        .when(d.narrow, |p| p.flex_col())
+        .child(if d.narrow {
+            main.w_full()
+        } else {
+            main.flex_1()
+        })
+        .child(aside.when(d.narrow, |p| p.w_full()).when(!d.narrow, |p| {
+            p.w(relative(0.34)).min_w(px(260.)).flex_none()
+        }))
+}
+
+fn reward_row(index: usize, reward: rewards::Reward, base: &str, colors: &Tokens) -> Div {
+    let medal = match (reward.top, reward.place) {
+        (false, 1) => colors.color("league-gold"),
+        (false, 2) => colors.color("league-silver"),
+        (false, 3) => colors.color("league-bronze"),
+        _ => colors.subtle,
+    };
+    let place = reward.place.to_string();
+    let place = if reward.top {
+        t_args("tournaments.overview.rewardTop", &[("count", &place)])
+    } else {
+        place
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .min_h(px(40.))
+        .py(px(6.))
+        .pl(px(6.))
+        .pr(px(10.))
+        .bg(colors.surface.blend(medal.opacity(0.07)))
+        .border_1()
+        .border_color(colors.border.blend(medal.opacity(0.22)))
+        .rounded(colors.radius("md"))
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .min_w(px(28.))
+                .h(px(28.))
+                .px(px(6.))
+                .border_1()
+                .border_color(medal.opacity(0.45))
+                .bg(medal.opacity(0.16))
+                .text_color(medal)
+                .rounded(colors.radius("sm"))
+                .font_weight(FontWeight::BOLD)
+                .child(place),
+        )
+        .child(div().min_w_0().flex_1().text_size(px(13.)).when(
+            !reward.rest.is_empty(),
+            |description| {
+                description.child(rich_document(
+                    ("tourney-reward-place", index),
+                    &reward.rest,
+                    base,
+                ))
+            },
+        ))
+        .when(!reward.cash.is_empty(), |row| {
+            row.child(
+                div()
+                    .flex_none()
+                    .text_size(px(16.))
+                    .text_color(colors.color("warn-text"))
+                    .font_weight(FontWeight::BOLD)
+                    .child(reward.cash),
+            )
+        })
+}
+
+fn link_row(
+    index: usize,
+    article: Option<&'static str>,
+    key: &'static str,
+    colors: &Tokens,
+    cx: &Context<TournamentsView>,
+) -> Stateful<Div> {
+    let label = t(key);
+    let accent = colors.accent;
+    let activate = move |this: &mut TournamentsView, cx: &mut Context<TournamentsView>| {
+        this.open_page(SitePage::Faq(article.map(str::to_owned)), cx);
+    };
+    let weak = cx.weak_entity();
+    div()
+        .id(key)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .focusable()
+        .tab_stop(true)
+        .flex()
+        .items_center()
+        .w_full()
+        .min_w_0()
+        .gap(colors.space(3))
+        .py(px(10.))
+        .when(index > 0, |row| {
+            row.border_t_1().border_color(colors.border)
+        })
+        .text_size(px(13.))
+        .cursor_pointer()
+        .hover(move |style| style.text_color(accent))
+        .focus_visible(move |style| style.text_color(accent).underline())
+        .child(div().flex_1().min_w_0().child(label))
+        .child(
+            icon("chevronRight")
+                .size(px(14.))
+                .flex_none()
+                .text_color(colors.subtle),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| activate(this, cx)))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+            if !event.is_held
+                && !event.keystroke.modifiers.modified()
+                && matches!(event.keystroke.key.as_str(), "enter" | "space")
+            {
+                activate(this, cx);
+                cx.stop_propagation();
+            }
+        }))
+        .on_a11y_action(AccessibleAction::Click, move |_, _, cx| {
+            let _ = weak.update(cx, activate);
+        })
+}
+
+fn document(id: &'static str, key: &str, text: &str, base: &str, colors: &Tokens) -> Div {
+    page_panel(colors)
+        .child(panel_label((id, 0usize), t(key), colors))
+        .child(rich_document((id, 1usize), text, base))
+}
+
+/// One label and its value a row: the format panel's table.
+fn rule_row(label: String, value: Div, narrow: bool, colors: &Tokens) -> Div {
+    div()
+        .flex()
+        .when(narrow, |row| row.flex_col())
+        .when(!narrow, |row| row.flex_wrap())
+        .gap_x(colors.space(3) * 2.)
+        .gap_y(colors.space(1))
+        .border_t_1()
+        .border_color(colors.border)
+        .py(px(11.))
+        .text_size(px(13.))
+        .child(
+            div()
+                .when(!narrow, |cell| cell.w(px(110.)).flex_none())
+                .text_color(colors.muted)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(label),
+        )
+        .child(
+            value
+                .flex()
+                .flex_col()
+                .when(!narrow, |cell| cell.flex_1().min_w(px(120.))),
+        )
+}
+
+fn format_panel(event: &Tourney, narrow: bool, colors: &Tokens) -> Div {
+    let days = present::event_days(&event.event_days);
+    let days_label = present::event_days_label(&days);
+    let mut table = div().flex().flex_col();
+    for (label, value) in format_cells(event) {
+        table = table.child(rule_row(t(label), div().child(value), narrow, colors));
+    }
+    if !days_label.is_empty() {
+        let mut detail = t_count("tournaments.overview.scheduleDays", days.len() as i64);
+        if let Some(seconds) = event.event_date {
+            detail = present::join_facts([
+                detail,
+                t_args(
+                    "tournaments.overview.scheduleStarts",
+                    &[("when", &crate::datetime::date_time(i64::from(seconds)))],
+                ),
+            ]);
+        }
+        table = table.child(rule_row(
+            t("tournaments.overview.schedule"),
+            div().child(days_label).child(muted(detail, colors)),
+            narrow,
+            colors,
+        ));
+    }
+    if event.stop_at_alive > 0 {
+        let progress = if event.early_finish.is_some() {
+            Some(t("tournaments.overview.stopAtReached"))
+        } else {
+            stop_at_remaining(event).map(|left| {
+                if left == 0 {
+                    t("tournaments.overview.stopAtLast")
+                } else {
+                    t_count("tournaments.overview.stopAtToGo", i64::from(left))
+                }
+            })
+        };
+        table = table.child(rule_row(
+            t("tournaments.overview.endsEarly"),
+            div()
+                .child(t_count(
+                    "tournaments.overview.stopAtLine",
+                    i64::from(event.stop_at_alive),
+                ))
+                .children(progress.map(|line| muted(line, colors))),
+            narrow,
+            colors,
+        ));
+    }
+    if !event.organisers.is_empty() {
+        table = table.child(rule_row(
+            t("tournaments.overview.organisers"),
+            div().child(event.organisers.join(", ")),
+            narrow,
+            colors,
+        ));
+    }
+    page_panel(colors)
+        .child(panel_label(
+            "tourney-overview-format",
+            t("tournaments.overview.tournamentFormat"),
+            colors,
+        ))
+        .child(table)
+        .when(!event.imported, |p| {
+            p.child(muted(
+                t(if event.player_reporting {
+                    "tournaments.overview.reportingPlayers"
+                } else {
+                    "tournaments.overview.reportingOrganiser"
+                }),
+                colors,
+            ))
+        })
+}
+
+/// The event's format as up to three facts: who plays, how the field is cut
+/// down, and how long the matches are. An import carries none of these apart,
+/// so it is the one line it has. The web client's `formatCells`.
+fn format_cells(event: &Tourney) -> Vec<(&'static str, String)> {
+    if event.imported {
+        let mut parts = vec![t("tournaments.overview.imported")];
+        if !event.imported_type.trim().is_empty() {
+            parts.push(event.imported_type.trim().to_owned());
+        }
+        if event.standings_only {
+            parts.push(t("tournaments.overview.resultsOnly"));
+        }
+        return vec![("tournaments.overview.format", parts.join(" · "))];
+    }
+    let mut cells = Vec::new();
+    match &event.ffa {
+        Some(ffa) if event.competition == Competition::FreeForAll => {
+            let size = if event.team_size == 1 {
+                t("tournaments.overview.ffaSolo")
+            } else {
+                t_args(
+                    "tournaments.overview.ffaTeams",
+                    &[("size", &event.team_size.to_string())],
+                )
+            };
+            let lobby = t_args(
+                "tournaments.overview.ffaPerLobby",
+                &[("count", &ffa.per_match.to_string())],
+            );
+            cells.push(("tournaments.overview.format", format!("{size} · {lobby}")));
+            cells.push((
+                "tournaments.section.bracket",
+                t(if ffa.mode == FfaMode::Points {
+                    "tournaments.overview.ffaPoints"
+                } else {
+                    "tournaments.overview.ffaKnockout"
+                }),
+            ));
+        }
+        _ => {
+            let formation = if event.premade_teams {
+                "tournaments.overview.formationPremade"
+            } else {
+                match event.formation {
+                    Formation::Solo => "tournaments.overview.formationSolo",
+                    Formation::Open => "tournaments.overview.formationOpen",
+                    Formation::Draft => "tournaments.overview.formationDraft",
+                }
+            };
+            let size = event.team_size;
+            cells.push((
+                "tournaments.overview.format",
+                if size == 1 {
+                    "1v1".to_owned()
+                } else {
+                    format!("{size}v{size} · {}", t(formation))
+                },
+            ));
+            cells.push((
+                "tournaments.section.bracket",
+                t(match event.bracket_kind {
+                    BracketKind::Single => "tournaments.bracketKind.single",
+                    BracketKind::Double => "tournaments.bracketKind.double",
+                    BracketKind::Swiss => "tournaments.bracketKind.swiss",
+                }),
+            ));
+        }
+    }
+    if let Some(plan) = match_plan(event) {
+        cells.push(("tournaments.overview.matchFormat", plan));
+    }
+    cells
+}
+
+/// How many eliminations are left before a declared early stop ends the
+/// event; none unless the event is running with a stop set. The web client's
+/// `stopAtRemaining`, counting the teams still in as the service does.
+fn stop_at_remaining(event: &Tourney) -> Option<i32> {
+    if event.stop_at_alive <= 0 || event.status != TourneyStatus::Running {
+        return None;
+    }
+    let alive = event.teams.iter().filter(|team| !team.eliminated).count() as i32;
+    Some((alive - event.stop_at_alive).max(0))
+}
+
+/// The champion panels: one per division for a Swiss in divisions, the top
+/// division first, otherwise the event's one champion.
+fn champions(event: &Tourney) -> Vec<(i32, String, String)> {
+    let divisions = bracket::swiss_divisions(event);
+    if divisions > 0 {
+        return (1..=divisions)
+            .filter_map(|division| {
+                let own = bracket::division_event(event, division);
+                let champion = own.champion_team_id.as_deref()?;
+                Some((
+                    division,
+                    t_args(
+                        "tournaments.overview.divisionChampion",
+                        &[("division", &bracket::division_label(division))],
+                    ),
+                    name_of(&own, Some(champion)),
+                ))
+            })
+            .collect();
+    }
+    event
+        .champion_team_id
+        .as_deref()
+        .map(|champion| {
+            (
+                0,
+                t("tournaments.overview.champion"),
+                name_of(event, Some(champion)),
+            )
+        })
+        .into_iter()
+        .collect()
+}
+
+/// The eight latest results, newest round first. The web client's
+/// `recentResults`.
+fn recent_results(event: &Tourney) -> Vec<&TourneyMatch> {
+    let mut rows = event
+        .matches
+        .iter()
+        .filter(|row| row.status == MatchStatus::Done)
+        .collect::<Vec<_>>();
+    rows.sort_by(|a, b| b.round.cmp(&a.round).then(a.index.cmp(&b.index)));
+    rows.truncate(8);
+    rows
+}
+
+fn result_row(
+    event: &Tourney,
+    entry: &TourneyMatch,
+    display: &TourneyDisplay,
+    colors: &Tokens,
+) -> Div {
+    let maps = round_map_names(event, entry);
+    let record = swiss_record(event, entry);
+    let maps_line = match maps.as_slice() {
+        [] => None,
+        [only] => Some(only.clone()),
+        many => Some(
+            many.iter()
+                .enumerate()
+                .map(|(i, name)| {
+                    t_args(
+                        "tournaments.recent.gameMap",
+                        &[("game", &(i + 1).to_string()), ("name", name)],
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" · "),
+        ),
+    };
+    let meta = |id: String, text: String, hint: &'static str| {
+        let hint = t(hint);
+        div()
+            .id(ElementId::Name(id.into()))
+            .text_color(colors.muted)
+            .child(text)
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
+            })
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(colors.space(1))
+        .border_t_1()
+        .border_color(colors.border)
+        .pt(colors.space(2))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(colors.space(2))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(result_round_label(event, entry)),
+                )
+                .when(event.divisions > 1 && entry.division > 0, |row| {
+                    row.child(muted(bracket::division_label(entry.division), colors))
+                }),
+        )
+        .child(div().child(matches::matchup(event, entry, display)))
+        .when(maps_line.is_some() || record.is_some(), |row| {
+            row.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(colors.space(2))
+                    .children(maps_line.map(|line| {
+                        meta(
+                            format!("tourney-recent-maps-{}", entry.id),
+                            line,
+                            "tournaments.recent.maps",
+                        )
+                    }))
+                    .children(record.map(|record| {
+                        meta(
+                            format!("tourney-recent-record-{}", entry.id),
+                            t_args("tournaments.swiss.group", &[("record", &record)]),
+                            "tournaments.swiss.recordHint",
+                        )
+                    })),
+            )
+        })
+}
+
+/// The records both sides of a Swiss match brought into its round, "1-1" or
+/// "2-0 vs 1-1"; none in the first round, for a bye or outside Swiss. The web
+/// client's `swissMatchRecord`.
+fn swiss_record(event: &Tourney, entry: &TourneyMatch) -> Option<String> {
+    if entry.bracket != BracketSide::Swiss || entry.round < 2 || bracket::bye(entry) {
+        return None;
+    }
+    let (one, two) = (entry.team1.as_deref()?, entry.team2.as_deref()?);
+    let records = bracket::records_before(&event.matches, entry.round);
+    let left = bracket::record_of(&records, Some(one)).to_string();
+    let right = bracket::record_of(&records, Some(two)).to_string();
+    Some(if left == right {
+        left
+    } else {
+        format!("{left} vs {right}")
+    })
+}
+
+/// A round's name the way the result list says it: "Round 2", "Semis",
+/// "Winners bracket Final", "Losers bracket R3". The web client's
+/// `resultRoundLabel`; the Matches tab keeps its own short names.
+fn result_round_label(event: &Tourney, entry: &TourneyMatch) -> String {
+    let round = |n: i32| t_args("tournaments.recent.round", &[("round", &n.to_string())]);
+    match entry.bracket {
+        BracketSide::GrandFinal => t(if event.bracket_kind == BracketKind::Swiss {
+            "tournaments.recent.final"
+        } else {
+            "tournaments.recent.grandFinal"
+        }),
+        BracketSide::ThirdPlace => t("tournaments.recent.thirdPlace"),
+        BracketSide::Swiss => round(entry.round),
+        BracketSide::FreeForAll => {
+            let last = event.matches.iter().map(|m| m.round).max().unwrap_or(0);
+            let in_round = event
+                .matches
+                .iter()
+                .filter(|m| m.bracket == BracketSide::FreeForAll && m.round == entry.round)
+                .count();
+            if in_round == 1 && entry.round == last && entry.round > 1 {
+                t("tournaments.recent.final")
+            } else {
+                round(entry.round)
+            }
+        }
+        BracketSide::Losers => t_args(
+            "tournaments.recent.losersRound",
+            &[("round", &entry.round.to_string())],
+        ),
+        _ => {
+            let rounds = event
+                .matches
+                .iter()
+                .filter(|m| m.bracket == BracketSide::Winners)
+                .map(|m| m.round)
+                .max()
+                .unwrap_or(1)
+                .max(1);
+            let name = if entry.round == rounds {
+                t("tournaments.recent.final")
+            } else if entry.round == rounds - 1 {
+                t("tournaments.recent.semis")
+            } else if entry.round == rounds - 2 {
+                t("tournaments.recent.quarters")
+            } else {
+                round(entry.round)
+            };
+            if event.bracket_kind == BracketKind::Double {
+                t_args("tournaments.recent.winners", &[("label", &name)])
+            } else {
+                name
+            }
+        }
+    }
+}
+
+/// The maps a round is played on, by name: the round's own list, or for a
+/// 3rd place match without one, the semi-finals' maps. A map missing from the
+/// database is named by its id. The web client's `roundMapNames`.
+fn round_map_names(event: &Tourney, entry: &TourneyMatch) -> Vec<String> {
+    let listed = |side: BracketSide, round: i32| {
+        let key = format!("{}:{round}", side.as_wire());
+        event
+            .round_maps
+            .iter()
+            .find(|held| held.round == key)
+            .map(|held| held.map_ids.as_slice())
+            .unwrap_or_default()
+    };
+    let mut ids = listed(entry.bracket, entry.round);
+    if entry.bracket == BracketSide::ThirdPlace && ids.is_empty() {
+        ids = listed(BracketSide::Winners, entry.round - 1);
+    }
+    ids.iter()
+        .map(|id| {
+            event
+                .map_db
+                .iter()
+                .find(|map| &map.id == id)
+                .map_or_else(|| id.clone(), |map| map.name.clone())
+        })
+        .collect()
+}
+
+/// How long the matches are: the web client's `planSummary`. None without a
+/// plan, which an import is.
+fn match_plan(event: &Tourney) -> Option<String> {
+    if let (Competition::FreeForAll, Some(ffa)) = (event.competition, &event.ffa) {
+        let count = |key, n: i32| t_args(key, &[("count", &n.to_string())]);
+        if ffa.mode != FfaMode::Points {
+            return Some(count("tournaments.overview.ffaAdvance", ffa.advance));
+        }
+        let mut parts = vec![count("tournaments.overview.ffaRounds", ffa.rounds)];
+        if ffa.cut_to > 0 {
+            parts.push(count("tournaments.overview.ffaCut", ffa.cut_to));
+        }
+        parts.push(if ffa.final_size > 0 {
+            count("tournaments.overview.ffaFinal", ffa.final_size)
+        } else {
+            t("tournaments.overview.ffaHighest")
+        });
+        return Some(parts.join(" · "));
+    }
+    let parts = match event.plan.as_ref()? {
+        MatchPlan::Single {
+            early,
+            semi,
+            final_bo,
+            ..
+        } => vec![
+            t_args(
+                "tournaments.overview.planSingle",
+                &[
+                    ("early", &early.to_string()),
+                    ("semi", &semi.to_string()),
+                    ("final", &final_bo.to_string()),
+                ],
+            ),
+            if event.third_place_on() {
+                t("tournaments.bracket.thirdPlace")
+            } else {
+                String::new()
+            },
+        ],
+        MatchPlan::Double {
+            wb,
+            wb_final,
+            lb,
+            lb_final,
+            gf,
+            lb_handicap,
+        } => vec![
+            t_args(
+                "tournaments.overview.planDouble",
+                &[
+                    ("wb", &wb.to_string()),
+                    ("wbFinal", &wb_final.to_string()),
+                    ("lb", &lb.to_string()),
+                    ("lbFinal", &lb_final.to_string()),
+                    ("gf", &gf.to_string()),
+                ],
+            ),
+            if *lb_handicap {
+                t("tournaments.overview.planHandicap")
+            } else {
+                String::new()
+            },
+        ],
+        MatchPlan::Swiss {
+            best_of,
+            final_match,
+            final_best_of,
+            fast,
+        } => vec![
+            t_args(
+                "tournaments.overview.planSwiss",
+                &[("bo", &best_of.to_string())],
+            ),
+            if *final_match {
+                t_args(
+                    "tournaments.overview.planSwissFinal",
+                    &[("bo", &final_best_of.to_string())],
+                )
+            } else {
+                t("tournaments.overview.planSwissNoFinal")
+            },
+            if *fast {
+                t("tournaments.overview.planSwissFast")
+            } else {
+                String::new()
+            },
+        ],
+    };
+    Some(
+        parts
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · "),
+    )
+}
+
+pub(super) fn stats(event: &Tourney, colors: &Tokens) -> Div {
+    let solo = event.team_size == 1 || event.formation == Formation::Solo;
+    let ratings = event
+        .players
+        .iter()
+        .filter_map(|p| p.rating)
+        .collect::<Vec<_>>();
+    let full_teams = event
+        .teams
+        .iter()
+        .filter(|team| !team.player_ids.is_empty())
+        .collect::<Vec<_>>();
+    let team_ids = full_teams
+        .iter()
+        .map(|team| team.id.as_str())
+        .collect::<HashSet<_>>();
+    let on_teams = event
+        .players
+        .iter()
+        .filter(|p| p.team_id.as_deref().is_some_and(|id| team_ids.contains(id)))
+        .count();
+    let mut maps = event
+        .map_db
+        .iter()
+        .map(|map| (map.id.as_str(), (map.name.as_str(), 0)))
+        .collect::<BTreeMap<_, _>>();
+    let mut series = 0;
+    let mut games = 0;
+    let mut forfeits = 0;
+    let mut walkovers = 0;
+    let mut vetoes = 0;
+    for m in event
+        .matches
+        .iter()
+        .filter(|m| m.status == MatchStatus::Done && m.bracket != BracketSide::FreeForAll)
+    {
+        series += 1;
+        let a = m.score1.unwrap_or_default();
+        let b = m.score2.unwrap_or_default();
+        let walkover = m.forfeit.is_some() && (a < 0 || b < 0);
+        forfeits += usize::from(m.forfeit.is_some());
+        walkovers += usize::from(walkover);
+        if !walkover {
+            games += a.max(0) as usize + b.max(0) as usize;
+        }
+        if let Some(run) = &m.veto {
+            vetoes += usize::from(run.done);
+            for map in run
+                .picks
+                .iter()
+                .map(|pick| pick.map.as_str())
+                .chain(run.decider.iter().map(|pick| pick.map.as_str()))
+            {
+                maps.entry(map).or_insert((map, 0)).1 += 1;
+            }
+        }
+    }
+    let played = maps.values().filter(|(_, uses)| *uses > 0).count();
+    let mut counts = vec![("tournaments.stats.signups", event.players.len(), None)];
+    if !solo {
+        counts.extend([
+            (
+                "tournaments.stats.onTeams",
+                on_teams,
+                Some("tournaments.stats.onTeamsSub"),
+            ),
+            ("tournaments.stats.teams", full_teams.len(), None),
+        ]);
+    }
+    counts.extend([
+        ("tournaments.stats.series", series, None),
+        (
+            "tournaments.stats.games",
+            games,
+            Some("tournaments.stats.gamesSub"),
+        ),
+    ]);
+    counts.extend(
+        [
+            ("tournaments.stats.mapsInDb", event.map_db.len()),
+            ("tournaments.stats.mapsPlayed", played),
+            ("tournaments.stats.vetoes", vetoes),
+            ("tournaments.stats.forfeits", forfeits),
+        ]
+        .into_iter()
+        .filter(|(_, value)| *value > 0)
+        .map(|(key, value)| (key, value, None)),
+    );
+    let mut contents = stack(colors);
+    if let Some(champion) = &event.champion_team_id {
+        contents = contents.child(
+            panel(colors)
+                .child(heading(
+                    "tourney-stats-champion",
+                    t("tournaments.overview.champion"),
+                ))
+                .child(
+                    div()
+                        .text_size(px(20.))
+                        .child(name_of(event, Some(champion))),
+                ),
+        );
+    }
+    contents = contents.child(
+        panel(colors)
+            .child(heading(
+                "tourney-stats-numbers",
+                t("tournaments.stats.numbers"),
+            ))
+            .child(
+                actions(colors).children(counts.into_iter().map(|(key, count, sub)| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(colors.space(1))
+                        .p(colors.space(2))
+                        .min_w(px(108.))
+                        .rounded(colors.radius("sm"))
+                        .bg(colors.surface_raised)
+                        .child(
+                            div()
+                                .text_size(px(20.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(count.to_string()),
+                        )
+                        .child(muted(t(key), colors))
+                        .children(sub.map(|sub| {
+                            div()
+                                .max_w(px(140.))
+                                .text_size(px(11.))
+                                .text_color(colors.muted)
+                                .child(t(sub))
+                        }))
+                })),
+            )
+            .when(!ratings.is_empty(), |p| {
+                let average = (ratings.iter().map(|&r| f64::from(r)).sum::<f64>()
+                    / ratings.len() as f64
+                    + 0.5)
+                    .floor() as i32;
+                p.child(muted(
+                    t_args(
+                        "tournaments.stats.signupsSub",
+                        &[
+                            ("rating", &average.to_string()),
+                            ("count", &ratings.len().to_string()),
+                        ],
+                    ),
+                    colors,
+                ))
+            })
+            .when(walkovers > 0, |p| {
+                p.child(muted(
+                    t_count("tournaments.stats.forfeitsSub", walkovers as i64),
+                    colors,
+                ))
+            }),
+    );
+    if !solo && !full_teams.is_empty() {
+        let mut totals = full_teams
+            .into_iter()
+            .map(|team| (team.display_name(&event.players), event.team_rating(team)))
+            .collect::<Vec<_>>();
+        totals.sort_by_key(|(_, rating)| std::cmp::Reverse(*rating));
+        contents = contents.child(
+            panel(colors)
+                .child(heading(
+                    "tourney-stats-team-ratings",
+                    t("tournaments.stats.teamRatings"),
+                ))
+                .children(
+                    totals
+                        .into_iter()
+                        .take(8)
+                        .enumerate()
+                        .map(|(i, (name, rating))| {
+                            actions(colors)
+                                .child(muted((i + 1).to_string(), colors))
+                                .child(div().flex_1().child(name))
+                                .child(rating.to_string())
+                        }),
+                )
+                .child(muted(t("tournaments.stats.teamRatingsNote"), colors)),
+        );
+    }
+    if !maps.is_empty() {
+        let mut rows = maps
+            .into_values()
+            .map(|(name, count)| (name.to_owned(), count))
+            .collect::<Vec<_>>();
+        rows.sort_by(|a, b| {
+            b.1.cmp(&a.1)
+                .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+        });
+        let max = rows[0].1.max(1);
+        let len = rows.len();
+        let mut buckets = BTreeMap::new();
+        for (_, count) in &rows {
+            *buckets.entry(*count).or_insert(0i64) += 1;
+        }
+        let buckets = buckets
+            .into_iter()
+            .rev()
+            .map(|(times, count)| {
+                if times == 0 {
+                    t_count("tournaments.stats.bucketNever", count)
+                } else {
+                    t_plural(
+                        "tournaments.stats.bucketPlayed",
+                        count,
+                        &[("times", &times.to_string())],
+                    )
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let palette = colors.clone();
+        contents = contents.child(
+            panel(colors)
+                .child(heading(
+                    "tourney-stats-map-use",
+                    t("tournaments.stats.mapUsage"),
+                ))
+                .child(muted(
+                    t_args(
+                        "tournaments.stats.mapSummary",
+                        &[
+                            ("count", &len.to_string()),
+                            ("played", &played.to_string()),
+                            ("unused", &(len - played).to_string()),
+                        ],
+                    ),
+                    colors,
+                ))
+                .child(muted(buckets, colors))
+                .child(
+                    uniform_list("tourney-stats-maps", len, move |range, _, _| {
+                        range
+                            .map(|i| {
+                                let (name, count) = &rows[i];
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(palette.space(2))
+                                    .h(px(32.))
+                                    .child(div().flex_1().truncate().child(name.clone()))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .h(palette.space(2))
+                                            .bg(palette.surface_raised)
+                                            .rounded(palette.radius("sm"))
+                                            .child(
+                                                div()
+                                                    .h_full()
+                                                    .w(relative(*count as f32 / max as f32))
+                                                    .bg(palette.accent)
+                                                    .rounded(palette.radius("sm")),
+                                            ),
+                                    )
+                                    .child(div().w(px(36.)).text_right().child(count.to_string()))
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .h(px((len as f32 * 32.).min(384.))),
+                ),
+        );
+    }
+    contents
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use faf_domain::state::tourney::RoundMaps;
+    use std::prelude::rust_2021::test;
+
+    fn entry(side: BracketSide, round: i32, index: i32) -> TourneyMatch {
+        TourneyMatch {
+            id: format!("{}-{round}-{index}", side.as_wire()),
+            bracket: side,
+            round,
+            index,
+            best_of: 3,
+            handicap: 0,
+            division: 0,
+            team1: Some("a".into()),
+            team2: Some("b".into()),
+            score1: None,
+            score2: None,
+            status: MatchStatus::Done,
+            winner: Some("a".into()),
+            loser: Some("b".into()),
+            winner_to: None,
+            loser_to: None,
+            pending_report: None,
+            veto: None,
+            faction_veto: None,
+            entrants: Vec::new(),
+            winners: Vec::new(),
+            points: Vec::new(),
+            is_final: false,
+            replay_ids: Vec::new(),
+            draw_replay_ids: Vec::new(),
+            forfeit: None,
+        }
+    }
+
+    #[test]
+    fn result_rounds_are_named_from_their_depth() {
+        crate::i18n::set_language("en");
+        let wb = |round, index| entry(BracketSide::Winners, round, index);
+        let mut event = Tourney {
+            bracket_kind: BracketKind::Single,
+            matches: vec![wb(1, 0), wb(1, 1), wb(2, 0), wb(3, 0), wb(4, 0)],
+            ..Default::default()
+        };
+        let names: Vec<_> = event
+            .matches
+            .iter()
+            .map(|m| result_round_label(&event, m))
+            .collect();
+        assert_eq!(names, ["Round 1", "Round 1", "Quarters", "Semis", "Final"]);
+        event.bracket_kind = BracketKind::Double;
+        assert_eq!(
+            result_round_label(&event, &event.matches[4]),
+            "Winners bracket Final"
+        );
+        let losers = entry(BracketSide::Losers, 3, 0);
+        assert_eq!(result_round_label(&event, &losers), "Losers bracket R3");
+        let grand = entry(BracketSide::GrandFinal, 5, 0);
+        assert_eq!(result_round_label(&event, &grand), "Grand final");
+        event.bracket_kind = BracketKind::Swiss;
+        assert_eq!(result_round_label(&event, &grand), "Final");
+    }
+
+    #[test]
+    fn recent_results_put_the_newest_round_first() {
+        let event = Tourney {
+            matches: (1..=5)
+                .flat_map(|round| {
+                    [
+                        entry(BracketSide::Swiss, round, 1),
+                        entry(BracketSide::Swiss, round, 0),
+                    ]
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let order: Vec<_> = recent_results(&event)
+            .iter()
+            .map(|m| (m.round, m.index))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                (5, 0),
+                (5, 1),
+                (4, 0),
+                (4, 1),
+                (3, 0),
+                (3, 1),
+                (2, 0),
+                (2, 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn early_stop_counts_the_teams_still_in() {
+        let mut event = Tourney {
+            stop_at_alive: 2,
+            status: TourneyStatus::Signup,
+            ..Default::default()
+        };
+        assert_eq!(stop_at_remaining(&event), None);
+        event.status = TourneyStatus::Running;
+        assert_eq!(stop_at_remaining(&event), Some(0));
+        event.stop_at_alive = 0;
+        assert_eq!(stop_at_remaining(&event), None);
+    }
+
+    #[test]
+    fn a_third_place_match_borrows_the_semi_final_maps() {
+        let event = Tourney {
+            round_maps: vec![RoundMaps {
+                round: format!("{}:2", BracketSide::Winners.as_wire()),
+                map_ids: vec!["m1".into(), "m2".into()],
+            }],
+            ..Default::default()
+        };
+        let third = entry(BracketSide::ThirdPlace, 3, 0);
+        assert_eq!(round_map_names(&event, &third), ["m1", "m2"]);
+        let final_match = entry(BracketSide::Winners, 3, 0);
+        assert!(round_map_names(&event, &final_match).is_empty());
+    }
+
+    #[test]
+    fn swiss_records_show_both_sides_when_they_differ() {
+        let mut first = entry(BracketSide::Swiss, 1, 0);
+        first.team2 = Some("c".into());
+        first.loser = Some("c".into());
+        let mut other = entry(BracketSide::Swiss, 1, 1);
+        other.team1 = Some("b".into());
+        other.team2 = Some("d".into());
+        other.winner = Some("d".into());
+        other.loser = Some("b".into());
+        let second = entry(BracketSide::Swiss, 2, 0);
+        let event = Tourney {
+            matches: vec![first.clone(), other, second.clone()],
+            ..Default::default()
+        };
+        assert_eq!(swiss_record(&event, &first), None);
+        assert_eq!(swiss_record(&event, &second).as_deref(), Some("1-0 vs 0-1"));
+    }
+}
