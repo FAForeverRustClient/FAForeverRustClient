@@ -3968,6 +3968,8 @@ export const en = {
   "notifications.msg.serverKick.title": "Disconnected by server",
   "notifications.msg.serverBanned.title": "Banned from FAF",
   "notifications.msg.connectionRejected.title": "Lobby connection rejected",
+  "notifications.msg.machineProofMissing.title": "Can't connect to FAF",
+  "notifications.msg.machineProofMissing.body": "The client could not find faf-uid, which FAF needs to verify this computer. Reinstall the client, then connect again from the status bar.",
   "notifications.msg.matchCancelled.title": "Match cancelled",
   "notifications.msg.matchCancelled.body": "The server cancelled the match after launch, so Forged Alliance was stopped.",
   "notifications.msg.gameLaunched.title": "Game launched",

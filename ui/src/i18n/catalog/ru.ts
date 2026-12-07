@@ -248,6 +248,8 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "notifications.msg.serverKick.title": "Отключено сервером",
   "notifications.msg.serverBanned.title": "Заблокирован на FAF",
   "notifications.msg.connectionRejected.title": "Подключение к лобби отклонено",
+  "notifications.msg.machineProofMissing.title": "Не удаётся подключиться к FAF",
+  "notifications.msg.machineProofMissing.body": "Клиент не нашёл faf-uid, который нужен FAF для проверки этого компьютера. Переустановите клиент, затем подключитесь снова из строки состояния.",
   "notifications.msg.matchCancelled.title": "Матч отменён",
   "notifications.msg.matchCancelled.body": "Сервер отменил матч после запуска, поэтому Forged Alliance был остановлен.",
   "notifications.msg.gameLaunched.title": "Игра запущена",
