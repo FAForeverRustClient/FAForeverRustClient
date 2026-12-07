@@ -1103,7 +1103,9 @@ fn sync_connectivity(ctx: &ServiceCtx, out: &EventSink) {
     ctx.ports.ice.set_backend(connectivity.adapter);
     ctx.ports.ice.set_host_backend(connectivity.hosting());
     ctx.ports.ice.set_allow_ipv6(connectivity.allow_ipv6);
-    ctx.ports.ice.set_native_network(connectivity.native_network);
+    ctx.ports
+        .ice
+        .set_native_network(connectivity.native_network);
 }
 
 fn sync_launch_preferences(ctx: &ServiceCtx, out: &EventSink) {

@@ -483,18 +483,12 @@ impl GameProcess {
             (None, Some((program, rest))) => {
                 let mut command = Command::new(program);
                 command.args(rest).arg(&exe);
-                command
-                    .args(additional_args)
-                    .args(&prefs)
-                    .args(args);
+                command.args(additional_args).args(&prefs).args(args);
                 command
             }
             (None, None) => {
                 let mut command = Command::new(&exe);
-                command
-                    .args(additional_args)
-                    .args(&prefs)
-                    .args(args);
+                command.args(additional_args).args(&prefs).args(args);
                 command
             }
         };

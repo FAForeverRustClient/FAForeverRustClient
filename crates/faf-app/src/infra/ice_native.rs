@@ -168,8 +168,16 @@ impl IcePort for NativeIce {
             let game_id = params.game_id;
             let mut bg_stop = stop_rx.clone();
             tokio::spawn(async move {
-                background_fetch_servers(http, api_base, token, game_id, memory, servers_tx, &mut bg_stop)
-                    .await;
+                background_fetch_servers(
+                    http,
+                    api_base,
+                    token,
+                    game_id,
+                    memory,
+                    servers_tx,
+                    &mut bg_stop,
+                )
+                .await;
             });
         } else {
             drop(servers_tx);
@@ -412,13 +420,11 @@ async fn handle_game_connection(
             maybe_servers = servers_rx.recv() => {
                 if let Some(servers) = maybe_servers {
                     *latest_servers = Some(servers.clone());
-                    if *idle_sent || !*ice_servers_sent {
-                        if *idle_sent {
-                            if send_gpg(&mut stream, &build_ice_servers_msg(&servers)).await.is_err() {
-                                return true;
-                            }
-                            *ice_servers_sent = true;
+                    if *idle_sent {
+                        if send_gpg(&mut stream, &build_ice_servers_msg(&servers)).await.is_err() {
+                            return true;
                         }
+                        *ice_servers_sent = true;
                     }
                 }
             }
@@ -589,11 +595,7 @@ mod tests {
         assert_eq!(gpg.command, "ConnectToPeer");
         assert_eq!(
             gpg.args,
-            vec![
-                GpgArg::Str("Peer".into()),
-                GpgArg::Int(42),
-                GpgArg::Int(1),
-            ]
+            vec![GpgArg::Str("Peer".into()), GpgArg::Int(42), GpgArg::Int(1),]
         );
         assert_eq!(gpg_to_relay(&gpg), lobby_connect);
 
@@ -629,7 +631,10 @@ mod tests {
             panic!("expected string payload");
         };
         let parsed: Value = serde_json::from_str(payload).unwrap();
-        assert_eq!(parsed["servers"][0]["urls"][0], "stun:stun.faforever.com:3478");
+        assert_eq!(
+            parsed["servers"][0]["urls"][0],
+            "stun:stun.faforever.com:3478"
+        );
     }
 
     #[tokio::test]
