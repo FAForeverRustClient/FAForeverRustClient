@@ -113,6 +113,12 @@ pub enum LobbyUpdate {
     ConnectionRejected {
         reason: String,
     },
+    /// The `faf-uid` helper that proves this machine to the server is not
+    /// installed where the client looks. The transport has stopped for good:
+    /// no attempt can sign in until the helper is back.
+    MachineProofHelperMissing {
+        reason: String,
+    },
     /// The server accepted a join and issued the launch order.
     Launch(GameLaunch),
     /// The server rejected a join (game not ready, host left, bad password, …).

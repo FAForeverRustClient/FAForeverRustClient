@@ -3527,6 +3527,8 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "notifications.msg.serverKick.title": "Vom Server getrennt",
   "notifications.msg.serverBanned.title": "Von FAF gesperrt",
   "notifications.msg.connectionRejected.title": "Lobby-Verbindung abgelehnt",
+  "notifications.msg.machineProofMissing.title": "Keine Verbindung zu FAF",
+  "notifications.msg.machineProofMissing.body": "Der Client hat faf-uid nicht gefunden, das FAF zur Prüfung dieses Computers braucht. Installiere den Client neu und verbinde dich dann über die Statusleiste.",
   "notifications.msg.matchCancelled.title": "Match abgebrochen",
   "notifications.msg.matchCancelled.body": "Der Server hat das Match nach dem Start abgebrochen, deshalb wurde Forged Alliance beendet.",
   "notifications.msg.gameLaunched.title": "Spiel gestartet",
