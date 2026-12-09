@@ -307,12 +307,20 @@ pub(super) fn render(
                 .flex_col()
                 .gap(colors.space(1))
                 .w(px(360.))
+                .max_w_full()
                 .text_size(px(11.))
                 .text_color(colors.muted)
                 .child(t("playerCard.clan.search"))
                 .child(
+                    // `.player-card-search input`.
                     Input::new(&search)
                         .small()
+                        .h(px(34.))
+                        .px(colors.space(3))
+                        .bg(colors.bg)
+                        .border_color(colors.border_strong)
+                        .rounded(colors.radius("md"))
+                        .text_size(px(13.))
                         .cleanable(true)
                         .aria_label(t("playerCard.clan.search")),
                 ),

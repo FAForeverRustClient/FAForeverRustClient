@@ -219,9 +219,18 @@ pub(super) fn render(
             .into_any_element()
     } else {
         let list_height = (count as f32 * ROW_HEIGHT).min(list_room(window));
+        // `.player-tab-table`: to the card's edges, onto its foot.
         div()
             .flex()
             .flex_col()
+            .mx(-colors.space(4))
+            .mb(if note.is_empty() {
+                -colors.space(4)
+            } else {
+                px(-10.)
+            })
+            .overflow_hidden()
+            .rounded_b(colors.radius("lg") - px(1.))
             .child(header_row(card, cx))
             .child(
                 uniform_list(
@@ -247,7 +256,16 @@ pub(super) fn render(
         .child(
             Input::new(&search)
                 .small()
-                .prefix(Icon::new(IconName::Search).size(px(14.)))
+                .h(px(30.))
+                .bg(colors.surface)
+                .border_color(colors.border)
+                .rounded(colors.radius("md"))
+                .text_size(px(12.))
+                .prefix(
+                    Icon::new(IconName::Search)
+                        .size(px(14.))
+                        .text_color(colors.muted),
+                )
                 .cleanable(true)
                 .aria_label(t("playerCard.maps.searchAria")),
         )
@@ -346,8 +364,9 @@ fn header_row(card: &PlayerCard, cx: &mut Context<PlayerCard>) -> impl IntoEleme
         .flex()
         .items_center()
         .gap(colors.space(3))
-        .px(colors.space(3))
+        .px(colors.space(4))
         .py(px(7.))
+        .bg(colors.sidebar)
         .border_t_1()
         .border_b_1()
         .border_color(colors.border)
@@ -395,10 +414,11 @@ fn map_row(vault: &VaultIndex, entry: &PlayerMapStat, cx: &App) -> AnyElement {
         .flex()
         .items_center()
         .gap(colors.space(3))
-        .px(colors.space(3))
+        .px(colors.space(4))
         .border_b_1()
         .border_color(colors.border)
         .text_size(px(12.))
+        .hover(|style| style.bg(colors.surface_hover.opacity(0.55)))
         .child(
             div()
                 .flex()
@@ -498,8 +518,7 @@ pub(super) fn loading(cx: &App) -> AnyElement {
 /// How tall a table may be inside the card's content area: what the tab's
 /// figures and the card's head leave of it.
 pub(super) fn list_room(window: &Window) -> f32 {
-    let content = (f32::from(window.viewport_size().height) - 260.).clamp(240., 720.);
-    (content - 300.).max(220.)
+    (super::content_height(window) - 300.).max(220.)
 }
 
 // ---- Map pictures (`MapThumbnail`, `mapThumbnailCandidates`).

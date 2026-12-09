@@ -75,14 +75,22 @@ pub fn panel(cx: &App) -> Div {
         .rounded(colors.radius("lg"))
 }
 
-/// An uppercase eyebrow label (11 px, the floor).
+/// An uppercase eyebrow label (11 px, the floor): a card's heading, in the
+/// muted colour as `.player-tab-card-head h3`.
 pub fn eyebrow(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(tokens(cx).subtle)
+        .font_weight(FontWeight(650.))
+        .text_color(tokens(cx).muted)
         .truncate()
         .child(text.into().to_uppercase())
+}
+
+/// The ground of the strips that inform about the cards rather than being
+/// one: `color-mix(in srgb, var(--color-bg) 45%, var(--color-surface))`.
+pub fn tint(cx: &App) -> Hsla {
+    let colors = tokens(cx);
+    colors.surface.blend(colors.bg.opacity(0.45))
 }
 
 /// The figures a tab opens on, `columns` to a row.
@@ -115,12 +123,13 @@ fn stat_tile(tile: StatTile, cx: &App) -> Div {
         .px(colors.space(4))
         .pt(colors.space(3))
         .pb(px(14.))
-        .child(eyebrow(tile.label, cx))
+        // The label quieter than a card heading (`.player-stat-tile dt`).
+        .child(eyebrow(tile.label, cx).text_color(colors.subtle))
         .child(
             div()
                 .text_size(px(24.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .line_height(relative(1.35))
+                .font_weight(FontWeight(650.))
+                .line_height(relative(1.15))
                 .truncate()
                 .text_color(if tile.empty {
                     colors.subtle
@@ -130,7 +139,7 @@ fn stat_tile(tile: StatTile, cx: &App) -> Div {
                 .child(tile.value),
         )
         .when_some(tile.record, |this, record| {
-            this.child(record_bar(record, 6., cx))
+            this.child(div().pt(px(4.)).child(record_bar(record, 6., cx)))
         })
         .when_some(tile.detail, |this, detail| {
             this.child(
@@ -169,11 +178,13 @@ pub fn tab_card(
                 .items_center()
                 .justify_between()
                 .gap(colors.space(3))
+                .min_h(px(28.))
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap(colors.space(2))
+                        .min_w_0()
                         .child(eyebrow(title, cx))
                         .when_some(count, |this, count| this.child(count_chip(count, cx))),
                 )
@@ -188,31 +199,54 @@ pub fn tab_card(
                 }),
         )
         .child(body)
-        .when_some(footnote, |this, note| {
-            this.child(
-                div()
-                    .flex()
-                    .gap(colors.space(2))
-                    .pt(colors.space(2))
-                    .border_t_1()
-                    .border_color(colors.border)
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(Icon::new(IconName::Info).size(px(13.)))
-                    .child(div().flex_1().child(note)),
-            )
-        })
+        .when_some(footnote, |this, note| this.child(footnote_band(note, cx)))
 }
 
-/// The small count beside a card's title.
+/// `.player-tab-card-footnote`: what the reader is owed about a card's
+/// numbers, on the tinted ground across the card's foot.
+pub fn footnote_band(note: impl Into<SharedString>, cx: &App) -> Div {
+    let colors = tokens(cx).clone();
+    let radius = colors.radius("lg") - px(1.);
+    div()
+        .flex()
+        .items_start()
+        .gap(colors.space(2))
+        .mx(-colors.space(4))
+        .mb(-colors.space(4))
+        .px(colors.space(4))
+        .py(px(10.))
+        .bg(tint(cx))
+        .border_t_1()
+        .border_color(colors.border)
+        .rounded_bl(radius)
+        .rounded_br(radius)
+        .text_size(px(12.))
+        .line_height(relative(1.45))
+        .text_color(colors.muted)
+        .child(
+            div()
+                .flex_none()
+                .mt(px(2.))
+                .text_color(colors.subtle)
+                .child(Icon::new(IconName::Info).size(px(13.))),
+        )
+        .child(div().flex_1().min_w_0().child(note.into()))
+}
+
+/// The small count beside a card's title (`.player-overview-count`):
+/// square-cornered on a raised ground.
 pub fn count_chip(count: impl Into<SharedString>, cx: &App) -> Div {
     let colors = tokens(cx);
     div()
+        .flex_none()
         .px(px(6.))
-        .rounded(colors.radius("pill"))
+        .py(px(1.))
+        .rounded(colors.radius("sm") - px(2.))
         .bg(colors.surface_raised)
+        .border_1()
+        .border_color(colors.border)
         .text_size(px(11.))
-        .text_color(colors.muted)
+        .text_color(colors.text)
         .child(count.into())
 }
 
@@ -232,9 +266,17 @@ pub fn record_bar(record: Record3, height: f32, cx: &App) -> Div {
     let part = |count: i32, color: Hsla| {
         (count > 0).then(|| div().h_full().flex_grow(count as f32).bg(color))
     };
-    bar.children(part(record.wins, colors.ok))
-        .children(part(record.draws, colors.subtle))
-        .children(part(record.losses, colors.error))
+    // Softened into the card as `.player-record-bar > .is-win` and
+    // `.is-loss`; a draw in the strong border colour.
+    bar.children(part(
+        record.wins,
+        colors.surface.blend(colors.ok.opacity(0.7)),
+    ))
+    .children(part(record.draws, colors.border_strong))
+    .children(part(
+        record.losses,
+        colors.surface.blend(colors.error.opacity(0.6)),
+    ))
 }
 
 /// The colour a rating change reads in: a gain green, a loss red, none plain.
@@ -279,10 +321,12 @@ pub fn record_text(record: Record3, separator: &str, cx: &App) -> Div {
         )
 }
 
-/// A muted sentence where a tab has nothing to show.
+/// A muted sentence where a tab has nothing to show
+/// (`.player-tab-card-empty`).
 pub fn empty(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
-        .p(tokens(cx).space(4))
+        .py(tokens(cx).space(4))
+        .text_size(px(13.))
         .text_color(tokens(cx).muted)
         .child(text.into())
 }
@@ -348,7 +392,7 @@ pub fn history_bar(
 ) -> Option<AnyElement> {
     let colors = tokens(cx).clone();
     if !stats.truncated {
-        return start.map(|start| div().flex().child(start).into_any_element());
+        return start.map(|start| div().flex().items_center().child(start).into_any_element());
     }
     let scope = t_args(
         "playerCard.history.gameCount.last",
@@ -360,29 +404,67 @@ pub fn history_bar(
         t("playerCard.history.recentOnly")
     };
     Some(
+        // `.player-history-bar`: on the tinted ground, the tab's own
+        // control set apart by a rule, the load button at the far end.
         panel(cx)
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap(colors.space(3))
-            .px(colors.space(3))
+            .gap_x(colors.space(3))
+            .gap_y(colors.space(2))
+            .min_h(px(48.))
             .py(colors.space(2))
-            .when_some(start, |this, start| this.child(start))
+            .pr(colors.space(2))
+            .pl(if start.is_some() {
+                colors.space(2)
+            } else {
+                colors.space(4)
+            })
+            .bg(tint(cx))
+            .when_some(start, |this, start| {
+                this.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .pr(colors.space(3))
+                        .border_r_1()
+                        .border_color(colors.border)
+                        .child(start),
+                )
+            })
             .child(
                 div()
                     .flex()
                     .flex_1()
+                    .flex_wrap()
                     .min_w_0()
                     .items_center()
-                    .gap(colors.space(2))
-                    .child(Icon::new(IconName::Loader).size(px(14.)))
+                    .gap_x(colors.space(2))
+                    .gap_y(px(2.))
+                    .text_size(px(13.))
+                    .child(
+                        Icon::new(IconName::Loader)
+                            .size(px(14.))
+                            .text_color(colors.subtle),
+                    )
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(scope))
-                    .child(div().text_color(colors.muted).truncate().child(explanation)),
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_size(px(12.))
+                            .text_color(colors.muted)
+                            .child(explanation),
+                    ),
             )
             .when(!full, |this| {
                 this.child(
                     crate::controls::button("history-load-all")
-                        .small()
-                        .icon(IconName::ArrowDown)
+                        .h(px(30.))
+                        .px(px(12.))
+                        .text_size(px(12.))
+                        .ml_auto()
+                        .icon(Icon::new(IconName::ArrowDown).size(px(14.)))
                         .label(t("playerCard.history.loadAll"))
                         .on_click(cx.listener(move |card, _, _, cx| {
                             card.load_full_history(player_id, cx);

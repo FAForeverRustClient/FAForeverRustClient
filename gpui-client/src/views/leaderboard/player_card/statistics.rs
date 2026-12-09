@@ -291,14 +291,17 @@ fn stats_table<T>(
             .px(colors.space(3))
             .py(px(8.))
             .whitespace_nowrap();
-        if index == 0 {
+        let cell = if index == 0 {
             cell.flex_1().min_w_0().pl(colors.space(4))
         } else {
             cell.w(px(column.width)).flex_none().justify_end()
-        }
+        };
+        // The last column ends where the card's padding does.
+        cell.when(index + 1 == columns.len(), |cell| cell.pr(colors.space(4)))
     };
     let head = div()
         .flex()
+        .bg(colors.sidebar)
         .border_t_1()
         .border_b_1()
         .border_color(colors.border)
@@ -356,6 +359,7 @@ fn stats_table<T>(
             .border_b_1()
             .border_color(colors.border)
             .text_size(px(12.))
+            .hover(|style| style.bg(colors.surface_hover.opacity(0.55)))
             .children(columns.iter().enumerate().map(|(index, column)| {
                 cell_box(index, column).child((column.cell)(&rows[row], cx))
             }))
@@ -947,7 +951,16 @@ fn relation_table(
             .child(
                 Input::new(input)
                     .small()
-                    .prefix(Icon::new(IconName::Search).size(px(13.)))
+                    .h(px(30.))
+                    .bg(colors.surface)
+                    .border_color(colors.border)
+                    .rounded(colors.radius("md"))
+                    .text_size(px(12.))
+                    .prefix(
+                        Icon::new(IconName::Search)
+                            .size(px(13.))
+                            .text_color(colors.muted),
+                    )
                     .cleanable(true)
                     .aria_label(t_args("playerCard.stats.searchAria", &[("table", &title)])),
             )

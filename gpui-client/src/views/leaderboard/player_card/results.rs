@@ -222,9 +222,13 @@ pub(super) fn render(
     } else {
         let list_height = (visible as f32 * ROW_HEIGHT).min(maps::list_room(window));
         let rows = shown.clone();
+        // `.player-tab-table`: to the card's edges, its last line the
+        // footnote's.
         div()
             .flex()
             .flex_col()
+            .mx(-colors.space(4))
+            .mb(px(-10.))
             .child(header_row(cx))
             .child(
                 uniform_list(
@@ -584,8 +588,9 @@ fn header_row(cx: &App) -> impl IntoElement {
         .flex()
         .items_center()
         .gap(colors.space(3))
-        .px(colors.space(3))
+        .px(colors.space(4))
         .py(px(7.))
+        .bg(colors.sidebar)
         .border_t_1()
         .border_b_1()
         .border_color(colors.border)
@@ -676,10 +681,11 @@ fn game_row(
         .flex()
         .items_center()
         .gap(colors.space(3))
-        .px(colors.space(3))
+        .px(colors.space(4))
         .border_b_1()
         .border_color(colors.border)
         .text_size(px(12.))
+        .hover(|style| style.bg(colors.surface_hover.opacity(0.55)))
         .child(
             div()
                 .id(("player-card-result-map", game_id as u64))
@@ -715,7 +721,7 @@ fn game_row(
                 div()
                     .px(px(6.))
                     .py(px(1.))
-                    .rounded(colors.radius("sm"))
+                    .rounded(colors.radius("sm") - px(2.))
                     .border_1()
                     .border_color(colors.border)
                     .bg(colors.surface_raised)
@@ -729,9 +735,23 @@ fn game_row(
         .child(div().w(px(RATING_WIDTH)).flex_none().child(rating))
         .child(
             div().w(px(REPLAY_WIDTH)).flex_none().flex().child(
+                // `.player-results-replay`: square-cornered like the badge
+                // beside it, on the raised ground.
                 crate::controls::button(("player-card-result-replay", game_id as u64))
                     .xsmall()
-                    .icon(Icon::new(IconName::Play).size(px(11.)))
+                    .h(px(22.))
+                    .pl(px(6.))
+                    .pr(px(8.))
+                    .rounded(colors.radius("sm"))
+                    .bg(colors.surface_raised)
+                    .border_1()
+                    .border_color(colors.border)
+                    .text_size(px(12.))
+                    .icon(
+                        Icon::new(IconName::Play)
+                            .size(px(11.))
+                            .text_color(colors.muted),
+                    )
                     .label(format!("#{game_id}"))
                     .on_click(cx.listener(|card, _, window, cx| {
                         // The web client opens the Replays tab on this game;

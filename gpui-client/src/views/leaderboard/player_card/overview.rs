@@ -1085,7 +1085,7 @@ fn account_facts(
             .flex_col()
             .gap(px(2.))
             .px(colors.space(3))
-            .child(parts::eyebrow(label, cx))
+            .child(parts::eyebrow(label, cx).text_color(colors.subtle))
             .child(div().min_w_0().truncate().child(value))
     };
     let unknown = |text: String| {

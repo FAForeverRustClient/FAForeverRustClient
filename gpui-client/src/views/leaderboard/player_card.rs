@@ -120,6 +120,12 @@ pub(super) fn content_width(window: &Window) -> f32 {
     (f32::from(window.viewport_size().width) - 48.).min(1180.) - 32.
 }
 
+/// How tall the tab's scrolling area is: the card's height less the header,
+/// the tab strip and the content's padding.
+pub(super) fn content_height(window: &Window) -> f32 {
+    (f32::from(window.viewport_size().height) - 32.).min(1120.) - 170.
+}
+
 /// How many columns `repeat(auto-fill, minmax(min, 1fr))` makes across the
 /// tab with `gap` between them.
 pub(super) fn fill_columns(window: &Window, min: f32, gap: f32) -> usize {
@@ -1099,21 +1105,38 @@ impl PlayerCard {
         }
         let mut names = profile.names.clone();
         names.sort_by(|a, b| b.change_time.cmp(&a.change_time));
-        let row = |left: String, right: String, head: bool| {
+        let last = names.len();
+        // `.player-names-view`: 12 px rows, the head muted on the raised
+        // ground, no rule under the last row.
+        let row = |left: String, right: String, head: bool, index: usize| {
             div()
                 .flex()
-                .gap(colors.space(3))
-                .px(colors.space(4))
-                .py(colors.space(2))
-                .border_b_1()
-                .border_color(colors.border)
+                .text_size(px(12.))
+                .when(index < last, |this| {
+                    this.border_b_1().border_color(colors.border)
+                })
                 .when(head, |this| {
                     this.text_size(px(11.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors.subtle)
+                        .text_color(colors.muted)
+                        .bg(colors.surface_raised)
                 })
-                .child(div().flex_1().min_w_0().truncate().child(left))
-                .child(div().w(px(180.)).child(right))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .px(colors.space(3))
+                        .py(px(10.))
+                        .truncate()
+                        .child(left),
+                )
+                .child(
+                    div()
+                        .w(px(200.))
+                        .px(colors.space(3))
+                        .py(px(10.))
+                        .child(right),
+                )
         };
         parts::panel(cx)
             .flex()
@@ -1123,12 +1146,16 @@ impl PlayerCard {
                 t("playerCard.names.name").to_uppercase(),
                 t("playerCard.names.usedUntil").to_uppercase(),
                 true,
+                0,
             ))
-            .children(
-                names
-                    .into_iter()
-                    .map(|record| row(record.name, format::date_time(&record.change_time), false)),
-            )
+            .children(names.into_iter().enumerate().map(|(index, record)| {
+                row(
+                    record.name,
+                    format::date_time(&record.change_time),
+                    false,
+                    index + 1,
+                )
+            }))
             .into_any_element()
     }
 
