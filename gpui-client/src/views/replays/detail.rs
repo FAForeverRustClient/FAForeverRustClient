@@ -602,6 +602,8 @@ impl ReplayDetail {
 
     fn enlarge_map(&self, preview: rows::PreviewData, window: &mut Window, cx: &mut Context<Self>) {
         let label = preview.label.clone();
+        let card_title = self.item.title().to_owned();
+        let subtitle = (!card_title.is_empty() && card_title != label).then_some(card_title);
         let parent = cx.entity();
         let view = cx.new(|cx| {
             let subscription = cx.observe(&parent, |_, _, cx| cx.notify());
@@ -609,14 +611,23 @@ impl ReplayDetail {
             ReplayMapPreview {
                 parent,
                 preview,
+                subtitle,
                 zoom,
                 _subscription: subscription,
             }
         });
-        window.open_dialog(cx, move |dialog, window, _| {
+        // `.modal-panel.replay-preview-overlay`: 16 px inside, as wide as
+        // `min(92vh - 180px, 100vw - 48px, 1040px)`.
+        window.open_dialog(cx, move |dialog, window, cx| {
+            let colors = tokens(cx);
             dialog
-                .title(label.clone())
-                .width((window.viewport_size().width - px(32.)).clamp(px(240.), px(660.)))
+                .centered()
+                .entrance(gpui_kit::component::dialog::DialogEntrance::None)
+                .width(px(replay_preview_width(window)))
+                .p(px(16.))
+                .bg(colors.surface)
+                .border_color(colors.border)
+                .rounded(colors.radius("xl"))
                 .child(view.clone())
         });
     }
@@ -1284,39 +1295,97 @@ enum CopyAction {
     Map,
 }
 
+/// The overlay's width: `min(92vh - 180px, 100vw - 48px, 1040px)`, at
+/// least `min(320px, 100vw - 48px)`.
+fn replay_preview_width(window: &Window) -> f32 {
+    let size = window.viewport_size();
+    let room = f32::from(size.width) - 48.;
+    (f32::from(size.height) * 0.92 - 180.)
+        .min(room)
+        .min(1040.)
+        .max(room.min(320.))
+}
+
 struct ReplayMapPreview {
     parent: Entity<ReplayDetail>,
     preview: rows::PreviewData,
+    /// The replay's title, under the map's name when it is not the same.
+    subtitle: Option<String>,
     zoom: Entity<ZoomState>,
     _subscription: Subscription,
 }
 
 impl Render for ReplayMapPreview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let height = (window.viewport_size().height - px(200.)).clamp(px(120.), px(540.));
+        // The picture fills the panel less its padding and border.
+        let side = px(replay_preview_width(window) - 34.);
+        let label = self.preview.label.clone();
+        let subtitle = self.subtitle.clone();
         self.parent.update(cx, |parent, cx| {
+            let colors = tokens(cx).clone();
             let picture = self
                 .preview
                 .image(&mut parent.art, &parent.core, &parent.maps, true, cx);
             let record = parent.maps.find(&self.preview.map);
             let copy = large_preview_copy(&parent.core, &self.preview.map, record, cx);
+            // `.map-preview-frame`: the heading, the picture and the name, 12 px
+            // apart.
             div()
                 .flex()
                 .flex_col()
-                .gap(tokens(cx).space(2))
-                .child(map_zoom::zoomable(&self.zoom, picture, copy, height, cx))
+                .gap(colors.space(3))
+                .min_w_0()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .pr(px(28.))
+                        .child(
+                            div()
+                                .mt(px(3.))
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(22.))
+                                .font_weight(FontWeight(650.))
+                                .child(label),
+                        )
+                        .children(subtitle.map(|subtitle| {
+                            div()
+                                .mt(px(4.))
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(12.))
+                                .text_color(colors.muted)
+                                .child(subtitle)
+                        })),
+                )
+                .child(map_zoom::zoomable(&self.zoom, picture, copy, side, cx))
                 .when(!self.preview.map.is_empty(), |view| {
+                    // `.replay-preview-overlay-name`
                     view.child(
                         div()
                             .flex()
-                            .flex_wrap()
                             .items_center()
-                            .gap(tokens(cx).space(1))
-                            .child(t("lobby.browser.mapFullName"))
+                            .gap(colors.space(2))
+                            .min_w_0()
                             .child(
                                 div()
+                                    .flex_none()
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(colors.subtle)
+                                    .child(t("lobby.browser.mapFullName").to_uppercase()),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
                                     .text_size(px(12.))
-                                    .text_color(tokens(cx).muted)
+                                    .font_family(
+                                        gpui_kit::component::Theme::global(cx)
+                                            .mono_font_family
+                                            .clone(),
+                                    )
                                     .child(self.preview.map.clone()),
                             )
                             .child(parent.copy_button(

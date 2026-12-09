@@ -8,9 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use faf_domain::state::{ReplayPlayerStats, ReplayResourceStat, ReplayUnitStat};
-use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::plot::label::{truncate_text_to_width, PlotLabel, Text as PlotText};
-use gpui_kit::component::Selectable;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -345,29 +343,68 @@ impl ReplayInsightsDialog {
             (StatsTab::Units, "replays.insights.units"),
             (StatsTab::Balance, "replays.insights.balance"),
         ];
+        let order: Vec<StatsTab> = sub_tabs.iter().map(|(tab, _)| *tab).collect();
 
         let tab_bar = div()
             .id("replay-stats-tabs")
             .role(Role::TabList)
             .aria_label(t("replays.insights.statsTabsAria"))
             .flex()
-            .flex_wrap()
-            .gap(colors.space(1))
-            .pb(colors.space(2))
+            .flex_none()
+            .gap(px(4.))
+            .overflow_x_hidden()
             .border_b_1()
             .border_color(colors.border)
             .children(sub_tabs.into_iter().enumerate().map(|(ix, (tab, key))| {
-                let selected = active_tab == tab;
-                crate::controls::button(("stats-subtab", ix))
-                    .ghost()
-                    .h(px(30.))
-                    .selected(selected)
-                    .toggled(selected)
-                    .label(t(key))
-                    .on_click(cx.listener(move |dialog, _, _, cx| {
-                        dialog.game_stats.tab = tab;
+                let focus = self.stats_tab_focus[ix.min(self.stats_tab_focus.len() - 1)].clone();
+                let next_focus = self.stats_tab_focus.clone();
+                let order = order.clone();
+                super::section_tab(
+                    ("stats-subtab", ix),
+                    t(key),
+                    active_tab == tab,
+                    &focus,
+                    &colors,
+                )
+                .on_click(cx.listener(move |dialog, _, _, cx| {
+                    dialog.game_stats.tab = tab;
+                    cx.notify();
+                }))
+                .on_key_down(
+                    cx.listener(move |dialog, event: &KeyDownEvent, window, cx| {
+                        if event.keystroke.modifiers.modified() {
+                            return;
+                        }
+                        let last = order.len() - 1;
+                        let next = match event.keystroke.key.as_str() {
+                            "left" => {
+                                if ix == 0 {
+                                    last
+                                } else {
+                                    ix - 1
+                                }
+                            }
+                            "right" => {
+                                if ix == last {
+                                    0
+                                } else {
+                                    ix + 1
+                                }
+                            }
+                            "home" => 0,
+                            "end" => last,
+                            "enter" | "space" => ix,
+                            _ => return,
+                        };
+                        if let Some(handle) = next_focus.get(next) {
+                            handle.focus(window, cx);
+                        }
+                        dialog.game_stats.tab = order[next];
                         cx.notify();
-                    }))
+                        cx.stop_propagation();
+                    }),
+                )
+                .child(t(key))
             }));
 
         let charts = charts_for_tab(active_tab, stats);

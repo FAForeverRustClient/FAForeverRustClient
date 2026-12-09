@@ -12,7 +12,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -504,6 +504,108 @@ pub(in crate::views) fn zoomable(
         .w_full()
         .child(view)
         .child(controls)
+}
+
+/// The picture's side in the web's `MapPreviewDialog`
+/// (`.map-preview-dialog`): `min(88vh - allowance, 84vw, 1040px)`, at least
+/// 280 px, where the allowance is 280 px with something under the picture and
+/// 250 px without.
+pub(in crate::views) fn preview_side(window: &Window, footer: bool) -> f32 {
+    let size = window.viewport_size();
+    let width = f32::from(size.width);
+    let allowance = if footer { 280. } else { 250. };
+    (f32::from(size.height) * 0.88 - allowance)
+        .clamp(280., 1040.)
+        .min(width * 0.84)
+        .min((width - 100.).max(140.))
+}
+
+/// `.modal-panel.map-preview-modal`: 20 px above and below, 24 px at the
+/// sides, on the plain surface, as wide as the square picture inside it.
+pub(in crate::views) fn preview_frame(
+    dialog: gpui_kit::component::dialog::Dialog,
+    side: f32,
+    cx: &App,
+) -> gpui_kit::component::dialog::Dialog {
+    let colors = tokens(cx);
+    dialog
+        .centered()
+        .entrance(gpui_kit::component::dialog::DialogEntrance::None)
+        .width(px(side + 50.))
+        .px(px(24.))
+        .py(px(20.))
+        .bg(colors.surface)
+        .border_color(colors.border)
+        .rounded(colors.radius("xl"))
+}
+
+/// `.map-preview-dialog-header`: the map's name at 20 px with the button that
+/// copies it, and the line under it.
+pub(in crate::views) fn preview_header(
+    title: String,
+    copy: Option<Button>,
+    meta: Option<AnyElement>,
+    cx: &App,
+) -> Div {
+    let colors = tokens(cx);
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .pr(px(16.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .min_w_0()
+                .gap(colors.space(2))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(20.))
+                        .font_weight(FontWeight(650.))
+                        .child(title),
+                )
+                .children(copy),
+        )
+        .children(meta.map(|meta| {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(4.))
+                .mt(px(4.))
+                .text_size(px(12.))
+                .text_color(colors.muted)
+                .child(meta)
+        }))
+}
+
+/// `.map-preview-title-copy`: 28 px, the icon only, a check while copied.
+pub(in crate::views) fn copy_name_button(
+    id: impl Into<ElementId>,
+    copied: bool,
+    generated: bool,
+    cx: &App,
+) -> Button {
+    let colors = tokens(cx);
+    let words = t(if copied {
+        "lobby.browser.mapNameCopied"
+    } else if generated {
+        "lobby.browser.copyMapNameGenerated"
+    } else {
+        "lobby.browser.copyMapName"
+    });
+    crate::controls::button(id)
+        .ghost()
+        .size(px(28.))
+        .p_0()
+        .flex_none()
+        .text_color(colors.muted)
+        .icon(icon(if copied { "check" } else { "copy" }).size(px(15.)))
+        .accessibility_label(words.clone())
+        .tooltip(words)
 }
 
 #[cfg(test)]

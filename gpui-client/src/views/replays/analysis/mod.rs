@@ -40,13 +40,13 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{Selectable, Sizable, WindowExt};
+use gpui_kit::component::{Sizable, WindowExt};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::{t, t_args, t_count};
-use crate::theme::{icon, tokens};
+use crate::theme::{icon, tokens, Tokens};
 use crate::views::leaderboard::format;
 use crate::views::maps::vault;
 use crate::views::play::maps::{MapIndex, PreviewCache};
@@ -106,26 +106,22 @@ pub(super) fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let dialog_title = title.clone();
     let view = cx.new(|cx| ReplayInsightsDialog::new(core, target, title, teams, window, cx));
+    let radius = tokens(cx).radius("lg");
     window.open_dialog(cx, move |dialog, window, _| {
-        let width = (f32::from(window.viewport_size().width) - 48.).clamp(640., 1440.);
+        // `.modal-panel.replay-insights`: `min(1480px, 96vw)` by `92vh`,
+        // centred, 16 px inside, with its own heading under the close button
+        // rather than a title bar and a footer.
+        let viewport = window.viewport_size();
         let on_close_view = view.clone();
-        let on_btn_view = view.clone();
         dialog
-            .title(dialog_title.clone())
-            .width(px(width))
+            .width(px((f32::from(viewport.width) * 0.96).min(1480.)))
+            .margin_top(px(f32::from(viewport.height) * 0.04))
+            .p(px(16.))
+            .rounded(radius)
             .on_close(move |_, _, cx| {
                 on_close_view.update(cx, |this, cx| this.on_close(cx));
             })
-            .footer(
-                vault::button("close-replay-insights", "common.close").on_click(
-                    move |_, window, cx| {
-                        on_btn_view.update(cx, |this, cx| this.on_close(cx));
-                        window.close_dialog(cx);
-                    },
-                ),
-            )
             .child(view.clone())
     });
 }
@@ -176,6 +172,10 @@ pub(super) struct ReplayInsightsDialog {
     #[cfg(test)]
     test_fixture: Option<TestFixture>,
 
+    /// One handle per tab, so the strip keeps its keyboard focus.
+    tab_focus: Vec<FocusHandle>,
+    /// The same for Game stats' own tabs.
+    pub(super) stats_tab_focus: Vec<FocusHandle>,
     _subscriptions: [Subscription; 3],
 }
 
@@ -296,6 +296,8 @@ impl ReplayInsightsDialog {
             scroll_handle: ScrollHandle::new(),
             #[cfg(test)]
             test_fixture: None,
+            tab_focus: (0..10).map(|_| cx.focus_handle()).collect(),
+            stats_tab_focus: (0..4).map(|_| cx.focus_handle()).collect(),
             _subscriptions: [opt_sub, chat_sub, state_sub],
         };
         dialog.sync_snapshot(&StateChanged([Slice::All].into()), cx);
@@ -692,7 +694,6 @@ impl ReplayInsightsDialog {
         } else {
             div()
                 .id("replay-options-scroll")
-                .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
                 .flex()
@@ -731,7 +732,6 @@ impl ReplayInsightsDialog {
                 div()
                     .flex()
                     .flex_col()
-                    .flex_1()
                     .min_h_0()
                     .bg(colors.surface)
                     .border_1()
@@ -951,7 +951,6 @@ impl ReplayInsightsDialog {
         } else {
             div()
                 .id("replay-chat-scroll")
-                .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
                 .flex()
@@ -1008,7 +1007,6 @@ impl ReplayInsightsDialog {
                 div()
                     .flex()
                     .flex_col()
-                    .flex_1()
                     .min_h_0()
                     .bg(colors.surface)
                     .border_1()
@@ -1173,7 +1171,6 @@ impl ReplayInsightsDialog {
                 div()
                     .flex()
                     .flex_col()
-                    .flex_1()
                     .min_h_0()
                     .bg(colors.surface)
                     .border_1()
@@ -1184,7 +1181,6 @@ impl ReplayInsightsDialog {
                     .child(
                         div()
                             .id("replay-players-scroll")
-                            .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
                             .flex()
@@ -1321,7 +1317,6 @@ impl ReplayInsightsDialog {
                 div()
                     .flex()
                     .flex_col()
-                    .flex_1()
                     .min_h_0()
                     .bg(colors.surface)
                     .border_1()
@@ -1332,7 +1327,6 @@ impl ReplayInsightsDialog {
                     .child(
                         div()
                             .id("replay-activity-fallback-scroll")
-                            .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
                             .flex()
@@ -1471,7 +1465,6 @@ impl ReplayInsightsDialog {
         } else {
             div()
                 .id("replay-events-scroll")
-                .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
                 .flex()
@@ -1626,7 +1619,6 @@ impl ReplayInsightsDialog {
                 div()
                     .flex()
                     .flex_col()
-                    .flex_1()
                     .min_h_0()
                     .bg(colors.surface)
                     .border_1()
@@ -1649,14 +1641,16 @@ impl ReplayInsightsDialog {
                 let name = mod_name.clone();
                 let label = mod_name.clone();
                 let tooltip = t_args("lobby.details.openModInVault", &[("mod", mod_name)]);
+                // `.surface-chip.replay-sim-mod`: a pill on the raised ground.
                 crate::controls::button(("replay-sim-mod", ix))
                     .ghost()
-                    .h(px(30.))
-                    .px(colors.space(2))
+                    .h(px(28.))
+                    .px(px(7.))
                     .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("sm"))
-                    .bg(colors.surface)
+                    .border_color(colors.border_strong)
+                    .rounded(colors.radius("pill"))
+                    .bg(colors.surface_raised)
+                    .text_color(colors.muted)
                     .label(label)
                     .tooltip(tooltip)
                     .on_click(cx.listener(move |dialog, _, window, cx| {
@@ -1665,6 +1659,57 @@ impl ReplayInsightsDialog {
             }))
             .into_any_element()
     }
+}
+
+/// A tab of the web's `.section-tabs`: 42 px, 14 px sides, 13 px at weight
+/// 550, a 2 px underline under the open one. The caller adds the label, the
+/// click and the arrow keys.
+pub(super) fn section_tab(
+    id: impl Into<ElementId>,
+    name: String,
+    active: bool,
+    focus: &FocusHandle,
+    colors: &Tokens,
+) -> Stateful<Div> {
+    let (text, muted, hover) = (colors.text, colors.muted, colors.surface_hover);
+    div()
+        .id(id)
+        .role(Role::Tab)
+        .aria_label(name)
+        .aria_selected(active)
+        .track_focus(&focus.clone().tab_stop(active))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(8.))
+        .px(px(14.))
+        .h(px(42.))
+        .mb(px(-1.))
+        .text_size(px(13.))
+        .font_weight(FontWeight(550.))
+        .border_b_2()
+        .border_color(if active { text } else { text.opacity(0.) })
+        .text_color(if active { text } else { muted })
+        .hover(move |style| style.text_color(text))
+        .focus_visible(move |style| style.bg(hover).text_color(text))
+        .cursor_pointer()
+}
+
+/// `.section-tab-count`: the count beside a tab's label.
+fn count_chip(count: usize, colors: &Tokens) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .min_w(px(20.))
+        .h(px(18.))
+        .px(px(5.))
+        .rounded(px((f32::from(colors.radius("sm")) - 2.).max(0.)))
+        .bg(colors.surface_raised)
+        .text_size(px(11.))
+        .font_weight(FontWeight(550.))
+        .text_color(colors.muted)
+        .child(count.to_string())
 }
 
 impl Render for ReplayInsightsDialog {
@@ -1741,47 +1786,92 @@ impl Render for ReplayInsightsDialog {
             ));
         }
 
+        // The web's `.section-tabs`: 42 px tabs with a 2 px underline on the
+        // open one and the count in a chip beside the label, on a 1 px rule.
+        let tab_ids: Vec<InsightTab> = tabs.iter().map(|(id, _, _)| *id).collect();
         let tab_bar = div()
             .id("replay-insights-tabs")
             .role(Role::TabList)
             .aria_label(t("replays.insights.tabsAria"))
             .flex()
-            .flex_wrap()
-            .gap(colors.space(1))
-            .pb(colors.space(2))
+            .flex_none()
+            .gap(px(4.))
+            .overflow_x_hidden()
             .border_b_1()
             .border_color(colors.border)
-            .children(tabs.into_iter().map(|(id, label, count)| {
-                let selected = self.tab == id;
-                let text = match count {
-                    Some(n) => format!("{label} ({n})"),
-                    None => label,
-                };
-                crate::controls::button(("insights-tab", id as usize))
-                    .ghost()
-                    .h(px(32.))
-                    .selected(selected)
-                    .toggled(selected)
-                    .label(text)
-                    .on_click(cx.listener(move |dialog, _, _, cx| {
-                        dialog.select_tab(id, cx);
-                    }))
-            }));
+            .children(
+                tabs.into_iter()
+                    .enumerate()
+                    .map(|(index, (id, label, count))| {
+                        let active = self.tab == id;
+                        let focus = self.tab_focus[index.min(self.tab_focus.len() - 1)].clone();
+                        let next_focus = self.tab_focus.clone();
+                        let ids = tab_ids.clone();
+                        let name = match count {
+                            Some(n) => format!("{label} ({n})"),
+                            None => label.clone(),
+                        };
+                        section_tab(("insights-tab", id as usize), name, active, &focus, &colors)
+                            .on_click(
+                                cx.listener(move |dialog, _, _, cx| dialog.select_tab(id, cx)),
+                            )
+                            .on_key_down(cx.listener(
+                                move |dialog, event: &KeyDownEvent, window, cx| {
+                                    if event.keystroke.modifiers.modified() {
+                                        return;
+                                    }
+                                    let last = ids.len() - 1;
+                                    let next = match event.keystroke.key.as_str() {
+                                        "left" => {
+                                            if index == 0 {
+                                                last
+                                            } else {
+                                                index - 1
+                                            }
+                                        }
+                                        "right" => {
+                                            if index == last {
+                                                0
+                                            } else {
+                                                index + 1
+                                            }
+                                        }
+                                        "home" => 0,
+                                        "end" => last,
+                                        "enter" | "space" => index,
+                                        _ => return,
+                                    };
+                                    if let Some(handle) = next_focus.get(next) {
+                                        handle.focus(window, cx);
+                                    }
+                                    dialog.select_tab(ids[next], cx);
+                                    cx.stop_propagation();
+                                },
+                            ))
+                            .child(label)
+                            .children(count.map(|n| count_chip(n, &colors)))
+                    }),
+            );
 
         let desync_notice = analysis.as_ref().and_then(|a| a.desync_tick).map(|tick| {
+            // `.status-notice.is-info`, 12 px clear above and below.
             div()
                 .flex()
+                .flex_none()
                 .items_center()
-                .gap(colors.space(2))
-                .p(colors.space(2))
-                .px(colors.space(3))
+                .gap(px(12.))
+                .min_h(px(40.))
+                .my(px(12.))
+                .py(px(8.))
+                .pl(px(12.))
+                .pr(px(8.))
                 .bg(colors.surface)
                 .border_1()
-                .border_color(colors.warn)
+                .border_color(colors.border)
                 .rounded(colors.radius("md"))
-                .text_size(px(12.))
-                .text_color(colors.color("warn-text"))
-                .child(icon("info").size(px(14.)))
+                .text_size(px(13.))
+                .text_color(colors.muted)
+                .child(icon("info").size(px(15.)).flex_none())
                 .child(t_args(
                     "replays.insights.desynced",
                     &[("time", &format_game_time(tick))],
@@ -1862,7 +1952,9 @@ impl Render for ReplayInsightsDialog {
                 | InsightTab::Stats
                 | InsightTab::Mods
         );
-        let dialog_height = (f32::from(window.viewport_size().height) - 180.).clamp(360., 840.);
+        // The panel is `92vh` tall with 16 px inside and a 1 px border; the
+        // tab's contents scroll, never the panel.
+        let dialog_height = (f32::from(window.viewport_size().height) * 0.92 - 34.).max(320.);
 
         div()
             .id("replay-insights-dialog")
@@ -1870,36 +1962,67 @@ impl Render for ReplayInsightsDialog {
             .h(px(dialog_height))
             .flex()
             .flex_col()
-            .gap(colors.space(2))
             .min_w_0()
             .child(
+                // `.replay-insights-head`: the kicker over the game's title,
+                // clear of the close button in the corner.
                 div()
-                    .text_size(px(11.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(colors.muted)
-                    .child(t("replays.insights.kicker").to_uppercase()),
-            )
-            .child(tab_bar)
-            .children(desync_notice)
-            .child(if scrollable_tab {
-                div()
-                    .id("replay-insights-scroll")
-                    .track_scroll(&self.scroll_handle)
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .pr(colors.space(1))
-                    .child(body_content)
-                    .into_any_element()
-            } else {
-                div()
-                    .flex_1()
-                    .min_h_0()
                     .flex()
                     .flex_col()
-                    .child(body_content)
-                    .into_any_element()
-            })
+                    .flex_none()
+                    .gap(px(2.))
+                    .min_w_0()
+                    .pr(px(28.))
+                    .mb(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.muted)
+                            .child(t("replays.insights.kicker").to_uppercase()),
+                    )
+                    .child(
+                        div()
+                            .id("replay-insights-title")
+                            .role(Role::Heading)
+                            .text_size(px(17.))
+                            .font_weight(FontWeight::BOLD)
+                            .line_height(px(24.65))
+                            .truncate()
+                            .child(self.title.clone()),
+                    ),
+            )
+            .child(tab_bar)
+            .child(
+                // `.replay-insights-body`: 12 px under the tabs, 8 px apart.
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .pt(px(12.))
+                    .gap(px(8.))
+                    .children(desync_notice)
+                    .child(if scrollable_tab {
+                        div()
+                            .id("replay-insights-scroll")
+                            .track_scroll(&self.scroll_handle)
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .pr(colors.space(1))
+                            .child(body_content)
+                            .into_any_element()
+                    } else {
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .child(body_content)
+                            .into_any_element()
+                    }),
+            )
     }
 }
 
@@ -1997,7 +2120,9 @@ pub(super) fn chart_frame(
         .flex()
         .flex_col()
         .gap(colors.space(2))
-        .p(colors.space(3))
+        .pt(colors.space(2))
+        .px(colors.space(3))
+        .pb(colors.space(3))
         .bg(colors.surface)
         .border_1()
         .border_color(colors.border)

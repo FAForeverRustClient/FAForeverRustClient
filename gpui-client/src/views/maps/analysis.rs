@@ -48,23 +48,28 @@ impl MapsView {
                 });
             });
             AnalysisView {
+                title: name.clone(),
                 result: None,
                 selected: 0,
+                zoom: cx.new(|cx| crate::views::map_zoom::ZoomState::new(name, cx)),
                 _load,
             }
         });
-        window.open_dialog(cx, move |dialog, window, _| {
-            dialog
-                .title(name.clone())
-                .width(window.viewport_size().width.min(px(700.)) - px(32.))
-                .child(analysis.clone())
+        // `.modal-panel.map-preview-modal`: the map preview's own frame, 20 px
+        // above and below and 24 px at the sides, as wide as its square picture.
+        window.open_dialog(cx, move |dialog, window, cx| {
+            let side = crate::views::map_zoom::preview_side(window, true);
+            crate::views::map_zoom::preview_frame(dialog, side, cx).child(analysis.clone())
         });
     }
 }
 
 struct AnalysisView {
+    title: String,
     result: Option<Result<AnalysisPictures, String>>,
     selected: usize,
+    /// The pan and zoom of the picture.
+    zoom: Entity<crate::views::map_zoom::ZoomState>,
     _load: Task<()>,
 }
 
@@ -162,50 +167,65 @@ impl From<MapAnalysis> for AnalysisPictures {
 impl Render for AnalysisView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let height = (window.viewport_size().height - px(290.)).clamp(px(140.), px(470.));
+        let side = crate::views::map_zoom::preview_side(window, true);
+        // `.map-preview-dialog-header`: the map's name over the kicker.
+        let header = crate::views::map_zoom::preview_header(
+            self.title.clone(),
+            None,
+            Some(t("maps.analysis.kicker").into_any_element()),
+            cx,
+        );
         let mut body = div()
             .flex()
             .flex_col()
+            .w(px(side))
+            .max_w_full()
             .gap(colors.space(2))
-            .text_size(px(13.))
-            .child(
-                div()
-                    .text_color(colors.muted)
-                    .child(t("maps.analysis.kicker")),
-            );
+            .child(header);
         match &self.result {
-            None => body = body.child(t("maps.analysis.reading")),
-            Some(Err(reason)) => {
-                body = body.child(div().text_color(colors.error).child(reason.clone()))
+            None => {
+                body = body.child(
+                    div()
+                        .id("map-analysis-loading")
+                        .role(Role::Status)
+                        .flex()
+                        .items_center()
+                        .gap(colors.space(2))
+                        .py(colors.space(4))
+                        .text_size(px(13.))
+                        .text_color(colors.muted)
+                        .child(crate::theme::icon("refresh").size(px(15.)))
+                        .child(t("maps.analysis.reading")),
+                )
             }
+            Some(Err(reason)) => body = body.child(vault::notice(reason.clone(), true, None, cx)),
             Some(Ok(pictures)) => {
                 let overlay = &pictures.overlays[self.selected];
-                let choice = div()
-                    .id("map-analysis-layers")
-                    .role(Role::Group)
-                    .aria_label(t("maps.analysis.viewsAria"))
-                    .flex()
-                    .flex_wrap()
-                    .gap(colors.space(1))
-                    .children(pictures.overlays.iter().enumerate().map(|(index, layer)| {
-                        vault::button(("map-analysis-layer", index), layer.label)
-                            .selected(self.selected == index)
-                            .on_click(cx.listener(move |view, _, _, cx| {
+                let view = cx.entity().downgrade();
+                let choice = div().flex().mb(colors.space(2)).child(
+                    crate::views::settings::segmented_control(
+                        "map-analysis-layers",
+                        t("maps.analysis.viewsAria"),
+                        pictures
+                            .overlays
+                            .iter()
+                            .enumerate()
+                            .map(|(index, layer)| (index, t(layer.label)))
+                            .collect(),
+                        self.selected,
+                        move |index, _, cx| {
+                            let _ = view.update(cx, |view, cx| {
                                 view.selected = index;
                                 cx.notify();
-                            }))
-                    }));
-                let art =
+                            });
+                        },
+                        &colors,
+                    ),
+                );
+                let stack =
                     div()
-                        .id("map-analysis-image")
-                        .role(Role::Image)
-                        .aria_label(t(overlay.label))
                         .relative()
-                        .h(height)
-                        .w_full()
-                        .overflow_hidden()
-                        .rounded(colors.radius("md"))
-                        .bg(colors.surface_raised)
+                        .size_full()
                         .children(pictures.base.as_ref().map(|base| {
                             img(base.clone()).size_full().object_fit(ObjectFit::Contain)
                         }))
@@ -216,15 +236,31 @@ impl Render for AnalysisView {
                                 .opacity(if overlay.reclaim { 0.9 } else { 0.68 })
                                 .child(img(art.clone()).size_full().object_fit(ObjectFit::Contain))
                         }));
-                body = body
-                    .child(choice)
-                    .child(art)
-                    .child(overlay.summary.clone())
-                    .child(
-                        div()
-                            .text_color(colors.muted)
-                            .child(overlay.explanation.clone()),
-                    );
+                self.zoom.update(cx, |zoom, _| {
+                    zoom.show(&format!("{}: {}", self.title, t(overlay.label)))
+                });
+                let art = crate::views::map_zoom::zoomable(
+                    &self.zoom,
+                    stack.into_any_element(),
+                    crate::views::map_zoom::CopySource::Nothing,
+                    px(side),
+                    cx,
+                );
+                body = body.child(choice).child(art).child(
+                    // `.map-analysis-facts`
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .pt(colors.space(2))
+                        .text_size(px(12.))
+                        .child(overlay.summary.clone())
+                        .child(
+                            div()
+                                .text_color(colors.muted)
+                                .child(overlay.explanation.clone()),
+                        ),
+                );
             }
         }
         body

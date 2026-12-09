@@ -1618,13 +1618,19 @@ impl MapsView {
                 parent,
                 item,
                 preview,
+                copied: false,
                 zoom,
                 _subscription: subscription,
             }
         });
-        window.open_dialog(cx, move |dialog, window, _| {
-            let limit = if preview { px(660.) } else { px(428.) };
-            let width = window.viewport_size().width.min(limit) - px(32.);
+        window.open_dialog(cx, move |dialog, window, cx| {
+            if preview {
+                // The web's `MapPreviewDialog`: its own frame and heading.
+                let side = crate::views::map_zoom::preview_side(window, true);
+                return crate::views::map_zoom::preview_frame(dialog, side, cx)
+                    .child(entity.clone());
+            }
+            let width = window.viewport_size().width.min(px(428.)) - px(32.);
             dialog
                 .title(heading.clone())
                 .width(width)
@@ -1671,6 +1677,8 @@ struct MapInspector {
     parent: Entity<MapsView>,
     item: MapItem,
     preview: bool,
+    /// Whether the map's name has just been copied from the preview.
+    copied: bool,
     /// The pan and zoom of the enlarged preview.
     zoom: Entity<crate::views::map_zoom::ZoomState>,
     _subscription: Subscription,
@@ -1682,6 +1690,9 @@ impl Render for MapInspector {
             .max(px(170.))
             .min(px(580.));
         let zoom = self.zoom.clone();
+        let copied = self.copied;
+        let inspector = cx.entity().downgrade();
+        let side = crate::views::map_zoom::preview_side(window, true);
         self.parent.update(cx, |view, cx| {
             let item = view
                 .results
@@ -1702,7 +1713,92 @@ impl Render for MapInspector {
                     cx,
                 );
                 let picture = view.image(&item, true, cx);
-                crate::views::map_zoom::zoomable(&zoom, picture, copy, height - px(44.), cx)
+                let colors = tokens(cx).clone();
+                let info = view.info(&item);
+                let name = item.name().to_owned();
+                let copy_text = name.clone();
+                let copy_target = inspector.clone();
+                let copy_button = crate::views::map_zoom::copy_name_button(
+                    "map-preview-copy-name",
+                    copied,
+                    false,
+                    cx,
+                )
+                .on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
+                    let _ = copy_target.update(cx, |inspector, cx| {
+                        inspector.copied = true;
+                        cx.notify();
+                    });
+                });
+                // `size · players · ranked`, the ranked state in its badge.
+                let meta = div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(format!(
+                        "{} \u{b7} {}",
+                        info.dimensions(),
+                        t_count("maps.view.playerCount", i64::from(info.players.max(0)))
+                    ))
+                    .children(info.ranked.map(|ranked| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .child("\u{b7}")
+                            .child(vault::tag_badge(
+                                t(if ranked {
+                                    "maps.vault.ranked"
+                                } else {
+                                    "maps.vault.unranked"
+                                }),
+                                if ranked {
+                                    vault::TagTone::Ok
+                                } else {
+                                    vault::TagTone::Accent
+                                },
+                                cx,
+                            ))
+                    }))
+                    .into_any_element();
+                let installed = view.has_map(item.folder());
+                let analysis_item = item.clone();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(colors.space(2))
+                    .w(px(side))
+                    .max_w_full()
+                    .child(crate::views::map_zoom::preview_header(
+                        name,
+                        Some(copy_button),
+                        Some(meta),
+                        cx,
+                    ))
+                    .child(crate::views::map_zoom::zoomable(
+                        &zoom,
+                        picture,
+                        copy,
+                        px(side),
+                        cx,
+                    ))
+                    .when(installed, |column| {
+                        // `.map-analysis-entry`: Analyse map, at the right.
+                        column.child(
+                            div().flex().justify_end().pt(colors.space(2)).child(
+                                crate::controls::button("map-preview-analyse")
+                                    .ghost()
+                                    .icon(crate::theme::icon("grid").size(px(15.)))
+                                    .label(t("maps.analysis.open"))
+                                    .on_click(cx.listener(move |view, _, window, cx| {
+                                        window.close_dialog(cx);
+                                        view.show_analysis(&analysis_item, window, cx);
+                                    })),
+                            ),
+                        )
+                    })
                     .into_any_element()
             } else {
                 div()

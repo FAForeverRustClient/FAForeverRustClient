@@ -4,6 +4,8 @@
 //!
 //! Mirrors `ui/src/features/maps/GeneratedMapResults.tsx`.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use faf_domain::protocol::map_generator_name::DecodedMapName;
@@ -449,16 +451,36 @@ fn open_zoom_dialog(
 ) {
     let title = map_name.clone();
     let zoom = cx.new(|cx| crate::views::map_zoom::ZoomState::new(map_name.clone(), cx));
+    let copied = Rc::new(Cell::new(false));
     window.open_dialog(cx, move |dialog, window, cx| {
         let colors = tokens(cx);
-        let width = (window.viewport_size().width - px(48.)).clamp(px(360.), px(720.));
-        let max_img = (window.viewport_size().height - px(260.)).clamp(px(240.), px(540.));
+        let side = crate::views::map_zoom::preview_side(window, facts.is_some());
         let copy_name = map_name.clone();
-        dialog.title(title.clone()).width(width).child(
+        let mark = copied.clone();
+        let copy = crate::views::map_zoom::copy_name_button(
+            "generate-map-zoom-copy",
+            copied.get(),
+            false,
+            cx,
+        )
+        .on_click(move |_, window, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(copy_name.clone()));
+            mark.set(true);
+            window.refresh();
+        });
+        crate::views::map_zoom::preview_frame(dialog, side, cx).child(
             div()
                 .flex()
                 .flex_col()
-                .gap(colors.space(3))
+                .gap(colors.space(2))
+                .w(px(side))
+                .max_w_full()
+                .child(crate::views::map_zoom::preview_header(
+                    title.clone(),
+                    Some(copy),
+                    None,
+                    cx,
+                ))
                 .child(crate::views::map_zoom::zoomable(
                     &zoom,
                     img(ImageSource::from(image.clone()))
@@ -466,37 +488,13 @@ fn open_zoom_dialog(
                         .object_fit(ObjectFit::Contain)
                         .into_any_element(),
                     crate::views::map_zoom::CopySource::Image(image.clone()),
-                    max_img,
+                    px(side),
                     cx,
                 ))
                 .children(
                     facts
                         .as_ref()
                         .map(|info| render_facts_grid(info, 4, true, cx)),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .gap(colors.space(2))
-                        .child(
-                            crate::controls::button("generate-map-zoom-copy")
-                                .h(CONTROL_HEIGHT)
-                                .icon(icon("copy").size(px(14.)))
-                                .label(t("maps.generate.copyName"))
-                                .on_click(move |_, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        copy_name.clone(),
-                                    ));
-                                }),
-                        )
-                        .child(
-                            crate::controls::button("generate-map-zoom-close")
-                                .h(CONTROL_HEIGHT)
-                                .label(t("maps.generate.close"))
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                        ),
                 ),
         )
     });

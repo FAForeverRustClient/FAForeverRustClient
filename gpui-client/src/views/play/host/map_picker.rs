@@ -934,9 +934,11 @@ impl HostEditor {
         let view = cx.weak_entity();
         let map = map.clone();
         let zoom = cx.new(|cx| ZoomState::new(map.title.clone(), cx));
+        let copied = std::rc::Rc::new(std::cell::Cell::new(false));
+        // The web's `MapPreviewDialog`: the map's name with its copy button,
+        // the size and players under it, and the square picture.
         window.open_dialog(cx, move |dialog, window, cx| {
-            let width = f32::from(window.viewport_size().width);
-            let height = f32::from(window.viewport_size().height);
+            let side = crate::views::map_zoom::preview_side(window, false);
             let possible = view.update(cx, |editor, cx| {
                 let art = editor
                     .art
@@ -947,24 +949,42 @@ impl HostEditor {
                     editor.map_index.find(&map.folder),
                     cx,
                 );
-                zoomable(
-                    &zoom,
-                    art,
-                    source,
-                    px((height - 170.).clamp(160., 500.)),
-                    cx,
-                )
+                zoomable(&zoom, art, source, px(side), cx)
             });
-            dialog
-                .title(map.title.clone())
-                .width(px((width - 32.).clamp(250., 580.)))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(tokens(cx).muted)
-                        .child(map_metadata(&map)),
-                )
-                .children(possible.ok())
+            let copy_text = map.title.clone();
+            let mark = copied.clone();
+            let copy = crate::views::map_zoom::copy_name_button(
+                "host-map-zoom-copy",
+                copied.get(),
+                false,
+                cx,
+            )
+            .on_click(move |_, window, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
+                mark.set(true);
+                window.refresh();
+            });
+            let meta = map_metadata(&map);
+            let meta = if meta.is_empty() {
+                t("lobby.host.playersUnstated")
+            } else {
+                meta
+            };
+            crate::views::map_zoom::preview_frame(dialog, side, cx).child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(tokens(cx).space(2))
+                    .w(px(side))
+                    .max_w_full()
+                    .child(crate::views::map_zoom::preview_header(
+                        map.title.clone(),
+                        Some(copy),
+                        Some(meta.into_any_element()),
+                        cx,
+                    ))
+                    .children(possible.ok()),
+            )
         });
     }
 
