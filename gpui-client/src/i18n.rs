@@ -10,7 +10,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Once, OnceLock, RwLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Once, OnceLock};
 
 use gpui_kit::Global;
 use tokio::sync::watch;
@@ -321,28 +322,23 @@ impl<'a> TsObjectParser<'a> {
     }
 }
 
-fn catalog(language: &str) -> &'static HashMap<String, Message> {
-    static PARSED: OnceLock<Vec<(&'static str, HashMap<String, Message>)>> = OnceLock::new();
-    let parsed = PARSED.get_or_init(|| {
-        CATALOGS
-            .iter()
-            .map(|(name, source)| (*name, parse(source)))
-            .collect()
-    });
-    parsed
-        .iter()
-        .find(|(name, _)| *name == language)
-        .or_else(|| parsed.first())
-        .map(|(_, entries)| entries)
-        .expect("the English catalogue is always present")
+fn parsed_catalogs() -> &'static [HashMap<String, Message>; CATALOGS.len()] {
+    static PARSED: OnceLock<[HashMap<String, Message>; CATALOGS.len()]> = OnceLock::new();
+    PARSED.get_or_init(|| std::array::from_fn(|ix| parse(CATALOGS[ix].1)))
+}
+
+fn locale_index(code: &str) -> Option<usize> {
+    CATALOGS.iter().position(|(name, _)| *name == code)
+}
+
+fn catalog_by_index(index: usize) -> &'static HashMap<String, Message> {
+    let parsed = parsed_catalogs();
+    parsed.get(index).unwrap_or(&parsed[0])
 }
 
 /// Whether `code` is an exact shipped catalogue code (`"en"`, `"de"`, ...).
 pub fn is_locale(code: &str) -> Option<&'static str> {
-    CATALOGS
-        .iter()
-        .map(|(name, _)| *name)
-        .find(|name| *name == code)
+    locale_index(code).map(|ix| CATALOGS[ix].0)
 }
 
 /// The shipped catalogue that best matches an ordered list of BCP 47 or POSIX
@@ -397,18 +393,15 @@ fn interpolate(template: &str, args: &[(&str, &str)]) -> String {
     out
 }
 
-/// The text for `key` in `language`, falling back to English and then to the
-/// key itself. `{name}` placeholders are filled from `args`. For plural
-/// entries (`{ one, other }`), the form is chosen from the `"count"` argument
-/// (defaulting to `0`, matching `ui/src/i18n/index.ts`).
-pub fn t_in(language: &str, key: &str, args: &[(&str, &str)]) -> String {
-    let resolved = is_locale(language).unwrap_or(DEFAULT_LOCALE);
-    let (message, message_locale) = match catalog(resolved).get(key) {
+fn t_at(index: usize, key: &str, args: &[(&str, &str)]) -> String {
+    let resolved = CATALOGS[index].0;
+    let (message, message_locale) = match catalog_by_index(index).get(key) {
         Some(message) => (message, resolved),
-        None => match catalog(DEFAULT_LOCALE).get(key) {
+        None if index != 0 => match catalog_by_index(0).get(key) {
             Some(message) => (message, DEFAULT_LOCALE),
             None => return interpolate(key, args),
         },
+        None => return interpolate(key, args),
     };
     let template = match message {
         Message::Plain(text) => text.as_str(),
@@ -424,8 +417,18 @@ pub fn t_in(language: &str, key: &str, args: &[(&str, &str)]) -> String {
     interpolate(template, args)
 }
 
-/// The interface language, a catalogue name such as `"de"`.
-static LANGUAGE: RwLock<&'static str> = RwLock::new(DEFAULT_LOCALE);
+/// The text for `key` in `language`, falling back to English and then to the
+/// key itself. `{name}` placeholders are filled from `args`. For plural
+/// entries (`{ one, other }`), the form is chosen from the `"count"` argument
+/// (defaulting to `0`, matching `ui/src/i18n/index.ts`).
+#[cfg(test)]
+pub fn t_in(language: &str, key: &str, args: &[(&str, &str)]) -> String {
+    let index = locale_index(language).unwrap_or(0);
+    t_at(index, key, args)
+}
+
+/// Index into `CATALOGS` for the active interface language (`0` = `"en"`).
+static LANGUAGE_INDEX: AtomicUsize = AtomicUsize::new(0);
 
 fn language_channel() -> &'static watch::Sender<&'static str> {
     static CHANNEL: OnceLock<watch::Sender<&'static str>> = OnceLock::new();
@@ -447,18 +450,9 @@ pub fn subscribe() -> watch::Receiver<&'static str> {
 /// language is a no-op so windows do not redraw unnecessarily.
 pub fn set_language(language: &str) {
     let name = match_locale(&[language]).unwrap_or(DEFAULT_LOCALE);
-    let changed = {
-        let mut guard = LANGUAGE
-            .write()
-            .unwrap_or_else(|poison| poison.into_inner());
-        if *guard == name {
-            false
-        } else {
-            *guard = name;
-            true
-        }
-    };
-    if changed {
+    let next_index = locale_index(name).unwrap_or(0);
+    let prev_index = LANGUAGE_INDEX.swap(next_index, Ordering::Relaxed);
+    if prev_index != next_index {
         gpui_kit::component::set_locale(name);
         let _ = language_channel().send(name);
     }
@@ -466,18 +460,18 @@ pub fn set_language(language: &str) {
 
 /// The current interface language.
 pub fn language() -> &'static str {
-    *LANGUAGE.read().unwrap_or_else(|poison| poison.into_inner())
+    CATALOGS[LANGUAGE_INDEX.load(Ordering::Relaxed)].0
 }
 
 /// The text for `key` in the current language.
 pub fn t(key: &str) -> String {
-    t_in(language(), key, &[])
+    t_at(LANGUAGE_INDEX.load(Ordering::Relaxed), key, &[])
 }
 
 /// The text for `key` in the current language, with `{name}` placeholders
 /// filled from `args`. Use this, not `t_in`, in views.
 pub fn t_args(key: &str, args: &[(&str, &str)]) -> String {
-    t_in(language(), key, args)
+    t_at(LANGUAGE_INDEX.load(Ordering::Relaxed), key, args)
 }
 
 /// The text for a count-dependent `key` in the current language, supplying

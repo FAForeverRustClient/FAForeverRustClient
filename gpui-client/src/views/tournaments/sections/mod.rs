@@ -40,6 +40,7 @@ pub(in crate::views::tournaments) struct DetailUi {
     pub(in crate::views::tournaments) manage: super::super::manage::Group,
     pub(in crate::views::tournaments) manage_notes: bool,
     pub(in crate::views::tournaments) manage_lists: super::super::manage::Lists,
+    pub(super) audit_list: ListState,
     _poll: Task<()>,
     _settings: Subscription,
 }
@@ -159,6 +160,7 @@ impl DetailUi {
             manage: super::super::manage::Group::default(),
             manage_notes: false,
             manage_lists: super::super::manage::Lists::default(),
+            audit_list: ListState::new(0, ListAlignment::Top, px(150.)),
             _poll: poll,
             _settings: settings,
         }
@@ -200,7 +202,7 @@ pub(super) fn render(
             Section::Maps => maps::render(event, state, d, organiser, cx),
             Section::Stats => overview::stats(event, d.colors),
             Section::Chat => div().min_w_0().child(d.ui.read(cx).chat.clone()),
-            Section::Log if organiser => audit_log(event, d.colors),
+            Section::Log if organiser => audit_log(event, d, cx),
             Section::Manage if organiser => {
                 super::super::manage::render(event, s, d.core, d.ui, cx)
             }
@@ -347,7 +349,8 @@ fn name_of(event: &Tourney, team_id: Option<&str>) -> String {
     )
 }
 
-fn audit_log(event: &Tourney, colors: &Tokens) -> Div {
+fn audit_log(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
+    let colors = d.colors;
     let rows = event.audit_log.clone();
     let len = rows.len();
     panel(colors)
@@ -356,7 +359,12 @@ fn audit_log(event: &Tourney, colors: &Tokens) -> Div {
             p.child(muted(t("tournaments.log.none"), colors))
         })
         .when(len > 0, |p| {
-            let state = ListState::new(len, ListAlignment::Top, px(150.));
+            let state = d.ui.read(cx).audit_list.clone();
+            // Kept across frames so the scroll position holds; a new entry
+            // starts it afresh, since the rows' measured heights move with it.
+            if state.item_count() != len {
+                state.reset(len);
+            }
             let colors = colors.clone();
             p.child(
                 list(state, move |i, _, _| {

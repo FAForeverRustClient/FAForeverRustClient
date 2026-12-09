@@ -83,6 +83,9 @@ pub struct NotificationCenter {
     popup_host: PopupWindowHost,
     next_preview_listener_id: u64,
     preview_listeners: HashMap<u64, PreviewListener>,
+    /// Cached bell badge counts (`unread`, `has_error`, `has_warning`) so
+    /// `render_bell` avoids locking `Core` on every frame.
+    bell_summary: (usize, bool, bool),
     _subscription: Subscription,
 }
 
@@ -131,6 +134,7 @@ impl NotificationCenter {
             popup_host,
             next_preview_listener_id: 1,
             preview_listeners: HashMap::new(),
+            bell_summary: (0, false, false),
             _subscription: subscription,
         };
         center.on_state_changed(window, cx);
@@ -219,16 +223,21 @@ impl NotificationCenter {
         hold: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        let state = self.core.read(cx).read(|s| s.clone());
-        let admitted =
-            self.popup_queue
-                .admit(&state, cards, true, hold, t("notifications.popup.dismiss"))?;
-        if admitted {
+        let dismiss = t("notifications.popup.dismiss");
+        let (admitted, monitor, position) = self.core.read(cx).read(|state| {
+            let admitted = self.popup_queue.admit(state, cards, true, hold, dismiss);
             let prefs = &state.settings.notifications;
+            (
+                admitted,
+                prefs.desktop_monitor.clone(),
+                prefs.desktop_position,
+            )
+        });
+        if admitted? {
             self.popup_host.sync(
                 self.popup_queue.visible.clone(),
-                prefs.desktop_monitor.as_deref(),
-                prefs.desktop_position,
+                monitor.as_deref(),
+                position,
                 cx,
             )?;
         }
@@ -255,88 +264,139 @@ impl NotificationCenter {
     }
 
     fn on_state_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let state = self.core.read(cx).read(|s| s.clone());
-        let prefs = &state.settings.notifications;
+        let window_focused = window.is_window_active();
+        let mut mark_read_ids: Vec<String> = Vec::new();
+        let mut skip_logs: Vec<(String, Option<NotificationKind>, DeliveryResult)> = Vec::new();
 
-        // 1. Reconcile visible/pending in-client toasts with settings & read state.
-        if !prefs.enabled || !prefs.popup {
-            self.toast_ids.clear();
-            self.toast_timers.clear();
-        } else {
-            let valid_toast_ids: HashSet<&str> = state
+        // Phase 1: read-only reconcile, bell summary, and arrival admission under
+        // `Core::read` without cloning `AppState`.
+        let (
+            reconcile_batch,
+            desktop_monitor,
+            desktop_position,
+            flash_taskbar_pref,
+            notify_when_focused,
+            toast_duration_seconds,
+            history_lifetime_seconds,
+            expiry_items,
+            announcing,
+            arrived_kinds,
+        ) = self.core.read(cx).read(|state| {
+            let prefs = &state.settings.notifications;
+
+            // Bell badge summary (cached so `render_bell` does not lock `Core` every frame).
+            let mut unread = 0usize;
+            let mut has_error = false;
+            let mut has_warning = false;
+            for item in &state.notifications.items {
+                if !item.read {
+                    unread += 1;
+                    if item.kind == NotificationKind::Error {
+                        has_error = true;
+                    } else if matches!(
+                        item.kind,
+                        NotificationKind::ServerWarning | NotificationKind::GameCacheAlert
+                    ) {
+                        has_warning = true;
+                    }
+                }
+            }
+            self.bell_summary = (unread, has_error, has_warning);
+
+            // 1. Reconcile visible/pending in-client toasts with settings & read state.
+            if !prefs.enabled || !prefs.popup {
+                self.toast_ids.clear();
+                self.toast_timers.clear();
+            } else {
+                let valid_toast_ids: HashSet<&str> = state
+                    .notifications
+                    .items
+                    .iter()
+                    .filter(|item| !item.read && delivery_for(item.kind, prefs).popup)
+                    .map(|item| item.id.as_str())
+                    .collect();
+                self.toast_ids
+                    .retain(|id| valid_toast_ids.contains(id.as_str()));
+            }
+
+            // 2. Reconcile desktop popup queue with read/dismiss/clear and preferences.
+            let reconcile_batch = self.popup_queue.reconcile(state);
+
+            // 3. Detect newly arrived unread notifications.
+            let current_ids: HashSet<&str> = state
                 .notifications
                 .items
                 .iter()
-                .filter(|item| !item.read && delivery_for(item.kind, prefs).popup)
                 .map(|item| item.id.as_str())
                 .collect();
-            self.toast_ids
-                .retain(|id| valid_toast_ids.contains(id.as_str()));
-        }
+            self.processed
+                .retain(|id| current_ids.contains(id.as_str()));
 
-        // 2. Reconcile desktop popup queue with read/dismiss/clear and preferences.
-        if let Some(batch) = self.popup_queue.reconcile(&state) {
-            let _ = self.popup_host.sync(
-                batch,
-                prefs.desktop_monitor.as_deref(),
-                prefs.desktop_position,
-                cx,
-            );
-        }
-
-        // 3. Detect newly arrived unread notifications.
-        let current_ids: HashSet<String> = state
-            .notifications
-            .items
-            .iter()
-            .map(|item| item.id.clone())
-            .collect();
-        self.processed.retain(|id| current_ids.contains(id));
-
-        let arrived: Vec<ClientNotification> = state
-            .notifications
-            .items
-            .iter()
-            .filter(|item| !item.read && !self.processed.contains(&item.id))
-            .cloned()
-            .collect();
-
-        if !arrived.is_empty() {
-            for item in &arrived {
-                self.processed.insert(item.id.clone());
-            }
-            let kinds: HashMap<String, NotificationKind> = arrived
+            let arrived: Vec<ClientNotification> = state
+                .notifications
+                .items
                 .iter()
-                .map(|item| (item.id.clone(), item.kind))
+                .filter(|item| !item.read && !self.processed.contains(&item.id))
+                .cloned()
                 .collect();
-            let window_focused = window.is_window_active();
-            let core_mark = self.core.clone();
-            let log_skip = |result: &DeliveryResult| {
-                if result.outcome.is_unannounced() {
-                    let kind = kinds.get(&result.id).copied();
-                    tracing::info!(
-                        id = %result.id,
-                        ?kind,
-                        outcome = ?result.outcome,
-                        detail = result.detail.as_deref().unwrap_or(""),
-                        "notification skipped"
-                    );
+
+            let mut arrived_kinds = HashMap::new();
+            let announcing = if !arrived.is_empty() {
+                for item in &arrived {
+                    self.processed.insert(item.id.clone());
+                    arrived_kinds.insert(item.id.clone(), item.kind);
                 }
+                admit_notifications(
+                    arrived,
+                    state,
+                    &mut self.cooldown,
+                    window_focused,
+                    |id| mark_read_ids.push(id.to_string()),
+                    |result| {
+                        if result.outcome.is_unannounced() {
+                            let kind = arrived_kinds.get(&result.id).copied();
+                            skip_logs.push((result.id.clone(), kind, result));
+                        }
+                    },
+                )
+            } else {
+                Vec::new()
             };
 
-            let announcing = admit_notifications(
-                arrived,
-                &state,
-                &mut self.cooldown,
-                window_focused,
-                |id| {
-                    core_mark
-                        .read(cx)
-                        .dispatch(NotificationCommand::MarkRead { id: id.to_string() });
-                },
-                |result| log_skip(&result),
-            );
+            let expiry_items =
+                if prefs.history_lifetime_seconds > 0 && !state.notifications.items.is_empty() {
+                    state.notifications.items.clone()
+                } else {
+                    Vec::new()
+                };
 
+            (
+                reconcile_batch,
+                prefs.desktop_monitor.clone(),
+                prefs.desktop_position,
+                prefs.flash_taskbar,
+                prefs.notify_when_focused,
+                prefs.toast_duration_seconds,
+                prefs.history_lifetime_seconds,
+                expiry_items,
+                announcing,
+                arrived_kinds,
+            )
+        });
+
+        for id in mark_read_ids {
+            self.core
+                .read(cx)
+                .dispatch(NotificationCommand::MarkRead { id });
+        }
+
+        if let Some(batch) = reconcile_batch {
+            let _ = self
+                .popup_host
+                .sync(batch, desktop_monitor.as_deref(), desktop_position, cx);
+        }
+
+        if !announcing.is_empty() {
             // A filled lobby is held back while the game is in front, and
             // flashes the game's own taskbar entry otherwise
             // (`deliverNotifications.ts`, `game_notification_attention`).
@@ -346,7 +406,7 @@ impl NotificationCenter {
                 && {
                     let core = self.core.read(cx);
                     let focused = core.game_is_focused();
-                    if !focused && state.settings.notifications.flash_taskbar {
+                    if !focused && flash_taskbar_pref {
                         core.request_game_attention();
                     }
                     focused
@@ -356,6 +416,11 @@ impl NotificationCenter {
             let mut popup_cards_to_show: Option<Vec<PopupCard>> = None;
             let mut should_flash = false;
 
+            // Something arrived, which is rare: a snapshot here lets the
+            // system notification be sent while delivering, so a refused one
+            // is still reported as refused, without holding the state lock
+            // over the operating system's call.
+            let state = self.core.read(cx).read(|state| state.clone());
             deliver_notifications(
                 announcing,
                 &state,
@@ -367,33 +432,38 @@ impl NotificationCenter {
                     flash_taskbar: &mut || should_flash = true,
                     show_inside: &mut |cards| inside_to_add.extend(cards),
                     show_desktop_popup: &mut |cards, _preview| {
-                        // Queue cards for immediate popup host sync below so we can
-                        // pass `&mut self` without borrow overlap.
                         popup_cards_to_show = Some(cards);
                         Ok(())
                     },
                     send_system: &mut |title, body| platform::send_system_notification(title, body),
-                    report: &mut |result| log_skip(&result),
+                    report: &mut |result| {
+                        if result.outcome.is_unannounced() {
+                            let kind = arrived_kinds.get(&result.id).copied();
+                            skip_logs.push((result.id.clone(), kind, result));
+                        }
+                    },
                 },
             );
-
-            if should_flash {
-                platform::flash_taskbar(window);
-            }
-
-            if let Some(cards) = popup_cards_to_show {
-                let admitted = self.popup_queue.admit(
+            let popup_admit = popup_cards_to_show.as_ref().map(|cards| {
+                self.popup_queue.admit(
                     &state,
                     cards.clone(),
                     false,
                     false,
                     t("notifications.popup.dismiss"),
-                );
+                )
+            });
+
+            if should_flash {
+                platform::flash_taskbar(window);
+            }
+
+            if let (Some(cards), Some(admitted)) = (popup_cards_to_show, popup_admit) {
                 let sync_res = match admitted {
                     Ok(true) => self.popup_host.sync(
                         self.popup_queue.visible.clone(),
-                        prefs.desktop_monitor.as_deref(),
-                        prefs.desktop_position,
+                        desktop_monitor.as_deref(),
+                        desktop_position,
                         cx,
                     ),
                     Ok(false) => Ok(()),
@@ -401,22 +471,26 @@ impl NotificationCenter {
                 };
                 if let Err(reason) = sync_res {
                     tracing::warn!(%reason, "desktop popup failed; falling back to system/in-client");
+                    let prefs = &state.settings.notifications;
+                    let fallback_items: Vec<ClientNotification> = cards
+                        .iter()
+                        .filter_map(|card| {
+                            state
+                                .notifications
+                                .items
+                                .iter()
+                                .find(|i| i.id == card.id && !i.read)
+                                .filter(|item| delivery_for(item.kind, prefs).popup)
+                                .cloned()
+                        })
+                        .collect();
                     for card in &cards {
                         self.popup_queue.remove(&card.id);
-                        if !window_focused || prefs.notify_when_focused {
+                        if !window_focused || notify_when_focused {
                             let _ = platform::send_system_notification(&card.title, &card.body);
                         }
-                        if let Some(item) = state
-                            .notifications
-                            .items
-                            .iter()
-                            .find(|i| i.id == card.id && !i.read)
-                        {
-                            if delivery_for(item.kind, prefs).popup {
-                                inside_to_add.push(item.clone());
-                            }
-                        }
                     }
+                    inside_to_add.extend(fallback_items);
                 }
             }
 
@@ -425,15 +499,21 @@ impl NotificationCenter {
             }
         }
 
+        for (id, kind, result) in skip_logs {
+            tracing::info!(
+                %id,
+                ?kind,
+                outcome = ?result.outcome,
+                detail = result.detail.as_deref().unwrap_or(""),
+                "notification skipped"
+            );
+        }
+
         // 4. Sync timers for the currently visible top-3 in-client toasts.
-        self.sync_toast_timers(prefs.toast_duration_seconds, cx);
+        self.sync_toast_timers(toast_duration_seconds, cx);
 
         // 5. Enforce history auto-expiry (#644).
-        self.schedule_history_expiry(
-            &state.notifications.items,
-            prefs.history_lifetime_seconds,
-            cx,
-        );
+        self.schedule_history_expiry(&expiry_items, history_lifetime_seconds, cx);
 
         cx.notify();
     }
@@ -717,25 +797,7 @@ impl NotificationCenter {
     /// Render the bell trigger button for the navigation rail footer.
     pub fn render_bell(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let (unread, has_error, has_warning) = self.core.read(cx).read(|state| {
-            let mut unread = 0usize;
-            let mut error = false;
-            let mut warning = false;
-            for item in &state.notifications.items {
-                if !item.read {
-                    unread += 1;
-                    if item.kind == NotificationKind::Error {
-                        error = true;
-                    } else if matches!(
-                        item.kind,
-                        NotificationKind::ServerWarning | NotificationKind::GameCacheAlert
-                    ) {
-                        warning = true;
-                    }
-                }
-            }
-            (unread, error, warning)
-        });
+        let (unread, has_error, has_warning) = self.bell_summary;
 
         let label = if unread > 0 {
             t_count("notifications.unread", unread as i64)

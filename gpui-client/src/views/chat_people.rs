@@ -24,8 +24,8 @@ use crate::views::leaderboard::format::leaderboard_label;
 use crate::views::leaderboard::player_card;
 
 use super::game_card::{
-    displayed_rating, game_presence_index, game_team_summaries, render_player_rating_card,
-    render_status_sword, CardPlace, LEADERBOARD_ORDER,
+    displayed_rating, game_presence_for_player, render_player_rating_card, render_status_sword,
+    CardPlace, LEADERBOARD_ORDER,
 };
 use super::model::{now_seconds, ChatModel};
 use super::ChatView;
@@ -226,9 +226,13 @@ impl Roster {
         }
     }
 
-    fn update(&mut self, model: &ChatModel, cx: &App) {
+    pub(super) fn update(&mut self, model: &ChatModel, cx: &App) {
         let filter = self.filter.read(cx).value().trim().to_ascii_lowercase();
         let view = self.view(cx);
+        let own_clan = model
+            .person(&model.username)
+            .map(|me| me.clan.as_str())
+            .filter(|clan| !clan.is_empty());
         let mut groups: [Vec<usize>; GROUPS.len()] = Default::default();
         for (index, user) in model.active.users.iter().enumerate() {
             if filter.is_empty()
@@ -237,7 +241,7 @@ impl Roster {
                     .to_ascii_lowercase()
                     .contains(&filter)
             {
-                groups[category(model, user)].push(index);
+                groups[category(model, user, own_clan)].push(index);
             }
         }
         self.rows.clear();
@@ -283,7 +287,7 @@ pub(super) fn roster_bounds(from: f32, to: f32) -> (Option<i32>, Option<i32>) {
     )
 }
 
-fn category(model: &ChatModel, user: &ChatUser) -> usize {
+fn category(model: &ChatModel, user: &ChatUser, own_clan: Option<&str>) -> usize {
     if user.name.eq_ignore_ascii_case(&model.username) {
         return 0;
     }
@@ -294,12 +298,7 @@ fn category(model: &ChatModel, user: &ChatUser) -> usize {
         1
     } else if person.is_some_and(|person| person.friend) {
         2
-    } else if person.is_some_and(|person| {
-        !person.clan.is_empty()
-            && model
-                .person(&model.username)
-                .is_some_and(|me| me.clan == person.clan)
-    }) {
+    } else if own_clan.is_some_and(|mine| person.is_some_and(|person| person.clan == mine)) {
         3
     } else if person.is_some_and(|person| !person.has_account) {
         5
@@ -838,17 +837,13 @@ impl ChatView {
                             p.country.clone(),
                             p.note.clone(),
                             p.rating,
+                            (!p.clan.is_empty()).then(|| p.clan.clone()),
                         )
                     });
-                    let (avatar_url, avatar_tooltip, country, note, rating) =
+                    let (avatar_url, avatar_tooltip, country, note, rating, clan) =
                         person_info.unwrap_or_default();
                     let presence = self.model.presence(&name).cloned();
                     let nick_color = nickname_color(&self.model, &name, &theme);
-                    let clan = self
-                        .model
-                        .person(&name)
-                        .map(|person| person.clan.clone())
-                        .filter(|clan| !clan.is_empty());
                     let view = cx.weak_entity();
                     let target = name.clone();
                     let click_name = name.clone();
@@ -1085,7 +1080,12 @@ impl ChatView {
         let card = self.render_game_summary_card(&presence, CardPlace::Popover, cx);
         // `.chat-game-popover`: 460 px holds two teams side by side; one team,
         // or none yet, is not a matchup and gets 340 px.
-        let teams = game_team_summaries(&presence.game, &self.model.profiles).len();
+        let teams = presence
+            .game
+            .teams
+            .values()
+            .filter(|players| !players.is_empty())
+            .count();
         let width = if teams == 1 || teams == 0 {
             340.0
         } else {
@@ -1451,9 +1451,12 @@ pub(super) fn player_menu_for_game(
                 .or_else(|| lookup.and_then(|item| item.id));
             let owner = state.lobby.party.owner_id;
             let own_id = state.auth.player.as_ref().map(|player| player.id);
-            let presence =
-                game_presence_index(&state.lobby.games, &state.lobby.live_games, now_seconds())
-                    .remove(&name.to_ascii_lowercase());
+            let presence = game_presence_for_player(
+                &state.lobby.games,
+                &state.lobby.live_games,
+                name,
+                now_seconds(),
+            );
             (
                 id,
                 id.is_none() && lookup.is_none(),
@@ -1746,11 +1749,15 @@ mod tests {
             .to_vec();
         state.lobby.status = LobbyStatus::Connected;
         let model = ChatModel::from_state(&state, "global");
+        let own_clan = model
+            .person(&model.username)
+            .map(|me| me.clan.as_str())
+            .filter(|clan| !clan.is_empty());
         let groups = model
             .active
             .users
             .iter()
-            .map(|user| GROUPS[category(&model, user)].0)
+            .map(|user| GROUPS[category(&model, user, own_clan)].0)
             .collect::<Vec<_>>();
         assert_eq!(
             groups,
@@ -1758,7 +1765,10 @@ mod tests {
         );
         state.lobby.status = LobbyStatus::Disconnected;
         let model = ChatModel::from_state(&state, "global");
-        assert_eq!(GROUPS[category(&model, &user("IRC"))].0, "players");
+        assert_eq!(
+            GROUPS[category(&model, &user("IRC"), own_clan)].0,
+            "players"
+        );
     }
 
     #[test]

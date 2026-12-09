@@ -131,6 +131,7 @@ fn pan_by(zoom: Zoom, delta: Point<f32>, size: Size<f32>) -> Zoom {
 #[derive(Clone)]
 pub(in crate::views) enum CopySource {
     Image(Arc<Image>),
+    Lazy(Rc<dyn Fn(&App) -> CopySource>),
     Link(String),
     Nothing,
 }
@@ -204,6 +205,14 @@ impl ZoomState {
     }
 
     fn copy(&mut self, source: &CopySource, cx: &mut App) {
+        let resolved;
+        let source = match source {
+            CopySource::Lazy(resolve) => {
+                resolved = resolve(cx);
+                &resolved
+            }
+            other => other,
+        };
         self.copied = match source {
             CopySource::Image(image) => {
                 cx.write_to_clipboard(ClipboardItem::new_image(image));
@@ -213,7 +222,7 @@ impl ZoomState {
                 cx.write_to_clipboard(ClipboardItem::new_string(url.clone()));
                 Copied::Link
             }
-            CopySource::Nothing => Copied::Failed,
+            CopySource::Lazy(_) | CopySource::Nothing => Copied::Failed,
         };
     }
 }

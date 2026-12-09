@@ -75,6 +75,8 @@ pub struct LeaderboardView {
     /// The player whose name was just copied, for the check mark.
     copied: Option<i32>,
     copy_reset: Option<Task<()>>,
+    active: bool,
+    dirty_slices: std::collections::BTreeSet<Slice>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -102,6 +104,8 @@ impl LeaderboardView {
             league,
             copied: None,
             copy_reset: None,
+            active: true,
+            dirty_slices: std::collections::BTreeSet::new(),
             _subscriptions: subscriptions,
         };
         // The service ignores this once the catalogue is loaded or loading.
@@ -157,11 +161,43 @@ impl LeaderboardView {
     }
 
     fn refresh(&mut self, event: &StateChanged, window: &mut Window, cx: &mut Context<Self>) {
-        let leaderboard = event.touches(Slice::Leaderboard);
-        let settings = event.touches(Slice::Settings);
-        let social = event.touches(Slice::Social);
-        let auth = event.touches(Slice::Auth);
-        if !(leaderboard || settings || social || auth) {
+        let nav = event.touches(Slice::Nav);
+        let mut leaderboard = event.touches(Slice::Leaderboard);
+        let mut settings = event.touches(Slice::Settings);
+        let mut social = event.touches(Slice::Social);
+        let mut auth = event.touches(Slice::Auth);
+        if !(nav || leaderboard || settings || social || auth) {
+            return;
+        }
+        let was_active = self.active;
+        if nav {
+            self.active = self
+                .core
+                .read(cx)
+                .read(|state| state.nav.active_tab == faf_domain::state::Tab::Leaderboard);
+        }
+        if !self.active {
+            for slice in [
+                Slice::Leaderboard,
+                Slice::Settings,
+                Slice::Social,
+                Slice::Auth,
+            ] {
+                if event.touches(slice) {
+                    self.dirty_slices.insert(slice);
+                }
+            }
+            return;
+        }
+        let became_active = !was_active && self.active;
+        if became_active && !self.dirty_slices.is_empty() {
+            leaderboard |= self.dirty_slices.contains(&Slice::Leaderboard);
+            settings |= self.dirty_slices.contains(&Slice::Settings);
+            social |= self.dirty_slices.contains(&Slice::Social);
+            auth |= self.dirty_slices.contains(&Slice::Auth);
+            self.dirty_slices.clear();
+        }
+        if !(became_active || leaderboard || settings || social || auth) {
             return;
         }
         let mut former_names_changed = false;

@@ -1,8 +1,8 @@
 use crate::menu::AccessibleMenu;
-use std::{ops::Range, sync::LazyLock};
+use std::{collections::HashMap, ops::Range, sync::LazyLock};
 
 use faf_domain::protocol::{deep_link::parse_deep_link, markup};
-use faf_domain::state::{chat::mentions, ChatCommand, ChatMessage, ChatMessageKind, NavCommand};
+use faf_domain::state::{ChatCommand, ChatMessage, ChatMessageKind, NavCommand};
 use gpui_kit::base::Disableable;
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::{
@@ -26,13 +26,13 @@ const EMOTICONS: &str = include_str!("../../../ui/src/shared/chatEmoticons.ts");
 /// Five minutes, matching `CONTINUATION_SECONDS` in `messageFilters.ts`.
 const CONTINUATION_SECONDS: i64 = 5 * 60;
 
-static ALIASES: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
+static ALIASES: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
     // The quoted literals in each group start with its display glyph.
     let Some((_, groups)) = EMOTICONS.split_once("const GROUPS:") else {
-        return Vec::new();
+        return HashMap::new();
     };
     let Some((groups, _)) = groups.split_once("const GLYPHS") else {
-        return Vec::new();
+        return HashMap::new();
     };
     groups
         .split("],")
@@ -57,10 +57,10 @@ fn literals(input: &str) -> impl Iterator<Item = &str> {
 }
 
 fn glyph(alias: &str) -> &str {
-    ALIASES
-        .iter()
-        .find(|(value, _)| *value == alias)
-        .map_or(alias, |(_, glyph)| glyph)
+    if alias.is_empty() {
+        return alias;
+    }
+    ALIASES.get(alias).copied().unwrap_or(alias)
 }
 
 fn contains_anchor(text: &str) -> bool {
@@ -346,25 +346,33 @@ fn highlight(
     if !sender.is_empty() {
         let own = sender.eq_ignore_ascii_case(&model.username);
         let is_nick = |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '[' | ']');
+        let is_word = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '[' | ']');
         let mut start = 0;
         for token in text.split_inclusive(|ch| !is_nick(ch)) {
             let nick = token.trim_end_matches(|ch| !is_nick(ch));
-            if !nick.is_empty() && mentions(text, nick) {
-                let ping = if own {
-                    !nick.eq_ignore_ascii_case(&model.username)
-                        && (model.user(nick).is_some()
-                            || (model.active.is_private()
-                                && nick.eq_ignore_ascii_case(&model.active.name)))
-                } else {
-                    nick.eq_ignore_ascii_case(&model.username)
-                };
+            if !nick.is_empty() {
+                let end = start + nick.len();
+                let bounded = text[..start]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| !is_word(c))
+                    && text[end..].chars().next().is_none_or(|c| !is_word(c));
+                let ping = bounded
+                    && if own {
+                        !nick.eq_ignore_ascii_case(&model.username)
+                            && (model.user(nick).is_some()
+                                || (model.active.is_private()
+                                    && nick.eq_ignore_ascii_case(&model.active.name)))
+                    } else {
+                        nick.eq_ignore_ascii_case(&model.username)
+                    };
                 if ping {
                     let begin = if text[..start].ends_with('@') {
                         start - 1
                     } else {
                         start
                     };
-                    push_highlight(&mut spans, begin..start + nick.len(), color);
+                    push_highlight(&mut spans, begin..end, color);
                 }
             }
             start += token.len();
@@ -443,14 +451,25 @@ impl ChatView {
             .unwrap_or_default();
         let show_time = self.model.preferences.show_timestamps
             && (row == 0 || new_day || (!raw_time.is_empty() && raw_time != prev_time));
-        let full_time = datetime::short_date_time_of(&message.timestamp, "");
+        let full_time = if show_time {
+            datetime::short_date_time_of(&message.timestamp, "")
+        } else {
+            String::new()
+        };
 
+        let is_info_or_error =
+            matches!(message.kind, ChatMessageKind::Info | ChatMessageKind::Error);
+        let show_sender_text =
+            !continued && !is_info_or_error && message.kind != ChatMessageKind::Action;
+        let nick_color = (!message.sender.is_empty()
+            && (show_sender_text || message.kind == ChatMessageKind::Message))
+            .then(|| nickname_color(&self.model, &message.sender, &theme));
         let color = match message.kind {
             ChatMessageKind::Action | ChatMessageKind::Info => theme.muted,
             ChatMessageKind::Notice => theme.text,
             ChatMessageKind::Error => theme.color("error-text"),
             ChatMessageKind::Message if message.sender.is_empty() => theme.text,
-            ChatMessageKind::Message => nickname_color(&self.model, &message.sender, &theme),
+            ChatMessageKind::Message => nick_color.unwrap_or(theme.text),
         };
         let current = self.matches.get(self.match_index) == Some(&ix);
         let mut link_actions: Vec<_> = links(&content).collect();
@@ -478,10 +497,6 @@ impl ChatView {
             .join(", ");
 
         let name = message.sender.clone();
-        let is_info_or_error =
-            matches!(message.kind, ChatMessageKind::Info | ChatMessageKind::Error);
-        let show_sender_text =
-            !continued && !is_info_or_error && message.kind != ChatMessageKind::Action;
         let view = cx.weak_entity();
 
         let sender_width = px(f32::from(self.model.preferences.sender_width).max(64.0));
@@ -510,7 +525,7 @@ impl ChatView {
                 .justify_end()
                 .cursor_pointer()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(nickname_color(&self.model, &name, &theme))
+                .text_color(nick_color.unwrap_or(theme.text))
                 .hover(|sender| sender.underline())
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(open_tip.clone()).build(window, cx)
@@ -541,13 +556,7 @@ impl ChatView {
 
         let quote = self
             .model
-            .active
-            .messages
-            .iter()
-            .enumerate()
-            .find(|(_, original)| {
-                !message.reply_to.is_empty() && original.msgid == message.reply_to
-            })
+            .message_by_msgid(&message.reply_to)
             .map(|(index, original)| {
                 let excerpt: String = original.content.chars().take(120).collect();
                 (index, format!("{}: {excerpt}", original.sender))
@@ -769,6 +778,9 @@ impl ChatView {
     }
 
     fn render_reactions(&self, message: &ChatMessage, cx: &Context<Self>) -> Option<AnyElement> {
+        if message.msgid.is_empty() || self.model.active.reactions.is_empty() {
+            return None;
+        }
         let reactions = self.model.active.reactions_for(&message.msgid);
         if reactions.is_empty() {
             return None;

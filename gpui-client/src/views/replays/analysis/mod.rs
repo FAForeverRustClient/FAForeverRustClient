@@ -157,6 +157,15 @@ pub(super) struct ReplayInsightsDialog {
 
     pub(super) maps: MapIndex,
     pub(super) art: PreviewCache,
+    cached_details: Option<Rc<ReplayDetails>>,
+    cached_details_loading: bool,
+    cached_details_error: Option<String>,
+    cached_analysis: Option<Rc<ReplayAnalysis>>,
+    cached_analysis_loading: bool,
+    cached_analysis_error: Option<String>,
+    cached_units: Rc<Vec<faf_domain::protocol::unit_history::UnitSummary>>,
+    cached_game_path: String,
+    cached_player_count: Option<usize>,
     activity_chart: ActivityChartState,
     enlarged: Option<EnlargedChart>,
     build_order: BuildOrderState,
@@ -214,6 +223,8 @@ impl ReplayInsightsDialog {
                 cx.notify();
             }
         });
+        cx.on_release(|this: &mut Self, cx| this.art.clear(cx))
+            .detach();
         let state_sub = cx.subscribe_in(&core, window, |this, _, event: &StateChanged, _, cx| {
             if event.touches(Slice::Maps) {
                 this.core
@@ -222,6 +233,12 @@ impl ReplayInsightsDialog {
             }
             if event.touches(Slice::Replays) {
                 this.sync_read_lifecycle(cx);
+            }
+            if event.touches(Slice::Replays)
+                || event.touches(Slice::UnitHistory)
+                || event.touches(Slice::Settings)
+            {
+                this.sync_snapshot(event, cx);
             }
             if [
                 Slice::Replays,
@@ -262,6 +279,15 @@ impl ReplayInsightsDialog {
             event_show_teams: false,
             maps,
             art: PreviewCache::default(),
+            cached_details: None,
+            cached_details_loading: false,
+            cached_details_error: None,
+            cached_analysis: None,
+            cached_analysis_loading: false,
+            cached_analysis_error: None,
+            cached_units: Rc::new(Vec::new()),
+            cached_game_path: String::new(),
+            cached_player_count: None,
             activity_chart: ActivityChartState::default(),
             enlarged: None,
             build_order: BuildOrderState::default(),
@@ -272,8 +298,61 @@ impl ReplayInsightsDialog {
             test_fixture: None,
             _subscriptions: [opt_sub, chat_sub, state_sub],
         };
+        dialog.sync_snapshot(&StateChanged([Slice::All].into()), cx);
         dialog.request_insights(cx);
         dialog
+    }
+
+    fn sync_snapshot(&mut self, event: &StateChanged, cx: &App) {
+        let replays = event.touches(Slice::Replays);
+        let units = event.touches(Slice::UnitHistory);
+        let settings = event.touches(Slice::Settings);
+        let key = &self.read_key;
+        self.core.read(cx).read(|state| {
+            if replays {
+                let r = &state.replays;
+                let next_details = r.replay_details.get(key);
+                let details_changed = match (&self.cached_details, next_details) {
+                    (Some(old), Some(new)) => old.as_ref() != new,
+                    (None, None) => false,
+                    _ => true,
+                };
+                if details_changed {
+                    self.cached_details = next_details.cloned().map(Rc::new);
+                    self.cached_player_count = self
+                        .cached_details
+                        .as_ref()
+                        .map(|d| activity_rows(&d.command_stats, &self.teams, d.sim_seconds).len());
+                }
+                self.cached_details_loading = r.details_loading.as_deref() == Some(key.as_str());
+                self.cached_details_error = r
+                    .details_error
+                    .as_ref()
+                    .filter(|e| e.key == *key)
+                    .map(|e| e.reason.clone());
+                let next_analysis = r.analysis.as_ref().filter(|a| a.key == *key);
+                let analysis_changed = match (&self.cached_analysis, next_analysis) {
+                    (Some(old), Some(new)) => old.as_ref() != new,
+                    (None, None) => false,
+                    _ => true,
+                };
+                if analysis_changed {
+                    self.cached_analysis = next_analysis.cloned().map(Rc::new);
+                }
+                self.cached_analysis_loading = r.analysis_loading.as_deref() == Some(key.as_str());
+                self.cached_analysis_error = r
+                    .analysis_error
+                    .as_ref()
+                    .filter(|e| e.key == *key)
+                    .map(|e| e.reason.clone());
+            }
+            if units && self.cached_units.as_ref() != &state.unit_history.units {
+                self.cached_units = Rc::new(state.unit_history.units.clone());
+            }
+            if settings {
+                self.cached_game_path.clone_from(&state.settings.game_path);
+            }
+        });
     }
 
     pub(super) fn send(&self, command: impl Into<faf_domain::AppCommand>, cx: &App) {
@@ -1591,44 +1670,33 @@ impl ReplayInsightsDialog {
 impl Render for ReplayInsightsDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let key = self.read_key.clone();
-        let (
-            details,
-            details_loading,
-            details_error,
-            analysis,
-            analysis_loading,
-            analysis_error,
-            units,
-            game_path,
-        ) = self.core.read(cx).read(|state| {
-            let r = &state.replays;
-            (
-                r.replay_details.get(&key).cloned(),
-                r.details_loading.as_deref() == Some(key.as_str()),
-                r.details_error
-                    .as_ref()
-                    .filter(|e| e.key == key)
-                    .map(|e| e.reason.clone()),
-                r.analysis.as_ref().filter(|a| a.key == key).cloned(),
-                r.analysis_loading.as_deref() == Some(key.as_str()),
-                r.analysis_error
-                    .as_ref()
-                    .filter(|e| e.key == key)
-                    .map(|e| e.reason.clone()),
-                state.unit_history.units.clone(),
-                state.settings.game_path.clone(),
-            )
-        });
+        let details = self.cached_details.clone();
+        let details_loading = self.cached_details_loading;
+        let details_error = self.cached_details_error.clone();
+        let analysis = self.cached_analysis.clone();
+        let analysis_loading = self.cached_analysis_loading;
+        let analysis_error = self.cached_analysis_error.clone();
+        let units = self.cached_units.clone();
+        let game_path = self.cached_game_path.clone();
         #[cfg(test)]
-        let (details, analysis, units) = match &self.test_fixture {
+        let (details, analysis, units, player_count) = match &self.test_fixture {
             Some(fixture) => (
-                Some(fixture.details.clone()),
-                fixture.analysis.clone(),
-                fixture.units.clone(),
+                Some(Rc::new(fixture.details.clone())),
+                fixture.analysis.clone().map(Rc::new),
+                Rc::new(fixture.units.clone()),
+                Some(
+                    activity_rows(
+                        &fixture.details.command_stats,
+                        &self.teams,
+                        fixture.details.sim_seconds,
+                    )
+                    .len(),
+                ),
             ),
-            None => (details, analysis, units),
+            None => (details, analysis, units, self.cached_player_count),
         };
+        #[cfg(not(test))]
+        let player_count = self.cached_player_count;
 
         let sim_mods = details
             .as_ref()
@@ -1636,9 +1704,6 @@ impl Render for ReplayInsightsDialog {
             .unwrap_or(&[]);
         let opt_count = details.as_ref().map(|d| d.game_options.len());
         let chat_count = details.as_ref().map(|d| d.chat_messages.len());
-        let player_count = details
-            .as_ref()
-            .map(|d| activity_rows(&d.command_stats, &self.teams, d.sim_seconds).len());
         let events_count = analysis.as_ref().map(|a| a.notices.len());
         let stats_count = analysis.as_ref().map(|a| a.stats.len());
 
@@ -1853,26 +1918,10 @@ impl Render for EnlargedChartView {
             let analysis = dialog
                 .test_fixture
                 .as_ref()
-                .and_then(|fixture| fixture.analysis.clone())
-                .or_else(|| {
-                    dialog.core.read(cx).read(|state| {
-                        state
-                            .replays
-                            .analysis
-                            .as_ref()
-                            .filter(|a| a.key == dialog.read_key)
-                            .cloned()
-                    })
-                });
+                .and_then(|fixture| fixture.analysis.clone().map(Rc::new))
+                .or_else(|| dialog.cached_analysis.clone());
             #[cfg(not(test))]
-            let analysis = dialog.core.read(cx).read(|state| {
-                state
-                    .replays
-                    .analysis
-                    .as_ref()
-                    .filter(|a| a.key == dialog.read_key)
-                    .cloned()
-            });
+            let analysis = dialog.cached_analysis.clone();
             let Some(analysis) = analysis else {
                 return div()
                     .text_color(tokens(cx).muted)

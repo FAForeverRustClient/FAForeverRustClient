@@ -1343,7 +1343,6 @@ impl ReportingModal {
                     .child(item.description.clone()),
             )
             .when_some(item.attached_log.as_ref(), |card, log| {
-                let log_text = log.clone();
                 card.child(
                     div()
                         .flex()
@@ -1373,7 +1372,7 @@ impl ReportingModal {
                         .when(log_shown, |box_wrap| {
                             box_wrap.child(render_excerpt_box(
                                 ("report-history-log", report_id as usize),
-                                &log_text,
+                                log,
                                 None,
                                 colors,
                             ))

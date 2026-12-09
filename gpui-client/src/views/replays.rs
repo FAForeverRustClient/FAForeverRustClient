@@ -50,6 +50,7 @@ pub struct ReplaysView {
     core: Entity<Core>,
     source: ReplaysSection,
     active: bool,
+    dirty_slices: std::collections::BTreeSet<Slice>,
     offline: bool,
     /// The results bar's "Game result" switch, for the online results.
     show_results: bool,
@@ -140,6 +141,7 @@ impl ReplaysView {
             core,
             source: ReplaysSection::Online,
             active: false,
+            dirty_slices: std::collections::BTreeSet::new(),
             offline: false,
             show_results: false,
             online_form,
@@ -190,30 +192,105 @@ impl ReplaysView {
 
     fn refresh(&mut self, event: &StateChanged, window: &mut Window, cx: &mut Context<Self>) {
         let nav = event.touches(Slice::Nav) || event.touches(Slice::Auth);
-        let replays = event.touches(Slice::Replays);
-        let maps = event.touches(Slice::Maps);
-        let settings = event.touches(Slice::Settings);
-        let lobby = event.touches(Slice::Lobby);
-        let local_lobby = lobby && self.active && self.source == ReplaysSection::Local;
-        let live = self.source == ReplaysSection::Live
-            && [Slice::Lobby, Slice::Social, Slice::Mods]
-                .into_iter()
-                .any(|slice| event.touches(slice));
+        let mut replays = event.touches(Slice::Replays);
+        let mut maps = event.touches(Slice::Maps);
+        let mut settings = event.touches(Slice::Settings);
+        let mut lobby = event.touches(Slice::Lobby);
+        let mut social = event.touches(Slice::Social);
+        let mut mods = event.touches(Slice::Mods);
+        let other_relevant = event.touches(Slice::Leaderboard)
+            || event.touches(Slice::Install)
+            || event.touches(Slice::Coop)
+            || event.touches(Slice::MapGenerator);
+
+        let was_active = self.active;
+        if !nav && !was_active {
+            for slice in [
+                Slice::Replays,
+                Slice::Maps,
+                Slice::Settings,
+                Slice::Lobby,
+                Slice::Social,
+                Slice::Mods,
+                Slice::Leaderboard,
+                Slice::Install,
+                Slice::Coop,
+                Slice::MapGenerator,
+            ] {
+                if event.touches(slice) {
+                    self.dirty_slices.insert(slice);
+                }
+            }
+            return;
+        }
+
+        let next_active = if nav {
+            self.core
+                .read(cx)
+                .read(|state| state.nav.active_tab == Tab::Replays)
+        } else {
+            was_active
+        };
+
+        if !next_active {
+            for slice in [
+                Slice::Replays,
+                Slice::Maps,
+                Slice::Settings,
+                Slice::Lobby,
+                Slice::Social,
+                Slice::Mods,
+                Slice::Leaderboard,
+                Slice::Install,
+                Slice::Coop,
+                Slice::MapGenerator,
+            ] {
+                if event.touches(slice) {
+                    self.dirty_slices.insert(slice);
+                }
+            }
+            if was_active {
+                self.active = false;
+                self.row_click = None;
+                self.local_game_running = false;
+                self.local_rescan = None;
+                self.live.set_active(false, &self.core, window, cx);
+                cx.notify();
+            }
+            return;
+        }
+
+        let became_active = !was_active && next_active;
+        let mut flushed_other = false;
+        if became_active && !self.dirty_slices.is_empty() {
+            replays |= self.dirty_slices.contains(&Slice::Replays);
+            maps |= self.dirty_slices.contains(&Slice::Maps);
+            settings |= self.dirty_slices.contains(&Slice::Settings);
+            lobby |= self.dirty_slices.contains(&Slice::Lobby);
+            social |= self.dirty_slices.contains(&Slice::Social);
+            mods |= self.dirty_slices.contains(&Slice::Mods);
+            flushed_other = self.dirty_slices.contains(&Slice::Leaderboard)
+                || self.dirty_slices.contains(&Slice::Install)
+                || self.dirty_slices.contains(&Slice::Coop)
+                || self.dirty_slices.contains(&Slice::MapGenerator);
+            self.dirty_slices.clear();
+        }
+
+        let local_lobby = lobby && next_active && self.source == ReplaysSection::Local;
+        let live = self.source == ReplaysSection::Live && (lobby || social || mods);
         if !(nav
+            || became_active
             || replays
             || maps
             || settings
             || live
             || local_lobby
-            || event.touches(Slice::Leaderboard)
-            || event.touches(Slice::Install)
-            || event.touches(Slice::Coop)
-            || event.touches(Slice::MapGenerator))
+            || other_relevant
+            || flushed_other)
         {
             return;
         }
         let previous = self.source;
-        let was_active = self.active;
         let mut maps_changed = false;
         let (active, executed, game_running) = self.core.read(cx).read(|state| {
             if nav {
@@ -235,7 +312,7 @@ impl ReplaysView {
                     }
                 }
             }
-            if self.source == ReplaysSection::Live && (nav || event.touches(Slice::Mods)) {
+            if self.source == ReplaysSection::Live && (nav || mods) {
                 self.live.mod_ranks = state
                     .mods
                     .vault
@@ -249,7 +326,7 @@ impl ReplaysView {
                 state.settings.browsing.replays_view
             };
             (
-                state.nav.active_tab == Tab::Replays,
+                next_active,
                 (replays && state.replays.vault_query != self.online_query)
                     .then(|| state.replays.vault_query.clone()),
                 matches!(

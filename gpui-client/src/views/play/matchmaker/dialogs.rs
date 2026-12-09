@@ -239,6 +239,8 @@ impl MapPoolDialog {
                     cx.notify();
                 }
             });
+        cx.on_release(|this: &mut Self, cx| this.art.clear(cx))
+            .detach();
         let mut dialog = Self {
             core,
             play,
@@ -266,6 +268,9 @@ impl MapPoolDialog {
                 .cloned()
                 .unwrap_or_default();
             pools.sort_by_key(|pool| pool.min_rating.unwrap_or(i32::MIN));
+            for pool in &mut pools {
+                pool.maps = sort_maps_by_size(&pool.maps);
+            }
             self.pools = pools;
             self.status = state.maps.matchmaker_pools_status.clone();
             self.vetoes = state.lobby.vetoes.clone();
@@ -308,12 +313,19 @@ impl MapPoolDialog {
             .dispatch(LobbyCommand::SetPlayerVetoes { vetoes });
     }
 
-    fn toggle_veto(&self, pool: &MatchmakerMapPool, assignment_id: i32, cx: &App) {
-        if pool.veto_tokens_per_player <= 0 {
+    fn toggle_veto(
+        &self,
+        pool_id: i32,
+        veto_tokens_per_player: i32,
+        max_tokens_per_map: i32,
+        assignment_id: i32,
+        cx: &App,
+    ) {
+        if veto_tokens_per_player <= 0 {
             return;
         }
         let mut map = self.veto_map();
-        let key = (pool.id, assignment_id);
+        let key = (pool_id, assignment_id);
         let current = map.get(&key).copied().unwrap_or(0);
         if current > 0 {
             map.remove(&key);
@@ -322,15 +334,15 @@ impl MapPoolDialog {
         }
         let used: i32 = map
             .iter()
-            .filter(|((pool_id, _), _)| *pool_id == pool.id)
+            .filter(|((id, _), _)| *id == pool_id)
             .map(|(_, tokens)| *tokens)
             .sum();
-        let per_map_cap = if pool.max_tokens_per_map > 0 {
-            pool.max_tokens_per_map
+        let per_map_cap = if max_tokens_per_map > 0 {
+            max_tokens_per_map
         } else {
             1
         };
-        let add = per_map_cap.min(pool.veto_tokens_per_player - used);
+        let add = per_map_cap.min(veto_tokens_per_player - used);
         if add > 0 {
             map.insert(key, add);
             self.send_vetoes(map, cx);
@@ -576,8 +588,9 @@ impl Render for MapPoolDialog {
                         .child(t("lobby.mapPool.empty"))
                         .into_any_element(),
                     Some(pool) => {
-                        let sorted_maps = sort_maps_by_size(&pool.maps);
-                        let pool_clone = pool.clone();
+                        let pool_id = pool.id;
+                        let veto_tokens_per_player = pool.veto_tokens_per_player;
+                        let max_tokens_per_map = pool.max_tokens_per_map;
                         let can_veto = token_limit > 0;
                         div()
                         .id("map-pool-grid")
@@ -588,9 +601,9 @@ impl Render for MapPoolDialog {
                         .w(px(layout.width()))
                         .mx_auto()
                         .gap(px(POOL_GAP))
-                        .children(sorted_maps.into_iter().map(|map| {
+                        .children(pool.maps.iter().map(|map| {
                             let applied = vetoes
-                                .get(&(pool_clone.id, map.assignment_id))
+                                .get(&(pool_id, map.assignment_id))
                                 .copied()
                                 .unwrap_or(0);
                             let full_ban = per_map_cap.is_some_and(|cap| applied >= cap);
@@ -602,7 +615,6 @@ impl Render for MapPoolDialog {
                                 format_map_size(map.width, map.height),
                                 t_count("maps.view.playerCount", i64::from(map.max_players.max(0)))
                             );
-                            let click_pool = pool_clone.clone();
                             let click_map = map.clone();
                             let vetoing = self.vetoing && can_veto;
                             let limit_reached =
@@ -621,7 +633,13 @@ impl Render for MapPoolDialog {
                             };
                             let activate = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
                                 if vetoing {
-                                    this.toggle_veto(&click_pool, click_map.assignment_id, cx);
+                                    this.toggle_veto(
+                                        pool_id,
+                                        veto_tokens_per_player,
+                                        max_tokens_per_map,
+                                        click_map.assignment_id,
+                                        cx,
+                                    );
                                 } else {
                                     this.open_preview(&click_map, window, cx);
                                 }
@@ -729,7 +747,7 @@ impl Render for MapPoolDialog {
                                                     12.
                                                 }))
                                                 .font_weight(FontWeight::SEMIBOLD)
-                                                .child(map.display_name),
+                                                .child(map.display_name.clone()),
                                         )
                                         .when(!layout.compact, |foot| {
                                             foot.child(

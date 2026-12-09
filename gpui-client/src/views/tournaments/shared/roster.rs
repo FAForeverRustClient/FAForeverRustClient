@@ -479,22 +479,33 @@ impl PlayerTable<'_> {
             columns.push(Column::Action);
         }
         self.players.sort_by_key(|player| Reverse(player.rating));
+        let teams_by_id: std::collections::HashMap<
+            &str,
+            (&faf_domain::state::tourney::TourneyTeam, String),
+        > = self
+            .event
+            .teams
+            .iter()
+            .map(|team| {
+                let name = team.display_name(&self.event.players);
+                let label = if name.is_empty() {
+                    team.id.clone()
+                } else {
+                    name
+                };
+                (team.id.as_str(), (team, label))
+            })
+            .collect();
         let rows: Vec<_> = self
             .players
             .into_iter()
             .map(|player| {
-                let team = player.team_id.as_deref().and_then(|id| self.event.team(id));
+                let team_entry = player.team_id.as_deref().and_then(|id| teams_by_id.get(id));
+                let team = team_entry.map(|(team, _)| *team);
                 RosterRow {
                     player: player.clone(),
                     profile: self.state.profile_of(player).cloned(),
-                    team: team.map(|team| {
-                        let name = team.display_name(&self.event.players);
-                        if name.is_empty() {
-                            team.id.clone()
-                        } else {
-                            name
-                        }
-                    }),
+                    team: team_entry.map(|(_, label)| label.clone()),
                     seed: team.and_then(|team| (team.seed > 0).then_some(team.seed)),
                     checked_in: team.is_some_and(|team| team.checked_in),
                     place: team.and_then(|team| team.final_rank),

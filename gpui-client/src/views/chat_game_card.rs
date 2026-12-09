@@ -71,7 +71,7 @@ impl GamePresenceStatus {
 
 #[derive(Clone, Debug)]
 pub(super) struct GamePresence {
-    pub game: Game,
+    pub game: Arc<Game>,
     pub status: GamePresenceStatus,
 }
 
@@ -170,9 +170,11 @@ pub(super) fn game_presence_index(
     live_games: &[Game],
     now_seconds: u32,
 ) -> HashMap<String, GamePresence> {
-    let mut result = HashMap::new();
+    let mut result = HashMap::with_capacity((open_games.len() + live_games.len()) * 4);
+    let mut seen = HashSet::new();
     for game in open_games {
-        let mut seen = HashSet::new();
+        seen.clear();
+        let shared = Arc::new(game.clone());
         for login in std::iter::once(game.host.as_str())
             .chain(game.teams.values().flatten().map(String::as_str))
         {
@@ -189,7 +191,7 @@ pub(super) fn game_presence_index(
                 result.insert(
                     key,
                     GamePresence {
-                        game: game.clone(),
+                        game: shared.clone(),
                         status,
                     },
                 );
@@ -202,7 +204,8 @@ pub(super) fn game_presence_index(
         } else {
             GamePresenceStatus::Playing
         };
-        let mut seen = HashSet::new();
+        seen.clear();
+        let shared = Arc::new(game.clone());
         for login in std::iter::once(game.host.as_str())
             .chain(game.teams.values().flatten().map(String::as_str))
         {
@@ -214,7 +217,7 @@ pub(super) fn game_presence_index(
                 result.insert(
                     key,
                     GamePresence {
-                        game: game.clone(),
+                        game: shared.clone(),
                         status,
                     },
                 );
@@ -224,14 +227,50 @@ pub(super) fn game_presence_index(
     result
 }
 
-#[cfg(test)]
+/// Find the authoritative game presence for one player without indexing every game.
 pub(super) fn game_presence_for_player(
     open_games: &[Game],
     live_games: &[Game],
     login: &str,
     now_seconds: u32,
 ) -> Option<GamePresence> {
-    game_presence_index(open_games, live_games, now_seconds).remove(&login.to_ascii_lowercase())
+    if login.is_empty() {
+        return None;
+    }
+    let contains_player = |game: &Game| {
+        game.host.eq_ignore_ascii_case(login)
+            || game
+                .teams
+                .values()
+                .flatten()
+                .any(|name| name.eq_ignore_ascii_case(login))
+    };
+    if let Some(game) = live_games.iter().rev().find(|g| contains_player(g)) {
+        let status = if is_live_replay_delayed(game.launched_at, now_seconds) {
+            GamePresenceStatus::PlayingDelayed
+        } else {
+            GamePresenceStatus::Playing
+        };
+        return Some(GamePresence {
+            game: Arc::new(game.clone()),
+            status,
+        });
+    }
+    open_games
+        .iter()
+        .rev()
+        .find(|g| contains_player(g))
+        .map(|game| {
+            let status = if game.host.eq_ignore_ascii_case(login) {
+                GamePresenceStatus::Hosting
+            } else {
+                GamePresenceStatus::Lobbying
+            };
+            GamePresence {
+                game: Arc::new(game.clone()),
+                status,
+            }
+        })
 }
 
 /// Epoch second when the elapsed clock for `presence` started.

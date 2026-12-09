@@ -76,6 +76,9 @@ pub(super) struct CoopView {
     maps: MapIndex,
     art: PreviewCache,
     foes: HashSet<String>,
+    visible: bool,
+    dirty_slices: std::collections::BTreeSet<Slice>,
+    filter_dirty: bool,
     _subscriptions: [Subscription; 2],
 }
 
@@ -89,6 +92,10 @@ impl CoopView {
     ) -> Self {
         let search_sub = cx.subscribe_in(&search, window, |this, _, event, _, cx| {
             if matches!(event, InputEvent::Change) {
+                if !this.visible {
+                    this.filter_dirty = true;
+                    return;
+                }
                 this.filter(cx);
                 cx.notify();
             }
@@ -117,6 +124,9 @@ impl CoopView {
             maps: MapIndex::default(),
             art: PreviewCache::default(),
             foes: HashSet::new(),
+            visible: true,
+            dirty_slices: std::collections::BTreeSet::new(),
+            filter_dirty: false,
             _subscriptions: [search_sub, core_sub],
         };
         view.send(CoopCommand::LoadCatalog, cx);
@@ -158,7 +168,46 @@ impl CoopView {
         );
     }
 
+    pub(super) fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        if self.visible == visible {
+            return;
+        }
+        self.visible = visible;
+        if visible {
+            let mut changed = false;
+            if !self.dirty_slices.is_empty() {
+                let slices = std::mem::take(&mut self.dirty_slices);
+                self.refresh(&StateChanged(slices), cx);
+                changed = true;
+            }
+            if self.filter_dirty {
+                self.filter_dirty = false;
+                self.filter(cx);
+                changed = true;
+            }
+            if changed {
+                cx.notify();
+            }
+        }
+    }
+
     fn refresh(&mut self, event: &StateChanged, cx: &mut Context<Self>) {
+        if !self.visible {
+            for slice in [
+                Slice::Coop,
+                Slice::Lobby,
+                Slice::Maps,
+                Slice::Social,
+                Slice::Settings,
+                Slice::MapGenerator,
+                Slice::Install,
+            ] {
+                if event.touches(slice) {
+                    self.dirty_slices.insert(slice);
+                }
+            }
+            return;
+        }
         let coop = event.touches(Slice::Coop);
         let lobby = event.touches(Slice::Lobby);
         let maps = event.touches(Slice::Maps);

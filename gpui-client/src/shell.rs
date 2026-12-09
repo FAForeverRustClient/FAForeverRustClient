@@ -177,11 +177,28 @@ const RING_WIDTH: f32 = 2.0;
 const RING_OFFSET: f32 = 2.0;
 
 /// The tab's id as the web client and the translation keys spell it.
+pub fn tab_key(tab: Tab) -> &'static str {
+    match tab {
+        Tab::News => "news",
+        Tab::Chat => "chat",
+        Tab::Play => "play",
+        Tab::Replays => "replays",
+        Tab::Maps => "maps",
+        Tab::Mods => "mods",
+        Tab::Leaderboard => "leaderboard",
+        Tab::Tournaments => "tournaments",
+        Tab::Events => "events",
+        Tab::Training => "training",
+        Tab::Changelog => "changelog",
+        Tab::Units => "units",
+        Tab::Links => "links",
+        Tab::Settings => "settings",
+    }
+}
+
+/// The tab's id as an owned string.
 pub fn tab_id(tab: Tab) -> String {
-    serde_json::to_value(tab)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_string))
-        .unwrap_or_default()
+    tab_key(tab).to_string()
 }
 
 /// The tab's icon name from `ui/src/design-system/Icon.tsx`, matching
@@ -206,7 +223,22 @@ fn tab_icon(tab: Tab) -> &'static str {
 }
 
 fn tab_label(tab: Tab) -> String {
-    t(&format!("nav.tab.{}.label", tab_id(tab)))
+    t(match tab {
+        Tab::News => "nav.tab.news.label",
+        Tab::Chat => "nav.tab.chat.label",
+        Tab::Play => "nav.tab.play.label",
+        Tab::Replays => "nav.tab.replays.label",
+        Tab::Maps => "nav.tab.maps.label",
+        Tab::Mods => "nav.tab.mods.label",
+        Tab::Leaderboard => "nav.tab.leaderboard.label",
+        Tab::Tournaments => "nav.tab.tournaments.label",
+        Tab::Events => "nav.tab.events.label",
+        Tab::Training => "nav.tab.training.label",
+        Tab::Changelog => "nav.tab.changelog.label",
+        Tab::Units => "nav.tab.units.label",
+        Tab::Links => "nav.tab.links.label",
+        Tab::Settings => "nav.tab.settings.label",
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -257,7 +289,7 @@ pub struct Shell {
     density: UiDensity,
     reduce_motion: bool,
     /// Each tab's view, built on its first visit by `views::build`, keyed by tab id.
-    views: HashMap<String, AnyView>,
+    views: HashMap<&'static str, AnyView>,
     login: Entity<LoginView>,
     /// The status bar along the bottom (`status_bar.rs`), shown once signed in.
     status_bar: Entity<crate::status_bar::StatusBar>,
@@ -661,7 +693,7 @@ impl Shell {
             })
         });
         let entry = |tab: Tab, focus: &FocusHandle| -> AnyElement {
-            let id = tab_id(tab);
+            let id = tab_key(tab);
             let label = tab_label(tab);
             let badge = self.badges.for_tab(tab);
             let name = badge
@@ -1277,7 +1309,7 @@ impl Render for Shell {
             let active = self.active;
             let core = self.core.clone();
             self.views
-                .entry(tab_id(active))
+                .entry(tab_key(active))
                 .or_insert_with(|| crate::views::build(active, &core, window, cx))
                 .clone()
                 .into_any_element()
@@ -1493,7 +1525,14 @@ mod tests {
     #[test]
     fn every_rail_tab_matches_web_client_icon() {
         for tab in TAB_ORDER {
-            let id = tab_id(tab);
+            let id = super::tab_key(tab);
+            assert_eq!(
+                serde_json::to_value(tab)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned)),
+                Some(id.to_owned()),
+                "tab_key drifted from serde serialization for {tab:?}"
+            );
             let icon_name = tab_icon(tab);
             assert!(
                 icon_bytes(icon_name).is_some(),

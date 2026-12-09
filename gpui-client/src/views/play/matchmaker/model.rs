@@ -510,6 +510,7 @@ fn is_matchmaker_lobby(game: &Game) -> bool {
 
 /// Everybody seated in a running game or a non-matchmaker open lobby.
 /// Mirrors `playersInGames` in `partyReadiness.ts`.
+#[cfg(test)]
 pub(super) fn players_in_games(open_games: &[Game], live_games: &[Game]) -> HashSet<String> {
     open_games
         .iter()
@@ -528,7 +529,6 @@ pub(super) fn members_in_game(
     own_name: &str,
     join: &JoinState,
 ) -> Vec<String> {
-    let busy = players_in_games(open_games, live_games);
     let ids: Vec<i32> = if !party.members.is_empty() {
         party
             .members
@@ -538,9 +538,16 @@ pub(super) fn members_in_game(
     } else {
         own_id.into_iter().collect()
     };
+    let in_any_game = |name: &str| {
+        open_games
+            .iter()
+            .filter(|game| !is_matchmaker_lobby(game))
+            .chain(live_games.iter())
+            .any(|game| game.teams.values().flatten().any(|seated| seated == name))
+    };
     let mut names = Vec::new();
     let self_busy = matches!(join, JoinState::Launched { .. } | JoinState::InGame)
-        || (own_id.is_some() && busy.contains(own_name));
+        || (own_id.is_some() && in_any_game(own_name));
     if self_busy {
         names.push(own_name.to_owned());
     }
@@ -549,7 +556,7 @@ pub(super) fn members_in_game(
             continue;
         }
         if let Some(player) = players.iter().find(|entry| entry.id == id) {
-            if busy.contains(&player.login) {
+            if in_any_game(&player.login) {
                 names.push(player.login.clone());
             }
         }

@@ -6,7 +6,7 @@
 pub mod icons;
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use faf_domain::state::{Theme as DomainTheme, UiDensity};
@@ -91,10 +91,14 @@ pub struct Tokens {
     pub error: Hsla,
     /// Every `--color-*` of the theme by name without the prefix, for the
     /// feature colours (factions, leagues, charts, unit types, events).
-    colors: HashMap<String, Hsla>,
+    colors: Arc<HashMap<String, Hsla>>,
     /// Every `--space-*` and `--radius-*` length in pixels, by full name
     /// without the dashes (`"space-2"`, `"radius-md"`).
-    lengths: HashMap<String, f32>,
+    lengths: Arc<HashMap<String, f32>>,
+    /// Cached spacing steps (`--space-1`..=`--space-4`) for zero-allocation lookup.
+    spaces: [Option<f32>; 4],
+    /// Cached corner radii (`sm`, `md`, `lg`, `xl`, `pill`) for zero-allocation lookup.
+    radii: [Option<f32>; 5],
     /// Active interface density (`Comfortable` = 14 px, `Compact` = 13 px).
     pub density: UiDensity,
     /// Whether reduced motion is active (`settings.appearance.reduce_motion`).
@@ -108,9 +112,9 @@ pub struct Tokens {
     /// Resolved monospace font family from the theme's `--font-mono` stack.
     pub mono_font_family: SharedString,
     /// Parsed CSS family stack from `--font-sans`.
-    font_sans_stack: Vec<String>,
+    font_sans_stack: Arc<Vec<String>>,
     /// Parsed CSS family stack from `--font-mono`.
-    font_mono_stack: Vec<String>,
+    font_mono_stack: Arc<Vec<String>>,
     /// Theme saturation (0.0..=1.0) for generated chat nickname colours (`--chat-nick-saturation`).
     pub chat_nick_saturation: f32,
     /// Theme lightness (0.0..=1.0) for generated chat nickname colours (`--chat-nick-lightness`).
@@ -135,6 +139,32 @@ impl Tokens {
                 hsla(0.0, 0.0, 0.5, 1.0)
             })
         };
+        let lengths: HashMap<String, f32> = vars
+            .iter()
+            .filter_map(|(name, value)| {
+                let name = name.strip_prefix("--")?;
+                if !(name.starts_with("space-") || name.starts_with("radius-")) {
+                    return None;
+                }
+                Some((
+                    name.to_string(),
+                    value.strip_suffix("px")?.trim().parse().ok()?,
+                ))
+            })
+            .collect();
+        let spaces = [
+            lengths.get("space-1").copied(),
+            lengths.get("space-2").copied(),
+            lengths.get("space-3").copied(),
+            lengths.get("space-4").copied(),
+        ];
+        let radii = [
+            lengths.get("radius-sm").copied(),
+            lengths.get("radius-md").copied(),
+            lengths.get("radius-lg").copied(),
+            lengths.get("radius-xl").copied(),
+            lengths.get("radius-pill").copied(),
+        ];
         Self {
             bg: color("--color-bg"),
             sidebar: color("--color-sidebar"),
@@ -151,40 +181,33 @@ impl Tokens {
             ok: color("--color-ok"),
             warn: color("--color-warn"),
             error: color("--color-error"),
-            colors: vars
-                .keys()
-                .filter_map(|full| {
-                    let name = full.strip_prefix("--color-")?;
-                    Some((name.to_string(), resolve_color(&vars, full)?))
-                })
-                .collect(),
-            lengths: vars
-                .iter()
-                .filter_map(|(name, value)| {
-                    let name = name.strip_prefix("--")?;
-                    if !(name.starts_with("space-") || name.starts_with("radius-")) {
-                        return None;
-                    }
-                    Some((
-                        name.to_string(),
-                        value.strip_suffix("px")?.trim().parse().ok()?,
-                    ))
-                })
-                .collect(),
+            colors: Arc::new(
+                vars.keys()
+                    .filter_map(|full| {
+                        let name = full.strip_prefix("--color-")?;
+                        Some((name.to_string(), resolve_color(&vars, full)?))
+                    })
+                    .collect(),
+            ),
+            lengths: Arc::new(lengths),
+            spaces,
+            radii,
             density: UiDensity::Comfortable,
             reduce_motion: false,
             font_size: base_font_size(UiDensity::Comfortable),
             mono_font_size: mono_font_size(UiDensity::Comfortable),
             font_family: SharedString::from(SYSTEM_UI_FONT),
             mono_font_family: SharedString::from(SYSTEM_UI_FONT),
-            font_sans_stack: vars
-                .get("--font-sans")
-                .map(|raw| parse_font_stack(raw))
-                .unwrap_or_default(),
-            font_mono_stack: vars
-                .get("--font-mono")
-                .map(|raw| parse_font_stack(raw))
-                .unwrap_or_default(),
+            font_sans_stack: Arc::new(
+                vars.get("--font-sans")
+                    .map(|raw| parse_font_stack(raw))
+                    .unwrap_or_default(),
+            ),
+            font_mono_stack: Arc::new(
+                vars.get("--font-mono")
+                    .map(|raw| parse_font_stack(raw))
+                    .unwrap_or_default(),
+            ),
             chat_nick_saturation: vars
                 .get("--chat-nick-saturation")
                 .and_then(|raw| parse_percent(raw))
@@ -252,11 +275,28 @@ impl Tokens {
 
     /// A spacing step, `--space-1` to `--space-4` (4 to 16 px).
     pub fn space(&self, step: u8) -> Pixels {
+        if let Some(value) = step
+            .checked_sub(1)
+            .and_then(|ix| self.spaces.get(ix as usize).copied().flatten())
+        {
+            return px(value);
+        }
         px(self.length(&format!("space-{step}")))
     }
 
     /// A corner radius: `"sm"`, `"md"`, `"lg"`, `"xl"` or `"pill"`.
     pub fn radius(&self, size: &str) -> Pixels {
+        let cached = match size {
+            "sm" => self.radii[0],
+            "md" => self.radii[1],
+            "lg" => self.radii[2],
+            "xl" => self.radii[3],
+            "pill" => self.radii[4],
+            _ => None,
+        };
+        if let Some(value) = cached {
+            return px(value);
+        }
         px(self.length(&format!("radius-{size}")))
     }
 

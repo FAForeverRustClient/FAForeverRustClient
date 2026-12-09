@@ -204,8 +204,11 @@ impl LinksView {
         let subscription =
             cx.subscribe_in(&core, window, |this, core, event: &StateChanged, _, cx| {
                 if event.touches(Slice::Streams) {
-                    this.live = core.read(cx).read(|state| state.streams.live.clone());
-                    cx.notify();
+                    let next = core.read(cx).read(|state| state.streams.live.clone());
+                    if next != this.live {
+                        this.live = next;
+                        cx.notify();
+                    }
                 }
             });
         // Look now, so the live mark is right without waiting for the ticker.

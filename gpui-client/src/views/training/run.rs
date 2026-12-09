@@ -44,8 +44,9 @@ struct PreparedPath {
 /// Parsed and derived state for the currently open recorded build order.
 pub(super) struct RunState {
     resource_id: String,
+    recording_ptr: usize,
     recording_len: usize,
-    recording_hash: u64,
+    recording_sample: u64,
     pub(super) env: Option<Envelope>,
     lanes: Vec<Lane>,
     stalls: Stalls,
@@ -58,7 +59,7 @@ pub(super) struct RunState {
 }
 
 impl RunState {
-    fn from_recording(resource_id: String, recording: &str, hash: u64) -> Self {
+    fn from_recording(resource_id: String, recording: &str, sample: u64) -> Self {
         let env = parse_envelope(recording);
         let (lanes, stalls, paths, cat_counts, active_cats) = match &env {
             Some(env) => {
@@ -94,8 +95,9 @@ impl RunState {
         };
         Self {
             resource_id,
+            recording_ptr: recording.as_ptr() as usize,
             recording_len: recording.len(),
-            recording_hash: hash,
+            recording_sample: sample,
             env,
             lanes,
             stalls,
@@ -146,9 +148,21 @@ impl RunState {
     }
 }
 
-fn hash_str(text: &str) -> u64 {
+/// Fast O(1) content fingerprint (start + middle + end slices) so per-frame
+/// staleness checks do not hash up to 8 MiB of recording JSON at 60-240 Hz.
+fn recording_sample(text: &str) -> u64 {
+    let bytes = text.as_bytes();
+    let len = bytes.len();
     let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
+    len.hash(&mut hasher);
+    if len <= 768 {
+        bytes.hash(&mut hasher);
+    } else {
+        bytes[..256].hash(&mut hasher);
+        let mid = len / 2;
+        bytes[mid - 128..mid + 128].hash(&mut hasher);
+        bytes[len - 256..].hash(&mut hasher);
+    }
     hasher.finish()
 }
 
@@ -188,17 +202,20 @@ impl TrainingView {
         {
             return false;
         }
-        let hash = hash_str(&document.recording);
+        let ptr = document.recording.as_ptr() as usize;
+        let len = document.recording.len();
+        let sample = recording_sample(&document.recording);
         let stale = self.run_analysis.as_ref().is_none_or(|run| {
             run.resource_id != resource.id
-                || run.recording_len != document.recording.len()
-                || run.recording_hash != hash
+                || run.recording_ptr != ptr
+                || run.recording_len != len
+                || run.recording_sample != sample
         });
         if stale {
             self.run_analysis = Some(RunState::from_recording(
                 resource.id.clone(),
                 &document.recording,
-                hash,
+                sample,
             ));
         }
         self.run_analysis

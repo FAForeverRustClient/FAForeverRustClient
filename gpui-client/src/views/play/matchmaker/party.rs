@@ -612,6 +612,11 @@ struct InvitePlayerDialog {
     self_id: Option<i32>,
     players: Vec<PlayerProfile>,
     friends: HashSet<String>,
+    countries: Vec<String>,
+    clans: Vec<String>,
+    candidates: Vec<PlayerProfile>,
+    active_rating_filters: usize,
+    candidates_dirty: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -625,8 +630,9 @@ impl InvitePlayerDialog {
         let search = cx
             .new(|cx| InputState::new(window, cx).placeholder(t("lobby.party.invite.placeholder")));
         let mut subscriptions = vec![
-            cx.subscribe_in(&search, window, |_, _, event, _, cx| {
+            cx.subscribe_in(&search, window, |this, _, event, _, cx| {
                 if matches!(event, InputEvent::Change) {
+                    this.candidates_dirty = true;
                     cx.notify();
                 }
             }),
@@ -635,7 +641,7 @@ impl InvitePlayerDialog {
                     || event.touches(Slice::Lobby)
                     || event.touches(Slice::Auth)
                 {
-                    this.sync(cx);
+                    this.sync(event, cx);
                     cx.notify();
                 }
             }),
@@ -650,13 +656,15 @@ impl InvitePlayerDialog {
         for queue in QueueBoard::ALL {
             let min = cx.new(|cx| InputState::new(window, cx).placeholder(from_ph.clone()));
             let max = cx.new(|cx| InputState::new(window, cx).placeholder(upto_ph.clone()));
-            subscriptions.push(cx.subscribe_in(&min, window, |_, _, event, _, cx| {
+            subscriptions.push(cx.subscribe_in(&min, window, |this, _, event, _, cx| {
                 if matches!(event, InputEvent::Change) {
+                    this.candidates_dirty = true;
                     cx.notify();
                 }
             }));
-            subscriptions.push(cx.subscribe_in(&max, window, |_, _, event, _, cx| {
+            subscriptions.push(cx.subscribe_in(&max, window, |this, _, event, _, cx| {
                 if matches!(event, InputEvent::Change) {
+                    this.candidates_dirty = true;
                     cx.notify();
                 }
             }));
@@ -678,23 +686,35 @@ impl InvitePlayerDialog {
             self_id: None,
             players: Vec::new(),
             friends: HashSet::new(),
+            countries: Vec::new(),
+            clans: Vec::new(),
+            candidates: Vec::new(),
+            active_rating_filters: 0,
+            candidates_dirty: true,
             _subscriptions: subscriptions,
         };
-        dialog.sync(cx);
+        dialog.sync(&StateChanged([Slice::All].into()), cx);
         dialog
     }
 
-    fn sync(&mut self, cx: &App) {
+    fn sync(&mut self, event: &StateChanged, cx: &App) {
+        let social = event.touches(Slice::Social);
+        let auth = event.touches(Slice::Auth);
+        let lobby = event.touches(Slice::Lobby);
         self.core.read(cx).read(|state| {
-            self.self_id = state.auth.player.as_ref().map(|p| p.id);
-            self.players = state.social.players.clone();
-            self.friends = state
-                .social
-                .friends
-                .iter()
-                .map(|name| name.to_lowercase())
-                .collect();
-            if !state.lobby.party.members.is_empty() {
+            if auth {
+                self.self_id = state.auth.player.as_ref().map(|p| p.id);
+            }
+            if social {
+                self.players = state.social.players.clone();
+                self.friends = state
+                    .social
+                    .friends
+                    .iter()
+                    .map(|name| name.to_lowercase())
+                    .collect();
+            }
+            if lobby && !state.lobby.party.members.is_empty() {
                 self.party_member_ids = state
                     .lobby
                     .party
@@ -704,6 +724,59 @@ impl InvitePlayerDialog {
                     .collect();
             }
         });
+        if social {
+            let mut countries: Vec<String> = self
+                .players
+                .iter()
+                .map(|p| p.country.trim().to_ascii_lowercase())
+                .filter(|code| !code.is_empty())
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect();
+            countries.sort();
+            self.countries = countries;
+
+            let mut clans: Vec<String> = self
+                .players
+                .iter()
+                .map(|p| p.clan.trim().to_owned())
+                .filter(|tag| !tag.is_empty())
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect();
+            clans.sort_by_cached_key(|tag| tag.to_lowercase());
+            self.clans = clans;
+        }
+        self.candidates_dirty = true;
+    }
+
+    fn ensure_candidates(&mut self, cx: &App) {
+        if !self.candidates_dirty {
+            return;
+        }
+        let query = self.search.read(cx).value().to_string();
+        let ranges = self.rating_ranges(cx);
+        self.active_rating_filters = ranges
+            .values()
+            .filter(|(low, high)| low.is_some() || high.is_some())
+            .count();
+        self.candidates = filter_and_sort_invite_candidates(
+            &self.players,
+            &self.friends,
+            &InviteFilter {
+                self_id: self.self_id,
+                party_member_ids: &self.party_member_ids,
+                query: &query,
+                country: &self.country,
+                clan: &self.clan,
+                rating_ranges: &ranges,
+                sort: self.sort,
+            },
+        )
+        .into_iter()
+        .cloned()
+        .collect();
+        self.candidates_dirty = false;
     }
 
     fn rating_ranges(&self, cx: &App) -> HashMap<QueueBoard, (Option<i32>, Option<i32>)> {
@@ -727,50 +800,11 @@ impl InvitePlayerDialog {
 impl Render for InvitePlayerDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let query = self.search.read(cx).value().to_string();
-        let ranges = self.rating_ranges(cx);
+        self.ensure_candidates(cx);
         let offline = self.core.read(cx).read(|state| state.session.offline_auth);
-        let active_rating_filters = ranges
-            .values()
-            .filter(|(low, high)| low.is_some() || high.is_some())
-            .count();
-
-        let mut countries: Vec<String> = self
-            .players
-            .iter()
-            .map(|p| p.country.trim().to_ascii_lowercase())
-            .filter(|code| !code.is_empty())
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-        countries.sort();
-
-        let mut clans: Vec<String> = self
-            .players
-            .iter()
-            .map(|p| p.clan.trim().to_owned())
-            .filter(|tag| !tag.is_empty())
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-        clans.sort_by_key(|tag| tag.to_lowercase());
-
-        let candidates: Vec<PlayerProfile> = filter_and_sort_invite_candidates(
-            &self.players,
-            &self.friends,
-            &InviteFilter {
-                self_id: self.self_id,
-                party_member_ids: &self.party_member_ids,
-                query: &query,
-                country: &self.country,
-                clan: &self.clan,
-                rating_ranges: &ranges,
-                sort: self.sort,
-            },
-        )
-        .into_iter()
-        .cloned()
-        .collect();
+        let active_rating_filters = self.active_rating_filters;
+        let countries = self.countries.clone();
+        let clans = self.clans.clone();
 
         let country_label = if self.country == "*" {
             t("common.any")
@@ -808,6 +842,7 @@ impl Render for InvitePlayerDialog {
                         .on_click(move |_, _, cx| {
                             let _ = any_target.update(cx, |this, cx| {
                                 this.country = "*".into();
+                                this.candidates_dirty = true;
                                 cx.notify();
                             });
                         }),
@@ -822,6 +857,7 @@ impl Render for InvitePlayerDialog {
                             .on_click(move |_, _, cx| {
                                 let _ = target.update(cx, |this, cx| {
                                     this.country = chosen.clone();
+                                    this.candidates_dirty = true;
                                     cx.notify();
                                 });
                             }),
@@ -845,6 +881,7 @@ impl Render for InvitePlayerDialog {
                         .on_click(move |_, _, cx| {
                             let _ = any_target.update(cx, |this, cx| {
                                 this.clan = "*".into();
+                                this.candidates_dirty = true;
                                 cx.notify();
                             });
                         }),
@@ -856,6 +893,7 @@ impl Render for InvitePlayerDialog {
                         .on_click(move |_, _, cx| {
                             let _ = none_target.update(cx, |this, cx| {
                                 this.clan.clear();
+                                this.candidates_dirty = true;
                                 cx.notify();
                             });
                         }),
@@ -869,6 +907,7 @@ impl Render for InvitePlayerDialog {
                             .on_click(move |_, _, cx| {
                                 let _ = target.update(cx, |this, cx| {
                                     this.clan = chosen.clone();
+                                    this.candidates_dirty = true;
                                     cx.notify();
                                 });
                             }),
@@ -889,8 +928,7 @@ impl Render for InvitePlayerDialog {
         };
 
         let list_height = (f32::from(window.viewport_size().height) * 0.48).clamp(220., 440.);
-        let total = candidates.len();
-        let list_candidates = candidates.clone();
+        let total = self.candidates.len();
 
         div()
             .flex()
@@ -1016,6 +1054,7 @@ impl Render for InvitePlayerDialog {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.sort =
                                             InviteSort::cycle(this.sort, InviteSortKey::Name);
+                                        this.candidates_dirty = true;
                                         cx.notify();
                                     }))
                                     .child(format!(
@@ -1035,6 +1074,7 @@ impl Render for InvitePlayerDialog {
                                     .text_color(colors.text)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.sort = InviteSort::cycle(this.sort, key);
+                                        this.candidates_dirty = true;
                                         cx.notify();
                                     }))
                                     .child(format!("{}{}", queue.label(), sort_indicator(key)))
@@ -1057,8 +1097,8 @@ impl Render for InvitePlayerDialog {
                             cx.processor(move |this, range: Range<usize>, _, cx| {
                                 let colors = tokens(cx).clone();
                                 range
-                                    .map(|ix| {
-                                        let player = &list_candidates[ix];
+                                    .filter_map(|ix| this.candidates.get(ix))
+                                    .map(|player| {
                                         let player_id = player.id;
                                         let login = player.login.clone();
                                         let is_friend =

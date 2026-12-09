@@ -48,6 +48,7 @@ pub struct TournamentsView {
     frame: EventFrame,
     display: TourneyDisplay,
     site_loaded: bool,
+    tourney_dirty: bool,
     selected: Option<String>,
     now: u32,
     last_pending: Option<Instant>,
@@ -77,20 +78,32 @@ impl TournamentsView {
             &core,
             window,
             |this, _, event: &StateChanged, window, cx| {
+                let showing = this.showing(cx);
                 if event.touches(Slice::Tourney) {
-                    this.refresh(cx);
-                    cx.notify();
+                    if showing {
+                        this.tourney_dirty = false;
+                        this.refresh(cx);
+                        cx.notify();
+                    } else {
+                        this.tourney_dirty = true;
+                    }
                 }
                 if (event.touches(Slice::Maps) || event.touches(Slice::MapGenerator))
                     && this.frame.shows_map_details()
-                    && this.showing(cx)
+                    && showing
                 {
                     cx.notify();
                 }
                 if event.touches(Slice::Nav) || event.touches(Slice::Auth) {
                     this.load_site_session(cx);
                     this.poll_pending(window, cx);
-                    cx.notify();
+                    if showing {
+                        if this.tourney_dirty {
+                            this.tourney_dirty = false;
+                            this.refresh(cx);
+                        }
+                        cx.notify();
+                    }
                 }
             },
         );
@@ -111,6 +124,7 @@ impl TournamentsView {
             frame: EventFrame::new(),
             display: TourneyDisplay::load(),
             site_loaded: false,
+            tourney_dirty: false,
             selected: None,
             now: unix_now(),
             last_pending: None,

@@ -42,6 +42,7 @@ pub struct ReplayStartDialog {
     last_launch: Option<ReplayLaunch>,
     context: Option<LaunchContext>,
     maps: MapIndex,
+    maps_dirty: bool,
     art: PreviewCache,
     _subscription: Subscription,
 }
@@ -49,6 +50,16 @@ pub struct ReplayStartDialog {
 impl ReplayStartDialog {
     pub fn new(core: Entity<Core>, cx: &mut Context<Self>) -> Self {
         let subscription = cx.subscribe(&core, |this, _, event: &StateChanged, cx| {
+            if event.touches(Slice::Maps) {
+                this.maps_dirty = true;
+            }
+            // While hidden, only `Replays` or `Settings` can make the dialog visible.
+            if !this.is_visible()
+                && !event.touches(Slice::Replays)
+                && !event.touches(Slice::Settings)
+            {
+                return;
+            }
             if event.touches(Slice::Replays)
                 || event.touches(Slice::Settings)
                 || event.touches(Slice::Maps)
@@ -67,6 +78,7 @@ impl ReplayStartDialog {
             last_launch: None,
             context: None,
             maps: MapIndex::default(),
+            maps_dirty: true,
             art: PreviewCache::default(),
             _subscription: subscription,
         };
@@ -75,15 +87,16 @@ impl ReplayStartDialog {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let maps = &mut self.maps;
+        let was_visible = self.is_visible();
         let (status, preparing, enabled) = self.core.read(cx).read(|state| {
-            maps.refresh(&state.maps.vault);
             (
                 state.replays.status.clone(),
                 state.replays.preparing.clone(),
                 state.settings.game.show_replay_progress,
             )
         });
+        let unchanged =
+            status == self.status && preparing == self.preparing && enabled == self.enabled;
         match &status {
             ReplayStatus::Connecting { launch } => {
                 if !matches!(self.status, ReplayStatus::Connecting { .. }) {
@@ -95,15 +108,30 @@ impl ReplayStartDialog {
             ReplayStatus::Failed { .. } => {}
             _ => self.announced = false,
         }
-        self.context = self.last_launch.as_ref().and_then(|launch| {
-            let maps = &self.maps;
-            self.core
-                .read(cx)
-                .read(|state| context_of(launch, state, |map| maps.display_name(map).to_owned()))
-        });
         self.status = status;
         self.preparing = preparing;
         self.enabled = enabled;
+        let now_visible = self.is_visible();
+        if !was_visible && !now_visible {
+            return;
+        }
+        if now_visible {
+            let next_context = self.last_launch.as_ref().and_then(|launch| {
+                let maps = &mut self.maps;
+                let maps_dirty = &mut self.maps_dirty;
+                self.core.read(cx).read(|state| {
+                    if *maps_dirty {
+                        maps.refresh(&state.maps.vault);
+                        *maps_dirty = false;
+                    }
+                    context_of(launch, state, |map| maps.display_name(map).to_owned())
+                })
+            });
+            if unchanged && next_context == self.context && was_visible {
+                return;
+            }
+            self.context = next_context;
+        }
         cx.notify();
     }
 

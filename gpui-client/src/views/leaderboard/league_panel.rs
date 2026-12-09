@@ -29,6 +29,10 @@ pub struct League {
     reset_for: Option<(Option<i32>, Option<i32>)>,
     tab_focus: Vec<FocusHandle>,
     save_search: Option<Task<()>>,
+    /// Cached index of the signed-in player in `season_entries`.
+    own_index: Option<usize>,
+    /// Cached counts of placed players per `division_order`.
+    tier_counts: std::collections::HashMap<i32, usize>,
 }
 
 impl League {
@@ -76,6 +80,8 @@ impl League {
             reset_for: None,
             tab_focus: Vec::new(),
             save_search: None,
+            own_index: None,
+            tier_counts: std::collections::HashMap::new(),
         };
         (league, vec![subscription])
     }
@@ -156,11 +162,17 @@ fn tier_counts(entries: &[LeaderboardEntry]) -> std::collections::HashMap<i32, u
 }
 
 impl LeaderboardView {
-    fn own_entry(&self) -> Option<&LeaderboardEntry> {
+    fn find_own_index(&self) -> Option<usize> {
         let (id, name) = self.me.as_ref()?;
-        self.state.season_entries.iter().find(|entry| {
-            entry.player_id == *id || entry.player_name.to_lowercase() == name.to_lowercase()
+        self.state.season_entries.iter().position(|entry| {
+            entry.player_id == *id || entry.player_name.eq_ignore_ascii_case(name)
         })
+    }
+
+    fn own_entry(&self) -> Option<&LeaderboardEntry> {
+        self.league
+            .own_index
+            .and_then(|ix| self.state.season_entries.get(ix))
     }
 
     fn current_season(&self) -> Option<&LeagueSeason> {
@@ -194,6 +206,8 @@ impl LeaderboardView {
                 .map(|_| cx.focus_handle())
                 .collect();
         }
+        self.league.own_index = self.find_own_index();
+        self.league.tier_counts = tier_counts(&self.state.season_entries);
         let own = self.own_entry().map(|entry| entry.player_id);
         let key = (self.state.selected_season_id, own);
         if self.league.reset_for != Some(key) {
@@ -221,6 +235,8 @@ impl LeaderboardView {
             .iter()
             .map(|&index| self.state.season_entries[index].player_id)
             .collect();
+        self.league.own_index = self.find_own_index();
+        self.league.tier_counts = tier_counts(&self.state.season_entries);
         let own = self.own_entry().map(|entry| entry.player_id);
         self.league.selected = pick_selection(self.league.selected, &listed, own);
         self.resort(TableKind::League, filtered);
@@ -556,7 +572,7 @@ impl LeaderboardView {
             return None;
         }
         let entries = &self.state.season_entries;
-        let counts = tier_counts(entries);
+        let counts = &self.league.tier_counts;
         let own_tier = self.own_entry().and_then(|entry| entry.division_order);
         let mut groups: Vec<(String, Vec<&LeaderboardTier>)> = Vec::new();
         for tier in tiers {

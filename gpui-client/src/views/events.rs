@@ -85,6 +85,8 @@ pub struct EventsView {
     reminders: HashMap<String, u32>,
     reminded: HashSet<String>,
     active: bool,
+    dirty_slices: std::collections::BTreeSet<Slice>,
+    clock_dirty: bool,
     // Derived on every change.
     now: i64,
     anchor: i64,
@@ -126,6 +128,10 @@ impl EventsView {
             if this
                 .update(cx, |this, cx| {
                     this.now = unix_now();
+                    if !this.active {
+                        this.clock_dirty = true;
+                        return;
+                    }
                     this.recompute();
                     cx.notify();
                 })
@@ -149,6 +155,8 @@ impl EventsView {
             reminders: HashMap::new(),
             reminded: HashSet::new(),
             active: false,
+            dirty_slices: std::collections::BTreeSet::new(),
+            clock_dirty: false,
             now: unix_now(),
             anchor: 0,
             entries: Vec::new(),
@@ -171,16 +179,46 @@ impl EventsView {
     }
 
     fn refresh(&mut self, event: &StateChanged, window: &mut Window, cx: &mut Context<Self>) {
-        let events = event.touches(Slice::Events);
-        let tourney = event.touches(Slice::Tourney);
-        let changelog = event.touches(Slice::Changelog);
-        let settings = event.touches(Slice::Settings);
+        let mut events = event.touches(Slice::Events);
+        let mut tourney = event.touches(Slice::Tourney);
+        let mut changelog = event.touches(Slice::Changelog);
+        let mut settings = event.touches(Slice::Settings);
         let nav = event.touches(Slice::Nav);
         if !(events || tourney || changelog || settings || nav) {
             return;
         }
+        let was_active = self.active;
+        let active = if nav {
+            self.core
+                .read(cx)
+                .read(|state| state.nav.active_tab == Tab::Events)
+        } else {
+            was_active
+        };
+        if !active {
+            for slice in [
+                Slice::Events,
+                Slice::Tourney,
+                Slice::Changelog,
+                Slice::Settings,
+            ] {
+                if event.touches(slice) {
+                    self.dirty_slices.insert(slice);
+                }
+            }
+            self.active = false;
+            return;
+        }
+        let became_active = !was_active && active;
+        let clock_dirty = std::mem::take(&mut self.clock_dirty);
+        if became_active && !self.dirty_slices.is_empty() {
+            events |= self.dirty_slices.contains(&Slice::Events);
+            tourney |= self.dirty_slices.contains(&Slice::Tourney);
+            changelog |= self.dirty_slices.contains(&Slice::Changelog);
+            settings |= self.dirty_slices.contains(&Slice::Settings);
+            self.dirty_slices.clear();
+        }
         let mut slice_query = None;
-        let mut active = self.active;
         self.core.read(cx).read(|state| {
             if events {
                 let slice = &state.events;
@@ -231,16 +269,13 @@ impl EventsView {
                     .collect();
                 self.reminded = self.reminders.keys().cloned().collect();
             }
-            if nav {
-                active = state.nav.active_tab == Tab::Events;
-            }
         });
         // Fetched on every visit, as the web view does on mount: an event
         // added an hour ago should not need a restart.
-        if active && !self.active {
+        if became_active {
             self.send(EventsCommand::Load, cx);
         }
-        self.active = active;
+        self.active = true;
         if let Some(query) = slice_query {
             if self.query.echo(&query) {
                 self.send_text = None;
@@ -249,8 +284,10 @@ impl EventsView {
                     .update(cx, |input, cx| input.set_value(text, window, cx));
             }
         }
-        self.recompute();
-        cx.notify();
+        if became_active || clock_dirty || events || tourney || changelog || settings {
+            self.recompute();
+            cx.notify();
+        }
     }
 
     /// Rebuild everything drawn from the copied state, the clock and the

@@ -27,6 +27,19 @@ impl MapsView {
                 .map(AnalysisPictures::from)
         });
         let analysis = cx.new(|cx| {
+            cx.on_release(|this: &mut AnalysisView, cx| {
+                if let Some(Ok(pictures)) = this.result.take() {
+                    if let Some(base) = pictures.base {
+                        base.remove_asset(cx);
+                    }
+                    for overlay in pictures.overlays {
+                        if let Some(image) = overlay.image {
+                            image.remove_asset(cx);
+                        }
+                    }
+                }
+            })
+            .detach();
             let _load = cx.spawn(async move |view: WeakEntity<AnalysisView>, cx| {
                 let result = load.await;
                 let _ = view.update(cx, |view, cx| {

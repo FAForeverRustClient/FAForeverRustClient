@@ -865,7 +865,13 @@ impl PlayView {
         let title = shown_title(&game.title);
         let age = age_label(game);
         let host_color = self.name_color(&game.host, cx);
-        let has_friend = !social_players(game, &self.friends).is_empty();
+        let has_friend = !self.friends.is_empty()
+            && (self.friends.contains(&game.host.to_lowercase())
+                || game
+                    .teams
+                    .values()
+                    .flatten()
+                    .any(|p| self.friends.contains(&p.to_lowercase())));
         let private = |inset: f32| {
             game.password_protected.then(|| {
                 div()
@@ -973,8 +979,8 @@ impl PlayView {
             let columns = self.columns.max(1) as f32;
             let tile_width =
                 (self.list_width - TILE_GRID_PADDING - (columns - 1.) * TILE_GAP) / columns;
-            let labels: Vec<String> = self
-                .badges(game)
+            let badges = self.badges(game);
+            let labels: Vec<String> = badges
                 .iter()
                 .map(|badge| badge.label.to_uppercase())
                 .collect();
@@ -1093,7 +1099,11 @@ impl PlayView {
                                     .flex()
                                     .items_center()
                                     .overflow_hidden()
-                                    .child(self.game_tags(game, tile_tags, true, &tags_view, cx)),
+                                    .child(
+                                        self.game_tags(
+                                            id, &badges, tile_tags, true, &tags_view, cx,
+                                        ),
+                                    ),
                             )
                         })
                         .child(
@@ -1154,6 +1164,8 @@ impl PlayView {
                                 .child(
                                     div()
                                         .id("tile-age")
+                                        // Only with a real host time: without
+                                        // one the label reads "New".
                                         .when(
                                             game.hosted_at
                                                 .as_deref()
@@ -1253,14 +1265,13 @@ impl PlayView {
                 div().child({
                     // The column, less its 4 px right padding, as
                     // `FittingChips` measures the web row.
-                    let labels: Vec<String> = self
-                        .badges(game)
-                        .into_iter()
-                        .map(|badge| badge.label)
-                        .collect();
+                    let badges = self.badges(game);
+                    let labels: Vec<String> =
+                        badges.iter().map(|badge| badge.label.clone()).collect();
                     let available = widths[1] as f32 - f32::from(colors.space(1));
                     self.game_tags(
-                        game,
+                        id,
+                        &badges,
                         fitting_badges(&labels, available, cx),
                         false,
                         &tags_view,
@@ -1480,15 +1491,14 @@ impl PlayView {
 
     fn game_tags(
         &self,
-        game: &Game,
+        game_id: i32,
+        badges: &[Badge],
         visible: usize,
         upper: bool,
         view: &WeakEntity<PlayView>,
         cx: &App,
     ) -> impl IntoElement {
-        let game_id = game.id;
         let colors = tokens(cx).clone();
-        let badges = self.badges(game);
         let overflow = badges.len() > visible;
         let count = if overflow {
             visible.saturating_sub(1)
@@ -2085,13 +2095,16 @@ fn badge_contents(badge: &Badge, cx: &App) -> Div {
 /// the tags that leave room for the "+N" button plus the button itself. A tag is its 11 px semibold label
 /// inside 6 px padding and a 1 px border, at most 120 px, 4 px apart.
 fn fitting_badges(labels: &[String], available: f32, cx: &App) -> usize {
+    if labels.is_empty() {
+        return 0;
+    }
     let text = cx.text_system();
     let colors = tokens(cx);
     let gap = f32::from(colors.space(1));
-    let width = |label: &str, size: f32, weight: FontWeight| -> f32 {
-        let mut chosen = font(colors.font_family.clone());
-        chosen.weight = weight;
-        let id = text.resolve_font(&chosen);
+    let mut semibold = font(colors.font_family.clone());
+    semibold.weight = FontWeight::SEMIBOLD;
+    let semibold_id = text.resolve_font(&semibold);
+    let width_for = |id: FontId, size: f32, label: &str| -> f32 {
         label
             .chars()
             .map(|ch| f32::from(text.layout_width(id, px(size), ch)))
@@ -2099,13 +2112,16 @@ fn fitting_badges(labels: &[String], available: f32, cx: &App) -> usize {
     };
     let chips: Vec<f32> = labels
         .iter()
-        .map(|label| (width(label, 11., FontWeight::SEMIBOLD) + 14.).min(120.))
+        .map(|label| (width_for(semibold_id, 11., label) + 14.).min(120.))
         .collect();
+    let mut normal = font(colors.font_family.clone());
+    normal.weight = FontWeight::NORMAL;
+    let normal_id = text.resolve_font(&normal);
     let more = t_args(
         "lobby.browser.moreTags",
         &[("count", &labels.len().to_string())],
     );
-    let more = width(&more, 14., FontWeight::NORMAL) + 2. * gap;
+    let more = width_for(normal_id, 14., &more) + 2. * gap;
     let fit = fitting_count(&chips, more, gap, available);
     if fit >= labels.len() {
         fit

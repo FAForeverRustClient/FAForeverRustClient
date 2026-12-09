@@ -128,9 +128,11 @@ pub fn parse_instant(value: &str) -> Option<i64> {
                 b'-' => -1,
                 _ => return None,
             };
-            let offset = zone[1..].replace(':', "");
-            let hours: i64 = offset.get(..2)?.parse().ok()?;
-            let minutes: i64 = offset.get(2..4).map_or(Some(0), |m| m.parse().ok())?;
+            let rest = &zone[1..];
+            let hours: i64 = rest.get(..2)?.parse().ok()?;
+            let minute_part = rest.get(2..).unwrap_or("");
+            let minute_part = minute_part.strip_prefix(':').unwrap_or(minute_part);
+            let minutes: i64 = minute_part.get(..2).map_or(Some(0), |m| m.parse().ok())?;
             Some(seconds - sign * (hours * 3_600 + minutes * 60))
         }
     }
@@ -942,7 +944,10 @@ pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
 
 #[cfg(windows)]
 mod platform {
+    use std::collections::HashMap;
     use std::ffi::c_void;
+    use std::sync::{OnceLock, RwLock};
+    use std::time::{Duration, Instant};
 
     #[repr(C)]
     #[derive(Default)]
@@ -977,10 +982,30 @@ mod platform {
     const LOCALE_SSHORTDATE: u32 = 0x0000_001F;
     /// Seconds from 1601-01-01 (the FILETIME epoch) to 1970-01-01.
     const EPOCH_GAP: i64 = 11_644_473_600;
+    /// Bucket size for caching local timezone offsets (15 minutes covers all
+    /// DST transitions worldwide, including half- and quarter-hour offsets).
+    const OFFSET_BUCKET_SECS: i64 = 900;
+    /// Refresh the timezone offset cache periodically so OS timezone changes
+    /// are picked up without restarting the client.
+    const OFFSET_CACHE_TTL: Duration = Duration::from_secs(60);
+    const OFFSET_CACHE_MAX_ENTRIES: usize = 512;
 
-    /// The local offset at `seconds`, from the system's time zone rules for
-    /// that instant (so a summer date gets summer time).
-    pub fn offset(seconds: i64) -> Option<i64> {
+    struct OffsetCache {
+        refreshed_at: Instant,
+        entries: HashMap<i64, Option<i64>>,
+    }
+
+    fn offset_cache() -> &'static RwLock<OffsetCache> {
+        static CACHE: OnceLock<RwLock<OffsetCache>> = OnceLock::new();
+        CACHE.get_or_init(|| {
+            RwLock::new(OffsetCache {
+                refreshed_at: Instant::now(),
+                entries: HashMap::new(),
+            })
+        })
+    }
+
+    fn query_offset(seconds: i64) -> Option<i64> {
         let ticks = u64::try_from(seconds.checked_add(EPOCH_GAP)?)
             .ok()?
             .checked_mul(10_000_000)?;
@@ -1007,6 +1032,32 @@ mod platform {
                 + i64::from(t.second)
         };
         Some(as_seconds(&local) - as_seconds(&universal))
+    }
+
+    /// The local offset at `seconds`, from the system's time zone rules for
+    /// that instant (so a summer date gets summer time).
+    pub fn offset(seconds: i64) -> Option<i64> {
+        let bucket = seconds.div_euclid(OFFSET_BUCKET_SECS);
+        let now = Instant::now();
+        let cache = offset_cache();
+        if let Ok(guard) = cache.read() {
+            if now.duration_since(guard.refreshed_at) < OFFSET_CACHE_TTL {
+                if let Some(&cached) = guard.entries.get(&bucket) {
+                    return cached;
+                }
+            }
+        }
+        let computed = query_offset(bucket * OFFSET_BUCKET_SECS);
+        if let Ok(mut guard) = cache.write() {
+            if now.duration_since(guard.refreshed_at) >= OFFSET_CACHE_TTL
+                || guard.entries.len() >= OFFSET_CACHE_MAX_ENTRIES
+            {
+                guard.entries.clear();
+                guard.refreshed_at = now;
+            }
+            guard.entries.insert(bucket, computed);
+        }
+        computed
     }
 
     /// The user's regional short date pattern (`dd.MM.yyyy`).

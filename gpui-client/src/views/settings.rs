@@ -93,6 +93,7 @@ pub struct SettingsView {
     pub(crate) paths_ui: PathsUiState,
     pub(crate) connectivity_ui: ConnectivityUiState,
     pub(crate) diagnostics_ui: DiagnosticsUiState,
+    dirty_slices: std::collections::BTreeSet<Slice>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -209,6 +210,7 @@ impl SettingsView {
             paths_ui,
             connectivity_ui: ConnectivityUiState::default(),
             diagnostics_ui: DiagnosticsUiState::default(),
+            dirty_slices: std::collections::BTreeSet::new(),
             _subscriptions: subs,
         };
         view.sync_side_effects(cx);
@@ -216,17 +218,17 @@ impl SettingsView {
     }
 
     fn refresh(&mut self, event: &StateChanged, window: &mut Window, cx: &mut Context<Self>) {
-        let touches_settings = event.touches(Slice::Settings);
+        let mut touches_settings = event.touches(Slice::Settings);
         let touches_nav = event.touches(Slice::Nav);
-        let touches_auth = event.touches(Slice::Auth);
-        let touches_install = event.touches(Slice::Install);
-        let touches_update = event.touches(Slice::ClientUpdate);
-        let touches_conn = event.touches(Slice::Connectivity);
-        let touches_linux = event.touches(Slice::LinuxRuntime);
-        let touches_lobby = event.touches(Slice::Lobby);
-        let touches_streams = event.touches(Slice::Streams);
-        let touches_changelog = event.touches(Slice::Changelog);
-        let touches_mapgen = event.touches(Slice::MapGenerator);
+        let mut touches_auth = event.touches(Slice::Auth);
+        let mut touches_install = event.touches(Slice::Install);
+        let mut touches_update = event.touches(Slice::ClientUpdate);
+        let mut touches_conn = event.touches(Slice::Connectivity);
+        let mut touches_linux = event.touches(Slice::LinuxRuntime);
+        let mut touches_lobby = event.touches(Slice::Lobby);
+        let mut touches_streams = event.touches(Slice::Streams);
+        let mut touches_changelog = event.touches(Slice::Changelog);
+        let mut touches_mapgen = event.touches(Slice::MapGenerator);
         let prev_map_size = self.last_map_size;
 
         if !(touches_settings
@@ -242,6 +244,56 @@ impl SettingsView {
             || touches_mapgen)
         {
             return;
+        }
+
+        let was_active = self.active_tab == Tab::Settings;
+        if touches_nav {
+            let (next_tab, next_section) = self
+                .core
+                .read(cx)
+                .read(|state| (state.nav.active_tab, state.nav.settings_section));
+            self.active_tab = next_tab;
+            if next_tab != Tab::Settings {
+                self.active_section = next_section;
+            }
+        }
+        let now_active = self.active_tab == Tab::Settings;
+        if !now_active {
+            for slice in [
+                Slice::Settings,
+                Slice::Auth,
+                Slice::Install,
+                Slice::ClientUpdate,
+                Slice::Connectivity,
+                Slice::LinuxRuntime,
+                Slice::Lobby,
+                Slice::Streams,
+                Slice::Changelog,
+                Slice::MapGenerator,
+            ] {
+                if event.touches(slice) {
+                    self.dirty_slices.insert(slice);
+                }
+            }
+            if was_active {
+                self.sync_side_effects(cx);
+            }
+            return;
+        }
+
+        let became_active = !was_active && now_active;
+        if became_active && !self.dirty_slices.is_empty() {
+            touches_settings |= self.dirty_slices.contains(&Slice::Settings);
+            touches_auth |= self.dirty_slices.contains(&Slice::Auth);
+            touches_install |= self.dirty_slices.contains(&Slice::Install);
+            touches_update |= self.dirty_slices.contains(&Slice::ClientUpdate);
+            touches_conn |= self.dirty_slices.contains(&Slice::Connectivity);
+            touches_linux |= self.dirty_slices.contains(&Slice::LinuxRuntime);
+            touches_lobby |= self.dirty_slices.contains(&Slice::Lobby);
+            touches_streams |= self.dirty_slices.contains(&Slice::Streams);
+            touches_changelog |= self.dirty_slices.contains(&Slice::Changelog);
+            touches_mapgen |= self.dirty_slices.contains(&Slice::MapGenerator);
+            self.dirty_slices.clear();
         }
 
         let prev_section = self.active_section;

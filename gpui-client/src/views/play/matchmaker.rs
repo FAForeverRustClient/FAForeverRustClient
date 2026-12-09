@@ -82,6 +82,7 @@ pub(super) struct MatchmakerView {
     recent_status: VaultStatus,
     maps: MapIndex,
     art: PreviewCache,
+    dirty_slices: std::collections::BTreeSet<Slice>,
     _subscription: Subscription,
     _clock_task: Task<()>,
 }
@@ -158,6 +159,7 @@ impl MatchmakerView {
             recent_status: VaultStatus::Idle,
             maps: MapIndex::default(),
             art: PreviewCache::default(),
+            dirty_slices: std::collections::BTreeSet::new(),
             _subscription: subscription,
             _clock_task: clock_task,
         };
@@ -168,8 +170,14 @@ impl MatchmakerView {
     pub fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         if self.visible != visible {
             self.visible = visible;
-            if visible && !self.own_name.is_empty() {
-                self.send(ReplayCommand::LoadRecentMatchmaker, cx);
+            if visible {
+                if !self.dirty_slices.is_empty() {
+                    let slices = std::mem::take(&mut self.dirty_slices);
+                    self.sync_slices(&StateChanged(slices), cx);
+                }
+                if !self.own_name.is_empty() {
+                    self.send(ReplayCommand::LoadRecentMatchmaker, cx);
+                }
             }
             cx.notify();
         }
@@ -198,7 +206,7 @@ impl MatchmakerView {
         self.party.members.len() > 1 && self.party.owner_id != self.own_id
     }
 
-    fn refresh(&mut self, event: &StateChanged, window: &mut Window, cx: &mut Context<Self>) {
+    fn sync_slices(&mut self, event: &StateChanged, cx: &mut Context<Self>) -> bool {
         let lobby = event.touches(Slice::Lobby);
         let social = event.touches(Slice::Social);
         let auth = event.touches(Slice::Auth);
@@ -221,7 +229,7 @@ impl MatchmakerView {
             || session
             || preview)
         {
-            return;
+            return false;
         }
 
         self.core.read(cx).read(|state| {
@@ -299,6 +307,41 @@ impl MatchmakerView {
                 self.party_chat.sync_from_state(state);
             }
         });
+        true
+    }
+
+    fn refresh(&mut self, event: &StateChanged, window: &mut Window, cx: &mut Context<Self>) {
+        // Hidden and not searching: defer. The search is read from the live
+        // state, since the view's own copy is not kept while hidden and a
+        // party leader can start one from elsewhere.
+        if !self.visible
+            && self
+                .core
+                .read(cx)
+                .read(|state| active_search_queues(&state.lobby.matchmaking).is_empty())
+        {
+            for slice in [
+                Slice::Lobby,
+                Slice::Social,
+                Slice::Auth,
+                Slice::PlayerCard,
+                Slice::Settings,
+                Slice::Maps,
+                Slice::Replays,
+                Slice::Chat,
+                Slice::Session,
+                Slice::MapGenerator,
+                Slice::Install,
+            ] {
+                if event.touches(slice) {
+                    self.dirty_slices.insert(slice);
+                }
+            }
+            return;
+        }
+        if !self.sync_slices(event, cx) {
+            return;
+        }
 
         self.run_side_effects(window, cx);
         cx.notify();
@@ -1536,21 +1579,10 @@ impl Render for MatchmakerView {
                 },
             );
 
-        let main_column = div()
-            .id("matchmaker-main")
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(colors.space(3))
-            .pr(px(4.))
-            .child(self.render_player_card(cx))
-            .child(self.render_party_strip(cx))
-            .child(self.render_queues_section(cx))
-            .child(self.render_recent_games(cx));
-
+        let player_card = self.render_player_card(cx);
+        let party_strip = self.render_party_strip(cx);
+        let queues_section = self.render_queues_section(cx);
+        let recent_games = self.render_recent_games(cx);
         let chat_panel = self.render_party_chat(chat_width, stacked, cx);
 
         if stacked {
@@ -1563,13 +1595,28 @@ impl Render for MatchmakerView {
                 .flex()
                 .flex_col()
                 .gap(colors.space(3))
-                .child(self.render_player_card(cx))
-                .child(self.render_party_strip(cx))
-                .child(self.render_queues_section(cx))
-                .child(self.render_recent_games(cx))
+                .child(player_card)
+                .child(party_strip)
+                .child(queues_section)
+                .child(recent_games)
                 .child(chat_panel)
                 .into_any_element();
         }
+
+        let main_column = div()
+            .id("matchmaker-main")
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap(colors.space(3))
+            .pr(px(4.))
+            .child(player_card)
+            .child(party_strip)
+            .child(queues_section)
+            .child(recent_games);
 
         let divider = super::split_handle(
             "matchmaker-chat-divider",

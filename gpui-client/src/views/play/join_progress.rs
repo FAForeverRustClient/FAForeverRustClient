@@ -276,8 +276,9 @@ pub struct JoinProgressDialog {
     join: JoinState,
     adapter: IceAdapter,
     matchmaker_launching: bool,
-    games: Vec<Game>,
+    target_game: Option<Game>,
     maps: MapIndex,
+    maps_dirty: bool,
     art: PreviewCache,
     active: bool,
     hidden: bool,
@@ -311,8 +312,9 @@ impl JoinProgressDialog {
             join: JoinState::Idle,
             adapter: IceAdapter::Dynamic,
             matchmaker_launching: false,
-            games: Vec::new(),
+            target_game: None,
             maps: MapIndex::default(),
+            maps_dirty: true,
             art: PreviewCache::default(),
             active: false,
             hidden: false,
@@ -328,18 +330,65 @@ impl JoinProgressDialog {
     }
 
     fn sync(&mut self, event: &StateChanged, cx: &mut Context<Self>) {
-        let maps_touched = event.touches(Slice::Maps);
-        self.core.read(cx).read(|state| {
-            self.enabled = state.settings.game.show_join_progress;
-            self.adapter = state.settings.connectivity.adapter;
-            self.join = state.lobby.join.clone();
-            self.matchmaker_launching =
-                matches!(state.lobby.matchmaking, MatchmakingState::Launching { .. });
-            self.games = state.lobby.games.clone();
-            if maps_touched {
-                self.maps.refresh(&state.maps.vault);
-            }
-        });
+        if event.touches(Slice::Maps) {
+            self.maps_dirty = true;
+        }
+        let was_active = self.active;
+        let was_visible = self.is_visible();
+
+        // Fast path while idle: avoid cloning `state.lobby.games`, refreshing
+        // `MapIndex`, or notifying `Shell` on routine lobby/map traffic.
+        if !was_active && !event.touches(Slice::Lobby) && !event.touches(Slice::Settings) {
+            return;
+        }
+
+        let (enabled, adapter, join, matchmaker_launching, target_game) =
+            self.core.read(cx).read(|state| {
+                let enabled = state.settings.game.show_join_progress;
+                let progress_active = enabled && join_progress_of(&state.lobby.join).is_some();
+                if !was_active && !progress_active {
+                    return (
+                        enabled,
+                        state.settings.connectivity.adapter,
+                        None,
+                        false,
+                        None,
+                    );
+                }
+                let matchmaker_launching =
+                    matches!(state.lobby.matchmaking, MatchmakingState::Launching { .. });
+                let target_game = if progress_active && !matchmaker_launching {
+                    let launch_id = match &state.lobby.join {
+                        JoinState::Launched { launch } => Some(launch.uid),
+                        _ => self.launch_seen.as_ref().map(|l| l.uid),
+                    };
+                    let target_id = launch_id.or_else(last_join_request_id);
+                    target_id.and_then(|id| state.lobby.games.iter().find(|g| g.id == id).cloned())
+                } else {
+                    None
+                };
+                if progress_active && self.maps_dirty {
+                    self.maps.refresh(&state.maps.vault);
+                    self.maps_dirty = false;
+                }
+                (
+                    enabled,
+                    state.settings.connectivity.adapter,
+                    Some(state.lobby.join.clone()),
+                    matchmaker_launching,
+                    target_game,
+                )
+            });
+
+        self.enabled = enabled;
+        self.adapter = adapter;
+        let Some(join) = join else {
+            return;
+        };
+
+        self.join = join;
+        self.matchmaker_launching = matchmaker_launching;
+        self.target_game = target_game;
 
         let progress = join_progress_of(&self.join);
         let next_active = self.enabled && progress.is_some();
@@ -357,12 +406,15 @@ impl JoinProgressDialog {
             // Reset per-join session state so the next join starts fresh.
             self.hidden = false;
             self.launch_seen = None;
+            self.target_game = None;
             self.steps.clear();
             self.show_log = false;
         }
         self.active = next_active;
         self.update_sweep_timer(progress.as_ref(), cx);
-        cx.notify();
+        if was_visible || self.is_visible() {
+            cx.notify();
+        }
     }
 
     fn update_sweep_timer(&mut self, progress: Option<&JoinStep>, cx: &mut Context<Self>) {
@@ -465,11 +517,10 @@ impl JoinProgressDialog {
             JoinState::Launched { launch } => Some(launch),
             _ => self.launch_seen.as_ref(),
         };
-        let target_game_id = launch_ref.map(|l| l.uid).or_else(last_join_request_id);
         let lobby_game = if self.matchmaker_launching {
             None
         } else {
-            target_game_id.and_then(|id| self.games.iter().find(|g| g.id == id))
+            self.target_game.as_ref()
         };
         let context = context_of(launch_ref, lobby_game, |map| {
             self.maps.display_name(map).to_owned()

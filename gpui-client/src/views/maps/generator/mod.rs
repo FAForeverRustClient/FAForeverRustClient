@@ -147,8 +147,9 @@ pub(super) struct GeneratorDialog {
     decode_task: Option<Task<()>>,
     syncing_inputs: bool,
 
-    // Decoded PNG preview cache for generated maps
-    preview_images: VecDeque<(u64, Arc<Image>)>,
+    // Decoded PNG preview cache for generated maps: keyed by `(ptr, len, sample)`
+    // so hits avoid cloning or hashing hundreds of KB of base64 data per frame.
+    preview_images: VecDeque<((usize, usize, u64), Arc<Image>)>,
     requested_previews: std::collections::HashSet<String>,
 
     _subscriptions: Vec<Subscription>,
@@ -161,6 +162,12 @@ impl GeneratorDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        cx.on_release(|this: &mut Self, cx| {
+            for (_, image) in this.preview_images.drain(..) {
+                image.remove_asset(cx);
+            }
+        })
+        .detach();
         let snapshot = core.read(cx).read(|state| state.map_generator.clone());
         let initial_options = snapshot.options.clone();
         note_status_change(&snapshot.status);
@@ -890,22 +897,32 @@ impl GeneratorDialog {
     /// Decode a generated map's preview PNG from `AppState::map_generator.previews`,
     /// dispatching `LoadPreviews` once if not yet loaded.
     pub(super) fn preview_image(&mut self, map_name: &str, cx: &mut App) -> Option<Arc<Image>> {
-        let data = self
-            .core
-            .read(cx)
-            .read(|state| state.map_generator.previews.get(map_name).cloned());
-        let Some(data) = data else {
-            if self.requested_previews.insert(map_name.to_owned()) {
-                commands::load_previews(&self.core, vec![map_name.to_owned()], cx);
+        let lookup = self.core.read(cx).read(|state| {
+            let data = state.map_generator.previews.get(map_name)?;
+            let ptr = data.as_ptr() as usize;
+            let len = data.len();
+            let bytes = data.as_bytes();
+            let mid = len / 2;
+            let start = mid.saturating_sub(128);
+            let end = (start + 256).min(len);
+            let mut hasher = DefaultHasher::new();
+            bytes[start..end].hash(&mut hasher);
+            let key = (ptr, len, hasher.finish());
+            if let Some((_, image)) = self.preview_images.iter().find(|(id, _)| *id == key) {
+                return Some(Ok(image.clone()));
             }
-            return None;
+            Some(Err((key, data.clone())))
+        });
+        let (key, data) = match lookup {
+            None => {
+                if self.requested_previews.insert(map_name.to_owned()) {
+                    commands::load_previews(&self.core, vec![map_name.to_owned()], cx);
+                }
+                return None;
+            }
+            Some(Ok(image)) => return Some(image),
+            Some(Err(miss)) => miss,
         };
-        let mut hasher = DefaultHasher::new();
-        data.hash(&mut hasher);
-        let key = hasher.finish();
-        if let Some((_, image)) = self.preview_images.iter().find(|(id, _)| *id == key) {
-            return Some(image.clone());
-        }
         let bytes = png_data_bytes(&data)?;
         let image = Arc::new(Image::from_bytes(ImageFormat::Png, bytes));
         self.preview_images.push_back((key, image.clone()));

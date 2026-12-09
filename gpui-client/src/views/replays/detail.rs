@@ -195,6 +195,8 @@ impl ReplayDetail {
                 }
             })
         });
+        cx.on_release(|this: &mut Self, cx| this.art.clear(cx))
+            .detach();
         Self {
             core,
             item,

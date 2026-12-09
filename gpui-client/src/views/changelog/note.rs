@@ -812,8 +812,11 @@ pub fn rich_text(id: SharedString, spans: &[ChangelogSpan], colors: &Tokens) -> 
 
 /// `Label: old → new`, the old value struck through and the new one in the
 /// buff or nerf colour when its effect on the unit is known.
-fn change_text(change: &ChangelogChange, context: Option<&str>, colors: &Tokens) -> StyledText {
-    let verdict = changelog_verdict(change, context);
+fn change_text_with_verdict(
+    change: &ChangelogChange,
+    verdict: Option<Verdict>,
+    colors: &Tokens,
+) -> StyledText {
     let label = format!("{}: ", change.label);
     let arrow = " \u{2192} ";
     let text = format!("{label}{}{arrow}{}", change.old, change.new);
@@ -865,8 +868,8 @@ fn change_text(change: &ChangelogChange, context: Option<&str>, colors: &Tokens)
     StyledText::new(text).with_highlights(highlights)
 }
 
-fn change_description(change: &ChangelogChange, context: Option<&str>) -> String {
-    let verdict = match changelog_verdict(change, context) {
+fn change_description_with_verdict(change: &ChangelogChange, verdict: Option<Verdict>) -> String {
+    let verdict = match verdict {
         Some(Verdict::Buff) => format!(" ({})", t("changelog.units.verdict.buff")),
         Some(Verdict::Nerf) => format!(" ({})", t("changelog.units.verdict.nerf")),
         None => String::new(),
@@ -893,14 +896,19 @@ fn list_items(
                 Some(number) => format!("{number}."),
                 None => "\u{2022}".to_string(),
             };
-            let label = match &item.change {
-                Some(change) => change_description(change, context),
-                None => spans_text(&item.spans),
-            };
-            let content: AnyElement = match &item.change {
-                Some(change) => change_text(change, context, colors).into_any_element(),
-                None => rich_text(SharedString::from(format!("{id}-t")), &item.spans, colors)
-                    .into_any_element(),
+            let (label, content): (String, AnyElement) = match &item.change {
+                Some(change) => {
+                    let verdict = changelog_verdict(change, context);
+                    (
+                        change_description_with_verdict(change, verdict),
+                        change_text_with_verdict(change, verdict, colors).into_any_element(),
+                    )
+                }
+                None => (
+                    spans_text(&item.spans),
+                    rich_text(SharedString::from(format!("{id}-t")), &item.spans, colors)
+                        .into_any_element(),
+                ),
             };
             let caption = stat_caption(item);
             div()

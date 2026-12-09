@@ -44,54 +44,75 @@ enum PresenceKind {
     Unknown,
 }
 
+/// Shared lookup tables built once per refresh and reused for both friends and foes.
+struct DirectoryIndex<'a> {
+    ids: HashMap<String, i32>,
+    avatars: HashMap<String, (&'a str, &'a str)>,
+}
+
+impl<'a> DirectoryIndex<'a> {
+    fn from_social(social: &'a SocialState) -> Self {
+        let mut ids: HashMap<String, i32> = HashMap::with_capacity(
+            social.players.len() + social.contacts.entries.len() + social.login_lookups.len(),
+        );
+        for lookup in &social.login_lookups {
+            if let Some(id) = lookup.id {
+                ids.insert(lookup.login.to_ascii_lowercase(), id);
+            }
+        }
+        for contact in &social.contacts.entries {
+            if let Some(login) = &contact.login {
+                ids.insert(login.to_ascii_lowercase(), contact.player_id);
+            }
+        }
+        let mut avatars: HashMap<String, (&'a str, &'a str)> =
+            HashMap::with_capacity(social.players.len());
+        for player in &social.players {
+            let lower = player.login.to_ascii_lowercase();
+            ids.insert(lower.clone(), player.id);
+            avatars.insert(
+                lower,
+                (player.avatar_url.as_str(), player.avatar_tooltip.as_str()),
+            );
+        }
+        Self { ids, avatars }
+    }
+}
+
 /// Relations drive membership; the live directory only supplies presence.
 /// Ported from `ui/src/features/contacts/contactRows.ts`.
+#[cfg(test)]
 pub(crate) fn contact_rows(
     social: &SocialState,
     relation: Relation,
     online: &HashSet<String>,
+) -> Vec<ContactRow> {
+    let index = DirectoryIndex::from_social(social);
+    contact_rows_with_index(social, relation, online, &index)
+}
+
+fn contact_rows_with_index(
+    social: &SocialState,
+    relation: Relation,
+    online: &HashSet<String>,
+    index: &DirectoryIndex<'_>,
 ) -> Vec<ContactRow> {
     let names = match relation {
         Relation::Friend => &social.friends,
         Relation::Foe => &social.foes,
     };
     let contacts = &social.contacts.entries;
-    let mut ids: HashMap<String, i32> = HashMap::new();
-    for lookup in &social.login_lookups {
-        if let Some(id) = lookup.id {
-            ids.insert(lookup.login.to_ascii_lowercase(), id);
-        }
-    }
-    for contact in contacts {
-        if let Some(login) = &contact.login {
-            ids.insert(login.to_ascii_lowercase(), contact.player_id);
-        }
-    }
-    for player in &social.players {
-        ids.insert(player.login.to_ascii_lowercase(), player.id);
-    }
 
-    let avatars: HashMap<String, (&str, &str)> = social
-        .players
-        .iter()
-        .map(|player| {
-            (
-                player.login.to_ascii_lowercase(),
-                (player.avatar_url.as_str(), player.avatar_tooltip.as_str()),
-            )
-        })
-        .collect();
-
-    let mut by_key: HashMap<String, ContactRow> = HashMap::new();
+    let mut by_key: HashMap<String, ContactRow> = HashMap::with_capacity(names.len());
     for login in names {
         let key = login.to_ascii_lowercase();
-        let (avatar_url, avatar_tooltip) = avatars.get(&key).copied().unwrap_or(("", ""));
+        let (avatar_url, avatar_tooltip) = index.avatars.get(&key).copied().unwrap_or(("", ""));
         by_key.insert(
             key.clone(),
             ContactRow {
                 key: format!("login:{key}"),
                 login: Some(login.clone()),
-                player_id: ids.get(&key).copied(),
+                player_id: index.ids.get(&key).copied(),
                 online: online.contains(&key),
                 avatar_url: avatar_url.to_owned(),
                 avatar_tooltip: avatar_tooltip.to_owned(),
@@ -117,38 +138,46 @@ pub(crate) fn contact_rows(
         }
     }
 
+    // `row.key` already stores `"login:<ascii-lowercase>"` when `login` is `Some`,
+    // avoiding per-comparison lowercase allocations in the common ASCII case.
     result.sort_by(|a, b| {
         b.online
             .cmp(&a.online)
-            .then_with(|| {
-                let left = a.login.as_deref().map(str::to_lowercase);
-                let right = b.login.as_deref().map(str::to_lowercase);
-                match (left, right) {
-                    (Some(l), Some(r)) => l.cmp(&r),
-                    (Some(_), None) => std::cmp::Ordering::Less,
-                    (None, Some(_)) => std::cmp::Ordering::Greater,
-                    (None, None) => std::cmp::Ordering::Equal,
-                }
+            .then_with(|| match (a.login.as_deref(), b.login.as_deref()) {
+                (Some(l), Some(r)) if l.is_ascii() && r.is_ascii() => a.key.cmp(&b.key),
+                (Some(l), Some(r)) => l.to_lowercase().cmp(&r.to_lowercase()),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
             })
             .then_with(|| a.player_id.unwrap_or(0).cmp(&b.player_id.unwrap_or(0)))
     });
     result
 }
 
-/// Filter contact rows against a search string (case-insensitive over login and account ID).
-pub(crate) fn filter_contact_rows(rows: &[ContactRow], query: &str) -> Vec<ContactRow> {
+fn filter_contact_indices(rows: &[ContactRow], query: &str) -> Vec<usize> {
     let needle = query.trim().to_lowercase();
     if needle.is_empty() {
-        return rows.to_vec();
+        return (0..rows.len()).collect();
     }
     rows.iter()
-        .filter(|row| {
+        .enumerate()
+        .filter(|(_, row)| {
             let id_text = row.player_id.map_or_else(String::new, |id| id.to_string());
             let haystack =
                 format!("{} {}", row.login.as_deref().unwrap_or(""), id_text).to_lowercase();
             haystack.contains(&needle)
         })
-        .cloned()
+        .map(|(ix, _)| ix)
+        .collect()
+}
+
+/// Filter contact rows against a search string (case-insensitive over login and account ID).
+#[cfg(test)]
+pub(crate) fn filter_contact_rows(rows: &[ContactRow], query: &str) -> Vec<ContactRow> {
+    filter_contact_indices(rows, query)
+        .into_iter()
+        .map(|ix| rows[ix].clone())
         .collect()
 }
 
@@ -182,7 +211,7 @@ fn initial_of(login: Option<&str>) -> String {
         .map_or_else(|| "?".to_owned(), |ch| ch.to_uppercase().to_string())
 }
 
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq)]
 struct ContactsSnapshot {
     open: bool,
     refreshing: bool,
@@ -199,7 +228,7 @@ pub struct ContactsDialog {
     tab: Relation,
     search: Entity<InputState>,
     query: String,
-    filtered: Vec<ContactRow>,
+    filtered: Vec<usize>,
     tab_focus: [FocusHandle; 2],
     _subscriptions: Vec<Subscription>,
 }
@@ -219,12 +248,16 @@ impl ContactsDialog {
                 &core,
                 window,
                 |this, _, event: &StateChanged, window, cx| {
+                    // While closed, only `Slice::Social` can open the dialog.
+                    if !this.snapshot.open && !event.touches(Slice::Social) {
+                        return;
+                    }
                     if event.touches(Slice::Social)
                         || event.touches(Slice::Lobby)
                         || event.touches(Slice::Chat)
                         || event.touches(Slice::Auth)
                     {
-                        this.refresh(window, cx);
+                        this.refresh(event, window, cx);
                     }
                 },
             ),
@@ -246,7 +279,7 @@ impl ContactsDialog {
             tab_focus: [cx.focus_handle(), cx.focus_handle()],
             _subscriptions: subscriptions,
         };
-        dialog.refresh(window, cx);
+        dialog.refresh(&StateChanged([Slice::All].into()), window, cx);
         dialog
     }
 
@@ -268,15 +301,23 @@ impl ContactsDialog {
             .dispatch(SocialCommand::SetContactsOpen { open: false });
     }
 
-    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn refresh(&mut self, event: &StateChanged, window: &mut Window, cx: &mut Context<Self>) {
         let was_open = self.snapshot.open;
+        let was_ready = self.snapshot.ready;
+        let lobby_only = event.touches(Slice::Lobby)
+            && !event.touches(Slice::Social)
+            && !event.touches(Slice::Chat)
+            && !event.touches(Slice::Auth);
         let next = self.core.read(cx).read(|state| {
             let social = &state.social;
             let open = social.contacts.open;
             if !open {
-                return ContactsSnapshot::default();
+                return Some(ContactsSnapshot::default());
             }
             let ready = state.lobby.status == LobbyStatus::Connected;
+            if was_open && lobby_only && ready == was_ready {
+                return None;
+            }
             let self_login = state
                 .auth
                 .player
@@ -302,16 +343,26 @@ impl ContactsDialog {
                 .entries
                 .iter()
                 .any(|entry| entry.login.is_none());
-            ContactsSnapshot {
+            let index = DirectoryIndex::from_social(social);
+            Some(ContactsSnapshot {
                 open,
                 refreshing: social.contacts.refreshing,
                 ready,
                 presence_known,
                 unresolved,
-                friends: contact_rows(social, Relation::Friend, &online),
-                foes: contact_rows(social, Relation::Foe, &online),
-            }
+                friends: contact_rows_with_index(social, Relation::Friend, &online, &index),
+                foes: contact_rows_with_index(social, Relation::Foe, &online, &index),
+            })
         });
+        let Some(next) = next else {
+            return;
+        };
+        if !was_open && !next.open {
+            return;
+        }
+        if next == self.snapshot {
+            return;
+        }
         let opened_now = !was_open && next.open;
         self.snapshot = next;
         if opened_now {
@@ -329,7 +380,7 @@ impl ContactsDialog {
             Relation::Friend => &self.snapshot.friends,
             Relation::Foe => &self.snapshot.foes,
         };
-        self.filtered = filter_contact_rows(source, &self.query);
+        self.filtered = filter_contact_indices(source, &self.query);
     }
 
     fn set_tab(&mut self, tab: Relation, cx: &mut Context<Self>) {
@@ -686,8 +737,13 @@ impl ContactsDialog {
         let presence_known = self.snapshot.presence_known;
         let core = self.core.clone();
 
+        let source = match self.tab {
+            Relation::Friend => &self.snapshot.friends,
+            Relation::Foe => &self.snapshot.foes,
+        };
+
         range
-            .filter_map(|ix| self.filtered.get(ix))
+            .filter_map(|ix| self.filtered.get(ix).and_then(|&row_ix| source.get(row_ix)))
             .map(|row| {
                 let name = contact_display_name(row);
                 let presence = contact_presence(row, presence_known);

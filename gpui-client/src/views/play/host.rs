@@ -198,6 +198,8 @@ impl HostEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        cx.on_release(|this: &mut Self, cx| this.art.clear(cx))
+            .detach();
         let title = new_input(
             window,
             cx,

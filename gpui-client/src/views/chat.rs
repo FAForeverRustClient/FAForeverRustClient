@@ -84,6 +84,7 @@ pub struct ChatView {
     last_hover_closed: Option<Instant>,
     map_preview: Option<(GamePresence, Entity<map_zoom::ZoomState>)>,
     maps: MapIndex,
+    maps_dirty: bool,
     previews: PreviewCache,
     typing: bool,
     expiry_task: Option<Task<()>>,
@@ -226,6 +227,9 @@ impl ChatView {
                 &core,
                 window,
                 |this, _, event: &StateChanged, window, cx| {
+                    if event.touches(Slice::Maps) {
+                        this.maps_dirty = true;
+                    }
                     if [
                         Slice::Chat,
                         Slice::Settings,
@@ -296,6 +300,7 @@ impl ChatView {
             last_hover_closed: None,
             map_preview: None,
             maps: MapIndex::default(),
+            maps_dirty: true,
             previews: PreviewCache::default(),
             typing: false,
             expiry_task: None,
@@ -346,13 +351,29 @@ impl ChatView {
     }
 
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (next, vault) = self.core.read(cx).read(|state| {
-            (
-                ChatModel::from_state(state, self.roster.board),
-                state.maps.vault.clone(),
-            )
+        let showing = self
+            .core
+            .read(cx)
+            .read(|state| state.nav.active_tab == faf_domain::state::Tab::Chat);
+        if !showing {
+            if self.model.showing {
+                self.model.showing = false;
+                self.set_typing(false, cx);
+                self.close_hover_cards(cx);
+                self.expiry_task = None;
+            }
+            return;
+        }
+        let refresh_maps = self.maps_dirty;
+        let next = self.core.read(cx).read(|state| {
+            if refresh_maps {
+                self.maps.refresh(&state.maps.vault);
+            }
+            ChatModel::from_state(state, self.roster.board)
         });
-        self.maps.refresh(&vault);
+        if refresh_maps {
+            self.maps_dirty = false;
+        }
         let next_today = today_key();
         let day_changed = self.today != next_today;
         self.today = next_today;
@@ -437,7 +458,7 @@ impl ChatView {
         let user_count = next.active.users.len();
         self.model = next;
         self.roster.sync_placeholders(user_count, false, window, cx);
-        self.update_roster(cx);
+        self.roster.update(&self.model, cx);
         self.update_matches(false);
         self.mark_read(window, cx);
         self.schedule_expiry(window, cx);

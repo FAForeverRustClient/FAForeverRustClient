@@ -119,6 +119,8 @@ impl HostCoopEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        cx.on_release(|this: &mut Self, cx| this.art.clear(cx))
+            .detach();
         let title_touched = initial_title.is_some() || !prefs.title.is_empty();
         let start_title = initial_title
             .unwrap_or_else(|| prefs.title.clone())

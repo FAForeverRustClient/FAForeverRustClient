@@ -5,9 +5,12 @@ use crate::core::{Slice, StateChanged};
 use crate::theme::tokens;
 
 pub(super) struct PickClock {
+    core: Entity<Core>,
+    owner: WeakEntity<TournamentsView>,
+    id: String,
     reading: Option<PickPhase>,
     received: Instant,
-    _poll: Task<()>,
+    poll: Option<Task<()>>,
     _updates: Subscription,
 }
 
@@ -21,11 +24,37 @@ impl PickClock {
         let reading = current(&core, &id, cx);
         let watched_id = id.clone();
         let updates = cx.subscribe(&core, move |clock, core, change: &StateChanged, cx| {
-            if change.touches(Slice::Tourney) && clock.observe(current(&core, &watched_id, cx)) {
+            if change.touches(Slice::Tourney) && clock.observe(current(&core, &watched_id, cx), cx)
+            {
                 cx.notify();
             }
         });
-        let poll = cx.spawn(async move |this, cx| {
+        let mut clock = Self {
+            core,
+            owner,
+            id,
+            reading,
+            received: Instant::now(),
+            poll: None,
+            _updates: updates,
+        };
+        clock.sync_poll(cx);
+        clock
+    }
+
+    fn sync_poll(&mut self, cx: &mut Context<Self>) {
+        let open = self.reading.as_ref().is_some_and(|picks| picks.open);
+        if !open {
+            self.poll = None;
+            return;
+        }
+        if self.poll.is_some() {
+            return;
+        }
+        let core = self.core.clone();
+        let owner = self.owner.clone();
+        let id = self.id.clone();
+        self.poll = Some(cx.spawn(async move |this, cx| {
             let mut next = Instant::now() + Duration::from_secs(5);
             let mut expiry_refreshed = false;
             loop {
@@ -75,21 +104,16 @@ impl PickClock {
                     let _ = future.await;
                 }
             }
-        });
-        Self {
-            reading,
-            received: Instant::now(),
-            _poll: poll,
-            _updates: updates,
-        }
+        }));
     }
 
-    fn observe(&mut self, picks: Option<PickPhase>) -> bool {
+    fn observe(&mut self, picks: Option<PickPhase>, cx: &mut Context<Self>) -> bool {
         if self.reading == picks {
             return false;
         }
         self.reading = picks;
         self.received = Instant::now();
+        self.sync_poll(cx);
         true
     }
 

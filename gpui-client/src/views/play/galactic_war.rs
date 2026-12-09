@@ -66,6 +66,7 @@ const HOW_IT_WORKS: [(&str, &str); 4] = [
 pub(super) struct GalacticWarView {
     core: Entity<Core>,
     visible: bool,
+    dirty: bool,
     state: GalacticWarState,
     player_name: Option<String>,
     _subscription: Subscription,
@@ -94,6 +95,7 @@ impl GalacticWarView {
         let mut view = Self {
             core,
             visible: true,
+            dirty: false,
             state: GalacticWarState::default(),
             player_name: None,
             _subscription: subscription,
@@ -110,6 +112,10 @@ impl GalacticWarView {
         }
         self.visible = visible;
         if visible {
+            if self.dirty {
+                self.dirty = false;
+                self.refresh(&StateChanged([Slice::GalacticWar, Slice::Auth].into()), cx);
+            }
             self.send(GalacticWarCommand::Refresh, cx);
         }
     }
@@ -122,6 +128,10 @@ impl GalacticWarView {
         let gw = event.touches(Slice::GalacticWar);
         let auth = event.touches(Slice::Auth);
         if !(gw || auth) {
+            return;
+        }
+        if !self.visible {
+            self.dirty = true;
             return;
         }
         self.core.read(cx).read(|state| {

@@ -452,22 +452,33 @@ impl PreviewCache {
             });
             let canonical = self.cached_preview_url(&folder, large);
             let alternate = self.cached_preview_url(&folder, !large);
-            let mut added = HashSet::new();
-            for url in [
-                custom_preferred,
-                custom_fallback,
-                preferred.map(String::as_str),
-                canonical.as_deref(),
-                fallback.map(String::as_str),
-                alternate.as_deref(),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                if let Some(url) = secure_url(url).filter(|url| added.insert(url.clone())) {
+            let mut added: Vec<String> = Vec::with_capacity(6);
+            let mut push_url = |candidate: Option<&str>, trusted: bool| {
+                let Some(raw) = candidate else {
+                    return;
+                };
+                if raw.is_empty() {
+                    return;
+                }
+                let url = if trusted {
+                    raw.to_owned()
+                } else {
+                    let Some(url) = secure_url(raw) else {
+                        return;
+                    };
+                    url
+                };
+                if !added.iter().any(|existing| existing == &url) {
+                    added.push(url.clone());
                     sources.push(ImageSource::from(url));
                 }
-            }
+            };
+            push_url(custom_preferred, false);
+            push_url(custom_fallback, false);
+            push_url(preferred.map(String::as_str), false);
+            push_url(canonical.as_deref(), true);
+            push_url(fallback.map(String::as_str), false);
+            push_url(alternate.as_deref(), true);
         }
 
         let colors = tokens(cx);
@@ -647,6 +658,16 @@ impl PreviewCache {
         Some(image)
     }
 
+    /// Release every decoded PNG held in this cache from GPUI's image cache.
+    pub fn clear(&mut self, cx: &mut App) {
+        for image in self.stale.drain(..) {
+            image.remove_asset(cx);
+        }
+        for (_, entry) in self.images.drain() {
+            entry.image.remove_asset(cx);
+        }
+    }
+
     fn evict_oldest(&mut self, cx: &mut App) {
         if let Some(oldest_key) = self
             .images
@@ -692,34 +713,42 @@ fn preview_chain(
 /// What Copy image in an enlarged preview puts on the clipboard: the large
 /// preview read from the map's own folder when it is installed, otherwise
 /// the address of the vault's large preview.
+///
+/// Resolved lazily when the user clicks Copy image so open preview dialogs do
+/// not base64-decode full-resolution PNGs on every display refresh.
 pub(in crate::views) fn large_preview_copy(
     core: &Entity<Core>,
     folder: &str,
     record: Option<&VaultMap>,
-    cx: &App,
+    _cx: &App,
 ) -> crate::views::map_zoom::CopySource {
     use crate::views::map_zoom::CopySource;
     let folder = record.map_or_else(|| normalized_folder(folder), |map| map.folder_name.clone());
-    let local = core.read(cx).read(|state| {
-        let image = if is_generated_map(&folder) {
-            state.map_generator.previews.get(&folder)
-        } else {
-            state
-                .maps
-                .local_previews
-                .get(&base_folder_name(&folder))
-                .and_then(|preview| preview.large.as_ref().or(preview.small.as_ref()))
-        };
-        image.and_then(|data| png_data_bytes(data))
-    });
-    if let Some(bytes) = local {
-        return CopySource::Image(Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
-    }
-    record
+    let fallback_link = record
         .map(|map| map.thumbnail_url_large.as_str())
         .and_then(secure_url)
-        .or_else(|| preview_url(&folder, true))
-        .map_or(CopySource::Nothing, CopySource::Link)
+        .or_else(|| preview_url(&folder, true));
+    let core = core.clone();
+    CopySource::Lazy(Rc::new(move |cx: &App| {
+        let local = core.read(cx).read(|state| {
+            let image = if is_generated_map(&folder) {
+                state.map_generator.previews.get(&folder)
+            } else {
+                state
+                    .maps
+                    .local_previews
+                    .get(&base_folder_name(&folder))
+                    .and_then(|preview| preview.large.as_ref().or(preview.small.as_ref()))
+            };
+            image.and_then(|data| png_data_bytes(data))
+        });
+        if let Some(bytes) = local {
+            return CopySource::Image(Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
+        }
+        fallback_link
+            .clone()
+            .map_or(CopySource::Nothing, CopySource::Link)
+    }))
 }
 
 fn preview_url(folder: &str, large: bool) -> Option<String> {

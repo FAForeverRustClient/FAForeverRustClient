@@ -78,6 +78,8 @@ pub struct PlayView {
     host_prefill: Option<String>,
     host_filters: Option<host::HostFilters>,
     pending_host_map: Option<String>,
+    tab_visible: bool,
+    dirty_slices: std::collections::BTreeSet<Slice>,
     matchmaker: Option<Entity<matchmaker::MatchmakerView>>,
     coop: Option<Entity<coop::CoopView>>,
     galactic_war: Option<Entity<galactic_war::GalacticWarView>>,
@@ -155,6 +157,8 @@ impl PlayView {
             host_prefill: None,
             host_filters: None,
             pending_host_map: None,
+            tab_visible: true,
+            dirty_slices: std::collections::BTreeSet::new(),
             matchmaker: None,
             coop: None,
             galactic_war: None,
@@ -170,16 +174,105 @@ impl PlayView {
         view
     }
 
+    fn sync_child_visibility(&self, cx: &mut Context<Self>) {
+        if let Some(matchmaker) = &self.matchmaker {
+            let visible = self.tab_visible && self.mode == PlayMode::Matchmaking;
+            matchmaker.update(cx, |view, cx| view.set_visible(visible, cx));
+        }
+        if let Some(coop) = &self.coop {
+            let visible = self.tab_visible && self.mode == PlayMode::Coop;
+            coop.update(cx, |view, cx| view.set_visible(visible, cx));
+        }
+        if let Some(galactic_war) = &self.galactic_war {
+            let visible = self.tab_visible && self.mode == PlayMode::GalacticWar;
+            galactic_war.update(cx, |view, cx| view.set_visible(visible, cx));
+        }
+    }
+
     fn refresh(&mut self, event: &StateChanged, window: &mut Window, cx: &mut Context<Self>) {
-        let lobby = event.touches(Slice::Lobby);
-        let maps = event.touches(Slice::Maps);
-        let mods = event.touches(Slice::Mods);
-        let social = event.touches(Slice::Social);
-        let auth = event.touches(Slice::Auth);
-        let settings = event.touches(Slice::Settings);
-        let galactic = event.touches(Slice::GalacticWar);
-        let preview = event.touches(Slice::MapGenerator) || event.touches(Slice::Install);
-        if !(lobby || maps || mods || social || auth || settings || galactic || preview) {
+        let nav = event.touches(Slice::Nav);
+        let mut lobby = event.touches(Slice::Lobby);
+        let mut maps = event.touches(Slice::Maps);
+        let mut mods = event.touches(Slice::Mods);
+        let mut social = event.touches(Slice::Social);
+        let mut auth = event.touches(Slice::Auth);
+        let mut settings = event.touches(Slice::Settings);
+        let mut galactic = event.touches(Slice::GalacticWar);
+        let mut preview = event.touches(Slice::MapGenerator) || event.touches(Slice::Install);
+        if !(nav || lobby || maps || mods || social || auth || settings || galactic || preview) {
+            return;
+        }
+
+        let was_visible = self.tab_visible;
+        if nav {
+            self.tab_visible = self
+                .core
+                .read(cx)
+                .read(|state| state.nav.active_tab == faf_domain::state::Tab::Play);
+        }
+
+        if !self.tab_visible {
+            for slice in [
+                Slice::Lobby,
+                Slice::Maps,
+                Slice::Mods,
+                Slice::Social,
+                Slice::Auth,
+                Slice::Settings,
+                Slice::GalacticWar,
+                Slice::MapGenerator,
+                Slice::Install,
+            ] {
+                if event.touches(slice) {
+                    self.dirty_slices.insert(slice);
+                }
+            }
+            if was_visible {
+                self.sync_child_visibility(cx);
+            }
+            // Keep lightweight join-state transitions working even when off-tab.
+            if lobby {
+                let previous_join = self.join.clone();
+                let next_join = self.core.read(cx).read(|state| {
+                    self.mode = state.lobby.play_mode;
+                    self.status = state.lobby.status;
+                    state.lobby.join.clone()
+                });
+                if previous_join != next_join {
+                    self.join = next_join;
+                    if let JoinState::Failed { id, .. } = self.join {
+                        self.selected = Some(id);
+                    }
+                    self.show_join_change(&previous_join, window, cx);
+                }
+            }
+            return;
+        }
+
+        // Flush slices deferred while the Play tab was hidden.
+        let became_visible = !was_visible && self.tab_visible;
+        if became_visible && !self.dirty_slices.is_empty() {
+            lobby |= self.dirty_slices.contains(&Slice::Lobby);
+            maps |= self.dirty_slices.contains(&Slice::Maps);
+            mods |= self.dirty_slices.contains(&Slice::Mods);
+            social |= self.dirty_slices.contains(&Slice::Social);
+            auth |= self.dirty_slices.contains(&Slice::Auth);
+            settings |= self.dirty_slices.contains(&Slice::Settings);
+            galactic |= self.dirty_slices.contains(&Slice::GalacticWar);
+            preview |= self.dirty_slices.contains(&Slice::MapGenerator)
+                || self.dirty_slices.contains(&Slice::Install);
+            self.dirty_slices.clear();
+        }
+        if !(became_visible
+            || lobby
+            || maps
+            || mods
+            || social
+            || auth
+            || settings
+            || galactic
+            || preview)
+        {
             return;
         }
 
@@ -289,14 +382,7 @@ impl PlayView {
             }
             self.show_join_change(&previous_join, window, cx);
         }
-        if let Some(matchmaker) = &self.matchmaker {
-            let visible = self.mode == PlayMode::Matchmaking;
-            matchmaker.update(cx, |view, cx| view.set_visible(visible, cx));
-        }
-        if let Some(galactic_war) = &self.galactic_war {
-            let visible = self.mode == PlayMode::GalacticWar;
-            galactic_war.update(cx, |view, cx| view.set_visible(visible, cx));
-        }
+        self.sync_child_visibility(cx);
         if self.status == LobbyStatus::Connected {
             if self.mode == PlayMode::Custom {
                 if let Some(folder) = self.pending_host_map.take() {

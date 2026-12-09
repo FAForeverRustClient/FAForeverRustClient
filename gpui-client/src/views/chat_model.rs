@@ -61,6 +61,10 @@ pub(super) struct ChatModel {
     pub username: String,
     pub preferences: DisplayPreferences,
     pub visible_messages: Vec<usize>,
+    /// Case-insensitive index from user name to `active.users` index for O(1) lookup.
+    pub users_by_name: HashMap<String, usize>,
+    /// Index from `msgid` to `active.messages` index for O(1) reply-quote lookup.
+    pub msgid_index: HashMap<String, usize>,
     pub people: HashMap<String, Person>,
     pub profiles: HashMap<String, PlayerProfile>,
     pub presences: HashMap<String, GamePresence>,
@@ -160,7 +164,20 @@ impl ChatModel {
                 }
             });
         let mut visible_messages = Vec::new();
+        let mut users_by_name = HashMap::new();
+        let mut msgid_index = HashMap::new();
         if let Some(channel) = active {
+            users_by_name.reserve(channel.users.len());
+            for (ix, user) in channel.users.iter().enumerate() {
+                users_by_name
+                    .entry(user.name.to_ascii_lowercase())
+                    .or_insert(ix);
+            }
+            for (ix, line) in channel.messages.iter().enumerate() {
+                if !line.msgid.is_empty() {
+                    msgid_index.entry(line.msgid.clone()).or_insert(ix);
+                }
+            }
             for name in channel
                 .users
                 .iter()
@@ -229,6 +246,8 @@ impl ChatModel {
             username: username.to_owned(),
             preferences,
             visible_messages,
+            users_by_name,
+            msgid_index,
             people,
             profiles,
             presences,
@@ -257,10 +276,19 @@ impl ChatModel {
     }
 
     pub fn user(&self, name: &str) -> Option<&ChatUser> {
-        self.active
-            .users
-            .iter()
-            .find(|user| user.name.eq_ignore_ascii_case(name))
+        let &ix = self.users_by_name.get(&name.to_ascii_lowercase())?;
+        self.active.users.get(ix)
+    }
+
+    pub fn message_by_msgid(
+        &self,
+        msgid: &str,
+    ) -> Option<(usize, &faf_domain::state::ChatMessage)> {
+        if msgid.is_empty() {
+            return None;
+        }
+        let &ix = self.msgid_index.get(msgid)?;
+        self.active.messages.get(ix).map(|msg| (ix, msg))
     }
 }
 

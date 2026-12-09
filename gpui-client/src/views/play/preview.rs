@@ -170,6 +170,8 @@ impl Preview {
                 cx.notify();
             }
         });
+        cx.on_release(|this: &mut Self, cx| this.art.clear(cx))
+            .detach();
         let this = Self {
             core,
             game,
