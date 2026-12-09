@@ -1,6 +1,6 @@
 //! One module per tab, mirroring `ui/src/features/<tab>/`, plus the shared
-//! sign-in view. Every tab already has its file: a brief
-//! changes only its own tab's module, never this one or `shell.rs`.
+//! sign-in view. Every tab already has its file: a change to one tab stays in
+//! its own module, never this one or `shell.rs`.
 
 use faf_domain::state::Tab;
 use gpui_kit::*;
@@ -29,7 +29,7 @@ pub mod units;
 
 /// The view for a tab, built once on its first visit. Exhaustive: a new
 /// `Tab` variant does not compile until it has a view here. The arms are
-/// kept apart by blank lines so parallel briefs never edit adjacent lines.
+/// kept apart by blank lines so changes to two tabs never touch adjacent lines.
 pub fn build(tab: Tab, core: &Entity<Core>, window: &mut Window, cx: &mut App) -> AnyView {
     match tab {
         Tab::News => cx

@@ -710,7 +710,7 @@ use std::prelude::rust_2021::test;
 
 #[cfg(test)]
 #[test]
-fn brief_20_host_mods_keep_checkbox_positions_and_only_bulk_edit_visible_mods() {
+fn host_mods_keep_checkbox_positions_and_only_bulk_edit_visible_mods() {
     let make = |uid: &str, name: &str, mod_type, enabled| InstalledMod {
         uid: uid.into(),
         display_name: name.into(),

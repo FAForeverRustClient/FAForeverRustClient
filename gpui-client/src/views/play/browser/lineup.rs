@@ -3,7 +3,6 @@ use crate::i18n::{t, t_args, t_count};
 use crate::theme::{tokens, Tokens};
 use crate::views::leaderboard::{format::number, player_card};
 use faf_domain::state::{lobby::rating_for_game, Game};
-use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
@@ -75,145 +74,170 @@ impl Render for Lineup {
                 })
                 .collect()
         });
+        // `.game-tile-tooltip` and its `.game-lineup-*` rules in
+        // `custom-games.css`: plain columns under a ruled team line, flag,
+        // name and rating on every row, two sides split by a quiet VS.
         let mirrored = teams.len() == 2;
+        let sole = teams.len() == 1;
+        let single_player = sole && teams[0].1.len() == 1;
         let balance = if let [(_, _, Some(left)), (_, _, Some(right))] = &teams[..] {
             rating_share(*left, *right).map(|share| balance_bar(share, colors))
         } else {
             None
         };
-        let roster =
-            if teams.is_empty() {
+        let team_column = |index: usize,
+                           name: &String,
+                           players: &Vec<Player>,
+                           total: &Option<i64>|
+         -> Div {
+            let summary = total
+                .map(|rating| t_args("lobby.browser.teamRating", &[("rating", &number(rating))]))
+                .unwrap_or_else(|| t_count("lobby.browser.playerCount", players.len() as i64));
+            let rows = players.iter().enumerate().map(|(player_index, player)| {
+                let name = player.name.to_owned();
+                let core = play.core.clone();
+                let id = player.id;
+                let hint = t_args("lobby.browser.openProfile", &[("name", &name)]);
+                let name_color = play.name_color(&name, cx);
                 div()
-                    .text_color(colors.muted)
-                    .child(t("lobby.browser.noLineup"))
-            } else {
-                div()
+                    .min_w_0()
+                    .min_h(px(20.))
                     .flex()
-                    .when(!mirrored, |layout| layout.flex_col())
-                    .gap(colors.space(2))
-                    .children(teams.iter().enumerate().flat_map(
-                        |(index, (name, players, total))| {
-                            let summary = total
-                                .map(|rating| {
-                                    t_args(
-                                        "lobby.browser.teamRating",
-                                        &[("rating", &number(rating))],
-                                    )
-                                })
-                                .unwrap_or_else(|| {
-                                    t_count("lobby.browser.playerCount", players.len() as i64)
-                                });
-                            let team = div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(colors.space(1))
-                                .p(colors.space(2))
-                                .rounded(colors.radius("sm"))
-                                .bg(colors.surface)
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap(colors.space(2))
-                                        .child(
-                                            div()
-                                                .truncate()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .child(name.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .id(("lineup-team-rating", index))
-                                                .text_color(colors.muted)
-                                                .flex_none()
-                                                .when(total.is_some(), |label| {
-                                                    label.tooltip(|window, cx| {
-                                                        Tooltip::new(t(
-                                                            "lobby.browser.combinedRating",
-                                                        ))
-                                                        .build(window, cx)
-                                                    })
-                                                })
-                                                .child(summary),
-                                        ),
-                                )
-                                .children(players.iter().enumerate().map(
-                                    |(player_index, player)| {
-                                        let name = player.name.to_owned();
-                                        let core = play.core.clone();
-                                        let id = player.id;
-                                        let hint =
-                                            t_args("lobby.browser.openProfile", &[("name", &name)]);
-                                        let name_color = play.name_color(&name, cx);
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(colors.space(1))
-                                            .children(crate::flags::flag(&player.country).map(
-                                                |flag| {
-                                                    img(flag)
-                                                        .size(px(16.))
-                                                        .flex_none()
-                                                        .object_fit(ObjectFit::Contain)
-                                                },
-                                            ))
-                                            .child(
-                                                crate::controls::button((
-                                                    "lineup-player",
-                                                    index * 100 + player_index,
-                                                ))
-                                                .ghost()
-                                                .h(px(26.))
-                                                .flex_1()
-                                                .min_w_0()
-                                                .justify_start()
-                                                .px(colors.space(1))
-                                                .accessibility_label(hint.clone())
-                                                .tooltip(hint)
-                                                .child(
-                                                    div()
-                                                        .w_full()
-                                                        .truncate()
-                                                        .text_left()
-                                                        .text_color(name_color)
-                                                        .child(name.clone()),
-                                                )
-                                                .on_click(move |_, window, cx| {
-                                                    player_card::open(
-                                                        &core,
-                                                        id,
-                                                        name.clone(),
-                                                        None,
-                                                        window,
-                                                        cx,
-                                                    )
-                                                }),
-                                            )
-                                            .child(
-                                                div().flex_none().text_color(colors.muted).child(
-                                                    player
-                                                        .rating
-                                                        .map(|rating| number(i64::from(rating)))
-                                                        .unwrap_or_else(|| {
-                                                            t("common.notAvailable")
-                                                        }),
-                                                ),
-                                            )
-                                    },
-                                ));
-                            let versus = (mirrored && index == 0).then(|| {
-                                div()
-                                    .self_center()
-                                    .text_color(colors.muted)
-                                    .child(t("lobby.browser.versus"))
-                            });
-                            std::iter::once(team).chain(versus)
-                        },
-                    ))
+                    .items_center()
+                    .gap(px(6.))
+                    .child(match crate::flags::flag(&player.country) {
+                        Some(flag) if !player.country.trim().is_empty() => img(flag)
+                            .size(px(16.))
+                            .flex_none()
+                            .object_fit(ObjectFit::Contain)
+                            .into_any_element(),
+                        _ => div().size(px(16.)).flex_none().into_any_element(),
+                    })
+                    .child(
+                        div()
+                            .id(("lineup-player", index * 100 + player_index))
+                            .role(Role::Button)
+                            .aria_label(hint.clone())
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(13.))
+                            .text_color(name_color)
+                            .cursor_pointer()
+                            .hover(|style| style.underline())
+                            .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+                            .on_click(move |_, window, cx| {
+                                player_card::open(&core, id, name.clone(), None, window, cx)
+                            })
+                            .child(player.name.to_owned()),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(11.))
+                            .text_color(colors.muted)
+                            .child(
+                                player
+                                    .rating
+                                    .map(|rating| rating.to_string())
+                                    .unwrap_or_else(|| t("common.notAvailable")),
+                            ),
+                    )
+            });
+            let list = if sole && !single_player {
+                div()
+                    .grid()
+                    .grid_cols(2)
+                    .gap_x(colors.space(3))
+                    .gap_y(px(3.))
+                    .children(rows)
+            } else {
+                div().flex().flex_col().gap(px(3.)).children(rows)
             };
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .justify_between()
+                        .gap(colors.space(2))
+                        .min_h(px(17.))
+                        .mb(px(6.))
+                        .pb(px(4.))
+                        .border_b_1()
+                        .border_color(colors.border)
+                        .text_size(px(11.))
+                        .text_color(colors.muted)
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(colors.text)
+                                .child(name.clone()),
+                        )
+                        .child(
+                            div()
+                                .id(("lineup-team-rating", index))
+                                .flex_none()
+                                .when(total.is_some(), |label| {
+                                    label.tooltip(|window, cx| {
+                                        Tooltip::new(t("lobby.browser.combinedRating"))
+                                            .build(window, cx)
+                                    })
+                                })
+                                .child(summary),
+                        ),
+                )
+                .child(list)
+        };
+        let roster = if teams.is_empty() {
+            div()
+                .flex()
+                .justify_center()
+                .text_size(px(12.))
+                .text_color(colors.muted)
+                .child(t("lobby.browser.noLineup"))
+        } else if mirrored {
+            let (left_name, left_players, left_total) = &teams[0];
+            let (right_name, right_players, right_total) = &teams[1];
+            div()
+                .flex()
+                .gap(colors.space(1))
+                .child(team_column(0, left_name, left_players, left_total))
+                .child(
+                    // Offset by the team line's height, so the VS centres
+                    // against the two lists of players.
+                    div()
+                        .flex_none()
+                        .w(px(32.))
+                        .pt(px(27.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight(650.))
+                        .text_color(colors.subtle)
+                        .child(t("lobby.browser.versus")),
+                )
+                .child(team_column(1, right_name, right_players, right_total))
+        } else if sole {
+            let (name, players, total) = &teams[0];
+            div().flex().child(team_column(0, name, players, total))
+        } else {
+            div().grid().grid_cols(2).gap(colors.space(2)).children(
+                teams
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (name, players, total))| {
+                        team_column(index, name, players, total)
+                    }),
+            )
+        };
         let observers = game
             .teams
             .iter()
@@ -231,16 +255,24 @@ impl Render for Lineup {
         div()
             .flex()
             .flex_col()
-            .gap(colors.space(2))
-            .w(px(if mirrored { 440. } else { 280. }))
+            .map(|panel| {
+                if sole {
+                    panel
+                        .min_w(px(250.))
+                        .max_w(px(if single_player { 290. } else { 340. }))
+                } else {
+                    panel.w(px(430.))
+                }
+            })
             .max_h(px(420.))
             .p(colors.space(3))
             .rounded(colors.radius("md"))
             .border_1()
             .border_color(colors.border_strong)
             .bg(colors.surface_raised)
+            .shadow(colors.popover_shadow())
             .text_color(colors.text)
-            .text_size(px(12.))
+            .text_size(px(11.))
             .child(
                 div()
                     .id("lineup-content")
@@ -273,17 +305,25 @@ impl Render for Lineup {
     }
 }
 
+/// `.game-lineup-observers` and `.game-lineup-mods`: a ruled line with a
+/// 76 px label column.
 fn fact(label: String, value: String, colors: &Tokens) -> Div {
     div()
         .flex()
         .gap(colors.space(2))
+        .pt(colors.space(2))
+        .border_t_1()
+        .border_color(colors.border)
+        .text_size(px(12.))
         .child(
             div()
-                .font_weight(FontWeight::SEMIBOLD)
+                .w(px(76.))
                 .flex_none()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.muted)
                 .child(label),
         )
-        .child(div().min_w_0().text_color(colors.muted).child(value))
+        .child(div().min_w_0().flex_1().child(value))
 }
 
 fn mod_name<'a>(uid: &'a str, name: &'a str) -> &'a str {
@@ -328,7 +368,7 @@ fn balance_bar(left: u32, colors: &Tokens) -> Div {
                     "lobby.browser.shareAria",
                     &[("left", &left.to_string()), ("right", &right.to_string())],
                 ))
-                .h(px(6.))
+                .h(px(5.))
                 .flex_1()
                 .overflow_hidden()
                 .rounded(colors.radius("pill"))
@@ -350,7 +390,7 @@ fn balance_bar(left: u32, colors: &Tokens) -> Div {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn brief_38_lineup_rating_share_requires_a_meaningful_total() {
+    fn lineup_rating_share_requires_a_meaningful_total() {
         assert_eq!(super::rating_share(2000, 1000), Some(67));
         assert_eq!(super::rating_share(0, 1000), Some(0));
         assert_eq!(super::rating_share(0, 0), None);

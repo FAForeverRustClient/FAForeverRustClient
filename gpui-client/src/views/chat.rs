@@ -23,6 +23,7 @@ use faf_domain::state::{
 };
 
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::slider::SliderEvent;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -45,6 +46,10 @@ const HOVER_WARM_WINDOW: Duration = Duration::from_millis(500);
 pub(super) struct HoveredCard {
     pub login: String,
     pub anchor_y: f32,
+    /// The left edge of what opened the card, which the card's right edge
+    /// keeps 8 px away from (`GameSummaryPopover`'s placement). None places
+    /// it beside the roster.
+    pub anchor_x: Option<f32>,
 }
 
 pub struct ChatView {
@@ -197,16 +202,21 @@ impl ChatView {
                     this.update_roster(cx);
                 }
             }),
-            cx.subscribe_in(&roster.minimum, window, |this, _, event, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.update_roster(cx);
-                }
-            }),
-            cx.subscribe_in(&roster.maximum, window, |this, _, event, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.update_roster(cx);
-                }
-            }),
+            cx.subscribe_in(
+                &roster.range,
+                window,
+                |this, _, event: &SliderEvent, _, cx| {
+                    let SliderEvent::Change(value) = event else {
+                        return;
+                    };
+                    let (min, max) = people::roster_bounds(value.start(), value.end());
+                    if (min, max) != (this.roster.min, this.roster.max) {
+                        this.roster.min = min;
+                        this.roster.max = max;
+                        this.update_roster(cx);
+                    }
+                },
+            ),
             cx.subscribe_in(&password_input, window, |this, _, event, window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
                     this.submit_password(window, cx);
@@ -607,6 +617,7 @@ impl ChatView {
         &mut self,
         login: String,
         anchor_y: f32,
+        anchor_x: Option<f32>,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
@@ -618,7 +629,11 @@ impl ChatView {
         let delay = self.hover_open_delay();
         if delay.is_zero() {
             self.hovered_rating = None;
-            self.hovered_game = Some(HoveredCard { login, anchor_y });
+            self.hovered_game = Some(HoveredCard {
+                login,
+                anchor_y,
+                anchor_x,
+            });
             self.schedule_expiry(window, cx);
             cx.notify();
             return;
@@ -629,7 +644,11 @@ impl ChatView {
             let _ = view.update_in(cx, |this, window, cx| {
                 this.hover_open_task = None;
                 this.hovered_rating = None;
-                this.hovered_game = Some(HoveredCard { login, anchor_y });
+                this.hovered_game = Some(HoveredCard {
+                    login,
+                    anchor_y,
+                    anchor_x,
+                });
                 this.schedule_expiry(window, cx);
                 cx.notify();
             });
@@ -672,7 +691,11 @@ impl ChatView {
         self.hover_open_task = None;
         let delay = self.hover_open_delay();
         if delay.is_zero() {
-            self.hovered_rating = Some(HoveredCard { login, anchor_y });
+            self.hovered_rating = Some(HoveredCard {
+                login,
+                anchor_y,
+                anchor_x: None,
+            });
             cx.notify();
             return;
         }
@@ -682,7 +705,11 @@ impl ChatView {
             let _ = view.update(cx, |this, cx| {
                 this.hover_open_task = None;
                 if this.hovered_game.is_none() {
-                    this.hovered_rating = Some(HoveredCard { login, anchor_y });
+                    this.hovered_rating = Some(HoveredCard {
+                        login,
+                        anchor_y,
+                        anchor_x: None,
+                    });
                     cx.notify();
                 }
             });

@@ -5,7 +5,7 @@ mod event_frame;
 mod event_list;
 mod manage;
 mod presentation;
-// The subsequent tournament briefs share these components and display settings.
+// The tournament sections share these components and display settings.
 pub(crate) mod shared;
 mod signup;
 mod site;

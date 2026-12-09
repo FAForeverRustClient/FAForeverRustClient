@@ -85,7 +85,7 @@ pub(super) fn render(
         .flex()
         .gap(px(1.))
         .overflow_hidden()
-        .rounded(colors.radius("md"))
+        .rounded(colors.radius("lg"))
         .border_1()
         .border_color(colors.border)
         .bg(colors.border)
@@ -121,6 +121,7 @@ pub(super) fn render(
                     )
                     .child(
                         div()
+                            .text_size(px(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .truncate()
                             .child(recent.name.clone()),
@@ -146,6 +147,12 @@ pub(super) fn render(
         .child(
             Input::new(&filter)
                 .small()
+                .h(px(34.))
+                .px(colors.space(3))
+                .bg(colors.bg)
+                .border_color(colors.border_strong)
+                .rounded(colors.radius("md"))
+                .text_size(px(13.))
                 .cleanable(true)
                 .aria_label(t("playerCard.achievements.filter")),
         );
@@ -212,8 +219,7 @@ fn progress_text(current: i64, total: i64) -> String {
 /// How many cards fit across the card's content, which is the dialog's width
 /// less its padding.
 fn grid_columns(window: &Window) -> usize {
-    let dialog = f32::from(window.viewport_size().width).min(1080.) - 40.;
-    (((dialog - 48.) / CARD_MIN_WIDTH).floor() as usize).max(1)
+    super::fill_columns(window, CARD_MIN_WIDTH, 12.)
 }
 
 fn heading(text: String, cx: &App) -> Div {

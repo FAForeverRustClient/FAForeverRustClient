@@ -505,7 +505,7 @@ fn download_size_note(sizes: &[Option<u32>]) -> String {
 
 #[cfg(test)]
 #[std::prelude::rust_2021::test]
-fn brief_38_download_sizes_keep_unknown_and_zero_byte_entries_distinct() {
+fn download_sizes_keep_unknown_and_zero_byte_entries_distinct() {
     assert_eq!(download_size_summary(&[Some(1000), Some(2500)]), (3500, 0));
     assert_eq!(download_size_summary(&[Some(1000), None]), (1000, 1));
     assert_eq!(download_size_summary(&[None, None]), (0, 2));

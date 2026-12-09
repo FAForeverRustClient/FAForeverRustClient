@@ -1508,12 +1508,12 @@ mod tests {
             time_seconds: 0,
             to: "all".into(),
         };
-        let all = vec![line("Sainse"), line("rewer"), line("Sainse"), line("Nory")];
+        let all = vec![line("Sainse"), line("rewer"), line("Sainse"), line("Hawk")];
         assert_eq!(
             chat_senders(&all, &all),
             vec![
                 ChatSender {
-                    name: "Nory".into(),
+                    name: "Hawk".into(),
                     lines: 1
                 },
                 ChatSender {
@@ -1526,12 +1526,12 @@ mod tests {
                 },
             ]
         );
-        let pair = vec![line("Sainse"), line("Sainse"), line("Nory")];
+        let pair = vec![line("Sainse"), line("Sainse"), line("Hawk")];
         assert_eq!(
             chat_senders(&pair, &pair[..1]),
             vec![
                 ChatSender {
-                    name: "Nory".into(),
+                    name: "Hawk".into(),
                     lines: 0
                 },
                 ChatSender {
@@ -1545,9 +1545,9 @@ mod tests {
             "Sent 1.5k energy to Rewer",
             "Sent 4.5k Energy to Rewer",
             "Sent 252 energy to GMULO",
-            "Sent 300 mass to Nory",
+            "Sent 300 mass to Hawk",
             "sent 1 unit to Seraphim-Noob",
-            "Sent 12 units to Nory",
+            "Sent 12 units to Hawk",
             "Can you give me some energy, WhocaresbruhXD?",
             "Can you give me some mass, Sainse?",
         ] {

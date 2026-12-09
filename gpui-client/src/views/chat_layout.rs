@@ -588,7 +588,7 @@ impl ChatView {
                 .border_1()
                 .border_color(theme.border_strong)
                 .rounded(theme.radius("lg"))
-                .shadow_lg()
+                .shadow(theme.popover_shadow())
                 .occlude()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {

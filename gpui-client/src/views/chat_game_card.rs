@@ -15,7 +15,7 @@ use faf_domain::state::replays::live_replay_delay_remaining;
 use faf_domain::state::{Game, MapGeneratorCommand, PlayerLobbyRating, PlayerProfile};
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::menu::ContextMenuExt;
-use gpui_kit::component::{Disableable, Sizable};
+use gpui_kit::component::Sizable;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -27,7 +27,7 @@ use crate::views::map_zoom;
 use crate::views::play::maps::large_preview_copy;
 
 use super::model::now_seconds;
-use super::people::{display_name, player_menu_for_game, RosterTier};
+use super::people::{player_menu_for_game, RosterTier};
 use super::ChatView;
 
 pub(super) const GLOBAL_LEADERBOARD: &str = "global";
@@ -145,8 +145,8 @@ pub(super) fn render_status_sword(status: GamePresenceStatus) -> AnyElement {
         .role(Role::Image)
         .aria_label(t(status.sword_alt_key()))
         .flex_none()
-        .w(px(16.0))
-        .h(px(16.0))
+        .w(px(18.0))
+        .h(px(18.0))
         .flex()
         .items_center()
         .justify_center()
@@ -437,21 +437,62 @@ pub(super) fn strip_adapter_tags(title: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Clean 2-letter country badge text, omitting GeoIP proxy/satellite codes.
-pub(super) fn country_badge_text(country: &str) -> Option<String> {
-    let code = country.trim().to_ascii_uppercase();
-    if code.len() == 2
-        && code.bytes().all(|b| b.is_ascii_alphabetic())
-        && code != "A1"
-        && code != "A2"
-    {
-        Some(code)
-    } else {
-        None
+/// A 16 px country flag as `.chat-flag` draws it, or an empty box of the same
+/// size so the names beside it stay in one column.
+pub(super) fn flag_box(country: &str) -> AnyElement {
+    let flag = (!country.trim().is_empty())
+        .then(|| crate::flags::flag(country))
+        .flatten();
+    match flag {
+        Some(flag) => img(ImageSource::from(flag))
+            .flex_none()
+            .w(px(16.0))
+            .h(px(16.0))
+            .rounded(px(1.0))
+            .object_fit(ObjectFit::Contain)
+            .into_any_element(),
+        None => div().flex_none().w(px(16.0)).h(px(16.0)).into_any_element(),
     }
 }
 
-/// Floating player rating hover card, ported from `PlayerRatingCard.tsx`.
+/// One line of facts with a dot in front of every fact, as `.chat-game-meta`
+/// draws it. The row is pulled 14 px left into a clipped strip, so a fact that
+/// starts a line has its dot out of sight and no line opens with a stray dot.
+fn dotted_facts(facts: Vec<AnyElement>, size: f32, colors: &Tokens) -> Div {
+    div()
+        .overflow_hidden()
+        .mt(px(2.0))
+        .text_size(px(size))
+        .text_color(colors.muted)
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_y(px(2.0))
+                .ml(px(-14.0))
+                .children(facts.into_iter().map(|fact| {
+                    div()
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .ml(px(14.0))
+                        .whitespace_nowrap()
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(-9.0))
+                                .text_color(colors.subtle)
+                                .child("\u{00B7}"),
+                        )
+                        .child(fact)
+                })),
+        )
+}
+
+/// Floating player rating hover card, ported from `PlayerRatingCard.tsx`
+/// (`.chat-player-card`): as wide as the name and the table need, between
+/// 210 and 260 px.
 pub(super) fn render_player_rating_card(
     name: &str,
     profile: Option<&PlayerProfile>,
@@ -462,123 +503,149 @@ pub(super) fn render_player_rating_card(
     let mut header = div()
         .flex()
         .items_center()
-        .gap(colors.space(2))
-        .pb(colors.space(1))
+        .gap(px(6.0))
+        .pb(px(6.0))
         .border_b_1()
         .border_color(colors.border);
     if let Some(avatar_url) = profile
         .map(|p| p.avatar_url.as_str())
         .filter(|url| !url.is_empty())
     {
-        header = header.child(crate::avatar::avatar(avatar_url.to_owned(), 40., 20.).flex_none());
-    }
-    if let Some(code) = profile.and_then(|p| country_badge_text(&p.country)) {
         header = header.child(
             div()
                 .flex_none()
-                .px(px(4.0))
                 .rounded(colors.radius("sm"))
-                .bg(colors.surface)
-                .border_1()
-                .border_color(colors.border)
-                .text_size(px(11.0))
-                .text_color(colors.muted)
-                .child(code),
+                .overflow_hidden()
+                .child(crate::avatar::avatar(avatar_url.to_owned(), 40., 20.)),
         );
+    }
+    if let Some(country) = profile
+        .map(|p| p.country.as_str())
+        .filter(|c| !c.trim().is_empty())
+    {
+        header = header.child(flag_box(country));
     }
     header = header.child(
         div()
-            .flex_1()
             .min_w_0()
             .truncate()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(FontWeight::BOLD)
             .text_size(px(13.0))
             .text_color(colors.text)
             .child(name.to_owned()),
     );
 
+    let empty = |key: &str| {
+        div()
+            .mt(px(8.0))
+            .text_size(px(12.0))
+            .text_color(colors.muted)
+            .child(t(key))
+            .into_any_element()
+    };
     let body: AnyElement = match profile {
-        None => div()
-            .text_size(px(12.0))
-            .text_color(colors.muted)
-            .child(t("chat.rating.none"))
-            .into_any_element(),
-        Some(_) if ratings.is_empty() => div()
-            .text_size(px(12.0))
-            .text_color(colors.muted)
-            .child(t("chat.rating.unrated"))
-            .into_any_element(),
-        Some(_) => div()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .children(ratings.into_iter().map(|entry| {
+        None => empty("chat.rating.none"),
+        Some(_) if ratings.is_empty() => empty("chat.rating.unrated"),
+        Some(_) => {
+            // One grid for the whole list (leaderboard, rating, games), so the
+            // ratings of every row line up by place value.
+            let mut grid = div()
+                .mt(px(8.0))
+                .grid()
+                .grid_cols(3)
+                .gap_x(px(10.0))
+                .gap_y(px(3.0))
+                .text_size(px(12.0));
+            for entry in ratings {
                 let count_str = format_number(i64::from(entry.games_played));
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(colors.space(3))
-                    .text_size(px(12.0))
+                grid = grid
                     .child(
                         div()
+                            .min_w_0()
+                            .pr(px(20.0))
+                            .truncate()
                             .text_color(colors.muted)
                             .child(leaderboard_label(&entry.leaderboard)),
                     )
                     .child(
                         div()
                             .flex()
-                            .items_center()
-                            .gap(colors.space(2))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(colors.text)
-                                    .child(format_number(i64::from(entry.rating))),
-                            )
-                            .when(entry.games_played > 0, |row| {
-                                row.child(
-                                    div().text_size(px(11.0)).text_color(colors.subtle).child(
-                                        t_args("chat.rating.games", &[("count", &count_str)]),
-                                    ),
-                                )
-                            }),
+                            .justify_end()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(colors.text)
+                            .child(format_number(i64::from(entry.rating))),
                     )
-            }))
-            .into_any_element(),
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .items_end()
+                            .text_size(px(11.0))
+                            .text_color(colors.muted)
+                            .when(entry.games_played > 0, |cell| {
+                                cell.child(t_args("chat.rating.games", &[("count", &count_str)]))
+                            }),
+                    );
+            }
+            grid.into_any_element()
+        }
     };
 
     div()
         .id("chat-player-rating-card")
         .role(Role::Tooltip)
         .aria_label(heading_aria)
-        .w(px(260.0))
-        .p(colors.space(3))
+        .min_w(px(210.0))
+        .max_w(px(260.0))
+        .p(px(10.0))
         .flex()
         .flex_col()
-        .gap(colors.space(2))
         .bg(colors.surface_raised)
         .border_1()
         .border_color(colors.border_strong)
         .rounded(colors.radius("md"))
-        .shadow_md()
+        .shadow(colors.popover_shadow())
+        .text_color(colors.text)
         .child(header)
         .child(body)
         .into_any_element()
 }
 
+/// Where a game summary card is drawn: the roster's hover card, or the panel
+/// beside a private conversation at one of its widths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CardPlace {
+    Popover,
+    Aside(RosterTier),
+}
+
+impl CardPlace {
+    /// How many team columns fit. The hover card is 460 px with two teams
+    /// side by side; the panel lays teams out side by side only when wide
+    /// (`repeat(auto-fit, minmax(180px, 1fr))`).
+    fn team_columns(self, teams: usize, aside_width: f32) -> usize {
+        let fit = match self {
+            Self::Popover => 2,
+            Self::Aside(RosterTier::Wide) => (((aside_width + 16.0) / 196.0) as usize).max(1),
+            Self::Aside(_) => 1,
+        };
+        fit.min(teams).max(1)
+    }
+}
+
 impl ChatView {
     /// Render the shared game summary card used by both the roster hover popover
-    /// and the private conversation aside.
+    /// and the private conversation aside. Ported from `GameSummaryCard.tsx`
+    /// and its `.chat-game-*` rules in `chat.css`.
     pub(super) fn render_game_summary_card(
         &mut self,
         presence: &GamePresence,
-        tier: RosterTier,
-        inline_action: bool,
-        interactive_players: bool,
+        place: CardPlace,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = tokens(cx).clone();
+        let in_aside = matches!(place, CardPlace::Aside(_));
+        let interactive_players = in_aside;
         let game = &presence.game;
         let game_id = game.id;
         let is_live = presence.status.is_live();
@@ -594,7 +661,7 @@ impl ChatView {
         } else {
             clean_title
         };
-        let status_text = t(presence.status.label_key());
+        let status_text = t(presence.status.label_key()).to_uppercase();
         let elapsed_label = if is_live {
             t("chat.game.gameTime")
         } else {
@@ -626,11 +693,14 @@ impl ChatView {
                 )
             }
         });
-        let status_color = match presence.status {
-            GamePresenceStatus::Hosting => colors.color("warn-text"),
-            GamePresenceStatus::Lobbying => colors.accent,
-            GamePresenceStatus::Playing => colors.color("ok-text"),
-            GamePresenceStatus::PlayingDelayed => colors.color("error-text"),
+        // `.chat-game-status.is-*`: the status word on a 12 % tint of its colour.
+        let (status_fg, status_bg) = match presence.status {
+            GamePresenceStatus::Playing => (colors.color("ok-text"), colors.ok.opacity(0.12)),
+            GamePresenceStatus::PlayingDelayed => {
+                (colors.color("error-text"), colors.error.opacity(0.12))
+            }
+            GamePresenceStatus::Hosting => (colors.text, colors.accent.opacity(0.12)),
+            GamePresenceStatus::Lobbying => (colors.muted, colors.muted.opacity(0.12)),
         };
 
         let is_gen = is_generated_map(&map_folder);
@@ -663,8 +733,10 @@ impl ChatView {
                     .size_full()
                     .rounded(colors.radius("sm"))
                     .overflow_hidden()
+                    .bg(colors.surface)
                     .border_1()
-                    .border_color(colors.border)
+                    .border_color(gpui_kit::transparent_black())
+                    .hover(|s| s.border_color(colors.border_strong))
                     .cursor_pointer()
                     .tooltip(move |window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(enlarge_label.clone())
@@ -675,56 +747,141 @@ impl ChatView {
                     }))
                     .child(map_thumb),
             )
-            .when(is_gen && (gen_missing || gen_busy), |wrap| {
+            // On the picture only in the hover card: the panel offers it as a
+            // button of its own beside Join.
+            .when(!in_aside && is_gen && (gen_missing || gen_busy), |wrap| {
                 let name = map_folder.clone();
                 let gen_label = t(if gen_busy {
                     "lobby.browser.generatingMap"
                 } else {
                     "lobby.browser.generateMap"
                 });
+                let tip = gen_label.clone();
                 wrap.child(
-                    div().absolute().right(px(2.0)).bottom(px(2.0)).child(
-                        crate::controls::button(SharedString::from(format!(
-                            "chat-game-gen-{game_id}"
-                        )))
-                        .xsmall()
-                        .size(px(20.0))
-                        .icon(icon(if gen_busy { "refresh" } else { "plus" }).size(px(12.0)))
-                        .tooltip(gen_label.clone())
-                        .accessibility_label(gen_label)
-                        .disabled(gen_busy)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.dispatch(
-                                cx,
-                                MapGeneratorCommand::GenerateNamed {
-                                    map_name: name.clone(),
-                                },
-                            );
-                            cx.stop_propagation();
-                        })),
-                    ),
+                    div()
+                        .id(SharedString::from(format!("chat-game-gen-{game_id}")))
+                        .role(Role::Button)
+                        .aria_label(gen_label)
+                        .absolute()
+                        .top(px(3.0))
+                        .right(px(3.0))
+                        .w(px(22.0))
+                        .h(px(22.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .border_1()
+                        .border_color(colors.border)
+                        .rounded(colors.radius("sm"))
+                        .bg(colors.bg)
+                        .text_color(colors.text)
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
+                        })
+                        .when(gen_busy, |el| el.opacity(0.6))
+                        .when(!gen_busy, |el| {
+                            el.cursor_pointer()
+                                .hover(|s| s.bg(colors.surface_hover))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.dispatch(
+                                        cx,
+                                        MapGeneratorCommand::GenerateNamed {
+                                            map_name: name.clone(),
+                                        },
+                                    );
+                                    cx.stop_propagation();
+                                }))
+                        })
+                        .child(icon(if gen_busy { "refresh" } else { "plus" }).size(px(12.0))),
                 )
             });
 
-        let action_button = inline_action.then(|| {
-            crate::controls::button(SharedString::from(format!("chat-game-action-{game_id}")))
-                .primary()
-                .small()
-                .icon(icon(if is_live { "eye" } else { "play" }).size(px(13.0)))
-                .label(t(if is_live {
-                    "chat.aside.watch"
-                } else {
-                    "chat.aside.join"
-                }))
+        // `.chat-game-popover-action`: a filled, outlined button at the end of
+        // the title's line, not the client's primary button.
+        let action_button = (!in_aside).then(|| {
+            let label = t(if is_live {
+                "chat.aside.watch"
+            } else {
+                "chat.aside.join"
+            });
+            let hover_bg = colors.surface_hover.blend(colors.text.opacity(0.08));
+            div()
+                .id(SharedString::from(format!("chat-game-action-{game_id}")))
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .h(px(26.0))
+                .px(px(10.0))
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.text)
+                .whitespace_nowrap()
+                .bg(colors.surface_hover)
+                .border_1()
+                .border_color(colors.border_strong)
+                .rounded(colors.radius("sm"))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover_bg))
+                .active(|s| s.bg(colors.surface))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.close_hover_cards(cx);
                     this.open_game(game_id, is_live, window, cx);
                 }))
+                .child(icon(if is_live { "eye" } else { "play" }).size(px(14.0)))
+                .child(label)
         });
+
+        let mut facts: Vec<AnyElement> = vec![div()
+            .flex()
+            .items_center()
+            .gap(colors.space(2))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .h(px(20.0))
+                    .px(px(8.0))
+                    .rounded(px(999.0))
+                    .bg(status_bg)
+                    .text_color(status_fg)
+                    .text_size(px(11.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .line_height(px(20.0))
+                    .child(status_text),
+            )
+            .when_some(elapsed, |state, time| {
+                state.child(
+                    div()
+                        .id(SharedString::from(format!("chat-game-elapsed-{game_id}")))
+                        .aria_label(format!("{elapsed_label} {time}"))
+                        .text_color(colors.text)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(time),
+                )
+            })
+            .into_any_element()];
+        if !game.mod_name.eq_ignore_ascii_case("faf") {
+            facts.push(div().child(game.mod_name.to_uppercase()).into_any_element());
+        }
+        facts.push(div().child(players_text).into_any_element());
+        if let Some(avg) = avg_text {
+            facts.push(div().child(avg).into_any_element());
+        }
+
+        let (title_size, title_weight, meta_size, row_size) = if in_aside {
+            (16.0, FontWeight(650.0), 11.0, 13.0)
+        } else {
+            (14.0, FontWeight::SEMIBOLD, 12.0, 12.0)
+        };
 
         let header = div()
             .flex()
-            .items_start()
+            .items_center()
             .gap(colors.space(3))
             .child(map_box)
             .child(
@@ -733,20 +890,20 @@ impl ChatView {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(3.0))
+                    .gap(px(2.0))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .justify_between()
                             .gap(colors.space(2))
+                            .min_w_0()
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(13.0))
+                                    .font_weight(title_weight)
+                                    .text_size(px(title_size))
                                     .text_color(colors.text)
                                     .child(title_text),
                             )
@@ -754,132 +911,101 @@ impl ChatView {
                     )
                     .child(
                         div()
+                            .min_w_0()
                             .truncate()
                             .text_size(px(12.0))
                             .text_color(colors.muted)
                             .child(t_args("replays.card.onMap", &[("map", &map_display)])),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_x(colors.space(2))
-                            .gap_y(px(2.0))
-                            .text_size(px(12.0))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(status_color)
-                                    .child(status_text),
-                            )
-                            .when_some(elapsed, |meta, time| {
-                                meta.child(
-                                    div()
-                                        .id(SharedString::from(format!(
-                                            "chat-game-elapsed-{game_id}"
-                                        )))
-                                        .aria_label(format!("{elapsed_label} {time}"))
-                                        .text_color(colors.muted)
-                                        .child(time),
-                                )
-                            })
-                            .when(!game.mod_name.eq_ignore_ascii_case("faf"), |meta| {
-                                meta.child(
-                                    div()
-                                        .text_size(px(11.0))
-                                        .text_color(colors.subtle)
-                                        .child(game.mod_name.to_uppercase()),
-                                )
-                            })
-                            .child(div().text_color(colors.muted).child(players_text))
-                            .when_some(avg_text, |meta, avg| {
-                                meta.child(div().text_color(colors.muted).child(avg))
-                            }),
-                    ),
+                    .child(dotted_facts(facts, meta_size, &colors)),
             );
 
         let teams = game_team_summaries(game, &self.model.profiles);
         let contested = teams.iter().filter(|team| !observer_team(&team.id)).count() > 1;
-        let show_decorations = tier != RosterTier::Narrow;
-        let side_by_side = tier == RosterTier::Wide && teams.len() > 1;
+        let show_decorations = place != CardPlace::Aside(RosterTier::Narrow);
+        let columns = place.team_columns(teams.len(), f32::from(self.roster_width) - 24.0);
         let view = cx.weak_entity();
 
         let teams_el: AnyElement = if teams.is_empty() {
             div()
+                .mt(colors.space(2))
                 .text_size(px(12.0))
                 .text_color(colors.muted)
                 .child(t("chat.game.noLineup"))
                 .into_any_element()
         } else {
-            let team_cards =
-                teams.into_iter().map(|team| {
-                    let show_team_rating = contested
-                        && !observer_team(&team.id)
-                        && team.players.len() > 1
-                        && team.rating.is_some();
-                    let team_rating = team.rating;
-                    let has_avatars = show_decorations
-                        && team.players.iter().any(|p| {
-                            p.profile
-                                .as_ref()
-                                .is_some_and(|prof| !prof.avatar_url.is_empty())
-                        });
-                    let combined_tip = t("lobby.browser.combinedRating");
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.0))
-                        .when(side_by_side, |col| col.w(relative(0.48)))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .pb(px(2.0))
-                                .border_b_1()
-                                .border_color(colors.border)
-                                .text_size(px(11.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(colors.muted)
-                                .child(team.label.clone())
-                                .when(show_team_rating, |head| {
-                                    head.child(
-                                        div()
-                                            .id(SharedString::from(format!(
-                                                "chat-team-rating-{game_id}-{}",
-                                                team.id
-                                            )))
-                                            .text_color(colors.subtle)
-                                            .tooltip(move |window, cx| {
-                                                gpui_kit::component::tooltip::Tooltip::new(
-                                                    combined_tip.clone(),
-                                                )
-                                                .build(window, cx)
-                                            })
-                                            .child(team_rating.unwrap_or(0).to_string()),
-                                    )
-                                }),
-                        )
-                        .children(team.players.into_iter().enumerate().map(|(ix, player)| {
-                            let login = player.login.clone();
-                            let login_hover = login.clone();
-                            let login_click = login.clone();
-                            let login_menu = login.clone();
-                            let player_id = player.profile.as_ref().map(|p| p.id);
-                            let avatar_url = player
-                                .profile
-                                .as_ref()
-                                .map(|p| p.avatar_url.as_str())
-                                .filter(|url| !url.is_empty())
-                                .map(str::to_owned);
-                            let country = show_decorations
-                                .then(|| country_badge_text(&player.country))
-                                .flatten();
-                            let view = view.clone();
-                            let name_display = display_name(&self.model, &login);
+            let team_cards = teams.into_iter().map(|team| {
+                let show_team_rating = contested
+                    && !observer_team(&team.id)
+                    && team.players.len() > 1
+                    && team.rating.is_some();
+                let team_rating = team.rating;
+                let has_avatars = show_decorations
+                    && team.players.iter().any(|p| {
+                        p.profile
+                            .as_ref()
+                            .is_some_and(|prof| !prof.avatar_url.is_empty())
+                    });
+                let combined_tip = t("lobby.browser.combinedRating");
+                div()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        // The replay cards' ruled, upper-case team line, with
+                        // the combined rating over the column it adds up.
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(colors.space(2))
+                            .mb(px(4.0))
+                            .pb(px(4.0))
+                            .border_b_1()
+                            .border_color(colors.border)
+                            .text_size(px(11.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.muted)
+                            .child(div().min_w_0().truncate().child(team.label.to_uppercase()))
+                            .when(show_team_rating, |head| {
+                                head.child(
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "chat-team-rating-{game_id}-{}",
+                                            team.id
+                                        )))
+                                        .flex_none()
+                                        .aria_label(format!(
+                                            "{} {}",
+                                            combined_tip,
+                                            team_rating.unwrap_or(0)
+                                        ))
+                                        .tooltip(move |window, cx| {
+                                            gpui_kit::component::tooltip::Tooltip::new(
+                                                combined_tip.clone(),
+                                            )
+                                            .build(window, cx)
+                                        })
+                                        .child(team_rating.unwrap_or(0).to_string()),
+                                )
+                            }),
+                    )
+                    .children(team.players.into_iter().enumerate().map(|(ix, player)| {
+                        let login = player.login.clone();
+                        let login_hover = login.clone();
+                        let login_click = login.clone();
+                        let login_menu = login.clone();
+                        let player_id = player.profile.as_ref().map(|p| p.id);
+                        let avatar = player
+                            .profile
+                            .as_ref()
+                            .filter(|p| !p.avatar_url.is_empty())
+                            .map(|p| (p.avatar_url.clone(), p.avatar_tooltip.clone()));
+                        let country = player.country.clone();
+                        let view = view.clone();
 
-                            let name_el = div()
+                        let name_el =
+                            div()
                                 .id(SharedString::from(format!(
                                     "chat-game-player-{game_id}-{}-{ix}",
                                     team.id
@@ -887,31 +1013,28 @@ impl ChatView {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(12.0))
                                 .text_color(colors.text)
                                 .when(interactive_players, |el| {
-                                    el.cursor_pointer()
-                                        .hover(|s| s.text_color(colors.accent))
-                                        .on_click(cx.listener(
-                                            move |this, event: &ClickEvent, window, cx| {
-                                                if event.click_count() >= 2 {
-                                                    this.open_conversation(
-                                                        login_click.clone(),
-                                                        window,
-                                                        cx,
-                                                    );
-                                                } else {
-                                                    player_card::open(
-                                                        &this.core,
-                                                        player_id,
-                                                        login_click.clone(),
-                                                        None,
-                                                        window,
-                                                        cx,
-                                                    );
-                                                }
-                                            },
-                                        ))
+                                    el.cursor_pointer().hover(|s| s.underline()).on_click(
+                                        cx.listener(move |this, event: &ClickEvent, window, cx| {
+                                            if event.click_count() >= 2 {
+                                                this.open_conversation(
+                                                    login_click.clone(),
+                                                    window,
+                                                    cx,
+                                                );
+                                            } else {
+                                                player_card::open(
+                                                    &this.core,
+                                                    player_id,
+                                                    login_click.clone(),
+                                                    None,
+                                                    window,
+                                                    cx,
+                                                );
+                                            }
+                                        }),
+                                    )
                                 })
                                 .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                                     if *hovered {
@@ -925,82 +1048,78 @@ impl ChatView {
                                         this.cancel_rating_card(&login_hover, cx);
                                     }
                                 }))
-                                .child(name_display);
+                                .child(login);
 
-                            let name_el = if interactive_players {
-                                name_el
-                                    .context_menu(move |menu, _, cx| {
-                                        player_menu_for_game(
-                                            menu,
-                                            &view,
-                                            &login_menu,
-                                            Some(game_id),
-                                            cx,
-                                        )
-                                    })
-                                    .into_any_element()
-                            } else {
-                                name_el.into_any_element()
-                            };
-
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(colors.space(1))
-                                .py(px(1.0))
-                                .when(has_avatars, |row| {
-                                    row.child(div().flex_none().w(px(32.0)).h(px(16.0)).when_some(
-                                        avatar_url,
-                                        |slot, url| {
-                                            slot.child(crate::avatar::avatar(url, 32., 16.))
-                                        },
-                                    ))
-                                })
-                                .when_some(country, |row, code| {
-                                    row.child(
-                                        div()
-                                            .flex_none()
-                                            .w(px(22.0))
-                                            .text_size(px(11.0))
-                                            .text_color(colors.subtle)
-                                            .child(code),
+                        let name_el = if interactive_players {
+                            name_el
+                                .context_menu(move |menu, _, cx| {
+                                    player_menu_for_game(
+                                        menu,
+                                        &view,
+                                        &login_menu,
+                                        Some(game_id),
+                                        cx,
                                     )
                                 })
-                                .child(name_el)
-                                .when_some(player.rating, |row, rating| {
-                                    row.child(
-                                        div()
-                                            .flex_none()
-                                            .text_size(px(11.0))
-                                            .text_color(colors.muted)
-                                            .child(rating.to_string()),
-                                    )
-                                })
-                        }))
-                });
+                                .into_any_element()
+                        } else {
+                            name_el.into_any_element()
+                        };
 
-            if side_by_side {
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .justify_between()
-                    .gap(colors.space(3))
-                    .children(team_cards)
-                    .into_any_element()
-            } else {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(colors.space(2))
-                    .children(team_cards)
-                    .into_any_element()
-            }
+                        // Avatar, flag, name, rating: the order the channel
+                        // roster beside this card draws a player in.
+                        div()
+                            .min_h(px(24.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .text_size(px(row_size))
+                            .when(has_avatars, |row| {
+                                let mut slot = div()
+                                    .id(SharedString::from(format!(
+                                        "chat-game-avatar-{game_id}-{}-{ix}",
+                                        team.id
+                                    )))
+                                    .flex_none()
+                                    .w(px(40.0))
+                                    .h(px(20.0));
+                                if let Some((url, tip)) = avatar {
+                                    slot = slot.child(crate::avatar::avatar(url, 40., 20.));
+                                    if !tip.is_empty() {
+                                        slot = slot.tooltip(move |window, cx| {
+                                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                                .build(window, cx)
+                                        });
+                                    }
+                                }
+                                row.child(slot)
+                            })
+                            .when(show_decorations, |row| row.child(flag_box(&country)))
+                            .child(name_el)
+                            .when_some(player.rating, |row, rating| {
+                                row.child(
+                                    div()
+                                        .flex_none()
+                                        .text_color(colors.muted)
+                                        .child(rating.to_string()),
+                                )
+                            })
+                    }))
+            });
+
+            div()
+                .mt(colors.space(3))
+                .grid()
+                .grid_cols(columns as u16)
+                .gap_x(colors.space(4))
+                .gap_y(colors.space(3))
+                .children(team_cards)
+                .into_any_element()
         };
 
         div()
             .flex()
             .flex_col()
-            .gap(colors.space(3))
             .w_full()
             .child(header)
             .child(teams_el)
@@ -1072,7 +1191,7 @@ impl ChatView {
             .border_1()
             .border_color(colors.border_strong)
             .rounded(colors.radius("lg"))
-            .shadow_lg()
+            .shadow(colors.popover_shadow())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()

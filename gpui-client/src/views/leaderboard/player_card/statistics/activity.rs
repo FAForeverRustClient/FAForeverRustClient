@@ -518,7 +518,7 @@ fn hours_chart(
                 .border_1()
                 .border_color(colors.border)
                 .rounded(colors.radius("sm"))
-                .shadow_md()
+                .shadow(colors.popover_shadow())
                 .text_size(px(12.))
                 .child(
                     div()

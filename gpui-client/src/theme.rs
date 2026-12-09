@@ -260,6 +260,41 @@ impl Tokens {
         px(self.length(&format!("radius-{size}")))
     }
 
+    /// `--shadow-popover`, the one shadow every theme gives hover cards,
+    /// menus and pop-ups: `0 16px 48px rgba(0,0,0,.32), 0 2px 8px rgba(0,0,0,.22)`.
+    pub fn popover_shadow(&self) -> Vec<BoxShadow> {
+        let layer = |y: f32, blur: f32, alpha: f32| BoxShadow {
+            color: hsla(0., 0., 0., alpha),
+            offset: point(px(0.), px(y)),
+            blur_radius: px(blur),
+            spread_radius: px(0.),
+            inset: false,
+        };
+        vec![layer(16., 48., 0.32), layer(2., 8., 0.22)]
+    }
+
+    /// `--shadow-sm`: `0 1px 2px rgba(0,0,0,.2)`.
+    pub fn shadow_small(&self) -> Vec<BoxShadow> {
+        vec![BoxShadow {
+            color: hsla(0., 0., 0., 0.2),
+            offset: point(px(0.), px(1.)),
+            blur_radius: px(2.),
+            spread_radius: px(0.),
+            inset: false,
+        }]
+    }
+
+    /// `--shadow-md`: `0 4px 16px rgba(0,0,0,.4)`.
+    pub fn shadow_medium(&self) -> Vec<BoxShadow> {
+        vec![BoxShadow {
+            color: hsla(0., 0., 0., 0.4),
+            offset: point(px(0.), px(4.)),
+            blur_radius: px(16.),
+            spread_radius: px(0.),
+            inset: false,
+        }]
+    }
+
     fn length(&self, name: &str) -> f32 {
         self.lengths.get(name).copied().unwrap_or_else(|| {
             tracing::warn!(name, "length token missing");

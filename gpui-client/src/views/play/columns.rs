@@ -394,7 +394,7 @@ mod tests {
     use std::prelude::rust_2021::test;
 
     #[test]
-    fn brief_20_custom_game_columns_keep_legacy_widths_and_trade_only_across_the_boundary() {
+    fn custom_game_columns_keep_legacy_widths_and_trade_only_across_the_boundary() {
         let widths = stored_widths(&[270, 180, 90, 114, 65]);
         assert_eq!(widths, [270, 96, 180, 90, 114, 65]);
         assert_eq!(fit_widths(widths, 100.), FLOORS);

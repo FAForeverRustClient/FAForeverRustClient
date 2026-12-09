@@ -1045,7 +1045,7 @@ use std::prelude::rust_2021::test;
 
 #[cfg(test)]
 #[test]
-fn brief_20_host_map_ranges_are_inclusive_and_unknown_sizes_require_unbounded_filters() {
+fn host_map_ranges_are_inclusive_and_unknown_sizes_require_unbounded_filters() {
     let range = MapRange {
         low: Some(10),
         high: Some(20),

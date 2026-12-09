@@ -8,6 +8,7 @@ use faf_domain::state::{
     ChatUser, LobbyCommand, MapGeneratorCommand, PlayerProfile, Relation, ReplayCommand,
     SettingsCommand, SocialCommand,
 };
+use gpui_kit::component::slider::{SliderState, SliderValue};
 use gpui_kit::component::{
     button::ButtonVariants,
     input::{Input, InputState},
@@ -23,8 +24,8 @@ use crate::views::leaderboard::format::leaderboard_label;
 use crate::views::leaderboard::player_card;
 
 use super::game_card::{
-    displayed_rating, game_presence_index, render_player_rating_card, render_status_sword,
-    LEADERBOARD_ORDER,
+    displayed_rating, game_presence_index, game_team_summaries, render_player_rating_card,
+    render_status_sword, CardPlace, LEADERBOARD_ORDER,
 };
 use super::model::{now_seconds, ChatModel};
 use super::ChatView;
@@ -157,8 +158,10 @@ where
 
 pub(super) struct Roster {
     pub filter: Entity<InputState>,
-    pub minimum: Entity<InputState>,
-    pub maximum: Entity<InputState>,
+    /// The rating range, one two-thumb slider as the web `RangeSlider`.
+    pub range: Entity<SliderState>,
+    pub min: Option<i32>,
+    pub max: Option<i32>,
     pub board: &'static str,
     pub order: RosterOrder,
     pub options_open: bool,
@@ -182,12 +185,15 @@ impl Roster {
             filter: cx.new(|cx| {
                 InputState::new(window, cx).placeholder(t_count("chat.roster.filterPlaceholder", 0))
             }),
-            minimum: cx.new(|cx| {
-                InputState::new(window, cx).placeholder(range_end("common.rangeFrom", "low"))
+            range: cx.new(|_| {
+                SliderState::new()
+                    .min(ROSTER_RATING_MIN)
+                    .max(ROSTER_RATING_MAX)
+                    .step(50.)
+                    .default_value(SliderValue::Range(ROSTER_RATING_MIN, ROSTER_RATING_MAX))
             }),
-            maximum: cx.new(|cx| {
-                InputState::new(window, cx).placeholder(range_end("common.rangeUpTo", "high"))
-            }),
+            min: None,
+            max: None,
             board: LEADERBOARD_ORDER[0],
             order: RosterOrder::Name,
             options_open: false,
@@ -196,12 +202,12 @@ impl Roster {
         }
     }
 
-    pub fn view(&self, cx: &App) -> RosterView {
+    pub fn view(&self, _cx: &App) -> RosterView {
         RosterView {
             board: self.board,
             order: self.order,
-            min: self.minimum.read(cx).value().trim().parse().ok(),
-            max: self.maximum.read(cx).value().trim().parse().ok(),
+            min: self.min,
+            max: self.max,
         }
     }
 
@@ -217,14 +223,6 @@ impl Roster {
             let text = t_count("chat.roster.filterPlaceholder", count as i64);
             self.filter
                 .update(cx, |input, cx| input.set_placeholder(text, window, cx));
-        }
-        if force {
-            self.minimum.update(cx, |input, cx| {
-                input.set_placeholder(range_end("common.rangeFrom", "low"), window, cx);
-            });
-            self.maximum.update(cx, |input, cx| {
-                input.set_placeholder(range_end("common.rangeUpTo", "high"), window, cx);
-            });
         }
     }
 
@@ -273,8 +271,16 @@ impl Roster {
 
 /// The label of one end of the rating range, as the web client's range
 /// slider words it: "From" and "Up to", without the number.
-fn range_end(key: &str, placeholder: &str) -> String {
-    t_args(key, &[(placeholder, "")]).trim().to_string()
+/// The web roster menu's rating range (`RosterViewMenu.tsx`).
+pub(super) const ROSTER_RATING_MIN: f32 = -500.;
+pub(super) const ROSTER_RATING_MAX: f32 = 3000.;
+
+/// What a slider bound means: the end of the track is no bound at all.
+pub(super) fn roster_bounds(from: f32, to: f32) -> (Option<i32>, Option<i32>) {
+    (
+        (from > ROSTER_RATING_MIN).then_some(from.round() as i32),
+        (to < ROSTER_RATING_MAX).then_some(to.round() as i32),
+    )
 }
 
 fn category(model: &ChatModel, user: &ChatUser) -> usize {
@@ -491,9 +497,6 @@ impl ChatView {
                     )
                     .child(filter_btn),
             )
-            .when(self.roster.options_open, |panel| {
-                panel.child(self.render_roster_options(cx))
-            })
             .child(
                 div()
                     .id("chat-roster")
@@ -530,6 +533,19 @@ impl ChatView {
                         .flex_1(),
                     ),
             )
+            // `.chat-roster-view-panel`: floats over the list from just under
+            // the search row (8 px padding twice, the 30 px field and the rule,
+            // less 2 px), as wide as that row.
+            .when(self.roster.options_open, |panel| {
+                panel.relative().child(
+                    div()
+                        .absolute()
+                        .top(px(45.0))
+                        .left(px(6.0))
+                        .right(px(6.0))
+                        .child(self.render_roster_options(cx)),
+                )
+            })
             .into_any_element()
     }
 
@@ -538,141 +554,164 @@ impl ChatView {
         let board = leaderboard_label(self.roster.board);
         let active = self.roster.view(cx).is_active();
 
+        let board_view = cx.weak_entity();
+        let order_view = cx.weak_entity();
+        let (from, to) = (self.roster.min, self.roster.max);
+        let readout = match (from, to) {
+            (None, None) => None,
+            (Some(a), Some(b)) if a == b => Some(a.to_string()),
+            (Some(a), None) => Some(t_args("common.rangeFrom", &[("low", &a.to_string())])),
+            (None, Some(b)) => Some(t_args("common.rangeUpTo", &[("high", &b.to_string())])),
+            (Some(a), Some(b)) => Some(t_args(
+                "common.rangeBetween",
+                &[("low", &a.to_string()), ("high", &b.to_string())],
+            )),
+        };
+        let range_label = t_args("chat.roster.view.range", &[("board", &board)]);
+        let row_label = |text: String| {
+            div()
+                .text_size(px(12.0))
+                .text_color(theme.muted)
+                .child(text)
+        };
+        let reset_view = cx.weak_entity();
+
         div()
             .id("chat-roster-view-panel")
             .role(Role::Dialog)
             .aria_label(t("chat.roster.view.button"))
+            .occlude()
             .flex()
             .flex_col()
-            .gap(theme.space(2))
-            .mx(theme.space(2))
-            .mb(theme.space(2))
-            .p(theme.space(2))
+            .gap(theme.space(3))
+            .p(theme.space(3))
             .rounded(theme.radius("md"))
             .bg(theme.surface_raised)
             .border_1()
-            .border_color(theme.border)
+            .border_color(theme.border_strong)
+            .shadow(theme.popover_shadow())
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.muted)
-                            .child(t("chat.roster.view.board")),
-                    )
-                    .child(div().flex().flex_wrap().gap(px(4.0)).children(
-                        LEADERBOARD_ORDER.into_iter().map(|candidate| {
-                            let selected = self.roster.board == candidate;
-                            let btn = crate::controls::button(SharedString::from(format!(
-                                "chat-board-{candidate}"
-                            )))
-                            .small()
-                            .label(leaderboard_label(candidate))
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    this.roster.board = candidate;
-                                    this.refresh(window, cx);
-                                },
-                            ));
-                            if selected {
-                                btn.secondary()
-                            } else {
-                                btn.ghost()
-                            }
-                        }),
+                    .gap(px(6.0))
+                    .child(row_label(t("chat.roster.view.board")))
+                    .child(compact_segments(
+                        "chat-roster-board",
+                        t("chat.roster.view.board"),
+                        LEADERBOARD_ORDER
+                            .into_iter()
+                            .map(|candidate| (candidate, leaderboard_label(candidate)))
+                            .collect(),
+                        self.roster.board,
+                        move |candidate, window, cx| {
+                            let _ = board_view.update(cx, |this, cx| {
+                                this.roster.board = candidate;
+                                this.refresh(window, cx);
+                            });
+                        },
+                        &theme,
                     )),
             )
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.muted)
-                            .child(t("chat.roster.view.order")),
-                    )
-                    .child(
-                        div().flex().gap(px(4.0)).children(
-                            [
-                                (RosterOrder::Name, "chat.roster.view.orderName"),
-                                (RosterOrder::Rating, "chat.roster.view.orderRating"),
-                            ]
-                            .into_iter()
-                            .map(|(order, key)| {
-                                let selected = self.roster.order == order;
-                                let btn = crate::controls::button(key)
-                                    .small()
-                                    .label(t(key))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.roster.order = order;
-                                        this.update_roster(cx);
-                                    }));
-                                if selected {
-                                    btn.secondary()
-                                } else {
-                                    btn.ghost()
-                                }
-                            }),
-                        ),
-                    ),
+                    .gap(px(6.0))
+                    .child(row_label(t("chat.roster.view.order")))
+                    .child(compact_segments(
+                        "chat-roster-order",
+                        t("chat.roster.view.order"),
+                        vec![
+                            (RosterOrder::Name, t("chat.roster.view.orderName")),
+                            (RosterOrder::Rating, t("chat.roster.view.orderRating")),
+                        ],
+                        self.roster.order,
+                        move |order, _, cx| {
+                            let _ = order_view.update(cx, |this, cx| {
+                                this.roster.order = order;
+                                this.update_roster(cx);
+                            });
+                        },
+                        &theme,
+                    )),
             )
             .child(
+                // The web `RangeSlider`: the label and what is chosen over
+                // the track.
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.muted)
-                            .child(t_args("chat.roster.view.range", &[("board", &board)])),
-                    )
+                    .gap(px(3.0))
                     .child(
                         div()
                             .flex()
-                            .gap(theme.space(1))
+                            .items_baseline()
+                            .justify_between()
+                            .gap(theme.space(2))
+                            .child(row_label(range_label.clone()))
                             .child(
-                                div().flex_1().min_w_0().child(
-                                    Input::new(&self.roster.minimum)
-                                        .small()
-                                        .min_h(px(32.))
-                                        .text_size(crate::text_scale::body())
-                                        .aria_label(range_end("common.rangeFrom", "low")),
-                                ),
-                            )
-                            .child(
-                                div().flex_1().min_w_0().child(
-                                    Input::new(&self.roster.maximum)
-                                        .small()
-                                        .min_h(px(32.))
-                                        .text_size(crate::text_scale::body())
-                                        .aria_label(range_end("common.rangeUpTo", "high")),
-                                ),
+                                div()
+                                    .flex_none()
+                                    .text_size(px(12.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(if readout.is_some() {
+                                        theme.text
+                                    } else {
+                                        theme.subtle
+                                    })
+                                    .child(readout.clone().unwrap_or_else(|| t("common.any"))),
                             ),
-                    ),
+                    )
+                    .child(div().h(px(34.0)).mx(px(4.0)).flex().items_center().child(
+                        crate::views::replays::slider::ReplaySlider {
+                            state: self.roster.range.clone(),
+                            label: range_label,
+                            unbounded: readout.is_none(),
+                        },
+                    )),
             )
             .child(
                 div().flex().justify_end().child(
-                    crate::controls::button("chat-roster-reset")
-                        .ghost()
-                        .small()
-                        .label(t("chat.roster.view.reset"))
-                        .disabled(!active)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.roster.order = RosterOrder::Name;
-                            for bound in [&this.roster.minimum, &this.roster.maximum] {
-                                bound.update(cx, |input, cx| input.set_value("", window, cx));
-                            }
-                            this.refresh(window, cx);
-                        })),
+                    div()
+                        .id("chat-roster-reset")
+                        .role(Role::Button)
+                        .aria_label(t("chat.roster.view.reset"))
+                        .min_h(px(26.0))
+                        .px(theme.space(2))
+                        .flex()
+                        .items_center()
+                        .text_size(px(12.0))
+                        .text_color(theme.muted)
+                        .border_1()
+                        .border_color(theme.border)
+                        .rounded(theme.radius("sm"))
+                        .when(!active, |el| el.opacity(0.5))
+                        .when(active, |el| {
+                            el.cursor_pointer()
+                                .hover(|s| {
+                                    s.text_color(theme.text).border_color(theme.border_strong)
+                                })
+                                .on_click(move |_, window, cx| {
+                                    let _ = reset_view.update(cx, |this, cx| {
+                                        this.roster.order = RosterOrder::Name;
+                                        this.roster.min = None;
+                                        this.roster.max = None;
+                                        this.roster.range.update(cx, |range, cx| {
+                                            range.set_value(
+                                                SliderValue::Range(
+                                                    ROSTER_RATING_MIN,
+                                                    ROSTER_RATING_MAX,
+                                                ),
+                                                window,
+                                                cx,
+                                            )
+                                        });
+                                        this.refresh(window, cx);
+                                    });
+                                })
+                        })
+                        .child(t("chat.roster.view.reset")),
                 ),
             )
     }
@@ -835,20 +874,30 @@ impl ChatView {
                         let is_live = status.is_live();
                         let badge_login = name.clone();
                         let badge_login_hover = name.clone();
+                        // Where the badge was last laid out: the card opens
+                        // beside it, as `GameSummaryPopover` places it.
+                        let badge_bounds = std::rc::Rc::new(std::cell::Cell::new(None));
+                        let badge_bounds_paint = badge_bounds.clone();
 
                         div()
                             .id(SharedString::from(format!("chat-game-badge-{badge_login}")))
                             .role(Role::Button)
                             .aria_label(badge_aria)
+                            .relative()
                             .flex_none()
                             .flex()
                             .items_center()
-                            .gap(px(3.0))
-                            .px(px(3.0))
-                            .py(px(2.0))
-                            .rounded(theme.radius("sm"))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(theme.surface_raised))
+                            .gap(px(4.0))
+                            .h(px(22.0))
+                            .cursor(CursorStyle::PointingHand)
+                            .child(
+                                canvas(
+                                    move |bounds, _, _| badge_bounds_paint.set(Some(bounds)),
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .size_full(),
+                            )
                             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
                                 if event.click_count() >= 2 {
@@ -858,9 +907,13 @@ impl ChatView {
                             }))
                             .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                                 if *hovered {
+                                    let bounds: Option<Bounds<Pixels>> = badge_bounds.get();
                                     this.schedule_game_popover(
                                         badge_login_hover.clone(),
-                                        f32::from(window.mouse_position().y),
+                                        bounds.map_or(f32::from(window.mouse_position().y), |b| {
+                                            f32::from(b.top())
+                                        }),
+                                        bounds.map(|b| f32::from(b.left())),
                                         window,
                                         cx,
                                     );
@@ -870,12 +923,15 @@ impl ChatView {
                             }))
                             .child(render_status_sword(status))
                             .child(
+                                // `.chat-game-map`: 22 px with a one-pixel ring.
                                 div()
                                     .flex_none()
-                                    .w(px(20.0))
-                                    .h(px(20.0))
+                                    .w(px(22.0))
+                                    .h(px(22.0))
                                     .rounded(px(2.0))
                                     .overflow_hidden()
+                                    .border_1()
+                                    .border_color(theme.border)
                                     .child(thumb),
                             )
                     });
@@ -1019,8 +1075,22 @@ impl ChatView {
         let presence = self.model.presence(&hovered.login)?.clone();
         let theme = tokens(cx).clone();
         let viewport_h = f32::from(window.viewport_size().height);
-        let top = hovered.anchor_y.clamp(8.0, (viewport_h - 320.0).max(8.0));
-        let card = self.render_game_summary_card(&presence, RosterTier::Medium, true, false, cx);
+        let viewport_w = f32::from(window.viewport_size().width);
+        let top = hovered.anchor_y.clamp(8.0, (viewport_h - 280.0).max(8.0));
+        let right = hovered
+            .anchor_x
+            .map_or(f32::from(self.roster_width) + 12.0, |left| {
+                (viewport_w - left + 8.0).max(8.0)
+            });
+        let card = self.render_game_summary_card(&presence, CardPlace::Popover, cx);
+        // `.chat-game-popover`: 460 px holds two teams side by side; one team,
+        // or none yet, is not a matchup and gets 340 px.
+        let teams = game_team_summaries(&presence.game, &self.model.profiles).len();
+        let width = if teams == 1 || teams == 0 {
+            340.0
+        } else {
+            460.0
+        };
 
         Some(
             div()
@@ -1028,16 +1098,17 @@ impl ChatView {
                 .role(Role::Tooltip)
                 .absolute()
                 .top(px(top))
-                .right(px(f32::from(self.roster_width) + 12.0))
-                .w(px(340.0))
+                .right(px(right))
+                .w(px(width))
                 .max_h(px((viewport_h - top - 16.0).max(160.0)))
                 .overflow_y_scroll()
                 .p(theme.space(3))
-                .bg(theme.surface)
+                .bg(theme.surface_raised)
+                .text_color(theme.text)
                 .border_1()
                 .border_color(theme.border_strong)
                 .rounded(theme.radius("md"))
-                .shadow_lg()
+                .shadow(theme.popover_shadow())
                 .occlude()
                 .on_hover(cx.listener(|this, entered: &bool, window, cx| {
                     if *entered {
@@ -1107,7 +1178,7 @@ impl ChatView {
             let is_live = presence.status.is_live();
             let map_folder = presence.game.map.clone();
             let tier = roster_tier(self.roster_width);
-            let card = self.render_game_summary_card(&presence, tier, false, true, cx);
+            let card = self.render_game_summary_card(&presence, CardPlace::Aside(tier), cx);
 
             let is_gen = is_generated_map(&map_folder);
             let (gen_busy, gen_missing) = if is_gen {
@@ -1556,6 +1627,58 @@ fn player_action(
     PopupMenuItem::new(t(key)).on_click(move |_, window, cx| {
         let _ = view.update(cx, |this, cx| action(this, name.clone(), window, cx));
     })
+}
+
+/// The roster menu's `.settings-segmented`: the settings strip with its
+/// choices sharing the width, 26 px tall at 12 px (`.chat-roster-view-row`).
+fn compact_segments<T: PartialEq + Copy + 'static>(
+    group_id: &'static str,
+    accessible: String,
+    options: Vec<(T, String)>,
+    selected: T,
+    on_select: impl Fn(T, &mut Window, &mut App) + 'static,
+    colors: &Tokens,
+) -> impl IntoElement {
+    let on_select = std::rc::Rc::new(on_select);
+    div()
+        .id(group_id)
+        .role(Role::Group)
+        .aria_label(accessible)
+        .flex()
+        .items_center()
+        .p(px(2.0))
+        .bg(colors.surface_raised)
+        .border_1()
+        .border_color(colors.border)
+        .rounded(colors.radius("md"))
+        .children(options.into_iter().enumerate().map(|(ix, (value, label))| {
+            let active = value == selected;
+            let click = on_select.clone();
+            div()
+                .id((group_id, ix))
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .flex_1()
+                .min_w_0()
+                .min_h(px(26.0))
+                .px(px(6.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(12.0))
+                .rounded(colors.radius("sm"))
+                .cursor_pointer()
+                .map(|item| {
+                    if active {
+                        item.text_color(colors.text).bg(colors.surface_hover)
+                    } else {
+                        item.text_color(colors.muted)
+                            .hover(|style| style.text_color(colors.text))
+                    }
+                })
+                .on_click(move |_, window, cx| click(value, window, cx))
+                .child(div().truncate().child(label))
+        }))
 }
 
 #[cfg(test)]

@@ -682,7 +682,7 @@ impl ChatView {
                         .border_1()
                         .border_color(theme.border)
                         .rounded(theme.radius("md"))
-                        .shadow_sm()
+                        .shadow(theme.shadow_small())
                         .opacity(0.0)
                         .group_hover(row_group.clone(), |bar| bar.opacity(1.0))
                         .child(

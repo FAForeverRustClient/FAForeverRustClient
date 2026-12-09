@@ -342,7 +342,7 @@ fn notices(
                     };
                     div()
                         .id(("overview-warning", index))
-                        .pl(colors.space(5))
+                        .pl(px(20.))
                         .child(text)
                         .tooltip(tip(warning.clone()))
                 }))

@@ -85,7 +85,7 @@ impl Render for SlotPositions {
             .border_1()
             .border_color(colors.border_strong)
             .rounded(colors.radius("md"))
-            .shadow_lg()
+            .shadow(colors.popover_shadow())
             .text_color(colors.text)
             .child(
                 div()

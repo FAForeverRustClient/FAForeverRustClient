@@ -303,7 +303,7 @@ pub fn render_notification_card(
             .border_color(colors.border_strong)
             .rounded(colors.radius("lg"))
             .overflow_hidden()
-            .shadow_md();
+            .shadow(colors.popover_shadow());
     }
 
     if let Some(on_hover) = handlers.on_hover {

@@ -467,7 +467,7 @@ impl ContactsDialog {
             .border_1()
             .border_color(colors.border)
             .rounded(colors.radius("xl"))
-            .shadow_lg()
+            .shadow(colors.popover_shadow())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(header)
             .child(tabs)

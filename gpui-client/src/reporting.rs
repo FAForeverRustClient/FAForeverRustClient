@@ -496,7 +496,7 @@ impl ReportingModal {
                     .border_1()
                     .border_color(colors.border_strong)
                     .rounded(colors.radius("sm"))
-                    .shadow_lg()
+                    .shadow(colors.popover_shadow())
                     .text_size(colors.font_size)
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
@@ -699,7 +699,7 @@ impl ReportingModal {
             .border_1()
             .border_color(colors.border)
             .rounded(colors.radius("xl"))
-            .shadow_lg()
+            .shadow(colors.popover_shadow())
             .text_size(colors.font_size)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(window_controls)
@@ -1749,7 +1749,7 @@ mod tests {
                     WindowOptions {
                         window_bounds: Some(WindowBounds::Windowed(bounds)),
                         titlebar: Some(TitlebarOptions {
-                            title: Some("FAForever Client (brief 17 check)".into()),
+                            title: Some("FAForever Client (report dialog check)".into()),
                             ..Default::default()
                         }),
                         ..Default::default()
@@ -2053,7 +2053,7 @@ mod tests {
                         "cancel join did not close join progress dialog (before={join_before_cancel:?}, visible_after={visible_after}, after={join_after:?})"
                     );
                     eprintln!(
-                        "brief 17 live check ok: join_before_cancel={join_before_cancel:?}, join_after={join_after:?}"
+                        "report dialog live check ok: join_before_cancel={join_before_cancel:?}, join_after={join_after:?}"
                     );
 
                     let (show_join_progress, density) = previous;

@@ -522,7 +522,7 @@ fn filter_menu(
         .border_1()
         .border_color(colors.border_strong)
         .rounded(colors.radius("md"))
-        .shadow_md()
+        .shadow(colors.popover_shadow())
         .on_key_down(cx.listener(|card, event: &KeyDownEvent, _, cx| {
             // Escape closes the panel, not the card under it.
             if event.keystroke.key == "escape" {

@@ -968,7 +968,7 @@ impl NotificationCenter {
             .border_1()
             .border_color(colors.border_strong)
             .rounded(colors.radius("lg"))
-            .shadow_lg()
+            .shadow(colors.popover_shadow())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(header)
             .child(list);
@@ -1214,7 +1214,7 @@ fn run_action(
             }
             NotificationAction::OpenTournamentDraft { tournament_id } => {
                 // The Tournaments view follows the core's selection; opening
-                // the draft's own section is left to the bracket brief (10c).
+                // the draft's own section is not opened from here yet.
                 let core = core.read(cx);
                 core.dispatch(faf_domain::state::tourney::TourneyRead::Select {
                     tournament_id: tournament_id.clone(),

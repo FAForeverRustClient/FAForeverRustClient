@@ -1325,7 +1325,7 @@ mod live_tests {
                         8,
                         &[80, 180, 220, 255].repeat(64),
                     );
-                    let temp_png = std::env::temp_dir().join("faf-brief19-test-shot.png");
+                    let temp_png = std::env::temp_dir().join("faf-training-test-shot.png");
                     std::fs::write(&temp_png, &png_bytes).expect("write temp png");
 
                     cx.update(|cx| {
@@ -1386,7 +1386,7 @@ mod live_tests {
                                 assert!(form
                                     .draft
                                     .body
-                                    .contains("![Air staging area](images/faf-brief19-test-shot.png){.align-center}"));
+                                    .contains("![Air staging area](images/faf-training-test-shot.png){.align-center}"));
 
                                 let imgs = editor::draft_images_for(&form.draft.body);
                                 assert_eq!(imgs.len(), 1);

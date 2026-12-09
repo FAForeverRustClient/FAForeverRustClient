@@ -808,7 +808,7 @@ pub(super) fn render(
             .border_1()
             .border_color(colors.border)
             .rounded(colors.radius("md"))
-            .shadow_md()
+            .shadow(colors.popover_shadow())
             .whitespace_nowrap()
             .child(
                 div()

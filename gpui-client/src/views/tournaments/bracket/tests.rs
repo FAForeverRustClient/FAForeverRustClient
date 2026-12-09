@@ -303,7 +303,7 @@ fn pools_and_clock() {
 }
 
 #[test]
-fn brief_10c_presentation() {
+fn presentation() {
     elimination_layout();
     preview_and_early_finish();
     swiss_rounds_and_divisions();

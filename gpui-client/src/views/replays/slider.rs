@@ -7,7 +7,7 @@ use gpui_kit::*;
 use crate::theme::tokens;
 
 #[derive(IntoElement)]
-pub(super) struct ReplaySlider {
+pub(crate) struct ReplaySlider {
     pub state: Entity<SliderState>,
     pub label: String,
     pub unbounded: bool,

@@ -98,14 +98,32 @@ pub fn open(
     }
     let card = cx.new(|cx| PlayerCard::new(core.clone(), tab, window, cx));
     cx.set_global(OpenCard(card.downgrade()));
+    let radius = tokens(cx).radius("xl");
     window.open_dialog(cx, move |dialog, window, _| {
         let on_close = card.clone();
+        // `.modal-panel.player-card-modal`: no padding of its own, the
+        // close button in the corner the header leaves free.
+        let viewport = window.viewport_size();
         dialog
-            .width(px(f32::from(window.viewport_size().width).min(1080.) - 40.))
-            .margin_top(px(40.))
+            .width(px((f32::from(viewport.width) - 48.).min(1180.)))
+            .margin_top(px(16.))
+            .p(px(0.))
+            .rounded(radius)
             .on_close(move |_, _, cx| on_close.update(cx, |card, cx| card.closed(cx)))
             .child(card.clone())
     });
+}
+
+/// The width a tab has inside the card: the dialog (`min(1180px, 100vw -
+/// 48px)`) less the content's 16 px padding on both sides.
+pub(super) fn content_width(window: &Window) -> f32 {
+    (f32::from(window.viewport_size().width) - 48.).min(1180.) - 32.
+}
+
+/// How many columns `repeat(auto-fill, minmax(min, 1fr))` makes across the
+/// tab with `gap` between them.
+pub(super) fn fill_columns(window: &Window, min: f32, gap: f32) -> usize {
+    (((content_width(window) + gap) / (min + gap)).floor() as usize).max(1)
 }
 
 /// What the profile search lists: an online player or an API match.
@@ -392,8 +410,8 @@ impl PlayerCard {
 
     fn browse_replays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The web client hands the Replays tab a search for this player; the
-        // native Replays tab has no way to receive one yet (see the brief's
-        // report), so this opens the tab.
+        // native Replays tab has no way to receive one yet, so this opens
+        // the tab.
         self.send(NavCommand::Select { tab: Tab::Replays }, cx);
         self.close(window, cx);
     }
@@ -597,11 +615,14 @@ impl PlayerCard {
                         .id("player-card-clan-tag")
                         .role(Role::Button)
                         .aria_label(t_args("playerCard.hero.openClan", &[("name", &clan.name)]))
-                        .px(px(4.))
+                        .flex_none()
                         .rounded(colors.radius("sm"))
+                        .text_size(px(24.))
+                        .line_height(relative(1.2))
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(colors.muted)
                         .cursor_pointer()
-                        .hover(|style| style.bg(colors.surface_hover).text_color(colors.text))
+                        .hover(|style| style.text_color(colors.text))
                         .tooltip(tip(t_args(
                             "playerCard.hero.openClan",
                             &[("name", &clan.name)],
@@ -612,8 +633,10 @@ impl PlayerCard {
             })
             .child(
                 div()
-                    .text_size(px(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .min_w_0()
+                    .text_size(px(24.))
+                    .line_height(relative(1.2))
+                    .font_weight(FontWeight(650.))
                     .truncate()
                     .child(display_name),
             )
@@ -621,12 +644,17 @@ impl PlayerCard {
                 this.child(
                     crate::controls::button("player-card-copy")
                         .ghost()
-                        .xsmall()
-                        .icon(if self.copied {
-                            IconName::Check
-                        } else {
-                            IconName::Copy
-                        })
+                        .size(px(26.))
+                        .text_color(colors.subtle)
+                        .icon(
+                            Icon::new(if self.copied {
+                                IconName::Check
+                            } else {
+                                IconName::Copy
+                            })
+                            .size(px(14.)),
+                        )
+                        .accessibility_label(copy_label.clone())
                         .tooltip(copy_label)
                         .on_click(cx.listener(|card, _, _, cx| card.copy_name(cx))),
                 )
@@ -635,15 +663,38 @@ impl PlayerCard {
         let meta = profile.map(|profile| {
             let mut items: Vec<AnyElement> = Vec::new();
             if !country.is_empty() {
-                items.push(div().child(country.clone()).into_any_element());
-            }
-            if !profile.registered_at.is_empty() {
+                // The flag and the code: the web writes the country's name
+                // here, which the client has no table of yet.
                 items.push(
                     div()
-                        .child(t_args(
-                            "playerCard.hero.memberSince",
-                            &[("date", &format::date(&profile.registered_at))],
-                        ))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .children(crate::flags::flag(&country).map(|flag| {
+                            img(flag)
+                                .size(px(16.))
+                                .flex_none()
+                                .object_fit(ObjectFit::Contain)
+                        }))
+                        .child(country.trim().to_uppercase())
+                        .into_any_element(),
+                );
+            }
+            if !profile.registered_at.is_empty() {
+                // The month and the year, as the web's `{ year, month: "long" }`;
+                // the full date on hover.
+                let since = crate::datetime::parse_instant(&profile.registered_at)
+                    .map(|at| {
+                        let local = crate::datetime::local(at);
+                        crate::datetime::month_title(local.year, local.month)
+                    })
+                    .unwrap_or_else(|| format::date(&profile.registered_at));
+                let exact = crate::datetime::short_date_time_of(&profile.registered_at, "");
+                items.push(
+                    div()
+                        .id("player-card-member-since")
+                        .child(t_args("playerCard.hero.memberSince", &[("date", &since)]))
+                        .when(!exact.is_empty(), |this| this.tooltip(tip(exact)))
                         .into_any_element(),
                 );
             }
@@ -654,7 +705,8 @@ impl PlayerCard {
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .child(div().size(px(8.)).rounded_full().bg(if *playing {
+                        .text_color(colors.text)
+                        .child(div().size(px(7.)).rounded_full().bg(if *playing {
                             colors.ok
                         } else {
                             colors.warn
@@ -669,16 +721,35 @@ impl PlayerCard {
                 );
             }
             if is_me {
-                items.push(div().child(t("playerCard.hero.you")).into_any_element());
+                items.push(
+                    div()
+                        .text_color(colors.text)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(t("playerCard.hero.you"))
+                        .into_any_element(),
+                );
             }
+            // `.player-card-meta`: one quiet line, a hairline between facts.
             div()
                 .flex()
                 .flex_wrap()
                 .items_center()
-                .gap(colors.space(3))
+                .gap_y(px(4.))
                 .text_size(px(12.))
+                .line_height(relative(1.2))
                 .text_color(colors.muted)
-                .children(items)
+                .children(items.into_iter().enumerate().map(|(index, item)| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .when(index > 0, |this| {
+                            this.px(colors.space(3))
+                                .border_l_1()
+                                .border_color(colors.border_strong)
+                        })
+                        .when(index == 0, |this| this.pr(colors.space(3)))
+                        .child(item)
+                }))
         });
 
         let actions = profile.map(|profile| {
@@ -686,7 +757,6 @@ impl PlayerCard {
             let player_id = profile.player_id;
             let mut row = div().flex().items_center().gap(colors.space(2)).child(
                 crate::controls::button("player-card-replays")
-                    .small()
                     .icon(IconName::Play)
                     .label(t("playerCard.action.replays"))
                     .on_click(cx.listener(|card, _, window, cx| card.browse_replays(window, cx))),
@@ -696,7 +766,6 @@ impl PlayerCard {
                 row = row
                     .child(
                         crate::controls::button("player-card-friend")
-                            .small()
                             .selected(friend)
                             .icon(if friend {
                                 IconName::Check
@@ -724,7 +793,6 @@ impl PlayerCard {
                     .child(
                         crate::controls::button("player-card-message")
                             .primary()
-                            .small()
                             .icon(IconName::Inbox)
                             .label(t("playerCard.action.message"))
                             .on_click(cx.listener(move |card, _, window, cx| {
@@ -735,23 +803,33 @@ impl PlayerCard {
             row
         });
 
+        // `.player-card-hero`: who on the left, what to do on the right, on
+        // the raised ground; the right padding leaves the close button its
+        // corner.
         div()
             .flex()
             .flex_wrap()
-            .items_start()
-            .justify_between()
-            .gap(colors.space(3))
-            .pr(colors.space(6))
+            .items_center()
+            .gap_x(colors.space(4))
+            .gap_y(colors.space(3))
+            .pt(px(20.))
+            .pr(px(56.))
+            .pb(px(16.))
+            .pl(colors.space(4))
+            .bg(colors.surface_raised)
+            .border_b_1()
+            .border_color(colors.border)
             .child(
                 div()
+                    .flex_1()
+                    .min_w(px(320.))
                     .flex()
                     .flex_col()
-                    .gap(colors.space(1))
-                    .min_w_0()
+                    .gap(px(6.))
                     .child(name_row)
                     .children(meta),
             )
-            .children(actions)
+            .children(actions.map(|row| row.flex_wrap().justify_end()))
     }
 
     /// Everything else the player menu offers, behind one button: foe, party
@@ -829,9 +907,9 @@ impl PlayerCard {
             .flex()
             // The web `.section-tabs` gap between tabs.
             .gap(px(4.))
-            .flex_wrap()
             .flex_1()
             .min_w_0()
+            .overflow_x_hidden()
             .children(TABS.iter().enumerate().map(|(index, &(tab, key))| {
                 let active = self.tab == tab;
                 let focus = self.tab_focus[index].clone().tab_stop(active);
@@ -844,19 +922,20 @@ impl PlayerCard {
                     .track_focus(&focus)
                     .flex()
                     .items_center()
-                    .px(colors.space(3))
-                    .h(px(36.))
+                    .px(px(14.))
+                    .h(px(42.))
+                    .mb(px(-1.))
+                    .text_size(px(13.))
+                    .font_weight(FontWeight(550.))
                     .border_b_2()
                     .border_color(if active {
-                        colors.accent
+                        colors.text
                     } else {
-                        colors.accent.opacity(0.)
+                        colors.text.opacity(0.)
                     })
                     .text_color(if active { colors.text } else { colors.muted })
-                    .hover(|style| style.bg(colors.surface_hover).text_color(colors.text))
-                    .focus_visible(|style| {
-                        style.bg(colors.surface_hover).border_color(colors.accent)
-                    })
+                    .hover(|style| style.text_color(colors.text))
+                    .focus_visible(|style| style.bg(colors.surface_hover))
                     .cursor_pointer()
                     .on_click(cx.listener(move |card, _, _, cx| card.select_tab(tab, cx)))
                     .on_key_down(cx.listener(move |card, event: &KeyDownEvent, window, cx| {
@@ -891,8 +970,9 @@ impl PlayerCard {
         div()
             .id("player-card-lookup")
             .relative()
-            .w(px(240.))
-            .flex_none()
+            .w(px(260.))
+            .flex_shrink(1.)
+            .min_w(px(160.))
             .capture_key_down(cx.listener(|card, event: &KeyDownEvent, _, cx| {
                 match event.keystroke.key.as_str() {
                     "down" => card.lookup_move(1, cx),
@@ -908,7 +988,15 @@ impl PlayerCard {
             .child(
                 Input::new(&self.lookup)
                     .small()
-                    .prefix(Icon::new(IconName::Search).size(px(14.)))
+                    .h(px(34.))
+                    .bg(colors.bg)
+                    .border_color(colors.border_strong)
+                    .rounded(colors.radius("md"))
+                    .prefix(
+                        Icon::new(IconName::Search)
+                            .size(px(14.))
+                            .text_color(colors.muted),
+                    )
                     .when(clear, |input| {
                         let label = t("playerCard.clearSearch");
                         input.suffix(
@@ -948,7 +1036,7 @@ impl PlayerCard {
                             .border_1()
                             .border_color(colors.border)
                             .rounded(colors.radius("md"))
-                            .shadow_md()
+                            .shadow(colors.shadow_medium())
                             .py(px(4.))
                             .children(suggestions.into_iter().enumerate().map(|(index, entry)| {
                                 let (id, login) = (entry.id, entry.login.clone());
@@ -1104,19 +1192,26 @@ impl Render for PlayerCard {
                 .into_any_element(),
             None => div().into_any_element(),
         };
+        // `.player-card-modal`: one height for every tab, 1120 px or as tall
+        // as the window allows, so the tab strip stays put between tabs.
+        let height = (f32::from(window.viewport_size().height) - 32.).min(1120.);
         div()
             .id("player-card")
             .role(Role::Dialog)
             .aria_label(t_args("playerCard.dialogAria", &[("name", &name)]))
+            .h(px(height))
             .flex()
             .flex_col()
-            .gap(colors.space(3))
+            .overflow_hidden()
+            .rounded(colors.radius("xl"))
             .text_size(px(13.))
             .text_color(colors.text)
             .child(self.hero(profile.as_deref(), cx))
             .when(loading && profile.is_some(), |this| {
                 this.child(
                     div()
+                        .px(colors.space(4))
+                        .pt(colors.space(2))
                         .text_size(px(12.))
                         .text_color(colors.muted)
                         .child(t("playerCard.profileLoading")),
@@ -1137,24 +1232,29 @@ impl Render for PlayerCard {
                 ))
             })
             .child(
+                // `.player-card-nav`: the tabs with the lookup at the end of
+                // the same line, on the rule the tabs' underline sits on.
                 div()
+                    .flex_none()
                     .flex()
-                    .items_end()
+                    .items_center()
                     .gap(colors.space(3))
+                    .px(colors.space(4))
                     .border_b_1()
                     .border_color(colors.border)
-                    .pb(px(2.))
                     .when(profile.is_some(), |this| this.child(self.tabs(cx)))
-                    .when(profile.is_none(), |this| this.child(div().flex_1()))
+                    .when(profile.is_none(), |this| {
+                        this.child(div().h(px(42.)).flex_1())
+                    })
                     .child(self.lookup_field(cx)),
             )
             .child(
                 div()
                     .id("player-card-content")
                     .role(Role::TabPanel)
-                    .h(px(
-                        (f32::from(window.viewport_size().height) - 260.).clamp(240., 720.)
-                    ))
+                    .flex_1()
+                    .min_h_0()
+                    .p(colors.space(4))
                     .overflow_y_scroll()
                     .child(body),
             )

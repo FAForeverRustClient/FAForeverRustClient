@@ -843,7 +843,7 @@ pub fn render_desktop_card(
         .border_1()
         .border_color(colors.border_strong)
         .rounded(colors.radius("lg"))
-        .shadow_md()
+        .shadow(colors.popover_shadow())
         .hover(|d| d.bg(colors.surface_hover))
         .on_hover(move |hovered, _, cx| on_hover(*hovered, cx))
         .child(main_area)

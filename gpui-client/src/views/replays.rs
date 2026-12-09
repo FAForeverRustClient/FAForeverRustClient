@@ -10,7 +10,7 @@ mod roster;
 mod rows;
 mod saved;
 mod search;
-mod slider;
+pub(crate) mod slider;
 mod slots;
 pub(crate) mod starting;
 mod tags;

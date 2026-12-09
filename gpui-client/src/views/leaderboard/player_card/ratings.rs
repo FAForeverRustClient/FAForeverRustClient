@@ -181,8 +181,12 @@ pub(super) fn render(
         let current = rating.leaderboard_id;
         let entity = entity.clone();
         crate::controls::button("rating-queue")
-            .h(px(32.))
+            .h(px(34.))
             .min_w(px(150.))
+            .bg(colors.bg)
+            .border_1()
+            .border_color(colors.border_strong)
+            .rounded(colors.radius("md"))
             .label(format::leaderboard_label(&rating.technical_name))
             .dropdown_caret(true)
             .font_weight(FontWeight::NORMAL)
@@ -219,8 +223,12 @@ pub(super) fn render(
         field(
             t("playerCard.history.gameCount"),
             crate::controls::button("rating-game-count")
-                .h(px(32.))
+                .h(px(34.))
                 .min_w(px(150.))
+                .bg(colors.bg)
+                .border_1()
+                .border_color(colors.border_strong)
+                .rounded(colors.radius("md"))
                 .label(label(state.game_count()))
                 .dropdown_caret(true)
                 .font_weight(FontWeight::NORMAL)
@@ -254,8 +262,12 @@ pub(super) fn render(
         field(
             t("playerCard.history.period"),
             crate::controls::button("rating-period")
-                .h(px(32.))
+                .h(px(34.))
                 .min_w(px(150.))
+                .bg(colors.bg)
+                .border_1()
+                .border_color(colors.border_strong)
+                .rounded(colors.radius("md"))
                 .label(t(current_key))
                 .dropdown_caret(true)
                 .font_weight(FontWeight::NORMAL)
@@ -285,8 +297,12 @@ pub(super) fn render(
             HistoryAxis::Games => "playerCard.history.axis.games",
         };
         crate::controls::button("rating-axis")
-            .h(px(32.))
+            .h(px(34.))
             .min_w(px(150.))
+            .bg(colors.bg)
+            .border_1()
+            .border_color(colors.border_strong)
+            .rounded(colors.radius("md"))
             .label(t(key(current)))
             .dropdown_caret(true)
             .font_weight(FontWeight::NORMAL)

@@ -384,7 +384,7 @@ impl ReplayStartDialog {
                         .border_1()
                         .border_color(colors.border_strong)
                         .rounded(colors.radius("lg"))
-                        .shadow_lg()
+                        .shadow(colors.popover_shadow())
                         .child(head)
                         .child(body)
                         .child(footer),

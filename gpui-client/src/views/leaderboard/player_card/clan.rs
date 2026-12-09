@@ -412,8 +412,7 @@ fn member_grid(
     cx: &mut Context<PlayerCard>,
 ) -> Div {
     let colors = tokens(cx).clone();
-    let dialog = f32::from(window.viewport_size().width).min(1080.) - 40.;
-    let columns = (((dialog - 48.) / MEMBER_MIN_WIDTH).floor() as usize).max(1);
+    let columns = super::fill_columns(window, MEMBER_MIN_WIDTH, 8.);
     let mut grid = div().flex().flex_col().gap(colors.space(2));
     for (row_index, row) in members.chunks(columns).enumerate() {
         let mut line = div().flex().gap(colors.space(2));

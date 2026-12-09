@@ -831,7 +831,7 @@ mod tests {
         assert!(png_data_bytes("data:image/png;base64,a===abcdef=").is_none());
     }
     #[test]
-    fn brief_20_official_map_metadata_covers_the_host_catalogue() {
+    fn official_map_metadata_covers_the_host_catalogue() {
         assert_eq!(official_metadata("The Ditch"), Some((6, 1024, 1024)));
         assert!(OFFICIAL_MAPS
             .into_iter()

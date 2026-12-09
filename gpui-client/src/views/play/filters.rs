@@ -504,7 +504,7 @@ impl Render for FilterEditor {
                     .justify_between()
                     .flex_wrap()
                     .gap(colors.space(2))
-                    .pr(colors.space(5))
+                    .pr(px(20.))
                     .child(
                         div()
                             .flex()

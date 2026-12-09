@@ -1932,7 +1932,7 @@ mod tests {
     }
 
     #[test]
-    fn brief_31_replay_sliders_read_like_the_web_range_slider() {
+    fn replay_sliders_read_like_the_web_range_slider() {
         assert_eq!(unit_text(1250., Unit::Plain), "1250");
         assert_eq!(unit_text(-50., Unit::Plain), "-50");
         assert_eq!(unit_text(30., Unit::Minutes), "30 min");

@@ -18,6 +18,7 @@ use gpui_kit::component::menu::PopupMenuItem;
 use super::*;
 
 mod lineup;
+mod social;
 
 use faf_domain::state::settings::{MAX_DETAIL_PX, MIN_DETAIL_PX};
 
@@ -890,6 +891,7 @@ impl PlayView {
             })
         };
         let view = cx.weak_entity();
+        let tags_view = view.clone();
         let lineup_view = view.clone();
         let button = div()
             .id(("custom-game", id as usize))
@@ -1091,7 +1093,7 @@ impl PlayView {
                                     .flex()
                                     .items_center()
                                     .overflow_hidden()
-                                    .child(self.game_tags(game, tile_tags, true, cx)),
+                                    .child(self.game_tags(game, tile_tags, true, &tags_view, cx)),
                             )
                         })
                         .child(
@@ -1257,7 +1259,13 @@ impl PlayView {
                         .map(|badge| badge.label)
                         .collect();
                     let available = widths[1] as f32 - f32::from(colors.space(1));
-                    self.game_tags(game, fitting_badges(&labels, available, cx), false, cx)
+                    self.game_tags(
+                        game,
+                        fitting_badges(&labels, available, cx),
+                        false,
+                        &tags_view,
+                        cx,
+                    )
                 }),
                 div()
                     .min_w_0()
@@ -1470,7 +1478,15 @@ impl PlayView {
         badges
     }
 
-    fn game_tags(&self, game: &Game, visible: usize, upper: bool, cx: &App) -> impl IntoElement {
+    fn game_tags(
+        &self,
+        game: &Game,
+        visible: usize,
+        upper: bool,
+        view: &WeakEntity<PlayView>,
+        cx: &App,
+    ) -> impl IntoElement {
+        let game_id = game.id;
         let colors = tokens(cx).clone();
         let badges = self.badges(game);
         let overflow = badges.len() > visible;
@@ -1486,12 +1502,9 @@ impl PlayView {
             .items_center()
             .gap(colors.space(1))
             .min_w_0()
-            .children(
-                shown
-                    .iter()
-                    .enumerate()
-                    .map(|(i, badge)| badge_element(i, badge.clone(), upper, cx)),
-            )
+            .children(shown.iter().enumerate().map(|(i, badge)| {
+                badge_element(i, badge.clone(), upper, (view.clone(), game_id), cx)
+            }))
             .when(overflow, |node| {
                 let hidden = hidden.to_vec();
                 node.child(
@@ -2122,7 +2135,13 @@ fn fitting_count(chips: &[f32], more: f32, gap: f32, available: f32) -> usize {
         .count()
 }
 
-fn badge_element(index: usize, badge: Badge, upper: bool, cx: &App) -> AnyElement {
+fn badge_element(
+    index: usize,
+    badge: Badge,
+    upper: bool,
+    (play, game_id): (WeakEntity<PlayView>, i32),
+    cx: &App,
+) -> AnyElement {
     let colors = tokens(cx);
     let (text, border, bg) = badge_colors(badge.kind, badge.tone, colors);
     let text = if !upper && badge.kind == BadgeKind::Plain {
@@ -2167,27 +2186,33 @@ fn badge_element(index: usize, badge: Badge, upper: bool, cx: &App) -> AnyElemen
             .tooltip(move |window, cx| Tooltip::new(detail.clone()).build(window, cx))
             .into_any_element()
     } else {
-        Popover::new(("game-social-badge", index))
-            .trigger(
-                crate::controls::button(("show-game-social", index))
-                    .ghost()
-                    .h(px(20.))
-                    .px(px(6.))
-                    .text_size(px(11.))
-                    .text_color(text)
-                    .bg(bg)
-                    .border_1()
-                    .border_color(border)
-                    .rounded(colors.radius("sm"))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .line_height(px(15.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(label),
-                    ),
-            )
-            .content(move |_, _, cx| badge_contents(&badge, cx))
+        // The web's friend tag: the same chip as every other tag, with the
+        // friends or foes as a hover card (`GameSocialPopover`).
+        let foes = badge.kind == BadgeKind::Foe;
+        let people = badge.people.clone();
+        div()
+            .id(("game-social-badge", index))
+            .role(Role::Button)
+            .aria_label(badge.detail.clone())
+            .flex_none()
+            .max_w(px(120.))
+            .truncate()
+            .px(px(6.))
+            .py(px(1.5))
+            .text_size(px(11.))
+            .line_height(px(15.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(text)
+            .bg(bg)
+            .border_1()
+            .border_color(border)
+            .rounded(colors.radius("sm"))
+            .cursor(CursorStyle::Arrow)
+            .hoverable_tooltip(move |_, cx| {
+                cx.new(|_| social::SocialCard::new(play.clone(), game_id, foes, people.clone()))
+                    .into()
+            })
+            .child(label)
             .into_any_element()
     }
 }
@@ -2471,7 +2496,7 @@ mod tests {
     }
 
     #[test]
-    fn brief_38_details_divider_resizes_left_and_respects_the_panel_limits() {
+    fn details_divider_resizes_left_and_respects_the_panel_limits() {
         let max = MAX_DETAIL_PX as f32;
         assert_eq!(detail_width_after(300., -40., max), 340);
         assert_eq!(detail_width_after(300., 40., max), 260);
@@ -2515,7 +2540,7 @@ mod tests {
     }
 
     #[test]
-    fn brief_20_game_sort_uses_each_columns_natural_order() {
+    fn game_sort_uses_each_columns_natural_order() {
         let older = game();
         let newer = Game {
             id: 2,
@@ -2542,7 +2567,7 @@ mod tests {
     }
 
     #[test]
-    fn brief_20_game_social_counts_deduplicate_host_players_and_observers() {
+    fn game_social_counts_deduplicate_host_players_and_observers() {
         let game = Game {
             teams: [
                 ("2".into(), vec!["Player".into(), "HOST".into()]),
