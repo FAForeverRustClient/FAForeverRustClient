@@ -551,8 +551,16 @@ impl StatusBar {
             (None, Some(percent)) => format!("{percent}%"),
             (None, None) => t("status.active"),
         };
+        // `.client-status-progress`: `clamp(64px, 12vw, 160px)`, 96 px at
+        // 900 px and below.
+        let window_width = crate::theme::window_width(cx);
+        let bar_width = if window_width <= 900. {
+            96.
+        } else {
+            (window_width * 0.12).clamp(64., 160.)
+        };
         let bar = div()
-            .w(px(72.))
+            .w(px(bar_width))
             .h(px(4.))
             .rounded(px(2.))
             .bg(colors.surface_raised)

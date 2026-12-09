@@ -350,10 +350,17 @@ struct CardActions<'a> {
 
 const CARD_MIN_WIDTH: f32 = 500.;
 const CARD_GAP: f32 = 10.;
-const PAGE_HORIZONTAL_PADDING: f32 = 56.;
+/// `.content-inner`'s padding on both sides, 22 px each at 900 px and below.
+fn page_horizontal_padding(viewport: f32) -> f32 {
+    if viewport <= 900. {
+        44.
+    } else {
+        56.
+    }
+}
 
 fn card_columns(viewport: f32, rail: f32) -> usize {
-    let width = viewport - rail - PAGE_HORIZONTAL_PADDING;
+    let width = viewport - rail - page_horizontal_padding(viewport);
     if viewport <= 700. {
         return 1;
     }

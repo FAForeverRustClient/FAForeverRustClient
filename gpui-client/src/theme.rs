@@ -123,6 +123,29 @@ pub struct Tokens {
 
 impl Global for Tokens {}
 
+/// The main window's width in pixels, for the web client's `vw` lengths and
+/// `@media (max-width: ...)` rules in views that have no window at hand. The
+/// shell keeps it current.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct MainWindowWidth(pub f32);
+
+impl Global for MainWindowWidth {}
+
+/// The main window's width, or 1600 px before the shell has rendered.
+pub fn window_width(cx: &App) -> f32 {
+    cx.try_global::<MainWindowWidth>()
+        .map_or(1600., |width| width.0)
+}
+
+/// `.content-inner`'s padding: 28 px, 22 px at 900 px and below.
+pub fn page_padding(cx: &App) -> Pixels {
+    if window_width(cx) <= 900. {
+        px(22.)
+    } else {
+        px(28.)
+    }
+}
+
 impl Tokens {
     /// The tokens of one persisted [`faf_domain::state::Theme`].
     pub fn for_theme(theme: DomainTheme) -> Self {

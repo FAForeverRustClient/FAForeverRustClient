@@ -618,8 +618,8 @@ impl Render for LinksView {
             .id("links")
             .size_full()
             .overflow_y_scroll()
-            .pt(px(28.))
-            .px(px(28.))
+            .pt(crate::theme::page_padding(cx))
+            .px(crate::theme::page_padding(cx))
             .pb(px(18.))
             .text_size(colors.font_size)
             .child(

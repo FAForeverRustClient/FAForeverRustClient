@@ -783,8 +783,8 @@ impl Render for TournamentsView {
             .flex()
             .flex_col()
             .gap(colors.space(4))
-            .px(px(28.))
-            .pt(px(28.))
+            .px(crate::theme::page_padding(cx))
+            .pt(crate::theme::page_padding(cx))
             .pb(px(18.))
             .when(on_events, |node| {
                 node.on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {

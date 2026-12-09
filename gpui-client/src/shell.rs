@@ -1300,6 +1300,12 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = tokens(cx).clone();
+        // Set before any tab renders, so their page padding follows the
+        // window in the same frame.
+        let width = crate::theme::MainWindowWidth(f32::from(window.viewport_size().width));
+        if cx.try_global::<crate::theme::MainWindowWidth>().copied() != Some(width) {
+            cx.set_global(width);
+        }
         if !self.ready {
             return self.render_startup(&tokens, cx).into_any_element();
         }

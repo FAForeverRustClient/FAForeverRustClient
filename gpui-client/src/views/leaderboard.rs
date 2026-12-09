@@ -443,11 +443,11 @@ impl Render for LeaderboardView {
             .min_w_0()
             .overflow_hidden()
             .when(stacked, |this| this.overflow_y_scroll())
-            .pt(px(28.))
-            .pl(px(28.))
+            .pt(crate::theme::page_padding(cx))
+            .pl(crate::theme::page_padding(cx))
             // `.leaderboard-view` keeps `scrollbar-gutter: stable`: 12 px
             // held for the scrollbar on the right, there or not.
-            .pr(px(40.))
+            .pr(crate::theme::page_padding(cx) + px(12.))
             .pb(px(18.))
             .flex()
             .flex_col()

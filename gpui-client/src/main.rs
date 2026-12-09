@@ -93,6 +93,9 @@ fn main() {
         let (main_window, shell) = gpui_kit::open_window(
             WindowOptions {
                 window_bounds: Some(bounds),
+                // The Tauri window's `min_inner_size`: below this the layouts have
+                // nowhere left to fold to.
+                window_min_size: Some(size(px(560.), px(480.))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("FAForever Client (native preview)".into()),
                     ..Default::default()

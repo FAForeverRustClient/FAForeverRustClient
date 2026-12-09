@@ -19,7 +19,6 @@ use crate::theme::tokens;
 const CONTROL_HEIGHT: Pixels = px(32.);
 /// The search panel's inputs and its submit button (`.search-panel-submit`).
 const FIELD_HEIGHT: Pixels = px(34.);
-const PAGE_HORIZONTAL_PADDING: f32 = 56.;
 /// Nine page buttons at once, matching `MAX_PAGE_INDICATORS` in `Pagination.tsx`.
 pub(in crate::views) const MAX_PAGE_INDICATORS: u32 = 9;
 
@@ -116,7 +115,7 @@ pub(in crate::views) fn page(
         .overflow_y_scroll()
         .flex()
         .flex_col()
-        .px(px(28.))
+        .px(crate::theme::page_padding(cx))
         .pb(px(18.))
         .text_size(px(13.))
         // The page's top padding belongs to the header, and the gap below it
@@ -127,7 +126,7 @@ pub(in crate::views) fn page(
                 .flex()
                 .flex_none()
                 .flex_col()
-                .pt(px(28.))
+                .pt(crate::theme::page_padding(cx))
                 .gap(theme.space(4))
                 .child(source)
                 .child(search),
@@ -495,7 +494,7 @@ pub(in crate::views) fn grid_metrics(
     let rail = crate::shell::rail_width(window, cx);
     let available = (f32::from(window.viewport_size().width)
         - rail
-        - PAGE_HORIZONTAL_PADDING
+        - 2. * f32::from(crate::theme::page_padding(cx))
         - f32::from(reserved))
     .max(min_card_width);
     let columns = ((available + gap) / (min_card_width + gap)).floor().max(1.) as usize;
