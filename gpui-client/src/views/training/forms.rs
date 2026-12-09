@@ -412,7 +412,9 @@ pub(super) fn open_review_dialog(
         let view = view.clone();
         dialog
             .title(t("training.review.title"))
-            .width(px(f32::from(window.viewport_size().width).min(720.) - 40.))
+            // `.training-dialog`: 720 px wide, 24 px inside.
+            .width(px((f32::from(window.viewport_size().width) - 40.).min(720.)))
+            .p(px(24.))
             .on_close(move |_, _, cx| {
                 let _ = view.update(cx, |this, cx| this.review_dialog_closed(cx));
             })
@@ -589,7 +591,7 @@ impl Render for ReviewForm {
             .text_size(px(13.))
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(px(12.))
                     .text_color(colors.muted)
                     .child(t("training.review.lead")),
             )
@@ -637,9 +639,11 @@ impl Render for ReviewForm {
                 )
             }))
             .child(
+                // `.training-form-actions`: 8 px clear of the form, 12 px apart.
                 div()
                     .flex()
-                    .gap(colors.space(2))
+                    .mt(px(8.))
+                    .gap(colors.space(3))
                     .child(
                         ui::button("training-review-compose", t("training.review.compose"))
                             .primary()

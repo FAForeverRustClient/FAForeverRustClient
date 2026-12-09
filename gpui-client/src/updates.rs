@@ -163,9 +163,14 @@ impl Updates {
             .unwrap_or_default();
         window.open_dialog(cx, move |dialog, window, _| {
             let on_close = updates.clone();
-            let width = (window.viewport_size().width - px(32.)).clamp(px(0.), px(560.));
+            // `.modal-panel.whats-new`: `min(600px, 100vw - 32px)`, 22 by 24 px
+            // inside, 20 at the foot.
+            let width = (window.viewport_size().width - px(32.)).clamp(px(0.), px(600.));
             dialog
                 .w(width)
+                .pt(px(22.))
+                .px(px(24.))
+                .pb(px(20.))
                 .title(t_args("updates.whatsNew.title", &[("version", &version)]))
                 .on_close(move |_, _, cx| {
                     on_close.update(cx, |this, cx| this.whats_new_closed(cx));

@@ -6,7 +6,6 @@
 use std::cell::Cell;
 
 use gpui_kit::component::input::{Textarea, TextareaState};
-use gpui_kit::component::text::TextView;
 use gpui_kit::component::{Disableable, WindowExt};
 
 use super::submission::{
@@ -297,14 +296,25 @@ impl Render for SubmitForm {
         // The entry itself, shown on request: somebody who knows the format can
         // check it, and somebody who does not can see the client did the work.
         let preview = self.preview;
+        // `.event-submit-preview pre`: the raw entry on the raised surface,
+        // 12 px inside, in the code font.
         let preview_block = preview.then(|| {
             div()
+                .id("event-submit-preview-text")
                 .max_h(px(220.))
-                .overflow_hidden()
-                .child(TextView::markdown(
-                    "event-submit-preview-text",
-                    submission_block(&draft),
-                ))
+                .overflow_y_scroll()
+                .p(colors.space(3))
+                .bg(colors.surface_raised)
+                .border_1()
+                .border_color(colors.border)
+                .rounded(colors.radius("sm"))
+                .text_size(px(12.))
+                .font_family(
+                    gpui_kit::component::Theme::global(cx)
+                        .mono_font_family
+                        .clone(),
+                )
+                .child(submission_block(&draft))
         });
 
         div()
@@ -319,14 +329,29 @@ impl Render for SubmitForm {
             )
             .child(form)
             .child(
-                crate::controls::button("event-submit-preview")
-                    .ghost()
-                    .h(px(32.))
-                    .label(t("events.submit.preview"))
-                    .dropdown_caret(true)
-                    .font_weight(FontWeight::NORMAL)
-                    .selected(preview)
-                    .toggled(preview)
+                // `<details>`: a quiet 12 px disclosure line, not a button.
+                div()
+                    .id("event-submit-preview")
+                    .role(Role::Button)
+                    .aria_label(t("events.submit.preview"))
+                    .aria_expanded(preview)
+                    .mt(px(4.))
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .text_color(colors.muted)
+                    .hover(|style| style.text_color(colors.text))
+                    .child(
+                        crate::theme::icon(if preview {
+                            "chevronDown"
+                        } else {
+                            "chevronRight"
+                        })
+                        .size(px(12.)),
+                    )
+                    .child(t("events.submit.preview"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.preview = !preview;
                         cx.notify();

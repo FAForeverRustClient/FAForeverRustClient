@@ -83,6 +83,8 @@ pub struct ChatView {
     hover_close_task: Option<Task<()>>,
     last_hover_closed: Option<Instant>,
     map_preview: Option<(GamePresence, Entity<map_zoom::ZoomState>)>,
+    /// Whether the open map preview's name was just copied.
+    map_preview_copied: bool,
     maps: MapIndex,
     maps_dirty: bool,
     previews: PreviewCache,
@@ -299,6 +301,7 @@ impl ChatView {
             hover_close_task: None,
             last_hover_closed: None,
             map_preview: None,
+            map_preview_copied: false,
             maps: MapIndex::default(),
             maps_dirty: true,
             previews: PreviewCache::default(),

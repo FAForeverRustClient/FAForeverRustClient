@@ -74,16 +74,19 @@ pub fn body(sections: &[Section], colors: &Tokens) -> impl IntoElement {
         .flex_col()
         .gap(colors.space(4))
         .children(sections.iter().enumerate().map(|(index, section)| {
+            // `.whats-new-heading`: small capitals in the subtle colour, 4 px
+            // over the lines.
             div()
                 .flex()
                 .flex_col()
-                .gap(colors.space(2))
+                .gap(colors.space(1))
                 .when_some(section.heading.clone(), |column, heading| {
                     column.child(
                         div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(colors.text)
-                            .child(heading),
+                            .text_size(px(11.))
+                            .font_weight(FontWeight(650.))
+                            .text_color(colors.subtle)
+                            .child(heading.to_uppercase()),
                     )
                 })
                 .child(change_list(&section.items, &format!("s{index}"), colors))
@@ -96,6 +99,9 @@ fn change_list(items: &[ChangelogListItem], path: &str, colors: &Tokens) -> AnyE
         .flex()
         .flex_col()
         .gap(colors.space(1))
+        // `.whats-new-changes`: 13 px lines, 4 px apart.
+        .text_size(px(13.))
+        .line_height(relative(1.55))
         .children(items.iter().enumerate().map(|(index, item)| {
             let path = format!("{path}-{index}");
             div()
@@ -106,7 +112,12 @@ fn change_list(items: &[ChangelogListItem], path: &str, colors: &Tokens) -> AnyE
                     div()
                         .flex()
                         .gap(colors.space(2))
-                        .child(div().flex_none().text_color(colors.muted).child("\u{2022}"))
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(colors.subtle)
+                                .child("\u{2022}"),
+                        )
                         .child(div().flex_1().min_w_0().child(rich_text(
                             SharedString::from(format!("whats-new-{path}")),
                             &item.spans,

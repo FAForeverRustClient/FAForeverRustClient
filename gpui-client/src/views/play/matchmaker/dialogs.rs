@@ -429,62 +429,68 @@ impl MapPoolDialog {
         let view = cx.weak_entity();
         let play = self.play.clone();
         let zoom = cx.new(|cx| ZoomState::new(map.display_name.clone(), cx));
+        let copied = std::rc::Rc::new(std::cell::Cell::new(false));
+        // The web's `MapPreviewDialog` with "Host a game on this map" as its
+        // action; the close button is the only way back, as there.
         window.open_dialog(cx, move |dialog, window, cx| {
-            let square = super::super::preview::preview_size(window, false);
+            let side = crate::views::map_zoom::preview_side(window, false);
             let folder = map.folder_name.clone();
             let picture = view
                 .update(cx, |this, cx| {
                     let art = this.art.image(&this.core, &this.maps, &folder, true, cx);
                     let copy = large_preview_copy(&this.core, &folder, this.maps.find(&folder), cx);
-                    zoomable(&zoom, art, copy, px(square), cx)
+                    zoomable(&zoom, art, copy, px(side), cx)
                 })
                 .ok();
             let play = play.clone();
             let colors = tokens(cx).clone();
-            super::super::dialog::surface(dialog, square + 50., 24., cx)
-                .title(super::super::dialog::title(map.display_name.clone(), 20.))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(colors.space(2))
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(colors.muted)
-                                .child(format!(
-                                    "{} · {}",
-                                    format_map_size(map.width, map.height),
-                                    t_count(
-                                        "maps.view.playerCount",
-                                        i64::from(map.max_players.max(0))
-                                    ),
-                                )),
-                        )
-                        .children(picture)
-                        .child(
-                            super::super::dialog::footer(&colors)
-                                .child(
-                                    crate::controls::button("map-pool-back")
-                                        .h(px(32.))
-                                        .label(t("lobby.mapPool.closePreview"))
-                                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                                )
-                                .child(
-                                    crate::controls::button("map-pool-host-map")
-                                        .primary()
-                                        .h(px(32.))
-                                        .label(t("lobby.mapPool.hostOnMap"))
-                                        .on_click(move |_, window, cx| {
-                                            window.close_dialog(cx);
-                                            window.close_dialog(cx);
-                                            let _ = play.update(cx, |play, cx| {
-                                                play.host_on_map(folder.clone(), window, cx);
-                                            });
-                                        }),
-                                ),
+            let copy_text = map.display_name.clone();
+            let mark = copied.clone();
+            let copy = crate::views::map_zoom::copy_name_button(
+                "map-pool-copy-name",
+                copied.get(),
+                false,
+                cx,
+            )
+            .on_click(move |_, window, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
+                mark.set(true);
+                window.refresh();
+            });
+            let meta = format!(
+                "{} · {}",
+                format_map_size(map.width, map.height),
+                t_count("maps.view.playerCount", i64::from(map.max_players.max(0))),
+            );
+            crate::views::map_zoom::preview_frame(dialog, side, cx).child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(colors.space(2))
+                    .w(px(side))
+                    .max_w_full()
+                    .child(crate::views::map_zoom::preview_header(
+                        map.display_name.clone(),
+                        Some(copy),
+                        Some(meta.into_any_element()),
+                        cx,
+                    ))
+                    .children(picture)
+                    .child(
+                        div().flex().justify_end().pt(colors.space(2)).child(
+                            crate::controls::button("map-pool-host-map")
+                                .primary()
+                                .label(t("lobby.mapPool.hostOnMap"))
+                                .on_click(move |_, window, cx| {
+                                    window.close_dialog(cx);
+                                    window.close_dialog(cx);
+                                    let _ = play.update(cx, |play, cx| {
+                                        play.host_on_map(folder.clone(), window, cx);
+                                    });
+                                }),
                         ),
-                )
+                    ),
+            )
         });
     }
 

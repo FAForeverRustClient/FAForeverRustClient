@@ -50,6 +50,7 @@ pub(in crate::views) fn open(
             core: core.clone(),
             subject,
             accepted: false,
+            preview: None,
             _subscription: subscription,
         }
     });
@@ -57,7 +58,11 @@ pub(in crate::views) fn open(
         let owner = view.clone();
         dialog
             .title(t(title))
-            .width((window.viewport_size().width - px(32.)).clamp(px(240.), px(520.)))
+            // `.upload-dialog`: `min(680px, 94vw)`, 16 px inside.
+            .width(px(
+                (f32::from(window.viewport_size().width) * 0.94).min(680.)
+            ))
+            .p(px(16.))
             .overlay_closable(false)
             .on_close(move |_, _, cx| {
                 let publish = owner.read(cx);
@@ -73,6 +78,8 @@ struct Publish {
     core: Entity<Core>,
     subject: UploadRequest,
     accepted: bool,
+    /// The map's own picture from `state.uploads.preview`, decoded once.
+    preview: Option<(String, std::sync::Arc<Image>)>,
     _subscription: Subscription,
 }
 
@@ -107,7 +114,7 @@ impl Publish {
 impl Render for Publish {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = tokens(cx).clone();
-        let (request, status, presence, facts) = self.core.read(cx).read(|state| {
+        let (request, status, presence, facts, preview_url) = self.core.read(cx).read(|state| {
             let uploads = &state.uploads;
             let request = uploads
                 .request
@@ -123,8 +130,22 @@ impl Render for Publish {
             {
                 facts.push(("uploads.fact.size", super::format_bytes(total_bytes)));
             }
-            (request.cloned(), uploads.status.clone(), presence, facts)
+            (
+                request.cloned(),
+                uploads.status.clone(),
+                presence,
+                facts,
+                uploads.preview.clone(),
+            )
         });
+        if self.preview.as_ref().map(|(url, _)| url) != Some(&preview_url) {
+            self.preview = crate::views::play::maps::png_data_bytes(&preview_url).map(|bytes| {
+                (
+                    preview_url.clone(),
+                    std::sync::Arc::new(Image::from_bytes(ImageFormat::Png, bytes)),
+                )
+            });
+        }
         let panel = div()
             .flex()
             .flex_col()
@@ -172,42 +193,65 @@ impl Render for Publish {
         };
         panel
             .children(badge.map(|badge| {
+                // `.upload-badge`: an uppercase pill, the accent for an update
+                // and green for something new.
+                let tone = if presence == Some(Presence::Update) {
+                    (theme.accent, theme.accent)
+                } else {
+                    (theme.ok, theme.color("ok-text"))
+                };
                 div().flex().child(
                     div()
-                        .px(theme.space(2))
+                        .px(px(8.))
                         .py(px(2.))
-                        .rounded(theme.radius("sm"))
-                        .bg(theme.surface_raised)
+                        .rounded_full()
+                        .bg(tone.0.opacity(0.14))
                         .border_1()
-                        .border_color(theme.border)
-                        .text_size(px(12.))
+                        .border_color(tone.0.opacity(0.45))
+                        .text_size(px(11.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(badge),
+                        .text_color(tone.1)
+                        .child(badge.to_uppercase()),
                 )
             }))
-            .child(t_args(description, &[("name", &request.display_name)]))
-            // What the author can check before publishing; only what is known.
+            .child(
+                div()
+                    .text_color(theme.muted)
+                    .child(t_args(description, &[("name", &request.display_name)])),
+            )
+            // `.upload-subject`: the map's own picture beside the facts.
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .p(theme.space(2))
-                    .rounded(theme.radius("md"))
-                    .bg(theme.surface_raised)
-                    .children(facts.into_iter().map(|(label, value)| {
-                        div()
-                            .flex()
-                            .gap(theme.space(2))
-                            .child(
-                                div()
-                                    .w(px(96.))
-                                    .flex_none()
-                                    .text_color(theme.muted)
-                                    .child(t(label)),
-                            )
-                            .child(div().flex_1().min_w_0().truncate().child(value))
-                    })),
+                    .flex_wrap()
+                    .items_start()
+                    .gap(theme.space(3))
+                    .when(map, |row| {
+                        row.child(
+                            div()
+                                .flex_none()
+                                .size(px(160.))
+                                .overflow_hidden()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .border_1()
+                                .border_color(theme.border)
+                                .rounded(theme.radius("sm"))
+                                .bg(theme.surface_raised)
+                                .text_color(theme.subtle)
+                                .child(match &self.preview {
+                                    Some((_, image)) => img(ImageSource::from(image.clone()))
+                                        .size_full()
+                                        .object_fit(ObjectFit::Cover)
+                                        .into_any_element(),
+                                    None => {
+                                        crate::theme::icon("maps").size(px(32.)).into_any_element()
+                                    }
+                                }),
+                        )
+                    })
+                    .child(facts_table(facts, &theme)),
             )
             .when(!request.rename_to.is_empty(), |panel| {
                 panel.child(t_args(
@@ -216,44 +260,58 @@ impl Render for Publish {
                 ))
             })
             .when(!busy && !done, |panel| {
-                panel
-                    .when(request.kind == UploadKind::Map, |panel| {
-                        panel.child(
-                            Checkbox::new("upload-ranked")
-                                .text_label(cx, t("uploads.allowRanked"))
-                                .checked(request.ranked)
-                                .on_click(cx.listener(|this, ranked: &bool, _, cx| {
-                                    this.send(UploadsCommand::SetRanked { ranked: *ranked }, cx);
-                                })),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(theme.space(2))
-                            .child(
-                                Checkbox::new("upload-rules")
-                                    .text_label(
-                                        cx,
-                                        t_args(
-                                            "uploads.rules.accept",
-                                            &[("rules", &t("uploads.rules.word"))],
-                                        ),
-                                    )
-                                    .checked(self.accepted)
-                                    .on_click(cx.listener(|this, accept: &bool, _, cx| {
-                                        this.accepted = *accept;
-                                        cx.notify();
+                // `.upload-rules`: under a hairline, 16 px clear of it.
+                let rules = div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.space(3))
+                    .mt(px(4.))
+                    .pt(theme.space(4))
+                    .border_t_1()
+                    .border_color(theme.border);
+                panel.child(
+                    rules
+                        .when(request.kind == UploadKind::Map, |panel| {
+                            panel.child(
+                                Checkbox::new("upload-ranked")
+                                    .text_label(cx, t("uploads.allowRanked"))
+                                    .checked(request.ranked)
+                                    .on_click(cx.listener(|this, ranked: &bool, _, cx| {
+                                        this.send(
+                                            UploadsCommand::SetRanked { ranked: *ranked },
+                                            cx,
+                                        );
                                     })),
                             )
-                            .child(
-                                button("upload-read-rules", "uploads.rules.word")
-                                    .ghost()
-                                    .on_click(|_, _, cx| cx.open_url(VAULT_RULES_URL)),
-                            ),
-                    )
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(theme.space(2))
+                                .child(
+                                    Checkbox::new("upload-rules")
+                                        .text_label(
+                                            cx,
+                                            t_args(
+                                                "uploads.rules.accept",
+                                                &[("rules", &t("uploads.rules.word"))],
+                                            ),
+                                        )
+                                        .checked(self.accepted)
+                                        .on_click(cx.listener(|this, accept: &bool, _, cx| {
+                                            this.accepted = *accept;
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    button("upload-read-rules", "uploads.rules.word")
+                                        .ghost()
+                                        .on_click(|_, _, cx| cx.open_url(VAULT_RULES_URL)),
+                                ),
+                        ),
+                )
             })
             .children(status_line.map(|line| {
                 let color = match status {
@@ -394,6 +452,67 @@ fn presence(request: &UploadRequest, state: &faf_domain::state::AppState) -> Pre
     } else {
         Presence::New
     }
+}
+
+/// `.upload-facts`: one row per fact, the label with its icon at the left in
+/// uppercase, the value at the right, a hairline between rows and every
+/// other row faintly tinted.
+fn facts_table(facts: Vec<(&'static str, String)>, theme: &crate::theme::Tokens) -> Div {
+    div()
+        .flex_1()
+        .flex_basis(px(240.))
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .border_1()
+        .border_color(theme.border)
+        .rounded(theme.radius("md"))
+        .children(facts.into_iter().enumerate().map(|(ix, (label, value))| {
+            let glyph = match label {
+                "uploads.fact.name" => "edit",
+                "uploads.fact.version" => "changelog",
+                "uploads.fact.author" | "uploads.fact.players" => "users",
+                "uploads.fact.uid" => "info",
+                "uploads.fact.folder" => "folder",
+                "uploads.fact.mapSize" => "maps",
+                _ => "download",
+            };
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(theme.space(3))
+                .min_w_0()
+                .py(px(7.))
+                .px(theme.space(3))
+                .when(ix > 0, |row| row.border_t_1().border_color(theme.border))
+                .when(ix % 2 == 0, |row| row.bg(theme.text.opacity(0.03)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted)
+                        .child(
+                            crate::theme::icon(glyph)
+                                .size(px(13.))
+                                .text_color(theme.subtle),
+                        )
+                        .child(t(label).to_uppercase()),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_right()
+                        .child(value),
+                )
+        }))
 }
 
 /// The facts an author can check before publishing, in reading order, only

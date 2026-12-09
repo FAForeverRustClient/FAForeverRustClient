@@ -27,7 +27,7 @@ use faf_domain::state::{
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::{Disableable, IconName, Selectable, Sizable};
+use gpui_kit::component::{Disableable, IconName, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 

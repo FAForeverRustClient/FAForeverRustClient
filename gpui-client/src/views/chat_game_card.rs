@@ -1170,6 +1170,7 @@ impl ChatView {
         let display = self.maps.display_name(&presence.game.map).to_owned();
         let zoom = cx.new(|cx| map_zoom::ZoomState::new(display, cx));
         self.map_preview = Some((presence, zoom));
+        self.map_preview_copied = false;
         cx.notify();
     }
 
@@ -1211,64 +1212,54 @@ impl ChatView {
         ));
         let meta = meta_parts.join(" · ");
 
-        let viewport = window.viewport_size();
-        let dialog_h = (f32::from(viewport.height) - 96.0).clamp(360.0, 680.0);
-        let dialog_w = (f32::from(viewport.width) - 64.0).clamp(360.0, 720.0);
-        let picture_h = px((dialog_h - 116.0).max(200.0));
+        // The web's `MapPreviewDialog`: the map's name with its copy button,
+        // the size and players under it, the square picture.
+        let side = map_zoom::preview_side(window, false);
+        let copy_text = display_name.clone();
+        let copy_name =
+            map_zoom::copy_name_button("chat-map-preview-copy", self.map_preview_copied, false, cx)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
+                    this.map_preview_copied = true;
+                    cx.notify();
+                }));
 
         let panel = div()
             .id("chat-map-preview-modal")
             .role(Role::Dialog)
             .aria_label(display_name.clone())
-            .w(px(dialog_w))
-            .max_h(px(dialog_h))
-            .p(colors.space(4))
+            .relative()
+            .w(px(side + 50.))
+            .max_w_full()
+            .px(px(24.))
+            .py(px(20.))
             .flex()
             .flex_col()
-            .gap(colors.space(3))
+            .gap(colors.space(2))
             .bg(colors.surface)
             .border_1()
-            .border_color(colors.border_strong)
-            .rounded(colors.radius("lg"))
+            .border_color(colors.border)
+            .rounded(colors.radius("xl"))
             .shadow(colors.popover_shadow())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(map_zoom::preview_header(
+                display_name,
+                Some(copy_name),
+                Some(meta.into_any_element()),
+                cx,
+            ))
+            .child(map_zoom::zoomable(&zoom, picture, copy, px(side), cx))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(colors.space(2))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(16.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(colors.text)
-                                    .child(display_name),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(colors.muted)
-                                    .child(meta),
-                            ),
-                    )
-                    .child(
-                        crate::controls::button("chat-map-preview-close")
-                            .ghost()
-                            .small()
-                            .icon(icon("close").size(px(15.0)))
-                            .accessibility_label(t("common.close"))
-                            .on_click(cx.listener(|this, _, _, cx| this.close_map_preview(cx))),
-                    ),
-            )
-            .child(map_zoom::zoomable(&zoom, picture, copy, picture_h, cx));
+                // `.modal-close`: top right, clear of the heading.
+                div().absolute().top(px(12.)).right(px(12.)).child(
+                    crate::controls::button("chat-map-preview-close")
+                        .ghost()
+                        .small()
+                        .icon(icon("close").size(px(15.0)))
+                        .accessibility_label(t("common.close"))
+                        .on_click(cx.listener(|this, _, _, cx| this.close_map_preview(cx))),
+                ),
+            );
 
         Some(
             div()

@@ -40,11 +40,14 @@ pub fn open(
         let on_close = search.clone();
         dialog
             .title(t("changelog.archive.open"))
-            .width(px(f32::from(window.viewport_size().width).min(760.) - 32.))
+            .width(px((f32::from(window.viewport_size().width) - 32.).min(760.)))
             .on_close(move |_, _, cx| on_close.update(cx, |search, cx| search.stop_if_running(cx)))
             .child(search.clone())
     });
 }
+
+/// One result: the head line, 4 px, the excerpt, 12 px above and below.
+const ROW_HEIGHT: f32 = 70.;
 
 /// Every place the query occurs in `text`, ignoring case, as byte ranges.
 pub fn match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
@@ -244,15 +247,16 @@ impl ArchiveSearch {
                         .role(Role::Button)
                         .aria_label(aria)
                         .aria_description(excerpt.clone())
-                        .h(px(64.))
+                        // `.changelog-archive-result`: a borderless row, 12 by 8 px
+                        // inside, rounded where the pointer lights it.
+                        .h(px(ROW_HEIGHT))
                         .w_full()
                         .flex()
                         .flex_col()
                         .justify_center()
-                        .gap(px(2.))
-                        .px(colors.space(3))
-                        .border_b_1()
-                        .border_color(colors.border)
+                        .gap(colors.space(1))
+                        .px(colors.space(2))
+                        .rounded(colors.radius("sm"))
                         .cursor_pointer()
                         .hover(|row| row.bg(colors.surface_hover))
                         .focusable()
@@ -266,8 +270,15 @@ impl ArchiveSearch {
                                 .flex()
                                 .items_center()
                                 .gap(colors.space(2))
-                                .text_size(px(13.))
-                                .child(div().font_weight(FontWeight::SEMIBOLD).child(label))
+                                .text_size(px(12.))
+                                .text_color(colors.muted)
+                                .child(
+                                    div()
+                                        .text_size(px(14.))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(colors.text)
+                                        .child(label),
+                                )
                                 .when_some(historical, |line, kind| {
                                     line.child(
                                         div()
@@ -293,8 +304,8 @@ impl ArchiveSearch {
                         )
                         .child(
                             div()
-                                .text_size(px(12.))
-                                .text_color(colors.muted)
+                                .text_size(px(14.))
+                                .text_color(colors.text)
                                 .truncate()
                                 .child(StyledText::new(excerpt).with_highlights(highlights)),
                         )
@@ -370,7 +381,7 @@ impl Render for ArchiveSearch {
                     .role(Role::Status)
                     .aria_label(status.clone())
                     .min_h(px(18.))
-                    .text_size(px(12.))
+                    .text_size(px(13.))
                     .text_color(colors.muted)
                     .child(status),
             )
@@ -440,10 +451,7 @@ impl Render for ArchiveSearch {
                         .id("changelog-archive-results")
                         .role(Role::List)
                         .aria_label(t("changelog.archive.open"))
-                        .h(px((count as f32 * 64.).min(380.)))
-                        .border_1()
-                        .border_color(colors.border)
-                        .rounded(colors.radius("md"))
+                        .h(px((count as f32 * ROW_HEIGHT).min(380.)))
                         .overflow_hidden()
                         .child(
                             uniform_list(

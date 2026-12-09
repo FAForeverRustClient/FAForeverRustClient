@@ -14,8 +14,10 @@ use crate::i18n::t_plural;
 pub(super) fn open(core: Entity<Core>, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| TagsDialog::new(core, window, cx));
     window.open_dialog(cx, move |dialog, window, _| {
-        let width = (f32::from(window.viewport_size().width) - 32.).clamp(280., 520.);
+        // `.replay-tags`: `min(560px, 90vw)` inside 24 px of padding.
+        let width = (f32::from(window.viewport_size().width) * 0.9).min(560.) + 48.;
         dialog
+            .p(px(24.))
             .title(t("replays.tags.title"))
             .width(px(width))
             .footer(
@@ -220,12 +222,15 @@ impl Render for TagsDialog {
                 div()
                     .id(("replay-tag-row", ix))
                     .role(Role::ListItem)
+                    // `.replay-tags-row`: a bordered row, 8 by 12 px inside.
                     .flex()
                     .items_center()
                     .gap(colors.space(2))
-                    .py(px(4.))
-                    .border_b_1()
+                    .py(colors.space(2))
+                    .px(colors.space(3))
+                    .border_1()
                     .border_color(colors.border)
+                    .rounded(colors.radius("md"))
                     .child(div().flex_1().min_w_0().child(name))
                     .child(
                         div()
@@ -254,7 +259,12 @@ impl Render for TagsDialog {
             .flex()
             .flex_col()
             .gap(colors.space(3))
-            .child(div().text_color(colors.muted).child(t("replays.tags.hint")))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(colors.muted)
+                    .child(t("replays.tags.hint")),
+            )
             .child(if rows.is_empty() {
                 div()
                     .text_color(colors.muted)
@@ -268,6 +278,7 @@ impl Render for TagsDialog {
                     .overflow_y_scroll()
                     .flex()
                     .flex_col()
+                    .gap(colors.space(1))
                     .children(rows)
                     .into_any_element()
             })
