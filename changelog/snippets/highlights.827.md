@@ -1,0 +1,5 @@
+- Replays show the slot each player started in, and both replay searches can filter by it.
+- Settings, Game, "Allow multiple instances" opens several replays at once and plays offline beside a running game.
+- Swiss rounds open match replays directly and line up their scores and record groups.
+- A game that loads before the ICE adapter is up no longer stays on "Connecting…".
+- Busy chat channels use less CPU: each new message is drawn once instead of three times.
