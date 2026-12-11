@@ -18731,7 +18731,7 @@
                     "description": "",
                     "divisions": 0,
                     "draft": null,
-                    "draftSnakes": false,
+                    "draftOrder": "linear",
                     "earlyFinish": null,
                     "entryOrder": [],
                     "eventDate": null,
@@ -18797,6 +18797,7 @@
                     },
                     "ratingDate": null,
                     "ratingKind": "global",
+                    "requireDiscord": false,
                     "rewards": "",
                     "roundMaps": [],
                     "roundOneOpen": false,
@@ -18908,7 +18909,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -18974,6 +18975,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -19263,7 +19265,7 @@
                     "description": "",
                     "divisions": 0,
                     "draft": null,
-                    "draftSnakes": false,
+                    "draftOrder": "linear",
                     "earlyFinish": null,
                     "entryOrder": [],
                     "eventDate": null,
@@ -19329,6 +19331,7 @@
                     },
                     "ratingDate": null,
                     "ratingKind": "global",
+                    "requireDiscord": false,
                     "rewards": "",
                     "roundMaps": [],
                     "roundOneOpen": false,
@@ -19402,7 +19405,7 @@
                     "description": "",
                     "divisions": 0,
                     "draft": null,
-                    "draftSnakes": false,
+                    "draftOrder": "linear",
                     "earlyFinish": null,
                     "entryOrder": [],
                     "eventDate": null,
@@ -19468,6 +19471,7 @@
                     },
                     "ratingDate": null,
                     "ratingKind": "global",
+                    "requireDiscord": false,
                     "rewards": "",
                     "roundMaps": [],
                     "roundOneOpen": false,
@@ -19579,7 +19583,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -19645,6 +19649,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -19718,7 +19723,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -19784,6 +19789,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -19983,7 +19989,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -20049,6 +20055,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -20122,7 +20129,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -20188,6 +20195,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -20384,7 +20392,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -20450,6 +20458,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -20523,7 +20532,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -20589,6 +20598,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -20750,7 +20760,7 @@
                   "description": "",
                   "divisions": 0,
                   "draft": null,
-                  "draftSnakes": false,
+                  "draftOrder": "linear",
                   "earlyFinish": null,
                   "entryOrder": [],
                   "eventDate": null,
@@ -20816,6 +20826,7 @@
                   },
                   "ratingDate": null,
                   "ratingKind": "global",
+                  "requireDiscord": false,
                   "rewards": "",
                   "roundMaps": [],
                   "roundOneOpen": false,
@@ -20919,7 +20930,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -20985,6 +20996,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -21064,7 +21076,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -21130,6 +21142,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -21203,7 +21216,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -21269,6 +21282,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -21463,7 +21477,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -21529,6 +21543,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -21608,7 +21623,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -21674,6 +21689,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -21747,7 +21763,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -21813,6 +21829,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -22019,7 +22036,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -22085,6 +22102,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -22164,7 +22182,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -22230,6 +22248,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -22303,7 +22322,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -22369,6 +22388,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -22558,7 +22578,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -22624,6 +22644,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -22703,7 +22724,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -22769,6 +22790,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -22842,7 +22864,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -22908,6 +22930,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -23102,7 +23125,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -23168,6 +23191,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -23247,7 +23271,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -23313,6 +23337,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -23386,7 +23411,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -23452,6 +23477,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -23649,7 +23675,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -23715,6 +23741,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -23794,7 +23821,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -23860,6 +23887,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -23933,7 +23961,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -23999,6 +24027,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -24200,7 +24229,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -24266,6 +24295,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -24354,7 +24384,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -24420,6 +24450,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -24493,7 +24524,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -24559,6 +24590,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -24753,7 +24785,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -24819,6 +24851,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -24907,7 +24940,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -24973,6 +25006,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -25046,7 +25080,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -25112,6 +25146,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -25316,7 +25351,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -25382,6 +25417,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -25455,7 +25491,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -25521,6 +25557,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -25724,7 +25761,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -25790,6 +25827,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -25863,7 +25901,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -25929,6 +25967,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -26142,7 +26181,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -26208,6 +26247,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -26281,7 +26321,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -26347,6 +26387,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -26508,7 +26549,7 @@
                   "description": "",
                   "divisions": 0,
                   "draft": null,
-                  "draftSnakes": false,
+                  "draftOrder": "linear",
                   "earlyFinish": null,
                   "entryOrder": [],
                   "eventDate": null,
@@ -26574,6 +26615,7 @@
                   },
                   "ratingDate": null,
                   "ratingKind": "global",
+                  "requireDiscord": false,
                   "rewards": "",
                   "roundMaps": [],
                   "roundOneOpen": false,
@@ -26691,7 +26733,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -26757,6 +26799,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -26830,7 +26873,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -26896,6 +26939,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -27058,7 +27102,7 @@
                     "description": "",
                     "divisions": 0,
                     "draft": null,
-                    "draftSnakes": false,
+                    "draftOrder": "linear",
                     "earlyFinish": null,
                     "entryOrder": [],
                     "eventDate": null,
@@ -27124,6 +27168,7 @@
                     },
                     "ratingDate": null,
                     "ratingKind": "global",
+                    "requireDiscord": false,
                     "rewards": "",
                     "roundMaps": [],
                     "roundOneOpen": false,
@@ -27242,7 +27287,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -27308,6 +27353,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -32265,7 +32311,7 @@
                       "description": "",
                       "divisions": 0,
                       "draft": null,
-                      "draftSnakes": false,
+                      "draftOrder": "linear",
                       "earlyFinish": null,
                       "entryOrder": [],
                       "eventDate": null,
@@ -32331,6 +32377,7 @@
                       },
                       "ratingDate": null,
                       "ratingKind": "global",
+                      "requireDiscord": false,
                       "rewards": "",
                       "roundMaps": [],
                       "roundOneOpen": false,
@@ -32466,7 +32513,7 @@
                   "description": "",
                   "divisions": 0,
                   "draft": null,
-                  "draftSnakes": false,
+                  "draftOrder": "linear",
                   "earlyFinish": null,
                   "entryOrder": [],
                   "eventDate": null,
@@ -32532,6 +32579,7 @@
                   },
                   "ratingDate": null,
                   "ratingKind": "global",
+                  "requireDiscord": false,
                   "rewards": "",
                   "roundMaps": [],
                   "roundOneOpen": false,
@@ -32737,7 +32785,7 @@
                   "description": "",
                   "divisions": 0,
                   "draft": null,
-                  "draftSnakes": false,
+                  "draftOrder": "linear",
                   "earlyFinish": null,
                   "entryOrder": [],
                   "eventDate": null,
@@ -32803,6 +32851,7 @@
                   },
                   "ratingDate": null,
                   "ratingKind": "global",
+                  "requireDiscord": false,
                   "rewards": "",
                   "roundMaps": [],
                   "roundOneOpen": false,
@@ -32956,7 +33005,7 @@
                   "description": "",
                   "divisions": 0,
                   "draft": null,
-                  "draftSnakes": false,
+                  "draftOrder": "linear",
                   "earlyFinish": null,
                   "entryOrder": [],
                   "eventDate": null,
@@ -33022,6 +33071,7 @@
                   },
                   "ratingDate": null,
                   "ratingKind": "global",
+                  "requireDiscord": false,
                   "rewards": "",
                   "roundMaps": [],
                   "roundOneOpen": false,
@@ -33149,7 +33199,7 @@
                   "description": "",
                   "divisions": 0,
                   "draft": null,
-                  "draftSnakes": false,
+                  "draftOrder": "linear",
                   "earlyFinish": null,
                   "entryOrder": [],
                   "eventDate": null,
@@ -33215,6 +33265,7 @@
                   },
                   "ratingDate": null,
                   "ratingKind": "global",
+                  "requireDiscord": false,
                   "rewards": "",
                   "roundMaps": [],
                   "roundOneOpen": false,
@@ -33358,7 +33409,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -33424,6 +33475,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -33558,7 +33610,7 @@
                   "description": "",
                   "divisions": 0,
                   "draft": null,
-                  "draftSnakes": false,
+                  "draftOrder": "linear",
                   "earlyFinish": null,
                   "entryOrder": [],
                   "eventDate": null,
@@ -33624,6 +33676,7 @@
                   },
                   "ratingDate": null,
                   "ratingKind": "global",
+                  "requireDiscord": false,
                   "rewards": "",
                   "roundMaps": [],
                   "roundOneOpen": false,
@@ -33833,7 +33886,7 @@
                   "description": "",
                   "divisions": 0,
                   "draft": null,
-                  "draftSnakes": false,
+                  "draftOrder": "linear",
                   "earlyFinish": null,
                   "entryOrder": [],
                   "eventDate": null,
@@ -33899,6 +33952,7 @@
                   },
                   "ratingDate": null,
                   "ratingKind": "global",
+                  "requireDiscord": false,
                   "rewards": "",
                   "roundMaps": [],
                   "roundOneOpen": false,
@@ -37207,7 +37261,7 @@
                     "description": "",
                     "divisions": 0,
                     "draft": null,
-                    "draftSnakes": false,
+                    "draftOrder": "linear",
                     "earlyFinish": null,
                     "entryOrder": [],
                     "eventDate": null,
@@ -37273,6 +37327,7 @@
                     },
                     "ratingDate": null,
                     "ratingKind": "global",
+                    "requireDiscord": false,
                     "rewards": "",
                     "roundMaps": [],
                     "roundOneOpen": false,
@@ -37346,7 +37401,7 @@
                     "description": "",
                     "divisions": 0,
                     "draft": null,
-                    "draftSnakes": false,
+                    "draftOrder": "linear",
                     "earlyFinish": null,
                     "entryOrder": [],
                     "eventDate": null,
@@ -37412,6 +37467,7 @@
                     },
                     "ratingDate": null,
                     "ratingKind": "global",
+                    "requireDiscord": false,
                     "rewards": "",
                     "roundMaps": [],
                     "roundOneOpen": false,
@@ -37523,7 +37579,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -37589,6 +37645,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -37662,7 +37719,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -37728,6 +37785,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -37889,7 +37947,7 @@
                   "description": "",
                   "divisions": 0,
                   "draft": null,
-                  "draftSnakes": false,
+                  "draftOrder": "linear",
                   "earlyFinish": null,
                   "entryOrder": [],
                   "eventDate": null,
@@ -37955,6 +38013,7 @@
                   },
                   "ratingDate": null,
                   "ratingKind": "global",
+                  "requireDiscord": false,
                   "rewards": "",
                   "roundMaps": [],
                   "roundOneOpen": false,
@@ -38058,7 +38117,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -38124,6 +38183,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -38203,7 +38263,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -38269,6 +38329,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -38342,7 +38403,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -38408,6 +38469,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -38638,7 +38700,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -38704,6 +38766,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -38783,7 +38846,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -38849,6 +38912,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -38922,7 +38986,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -38988,6 +39052,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -39199,7 +39264,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -39265,6 +39330,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -39344,7 +39410,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -39410,6 +39476,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -39483,7 +39550,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -39549,6 +39616,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -39757,7 +39825,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -39823,6 +39891,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -39902,7 +39971,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -39968,6 +40037,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -40041,7 +40111,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -40107,6 +40177,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -40251,6 +40322,7 @@
                     "body": "gl hf",
                     "everyone": false,
                     "fafId": 102,
+                    "fromDiscord": false,
                     "id": "c1",
                     "replyTo": null,
                     "system": false
@@ -40280,6 +40352,7 @@
                 "body": "gl hf",
                 "everyone": false,
                 "fafId": 102,
+                "fromDiscord": false,
                 "id": "c1",
                 "replyTo": null,
                 "system": false
@@ -40341,7 +40414,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -40407,6 +40480,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -40486,7 +40560,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -40552,6 +40626,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -40625,7 +40700,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -40691,6 +40766,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -40853,6 +40929,7 @@
                 "body": "gl hf",
                 "everyone": false,
                 "fafId": 102,
+                "fromDiscord": false,
                 "id": "c1",
                 "replyTo": null,
                 "system": false
@@ -40914,7 +40991,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -40980,6 +41057,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -41059,7 +41137,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -41125,6 +41203,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -41198,7 +41277,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -41264,6 +41343,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -41425,6 +41505,7 @@
                 "body": "gl hf",
                 "everyone": false,
                 "fafId": 102,
+                "fromDiscord": false,
                 "id": "c1",
                 "replyTo": null,
                 "system": false
@@ -41486,7 +41567,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -41552,6 +41633,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -41631,7 +41713,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -41697,6 +41779,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -41770,7 +41853,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -41836,6 +41919,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -41980,6 +42064,7 @@
                     "body": "ready?",
                     "everyone": false,
                     "fafId": 103,
+                    "fromDiscord": false,
                     "id": "c2",
                     "replyTo": null,
                     "system": false
@@ -42009,6 +42094,7 @@
                 "body": "gl hf",
                 "everyone": false,
                 "fafId": 102,
+                "fromDiscord": false,
                 "id": "c1",
                 "replyTo": null,
                 "system": false
@@ -42070,7 +42156,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -42136,6 +42222,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -42215,7 +42302,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -42281,6 +42368,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -42354,7 +42442,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -42420,6 +42508,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -42485,6 +42574,7 @@
                 "body": "ready?",
                 "everyone": false,
                 "fafId": 103,
+                "fromDiscord": false,
                 "id": "c2",
                 "replyTo": null,
                 "system": false
@@ -42602,6 +42692,7 @@
                 "body": "gl hf",
                 "everyone": false,
                 "fafId": 102,
+                "fromDiscord": false,
                 "id": "c1",
                 "replyTo": null,
                 "system": false
@@ -42654,7 +42745,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -42720,6 +42811,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -42799,7 +42891,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -42865,6 +42957,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -42938,7 +43031,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -43004,6 +43097,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -43165,6 +43259,7 @@
                 "body": "gl hf",
                 "everyone": false,
                 "fafId": 102,
+                "fromDiscord": false,
                 "id": "c1",
                 "replyTo": null,
                 "system": false
@@ -43217,7 +43312,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -43283,6 +43378,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -43362,7 +43458,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -43428,6 +43524,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -43501,7 +43598,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -43567,6 +43664,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -43728,6 +43826,7 @@
                 "body": "gl hf",
                 "everyone": false,
                 "fafId": 102,
+                "fromDiscord": false,
                 "id": "c1",
                 "replyTo": null,
                 "system": false
@@ -43780,7 +43879,7 @@
               "description": "",
               "divisions": 0,
               "draft": null,
-              "draftSnakes": false,
+              "draftOrder": "linear",
               "earlyFinish": null,
               "entryOrder": [],
               "eventDate": null,
@@ -43846,6 +43945,7 @@
               },
               "ratingDate": null,
               "ratingKind": "global",
+              "requireDiscord": false,
               "rewards": "",
               "roundMaps": [],
               "roundOneOpen": false,
@@ -43925,7 +44025,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -43991,6 +44091,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -44064,7 +44165,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -44130,6 +44231,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -44329,7 +44431,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -44395,6 +44497,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -44468,7 +44571,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -44534,6 +44637,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -99389,7 +99493,7 @@
                     "description": "",
                     "divisions": 0,
                     "draft": null,
-                    "draftSnakes": false,
+                    "draftOrder": "linear",
                     "earlyFinish": null,
                     "entryOrder": [],
                     "eventDate": null,
@@ -99455,6 +99559,7 @@
                     },
                     "ratingDate": null,
                     "ratingKind": "global",
+                    "requireDiscord": false,
                     "rewards": "",
                     "roundMaps": [],
                     "roundOneOpen": false,
@@ -99528,7 +99633,7 @@
                     "description": "",
                     "divisions": 0,
                     "draft": null,
-                    "draftSnakes": false,
+                    "draftOrder": "linear",
                     "earlyFinish": null,
                     "entryOrder": [],
                     "eventDate": null,
@@ -99594,6 +99699,7 @@
                     },
                     "ratingDate": null,
                     "ratingKind": "global",
+                    "requireDiscord": false,
                     "rewards": "",
                     "roundMaps": [],
                     "roundOneOpen": false,
@@ -99705,7 +99811,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -99771,6 +99877,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -99844,7 +99951,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -99910,6 +100017,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -100109,7 +100217,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -100175,6 +100283,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -100248,7 +100357,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -100314,6 +100423,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -100510,7 +100620,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -100576,6 +100686,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -100649,7 +100760,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -100715,6 +100826,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -100876,7 +100988,7 @@
                   "description": "",
                   "divisions": 0,
                   "draft": null,
-                  "draftSnakes": false,
+                  "draftOrder": "linear",
                   "earlyFinish": null,
                   "entryOrder": [],
                   "eventDate": null,
@@ -100942,6 +101054,7 @@
                   },
                   "ratingDate": null,
                   "ratingKind": "global",
+                  "requireDiscord": false,
                   "rewards": "",
                   "roundMaps": [],
                   "roundOneOpen": false,
@@ -101052,7 +101165,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -101118,6 +101231,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -101191,7 +101305,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -101257,6 +101371,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -101461,7 +101576,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -101527,6 +101642,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -101600,7 +101716,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -101666,6 +101782,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -101889,7 +102006,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -101955,6 +102072,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -102028,7 +102146,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -102094,6 +102212,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -102307,7 +102426,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -102373,6 +102492,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -102446,7 +102566,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -102512,6 +102632,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -102722,7 +102843,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -102788,6 +102909,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -102861,7 +102983,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -102927,6 +103049,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -103145,7 +103268,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -103211,6 +103334,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -103284,7 +103408,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -103350,6 +103474,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -103564,7 +103689,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -103630,6 +103755,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -103703,7 +103829,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -103769,6 +103895,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -103987,7 +104114,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -104053,6 +104180,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -104126,7 +104254,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -104192,6 +104320,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -104358,7 +104487,7 @@
                     "description": "",
                     "divisions": 0,
                     "draft": null,
-                    "draftSnakes": false,
+                    "draftOrder": "linear",
                     "earlyFinish": null,
                     "entryOrder": [],
                     "eventDate": null,
@@ -104424,6 +104553,7 @@
                     },
                     "ratingDate": null,
                     "ratingKind": "global",
+                    "requireDiscord": false,
                     "rewards": "",
                     "roundMaps": [],
                     "roundOneOpen": false,
@@ -104535,7 +104665,7 @@
                 "description": "",
                 "divisions": 0,
                 "draft": null,
-                "draftSnakes": false,
+                "draftOrder": "linear",
                 "earlyFinish": null,
                 "entryOrder": [],
                 "eventDate": null,
@@ -104601,6 +104731,7 @@
                 },
                 "ratingDate": null,
                 "ratingKind": "global",
+                "requireDiscord": false,
                 "rewards": "",
                 "roundMaps": [],
                 "roundOneOpen": false,
@@ -109147,7 +109278,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -109213,6 +109344,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -109256,7 +109388,8 @@
               "name": "T0",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109271,7 +109404,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109286,7 +109420,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109301,7 +109436,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109316,7 +109452,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109331,7 +109468,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109346,7 +109484,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109361,7 +109500,8 @@
               "name": "T7",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -109422,7 +109562,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -109488,6 +109628,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -109531,7 +109672,8 @@
               "name": "T0",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109546,7 +109688,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109561,7 +109704,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109576,7 +109720,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109591,7 +109736,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109606,7 +109752,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -109674,7 +109821,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -109740,6 +109887,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -109783,7 +109931,8 @@
               "name": "T0",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109798,7 +109947,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109813,7 +109963,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109828,7 +109979,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109843,7 +109995,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109858,7 +110011,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109873,7 +110027,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -109888,7 +110043,8 @@
               "name": "T7",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -109948,7 +110104,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -110014,6 +110170,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -110057,7 +110214,8 @@
               "name": "T0",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110072,7 +110230,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110087,7 +110246,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110102,7 +110262,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110117,7 +110278,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110132,7 +110294,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110147,7 +110310,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110162,7 +110326,8 @@
               "name": "T7",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -110215,7 +110380,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -110281,6 +110446,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -110324,7 +110490,8 @@
               "name": "T0",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110339,7 +110506,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110354,7 +110522,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110369,7 +110538,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110384,7 +110554,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110399,7 +110570,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110414,7 +110586,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110429,7 +110602,8 @@
               "name": "T7",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -110490,7 +110664,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -110556,6 +110730,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -110599,7 +110774,8 @@
               "name": "T0",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -110614,7 +110790,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -110915,7 +111092,7 @@
           "checkInDeadline": null,
           "competition": "team",
           "description": "",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "eventDate": null,
           "eventDays": [],
           "ffa": null,
@@ -110989,7 +111166,7 @@
           "checkInDeadline": null,
           "competition": "team",
           "description": "",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "eventDate": null,
           "eventDays": [],
           "ffa": null,
@@ -111063,7 +111240,7 @@
           "checkInDeadline": null,
           "competition": "team",
           "description": "",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "eventDate": null,
           "eventDays": [],
           "ffa": null,
@@ -111137,7 +111314,7 @@
           "checkInDeadline": null,
           "competition": "team",
           "description": "",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "eventDate": null,
           "eventDays": [],
           "ffa": null,
@@ -111211,7 +111388,7 @@
           "checkInDeadline": null,
           "competition": "team",
           "description": "",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "eventDate": null,
           "eventDays": [],
           "ffa": null,
@@ -111285,7 +111462,7 @@
           "checkInDeadline": null,
           "competition": "team",
           "description": "",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "eventDate": null,
           "eventDays": [],
           "ffa": null,
@@ -111359,7 +111536,7 @@
           "checkInDeadline": null,
           "competition": "team",
           "description": "",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "eventDate": null,
           "eventDays": [],
           "ffa": null,
@@ -111433,7 +111610,7 @@
           "checkInDeadline": null,
           "competition": "team",
           "description": "",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "eventDate": null,
           "eventDays": [],
           "ffa": null,
@@ -111507,7 +111684,7 @@
           "checkInDeadline": null,
           "competition": "team",
           "description": "",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "eventDate": null,
           "eventDays": [],
           "ffa": null,
@@ -111581,7 +111758,7 @@
           "checkInDeadline": null,
           "competition": "team",
           "description": "",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "eventDate": null,
           "eventDays": [],
           "ffa": null,
@@ -111655,7 +111832,7 @@
           "checkInDeadline": null,
           "competition": "team",
           "description": "",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "eventDate": null,
           "eventDays": [],
           "ffa": null,
@@ -111749,6 +111926,7 @@
           "description": "",
           "divisions": 0,
           "draft": {
+            "auction": false,
             "current": 0,
             "lastPick": null,
             "order": [
@@ -111756,7 +111934,7 @@
               "d2"
             ]
           },
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -111898,6 +112076,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -111943,7 +112122,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -111960,7 +112140,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -112016,6 +112197,7 @@
           "description": "",
           "divisions": 0,
           "draft": {
+            "auction": false,
             "current": 0,
             "lastPick": null,
             "order": [
@@ -112023,7 +112205,7 @@
               "d2"
             ]
           },
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -112165,6 +112347,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -112210,7 +112393,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -112227,7 +112411,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -112283,6 +112468,7 @@
           "description": "",
           "divisions": 0,
           "draft": {
+            "auction": false,
             "current": 0,
             "lastPick": null,
             "order": [
@@ -112290,7 +112476,7 @@
               "d2"
             ]
           },
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -112432,6 +112618,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -112477,7 +112664,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -112494,7 +112682,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -112550,6 +112739,7 @@
           "description": "",
           "divisions": 0,
           "draft": {
+            "auction": false,
             "current": 1,
             "lastPick": {
               "atIndex": 0,
@@ -112561,7 +112751,7 @@
               "d2"
             ]
           },
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -112703,6 +112893,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -112748,7 +112939,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -112765,7 +112957,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -112821,6 +113014,7 @@
           "description": "",
           "divisions": 0,
           "draft": {
+            "auction": false,
             "current": 2,
             "lastPick": {
               "atIndex": 0,
@@ -112832,7 +113026,7 @@
               "d2"
             ]
           },
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -112974,6 +113168,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -113019,7 +113214,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -113036,7 +113232,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -113092,6 +113289,7 @@
           "description": "",
           "divisions": 0,
           "draft": {
+            "auction": false,
             "current": 2,
             "lastPick": {
               "atIndex": 0,
@@ -113103,7 +113301,7 @@
               "d2"
             ]
           },
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -113245,6 +113443,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -113290,7 +113489,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -113307,7 +113507,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -113363,6 +113564,7 @@
           "description": "",
           "divisions": 0,
           "draft": {
+            "auction": false,
             "current": 1,
             "lastPick": {
               "atIndex": 0,
@@ -113374,7 +113576,7 @@
               "d2"
             ]
           },
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -113516,6 +113718,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -113561,7 +113764,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -113578,7 +113782,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -113634,6 +113839,7 @@
           "description": "",
           "divisions": 0,
           "draft": {
+            "auction": false,
             "current": 2,
             "lastPick": null,
             "order": [
@@ -113641,7 +113847,7 @@
               "d2"
             ]
           },
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -113783,6 +113989,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -113828,7 +114035,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -113845,7 +114053,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -113901,6 +114110,7 @@
           "description": "",
           "divisions": 0,
           "draft": {
+            "auction": false,
             "current": 2,
             "lastPick": {
               "atIndex": 1,
@@ -113912,7 +114122,7 @@
               "d2"
             ]
           },
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -114054,6 +114264,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -114099,7 +114310,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -114116,7 +114328,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -114172,6 +114385,7 @@
           "description": "",
           "divisions": 0,
           "draft": {
+            "auction": false,
             "current": 0,
             "lastPick": null,
             "order": [
@@ -114179,7 +114393,7 @@
               "d2"
             ]
           },
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -114321,6 +114535,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -114366,7 +114581,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -114383,7 +114599,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -114507,7 +114724,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -114645,6 +114862,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -114688,7 +114906,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -114703,7 +114922,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -114718,7 +114938,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -114733,7 +114954,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -114748,7 +114970,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 5
+              "seed": 5,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -114763,7 +114986,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 6
+              "seed": 6,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -114834,7 +115058,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -114972,6 +115196,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -115015,7 +115240,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115030,7 +115256,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115045,7 +115272,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115060,7 +115288,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115075,7 +115304,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 5
+              "seed": 5,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115090,7 +115320,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 6
+              "seed": 6,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -115157,7 +115388,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -115295,6 +115526,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -115338,7 +115570,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115353,7 +115586,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115368,7 +115602,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115383,7 +115618,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115398,7 +115634,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 5
+              "seed": 5,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115413,7 +115650,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 6
+              "seed": 6,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -115484,7 +115722,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -115622,6 +115860,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -115665,7 +115904,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115680,7 +115920,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115695,7 +115936,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115710,7 +115952,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115725,7 +115968,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 5
+              "seed": 5,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115740,7 +115984,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 6
+              "seed": 6,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -115800,7 +116045,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -115938,6 +116183,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -115981,7 +116227,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -115996,7 +116243,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116011,7 +116259,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116026,7 +116275,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116041,7 +116291,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 5
+              "seed": 5,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116056,7 +116307,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 6
+              "seed": 6,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -116117,7 +116369,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -116255,6 +116507,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -116298,7 +116551,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116313,7 +116567,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116328,7 +116583,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116343,7 +116599,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116358,7 +116615,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 5
+              "seed": 5,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116373,7 +116631,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 6
+              "seed": 6,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -116433,7 +116692,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -116571,6 +116830,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -116614,7 +116874,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116629,7 +116890,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116644,7 +116906,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116659,7 +116922,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116674,7 +116938,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 5
+              "seed": 5,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116689,7 +116954,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 6
+              "seed": 6,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -116750,7 +117016,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -116888,6 +117154,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -116931,7 +117198,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116946,7 +117214,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116961,7 +117230,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116976,7 +117246,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -116991,7 +117262,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 5
+              "seed": 5,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117006,7 +117278,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 6
+              "seed": 6,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -117067,7 +117340,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -117173,6 +117446,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -117216,7 +117490,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117231,7 +117506,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117246,7 +117522,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117261,7 +117538,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117276,7 +117554,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 5
+              "seed": 5,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117291,7 +117570,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 6
+              "seed": 6,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -117351,7 +117631,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -117457,6 +117737,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -117500,7 +117781,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117515,7 +117797,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117530,7 +117813,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117545,7 +117829,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117560,7 +117845,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 5
+              "seed": 5,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117575,7 +117861,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 6
+              "seed": 6,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -117635,7 +117922,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -117741,6 +118028,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -117784,7 +118072,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117799,7 +118088,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117814,7 +118104,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117829,7 +118120,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117844,7 +118136,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 5
+              "seed": 5,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -117859,7 +118152,8 @@
               "name": "T6",
               "out": null,
               "playerIds": [],
-              "seed": 6
+              "seed": 6,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -117921,7 +118215,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -118004,6 +118298,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -118056,7 +118351,7 @@
         "format": {
           "bracketKind": "swiss",
           "competition": "team",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "ffa": null,
           "formation": "open",
           "picks": {
@@ -118107,7 +118402,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -118190,6 +118485,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -118242,7 +118538,7 @@
         "format": {
           "bracketKind": "double",
           "competition": "team",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "ffa": null,
           "formation": "open",
           "picks": {
@@ -118293,7 +118589,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -118376,6 +118672,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -118428,7 +118725,7 @@
         "format": {
           "bracketKind": "double",
           "competition": "team",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "ffa": null,
           "formation": "open",
           "picks": {
@@ -118479,7 +118776,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -118562,6 +118859,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -118614,7 +118912,7 @@
         "format": {
           "bracketKind": "double",
           "competition": "team",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "ffa": null,
           "formation": "open",
           "picks": {
@@ -118665,7 +118963,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -118748,6 +119046,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -118800,7 +119099,7 @@
         "format": {
           "bracketKind": "swiss",
           "competition": "team",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "ffa": null,
           "formation": "open",
           "picks": {
@@ -118851,7 +119150,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -118934,6 +119233,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -118986,7 +119286,7 @@
         "format": {
           "bracketKind": "swiss",
           "competition": "team",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "ffa": null,
           "formation": "open",
           "picks": {
@@ -119037,7 +119337,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -119120,6 +119420,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -119172,7 +119473,7 @@
         "format": {
           "bracketKind": "swiss",
           "competition": "team",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "ffa": null,
           "formation": "open",
           "picks": {
@@ -119223,7 +119524,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -119306,6 +119607,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -119358,7 +119660,7 @@
         "format": {
           "bracketKind": "swiss",
           "competition": "team",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "ffa": null,
           "formation": "open",
           "picks": {
@@ -119409,7 +119711,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -119492,6 +119794,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -119544,7 +119847,7 @@
         "format": {
           "bracketKind": "swiss",
           "competition": "team",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "ffa": null,
           "formation": "open",
           "picks": {
@@ -119595,7 +119898,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -119678,6 +119981,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -119730,7 +120034,7 @@
         "format": {
           "bracketKind": "swiss",
           "competition": "team",
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "ffa": null,
           "formation": "open",
           "picks": {
@@ -120320,7 +120624,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -120386,6 +120690,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -120459,7 +120764,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -120540,6 +120845,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -120621,7 +120927,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -120687,6 +120993,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -120760,7 +121067,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -120841,6 +121148,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -120922,7 +121230,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -120988,6 +121296,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -121061,7 +121370,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -121142,6 +121451,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -121223,7 +121533,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -121289,6 +121599,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -121362,7 +121673,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -121443,6 +121754,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -121524,7 +121836,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -121590,6 +121902,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -121663,7 +121976,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -121744,6 +122057,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -121825,7 +122139,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -121891,6 +122205,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -121964,7 +122279,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -122045,6 +122360,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -122126,7 +122442,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -122192,6 +122508,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -122265,7 +122582,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -122346,6 +122663,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -122679,7 +122997,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -122866,6 +123184,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -122960,7 +123279,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -123026,6 +123345,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -123126,7 +123446,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -123343,6 +123663,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -123443,7 +123764,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -123509,6 +123830,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -123639,7 +123961,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -123705,6 +124027,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -123811,7 +124134,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -123893,6 +124216,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -123974,7 +124298,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -124040,6 +124364,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -124121,7 +124446,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -124272,6 +124597,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -124360,7 +124686,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -124434,6 +124760,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -124544,7 +124871,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -124686,6 +125013,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -124731,7 +125059,8 @@
               "playerIds": [
                 "p1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "p2",
@@ -124755,7 +125084,8 @@
                 "p2",
                 "p3"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -124878,7 +125208,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -125020,6 +125350,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -125065,7 +125396,8 @@
               "playerIds": [
                 "p1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "p2",
@@ -125089,7 +125421,8 @@
                 "p2",
                 "p3"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -125194,7 +125527,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -125276,6 +125609,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -125321,7 +125655,8 @@
               "playerIds": [
                 "p1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -125414,7 +125749,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -125496,6 +125831,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -125614,7 +125950,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -125781,6 +126117,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -125826,7 +126163,8 @@
               "playerIds": [
                 "p1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -125922,7 +126260,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -126089,6 +126427,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -126134,7 +126473,8 @@
               "playerIds": [
                 "p1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -126229,7 +126569,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -126396,6 +126736,7 @@
           },
           "ratingDate": null,
           "ratingKind": "none",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -126441,7 +126782,8 @@
               "playerIds": [
                 "p1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -126534,7 +126876,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -126701,6 +127043,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -126746,7 +127089,8 @@
               "playerIds": [
                 "p1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -126839,7 +127183,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -127006,6 +127350,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -127051,7 +127396,8 @@
               "playerIds": [
                 "p1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -127144,7 +127490,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -127241,6 +127587,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -127287,7 +127634,8 @@
                 "me",
                 "p2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -127386,7 +127734,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -127483,6 +127831,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -127529,7 +127878,8 @@
                 "me",
                 "p2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -127628,7 +127978,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [
             "td",
@@ -127804,6 +128154,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -127850,7 +128201,8 @@
                 "p1",
                 "p2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "p3",
@@ -127867,7 +128219,8 @@
               "playerIds": [
                 "p3"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "p4",
@@ -127885,7 +128238,8 @@
                 "p4",
                 "p5"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "p6",
@@ -127903,7 +128257,8 @@
                 "p6",
                 "p7"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -128011,7 +128366,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [
             "td",
@@ -128187,6 +128542,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -128233,7 +128589,8 @@
                 "p1",
                 "p2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "p3",
@@ -128250,7 +128607,8 @@
               "playerIds": [
                 "p3"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "p4",
@@ -128268,7 +128626,8 @@
                 "p4",
                 "p5"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "p6",
@@ -128286,7 +128645,8 @@
                 "p6",
                 "p7"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -128394,7 +128754,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [
             "td",
@@ -128570,6 +128930,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -128616,7 +128977,8 @@
                 "p1",
                 "p2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "p3",
@@ -128633,7 +128995,8 @@
               "playerIds": [
                 "p3"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "p4",
@@ -128651,7 +129014,8 @@
                 "p4",
                 "p5"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "p6",
@@ -128669,7 +129033,8 @@
                 "p6",
                 "p7"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -128777,7 +129142,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [
             "td",
@@ -128953,6 +129318,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -128999,7 +129365,8 @@
                 "p1",
                 "p2"
               ],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": "p3",
@@ -129016,7 +129383,8 @@
               "playerIds": [
                 "p3"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "p4",
@@ -129034,7 +129402,8 @@
                 "p4",
                 "p5"
               ],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": "p6",
@@ -129052,7 +129421,8 @@
                 "p6",
                 "p7"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -129164,7 +129534,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -129331,6 +129701,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -129376,7 +129747,8 @@
               "playerIds": [
                 "p1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -129476,7 +129848,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -129643,6 +130015,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -129688,7 +130061,8 @@
               "playerIds": [
                 "p1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -129788,7 +130162,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -129945,6 +130319,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -129988,7 +130363,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -130003,7 +130379,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -130018,7 +130395,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -130033,7 +130411,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -130133,7 +130512,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -130318,6 +130697,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -130361,7 +130741,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -130376,7 +130757,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -130391,7 +130773,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -130406,7 +130789,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -130506,7 +130890,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -130725,6 +131109,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -130768,7 +131153,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -130783,7 +131169,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -130798,7 +131185,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -130813,7 +131201,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -130910,7 +131299,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -130984,6 +131373,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -131027,7 +131417,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -131042,7 +131433,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -131057,7 +131449,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -131072,7 +131465,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -131168,7 +131562,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -131336,6 +131730,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -131379,7 +131774,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -131394,7 +131790,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -131409,7 +131806,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -131424,7 +131822,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -131526,7 +131925,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -131689,6 +132088,7 @@
           },
           "ratingDate": null,
           "ratingKind": "none",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -131732,7 +132132,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -131747,7 +132148,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -131762,7 +132164,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -131777,7 +132180,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -131876,7 +132280,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": {
             "alive": 2,
             "at": 1790000000,
@@ -132044,6 +132448,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -132087,7 +132492,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -132102,7 +132508,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -132117,7 +132524,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -132132,7 +132540,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -132229,7 +132638,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -132295,6 +132704,7 @@
           },
           "ratingDate": null,
           "ratingKind": "none",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -132411,7 +132821,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -132481,6 +132891,7 @@
           },
           "ratingDate": null,
           "ratingKind": "none",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -132597,7 +133008,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -132663,6 +133074,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -132709,7 +133121,8 @@
                 "round": 1
               },
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -132727,7 +133140,8 @@
                 "round": 1
               },
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -132745,7 +133159,8 @@
                 "round": 1
               },
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -132760,7 +133175,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -132858,7 +133274,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -132924,6 +133340,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -132970,7 +133387,8 @@
                 "round": 1
               },
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -132985,7 +133403,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -133003,7 +133422,8 @@
                 "round": 2
               },
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -133092,7 +133512,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -133215,6 +133635,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -133258,7 +133679,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -133273,7 +133695,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -133288,7 +133711,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -133367,7 +133791,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -133574,6 +133998,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -133617,7 +134042,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -133632,7 +134058,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -133647,7 +134074,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -133662,7 +134090,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -133677,7 +134106,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 5
+              "seed": 5,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -133774,7 +134204,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -133981,6 +134411,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -134033,7 +134464,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -134048,7 +134480,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -134063,7 +134496,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -134078,7 +134512,8 @@
               "name": "T4",
               "out": null,
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -134093,7 +134528,8 @@
               "name": "T5",
               "out": null,
               "playerIds": [],
-              "seed": 5
+              "seed": 5,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -134190,7 +134626,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -134256,6 +134692,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -134299,7 +134736,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -134314,7 +134752,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -134329,7 +134768,8 @@
               "name": "T9",
               "out": null,
               "playerIds": [],
-              "seed": 9
+              "seed": 9,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -134408,7 +134848,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -134523,6 +134963,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -134566,7 +135007,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -134581,7 +135023,8 @@
               "name": "T2",
               "out": null,
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -134596,7 +135039,8 @@
               "name": "T3",
               "out": null,
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -134675,7 +135119,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -134741,6 +135185,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -134784,7 +135229,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -134835,7 +135281,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -134930,6 +135376,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -134976,7 +135423,8 @@
                 "round": 2
               },
               "playerIds": [],
-              "seed": 4
+              "seed": 4,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -134994,7 +135442,8 @@
                 "round": 2
               },
               "playerIds": [],
-              "seed": 3
+              "seed": 3,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -135012,7 +135461,8 @@
                 "round": 2
               },
               "playerIds": [],
-              "seed": 2
+              "seed": 2,
+              "withdrawnAfter": null
             },
             {
               "captainId": null,
@@ -135027,7 +135477,8 @@
               "name": "T1",
               "out": null,
               "playerIds": [],
-              "seed": 1
+              "seed": 1,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -135173,7 +135624,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -135327,6 +135778,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -135372,7 +135824,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -135389,7 +135842,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -135441,7 +135895,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -135595,6 +136049,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -135640,7 +136095,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -135657,7 +136113,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -135709,7 +136166,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -135863,6 +136320,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -135908,7 +136366,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -135925,7 +136384,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -135977,7 +136437,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -136131,6 +136591,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -136176,7 +136637,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -136193,7 +136655,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -136245,7 +136708,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -136399,6 +136862,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -136444,7 +136908,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -136461,7 +136926,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -136513,7 +136979,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -136667,6 +137133,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -136712,7 +137179,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -136729,7 +137197,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -136781,7 +137250,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -136935,6 +137404,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -136980,7 +137450,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -136997,7 +137468,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -137049,7 +137521,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -137203,6 +137675,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -137248,7 +137721,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -137265,7 +137739,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
@@ -137317,7 +137792,7 @@
           "description": "",
           "divisions": 0,
           "draft": null,
-          "draftSnakes": false,
+          "draftOrder": "linear",
           "earlyFinish": null,
           "entryOrder": [],
           "eventDate": null,
@@ -137443,6 +137918,7 @@
           },
           "ratingDate": null,
           "ratingKind": "global",
+          "requireDiscord": false,
           "rewards": "",
           "roundMaps": [],
           "roundOneOpen": false,
@@ -137488,7 +137964,8 @@
               "playerIds": [
                 "cap1"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             },
             {
               "captainId": "cap2",
@@ -137505,7 +137982,8 @@
               "playerIds": [
                 "cap2"
               ],
-              "seed": 0
+              "seed": 0,
+              "withdrawnAfter": null
             }
           ],
           "veto": {
