@@ -291,18 +291,17 @@ impl ChatModel {
         true
     }
 
-    /// Take a chat change that only added lines to the active channel (and
-    /// perhaps evicted old ones) or touched other channels' counters. Copies
-    /// the new lines alone and indexes only them, instead of copying the
-    /// channel, its roster and everyone's entry again. `false`, with the
-    /// model untouched, when the change is anything else: another channel,
-    /// roster changes, an edit, reactions, a topic, earlier history or a new
-    /// name; the model is then rebuilt.
-    pub fn sync_messages(&mut self, state: &AppState, board: &str) -> bool {
+    /// Take a chat change that added lines to the active channel (perhaps
+    /// evicting old ones), changed its roster, or touched other channels'
+    /// counters. Copies the new lines alone and indexes only them, and makes
+    /// entries only for people not seen before, instead of copying the
+    /// channel and everyone's entry again. `None`, with the model
+    /// untouched, when the change is anything else: another channel, an
+    /// edit, reactions, a topic, earlier history or a new name; the model is
+    /// then rebuilt.
+    pub fn sync_messages(&mut self, state: &AppState, board: &str) -> Option<Synced> {
         let chat = &state.chat;
-        let Some(channel) = chat.channel(&chat.active_channel) else {
-            return false;
-        };
+        let channel = chat.channel(&chat.active_channel)?;
         let username = if chat.username.is_empty() {
             state
                 .auth
@@ -319,7 +318,6 @@ impl ChatModel {
             || username != self.username
             || channel.topic != self.active.topic
             || channel.history_exhausted != self.active.history_exhausted
-            || channel.users != self.active.users
             || channel.reactions != self.active.reactions
             || chat.channels.len() != self.channels.len()
             || chat
@@ -328,11 +326,10 @@ impl ChatModel {
                 .zip(&self.channels)
                 .any(|(next, summary)| next.name != summary.name)
         {
-            return false;
+            return None;
         }
-        let Some(diff) = diff_lines(&self.active.messages, &channel.messages) else {
-            return false;
-        };
+        let diff = diff_lines(&self.active.messages, &channel.messages)?;
+        let roster = channel.users != self.active.users;
 
         let evicted = diff.keep.iter().any(|keep| !keep);
         if evicted {
@@ -372,11 +369,31 @@ impl ChatModel {
                 self.visible_messages.push(ix);
             }
         }
-        let newcomers: Vec<String> = messages[first_new..]
+        if roster {
+            // Joins land anywhere in the sorted roster, so the lookup is made
+            // again; entries for those who left stay until the next rebuild.
+            self.active.users.clone_from(&channel.users);
+            self.users_by_name.clear();
+            self.users_by_name.reserve(self.active.users.len());
+            for (ix, user) in self.active.users.iter().enumerate() {
+                self.users_by_name
+                    .entry(user.name.to_ascii_lowercase())
+                    .or_insert(ix);
+            }
+        }
+        let joined = roster
+            .then_some(self.active.users.iter().map(|user| user.name.as_str()))
+            .into_iter()
+            .flatten();
+        let mut newcomers: Vec<String> = messages[first_new..]
             .iter()
-            .map(|line| line.sender.to_ascii_lowercase())
+            .map(|line| line.sender.as_str())
+            .chain(joined)
+            .map(str::to_ascii_lowercase)
             .filter(|key| !key.is_empty() && !self.people.contains_key(key))
             .collect();
+        newcomers.sort_unstable();
+        newcomers.dedup();
         if !newcomers.is_empty() {
             let directory = Directory::new(state, &self.profiles, board);
             for key in newcomers {
@@ -394,7 +411,7 @@ impl ChatModel {
             summary.unread = next.unread;
             summary.mentions = next.unread_mentions;
         }
-        true
+        Some(Synced { roster })
     }
 
     pub fn can_send(&self) -> bool {
@@ -428,6 +445,12 @@ impl ChatModel {
         let &ix = self.msgid_index.get(msgid)?;
         self.active.messages.get(ix).map(|msg| (ix, msg))
     }
+}
+
+/// What `ChatModel::sync_messages` changed beyond the lines.
+pub(super) struct Synced {
+    /// The roster changed: its groups need working out again.
+    pub roster: bool,
 }
 
 /// Which lines of a channel the log shows.
@@ -558,6 +581,7 @@ mod tests {
     use super::{ChatModel, Reuse};
     use faf_domain::state::{
         AppState, ChatChannel, ChatMessage, ChatMessageKind, ChatUser, LobbyStatus,
+        MessageReactions,
     };
     use std::rc::Rc;
 
@@ -611,6 +635,7 @@ mod tests {
         assert_eq!(model.active, full.active);
         assert_eq!(model.visible_messages, full.visible_messages);
         assert_eq!(model.msgid_index, full.msgid_index);
+        assert_eq!(model.users_by_name, full.users_by_name);
         for key in full.people.keys() {
             assert!(model.people.contains_key(key), "{key} missing");
         }
@@ -630,9 +655,33 @@ mod tests {
         room(&mut state).messages.push(talk(3, "Sainse"));
         room(&mut state).unread = 1;
         state.chat.channels[1].unread = 4;
-        assert!(model.sync_messages(&state, "global"));
+        assert!(model.sync_messages(&state, "global").is_some());
         assert_same_as_rebuild(&model, &state);
         assert!(model.person("Sainse").is_some());
+    }
+
+    #[test]
+    fn a_join_updates_the_roster_and_adds_only_the_newcomer() {
+        let mut state = room_state(vec![talk(1, "Hawk")]);
+        room(&mut state).users.push(ChatUser::new("Zed", ""));
+        let mut model = ChatModel::from_state(&state, "global");
+        assert!(model.person("Ann").is_none());
+        // Sorted roster: the newcomer lands in the middle, and leaves a join line.
+        let users = &mut room(&mut state).users;
+        users.insert(0, ChatUser::new("Ann", "@"));
+        users.retain(|user| user.name != "Zed");
+        room(&mut state)
+            .messages
+            .push(line(2, "Ann", ChatMessageKind::Info));
+        let synced = model.sync_messages(&state, "global").expect("quick path");
+        assert!(synced.roster);
+        assert_same_as_rebuild(&model, &state);
+        assert_eq!(model.user("ann").map(|u| u.elevation.as_str()), Some("@"));
+        assert!(model.user("Zed").is_none());
+        assert!(model.person("Ann").is_some());
+        // Lines alone leave the roster be.
+        room(&mut state).messages.push(talk(3, "Ann"));
+        assert!(!model.sync_messages(&state, "global").unwrap().roster);
     }
 
     #[test]
@@ -643,7 +692,7 @@ mod tests {
         let mut model = ChatModel::from_state(&state, "global");
         // The oldest join leaves from the middle, the oldest line from the front.
         room(&mut state).messages = vec![talk(3, "Self"), info(4), info(5), talk(6, "rewer")];
-        assert!(model.sync_messages(&state, "global"));
+        assert!(model.sync_messages(&state, "global").is_some());
         assert_same_as_rebuild(&model, &state);
         assert_eq!(model.message_by_msgid("m6").map(|(ix, _)| ix), Some(3));
     }
@@ -657,8 +706,11 @@ mod tests {
             ("earlier history", |s| {
                 room(s).messages.insert(0, talk(0, "Old"))
             }),
-            ("a roster change", |s| {
-                room(s).users.push(ChatUser::new("Hawk", ""))
+            ("reactions", |s| {
+                room(s).reactions.push(MessageReactions {
+                    msgid: "m1".into(),
+                    entries: Vec::new(),
+                })
             }),
             ("a topic", |s| room(s).topic = "new".into()),
             ("another channel", |s| {
@@ -670,7 +722,7 @@ mod tests {
             let mut model = ChatModel::from_state(&state, "global");
             change(&mut state);
             room(&mut state).messages.push(talk(9, "Sainse"));
-            assert!(!model.sync_messages(&state, "global"), "{what}");
+            assert!(model.sync_messages(&state, "global").is_none(), "{what}");
             assert_eq!(model.active.messages, base, "{what} changed the model");
         }
     }

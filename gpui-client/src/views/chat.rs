@@ -562,10 +562,11 @@ impl ChatView {
         }
     }
 
-    /// The quick form of `refresh` for a chat change that only added lines
-    /// to the channel on screen (`ChatModel::sync_messages`): the roster,
-    /// the people and the composer stay as they are, and the log gains the
-    /// new rows. `false` when the change needs the full refresh; nothing
+    /// The quick form of `refresh` for a chat change that added lines to
+    /// the channel on screen or changed its roster
+    /// (`ChatModel::sync_messages`): the people already known and the
+    /// composer stay as they are, the log gains the new rows, and the roster
+    /// is regrouped only when it changed. `false` when the change needs the full refresh; nothing
     /// has been changed then.
     fn append_lines(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.model.showing || self.history_task.is_some() || self.today != today_key() {
@@ -577,12 +578,20 @@ impl ChatView {
             .map(|&ix| self.model.active.messages[ix].id.clone())
             .collect();
         let board = self.roster.board;
-        let appended = self.core.read(cx).read(|state| {
-            state.nav.active_tab == faf_domain::state::Tab::Chat
-                && self.model.sync_messages(state, board)
+        let synced = self.core.read(cx).read(|state| {
+            if state.nav.active_tab == faf_domain::state::Tab::Chat {
+                self.model.sync_messages(state, board)
+            } else {
+                None
+            }
         });
-        if !appended {
+        let Some(synced) = synced else {
             return false;
+        };
+        if synced.roster {
+            let count = self.model.active.users.len();
+            self.roster.sync_placeholders(count, false, window, cx);
+            self.roster.update(&self.model, cx);
         }
 
         let limit = self.model.preferences.visible_limit;
