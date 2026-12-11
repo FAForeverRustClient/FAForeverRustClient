@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use faf_domain::protocol::lobby::party_chat_channel;
@@ -66,8 +67,17 @@ pub(super) struct ChatModel {
     /// Index from `msgid` to `active.messages` index for O(1) reply-quote lookup.
     pub msgid_index: HashMap<String, usize>,
     pub people: HashMap<String, Person>,
-    pub profiles: HashMap<String, PlayerProfile>,
-    pub presences: HashMap<String, GamePresence>,
+    /// The whole player directory, keyed by lowercase login. Shared with the
+    /// next model unless the social or auth state changed: a chat line must
+    /// not copy thousands of profiles.
+    pub profiles: Rc<HashMap<String, PlayerProfile>>,
+    /// Who is in which game. Rebuilt only for lobby changes.
+    pub presences: Rc<HashMap<String, GamePresence>>,
+    /// The lobby inputs the rest of the model depends on (accounts are known
+    /// only while connected; the party room is pinned). While they hold, a
+    /// lobby change touches only `presences` and the peer's game.
+    lobby_connected: bool,
+    party_room: Option<String>,
     pub collapsed_groups: HashSet<String>,
     pub peer: Option<Peer>,
     pub hover_panels: bool,
@@ -94,8 +104,20 @@ pub(super) struct Peer {
     pub game: Option<GamePresence>,
 }
 
+/// What a rebuild may take over from the model before it.
+#[derive(Default)]
+pub(super) struct Reuse {
+    pub profiles: Option<Rc<HashMap<String, PlayerProfile>>>,
+    pub presences: Option<Rc<HashMap<String, GamePresence>>>,
+}
+
 impl ChatModel {
+    #[cfg(test)]
     pub fn from_state(state: &AppState, board: &str) -> Self {
+        Self::rebuild(state, board, Reuse::default())
+    }
+
+    pub fn rebuild(state: &AppState, board: &str, reuse: Reuse) -> Self {
         let chat = &state.chat;
         let active = chat.channel(&chat.active_channel);
         let username = if chat.username.is_empty() {
@@ -122,14 +144,19 @@ impl ChatModel {
         let preferences = DisplayPreferences::from_state(state);
         let social_known =
             state.lobby.status == LobbyStatus::Connected && !state.social.players.is_empty();
-        let profiles: HashMap<String, PlayerProfile> = state
-            .social
-            .players
-            .iter()
-            .map(|profile| (profile.login.to_ascii_lowercase(), profile.clone()))
-            .collect();
-        let presences =
-            game_presence_index(&state.lobby.games, &state.lobby.live_games, now_seconds());
+        let profiles = reuse.profiles.unwrap_or_else(|| {
+            Rc::new(
+                state
+                    .social
+                    .players
+                    .iter()
+                    .map(|profile| (profile.login.to_ascii_lowercase(), profile.clone()))
+                    .collect(),
+            )
+        });
+        let presences = reuse
+            .presences
+            .unwrap_or_else(|| Rc::new(presence_index(state)));
         let mut people = HashMap::new();
         let peer = active
             .filter(|channel| channel.is_private())
@@ -226,7 +253,10 @@ impl ChatModel {
             &state.social,
             state.auth.player.as_ref(),
         );
+        let lobby_connected = state.lobby.status == LobbyStatus::Connected;
         Self {
+            lobby_connected,
+            party_room: party_room.clone(),
             status: chat.status,
             showing: state.nav.active_tab == Tab::Chat,
             channels: chat
@@ -257,6 +287,30 @@ impl ChatModel {
             hover_open_delay_ms: state.settings.appearance.hover_open_delay_ms,
             hover_close_delay_ms: state.settings.appearance.hover_close_delay_ms,
         }
+    }
+
+    /// Take a lobby change: who is in which game. `false` when the change
+    /// reaches further (the connection or the party room) and the model has
+    /// to be rebuilt instead.
+    pub fn sync_presences(&mut self, state: &AppState) -> bool {
+        let party_room = party_chat_channel(
+            &state.lobby.party,
+            &state.social,
+            state.auth.player.as_ref(),
+        );
+        if self.lobby_connected != (state.lobby.status == LobbyStatus::Connected)
+            || self.party_room != party_room
+        {
+            return false;
+        }
+        self.presences = Rc::new(presence_index(state));
+        if let Some(peer) = &mut self.peer {
+            peer.game = self
+                .presences
+                .get(&self.active.name.to_ascii_lowercase())
+                .cloned();
+        }
+        true
     }
 
     pub fn can_send(&self) -> bool {
@@ -292,6 +346,10 @@ impl ChatModel {
     }
 }
 
+fn presence_index(state: &AppState) -> HashMap<String, GamePresence> {
+    game_presence_index(&state.lobby.games, &state.lobby.live_games, now_seconds())
+}
+
 fn name_set(names: &[String]) -> HashSet<String> {
     names.iter().map(|name| name.to_ascii_lowercase()).collect()
 }
@@ -300,4 +358,42 @@ pub(super) fn now_seconds() -> u32 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs() as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ChatModel, Reuse};
+    use faf_domain::state::{AppState, LobbyStatus};
+    use std::rc::Rc;
+
+    #[test]
+    fn a_lobby_change_updates_presences_until_the_connection_changes() {
+        let mut state = AppState::default();
+        let mut model = ChatModel::from_state(&state, "global");
+        let profiles = model.profiles.clone();
+        assert!(model.sync_presences(&state));
+        assert!(Rc::ptr_eq(&profiles, &model.profiles));
+
+        state.lobby.status = LobbyStatus::Connected;
+        assert!(
+            !model.sync_presences(&state),
+            "accounts become known on connect, so the model is rebuilt"
+        );
+    }
+
+    #[test]
+    fn a_rebuild_shares_what_it_is_given() {
+        let state = AppState::default();
+        let first = ChatModel::from_state(&state, "global");
+        let next = ChatModel::rebuild(
+            &state,
+            "global",
+            Reuse {
+                profiles: Some(first.profiles.clone()),
+                presences: None,
+            },
+        );
+        assert!(Rc::ptr_eq(&first.profiles, &next.profiles));
+        assert!(!Rc::ptr_eq(&first.presences, &next.presences));
+    }
 }

@@ -34,7 +34,7 @@ use crate::views::play::maps::{MapIndex, PreviewCache};
 
 use self::game_card::GamePresence;
 use self::messages::today_key;
-use self::model::{now_seconds, ChatModel};
+use self::model::{now_seconds, ChatModel, Reuse};
 use self::people::{clamp_roster_width, Roster};
 
 const INITIAL_VISIBLE_MESSAGES: usize = 80;
@@ -245,7 +245,7 @@ impl ChatView {
                     .into_iter()
                     .any(|slice| event.touches(slice))
                     {
-                        this.refresh(window, cx);
+                        this.refresh(Some(event), window, cx);
                     }
                 },
             ),
@@ -313,7 +313,7 @@ impl ChatView {
             password_game: None,
             _subscriptions: subscriptions,
         };
-        view.refresh(window, cx);
+        view.refresh(None, window, cx);
         view
     }
 
@@ -353,7 +353,40 @@ impl ChatView {
         self.search_open && !self.query.is_empty()
     }
 
-    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Bring the view up to date with the core. `event` says what changed;
+    /// `None` rebuilds everything.
+    pub(super) fn refresh(
+        &mut self,
+        event: Option<&StateChanged>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let touched = |slice| event.is_none_or(|event| event.touches(slice));
+        // The open games change many times a second in a busy lobby, and
+        // they reach Chat only as who is in which game.
+        let lobby_only = touched(Slice::Lobby)
+            && ![
+                Slice::Chat,
+                Slice::Settings,
+                Slice::Social,
+                Slice::Maps,
+                Slice::MapGenerator,
+                Slice::Nav,
+                Slice::Auth,
+            ]
+            .into_iter()
+            .any(touched);
+        if event.is_some() && lobby_only && self.model.showing {
+            let synced = self.core.read(cx).read(|state| {
+                state.nav.active_tab == faf_domain::state::Tab::Chat
+                    && self.model.sync_presences(state)
+            });
+            if synced {
+                self.schedule_expiry(window, cx);
+                cx.notify();
+                return;
+            }
+        }
         let showing = self
             .core
             .read(cx)
@@ -368,11 +401,19 @@ impl ChatView {
             return;
         }
         let refresh_maps = self.maps_dirty;
+        // Parts of the last model still current: it was kept up to date
+        // (built while showing) and nothing they come from changed.
+        let current = event.is_some() && self.model.showing;
+        let reuse = Reuse {
+            profiles: (current && !touched(Slice::Social) && !touched(Slice::Auth))
+                .then(|| self.model.profiles.clone()),
+            presences: (current && !touched(Slice::Lobby)).then(|| self.model.presences.clone()),
+        };
         let next = self.core.read(cx).read(|state| {
             if refresh_maps {
                 self.maps.refresh(&state.maps.vault);
             }
-            ChatModel::from_state(state, self.roster.board)
+            ChatModel::rebuild(state, self.roster.board, reuse)
         });
         if refresh_maps {
             self.maps_dirty = false;

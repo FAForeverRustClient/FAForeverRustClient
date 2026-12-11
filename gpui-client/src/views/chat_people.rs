@@ -606,7 +606,7 @@ impl ChatView {
                         move |candidate, window, cx| {
                             let _ = board_view.update(cx, |this, cx| {
                                 this.roster.board = candidate;
-                                this.refresh(window, cx);
+                                this.refresh(None, window, cx);
                             });
                         },
                         &theme,
@@ -706,7 +706,7 @@ impl ChatView {
                                                 cx,
                                             )
                                         });
-                                        this.refresh(window, cx);
+                                        this.refresh(None, window, cx);
                                     });
                                 })
                         })

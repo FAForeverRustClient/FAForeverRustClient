@@ -23,7 +23,7 @@ pub(super) mod icons;
 mod model;
 
 use crate::menu::AccessibleMenu;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -32,8 +32,8 @@ use faf_domain::protocol::vault_query::ModVaultQuery;
 use faf_domain::state::replays::{replay_read_key, ReplayAnalysis, ReplayDetails, ReplayTeam};
 use faf_domain::state::settings::{BrowsingPreferencesPatch, ReplayChatTransfers};
 use faf_domain::state::{
-    ModsCommand, ModsSection, NavCommand, ReplayCommand, SettingsCommand, Tab, UnitHistoryCommand,
-    UnitListStatus,
+    ModsCommand, ModsSection, NavCommand, ReplayArmy, ReplayCommand, SettingsCommand, Tab,
+    UnitHistoryCommand, UnitListStatus,
 };
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::checkbox::Checkbox;
@@ -60,8 +60,8 @@ use heatmap::HeatmapState;
 use icons::{faction_icon, faction_key, icon_chain};
 use model::{
     activity_rows, analysed_players, channel_label, chat_senders, format_chat_time,
-    format_game_time, game_option_label, is_observer_team, is_transfer_message, player_color_hsla,
-    replay_timeline, ReplayEventKind, EVENT_KINDS,
+    format_game_time, game_option_label, is_observer_team, player_color_hsla, replay_timeline,
+    ChatIndex, ChatSender, ReplayEventKind, ReplayTimelineEvent, EVENT_KINDS,
 };
 
 static READ_OWNER: AtomicU32 = AtomicU32::new(1);
@@ -119,8 +119,8 @@ pub(super) fn open(
             .margin_top(px(f32::from(viewport.height) * 0.04))
             .p(px(16.))
             .rounded(radius)
-            .on_close(move |_, _, cx| {
-                on_close_view.update(cx, |this, cx| this.on_close(cx));
+            .on_close(move |_, window, cx| {
+                on_close_view.update(cx, |this, cx| this.on_close(window, cx));
             })
             .child(view.clone())
     });
@@ -151,6 +151,13 @@ pub(super) struct ReplayInsightsDialog {
     event_kinds: Vec<ReplayEventKind>,
     event_show_teams: bool,
 
+    /// Chat and Events draw only the rows in view: a replay can hold 20,000
+    /// chat lines and thousands of events.
+    chat_list: ListState,
+    chat_pane: Option<ChatPane>,
+    events_list: ListState,
+    events_pane: Option<EventsPane>,
+
     pub(super) maps: MapIndex,
     pub(super) art: PreviewCache,
     cached_details: Option<Rc<ReplayDetails>>,
@@ -177,6 +184,30 @@ pub(super) struct ReplayInsightsDialog {
     /// The same for Game stats' own tabs.
     pub(super) stats_tab_focus: Vec<FocusHandle>,
     _subscriptions: [Subscription; 3],
+}
+
+/// The Chat tab's rows, kept between frames and worked out again only when
+/// the replay or a filter changes. A hover redraws the dialog; it should not
+/// search 20,000 lines.
+struct ChatPane {
+    details: Rc<ReplayDetails>,
+    index: ChatIndex,
+    /// Channel, transfers choice, search text and senders the rows are for.
+    filter: Option<(String, ReplayChatTransfers, String, Vec<String>)>,
+    /// Positions in `details.chat_messages`.
+    rows: Rc<Vec<usize>>,
+    senders: Vec<ChatSender>,
+}
+
+/// The same for the Events tab.
+struct EventsPane {
+    analysis: Rc<ReplayAnalysis>,
+    timeline: Rc<Vec<ReplayTimelineEvent>>,
+    armies: Rc<HashMap<i32, ReplayArmy>>,
+    /// Players and kinds the rows are for.
+    filter: Option<(Vec<i32>, Vec<ReplayEventKind>)>,
+    /// Positions in `timeline`.
+    rows: Rc<Vec<usize>>,
 }
 
 #[cfg(test)]
@@ -277,6 +308,10 @@ impl ReplayInsightsDialog {
             event_players: Vec::new(),
             event_kinds: Vec::new(),
             event_show_teams: false,
+            chat_list: ListState::new(0, ListAlignment::Top, px(400.)),
+            chat_pane: None,
+            events_list: ListState::new(0, ListAlignment::Top, px(400.)),
+            events_pane: None,
             maps,
             art: PreviewCache::default(),
             cached_details: None,
@@ -464,9 +499,9 @@ impl ReplayInsightsDialog {
         self.pending_analysis = false;
     }
 
-    fn on_close(&mut self, cx: &mut App) {
+    fn on_close(&mut self, window: &mut Window, cx: &mut App) {
         self.cancel_reads(cx);
-        self.heatmap.cleanup(cx);
+        self.heatmap.cleanup(window, cx);
     }
 
     fn select_tab(&mut self, tab: InsightTab, cx: &mut Context<Self>) {
@@ -744,18 +779,25 @@ impl ReplayInsightsDialog {
             .into_any_element()
     }
 
-    fn render_chat_pane(&self, details: &ReplayDetails, cx: &mut Context<Self>) -> AnyElement {
+    fn render_chat_pane(
+        &mut self,
+        details: &Rc<ReplayDetails>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let colors = tokens(cx).clone();
         let messages = &details.chat_messages;
-        let chat_channels: Vec<String> = messages
-            .iter()
-            .map(|m| m.to.as_str())
-            .filter(|ch| !ch.is_empty())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
-        let has_transfers = messages.iter().any(|m| is_transfer_message(&m.message));
+        if !matches!(&self.chat_pane, Some(pane) if Rc::ptr_eq(&pane.details, details)) {
+            self.chat_pane = Some(ChatPane {
+                details: details.clone(),
+                index: ChatIndex::new(messages),
+                filter: None,
+                rows: Rc::default(),
+                senders: Vec::new(),
+            });
+        }
+        let pane = self.chat_pane.as_mut().expect("set above");
+        let chat_channels = pane.index.channels.clone();
+        let has_transfers = pane.index.has_transfers;
         let active_channel = if chat_channels.iter().any(|c| c == &self.chat_channel) {
             self.chat_channel.as_str()
         } else {
@@ -767,35 +809,31 @@ impl ReplayInsightsDialog {
             ReplayChatTransfers::Show
         };
 
-        let needle = self.chat_search.trim().to_lowercase();
-        let before_from: Vec<_> = messages
-            .iter()
-            .filter(|m| {
-                if !active_channel.is_empty() && m.to != active_channel {
-                    return false;
-                }
-                if active_transfers != ReplayChatTransfers::Show {
-                    let transfer = is_transfer_message(&m.message);
-                    if matches!(active_transfers, ReplayChatTransfers::Hide) == transfer {
-                        return false;
-                    }
-                }
-                needle.is_empty()
-                    || m.message.to_lowercase().contains(&needle)
-                    || m.sender.to_lowercase().contains(&needle)
-            })
-            .cloned()
-            .collect();
-
-        let senders = chat_senders(messages, &before_from);
-        let filtered: Vec<_> = if self.chat_from.is_empty() {
-            before_from
-        } else {
-            before_from
-                .into_iter()
-                .filter(|m| self.chat_from.iter().any(|name| name == &m.sender))
-                .collect()
-        };
+        let filter = (
+            active_channel.to_owned(),
+            active_transfers,
+            self.chat_search.trim().to_lowercase(),
+            self.chat_from.clone(),
+        );
+        if pane.filter.as_ref() != Some(&filter) {
+            let before_from =
+                pane.index
+                    .matching(messages, active_channel, active_transfers, &filter.2);
+            pane.senders = chat_senders(messages, before_from.iter().map(|&ix| &messages[ix]));
+            let rows: Vec<usize> = if filter.3.is_empty() {
+                before_from
+            } else {
+                before_from
+                    .into_iter()
+                    .filter(|&ix| filter.3.iter().any(|name| name == &messages[ix].sender))
+                    .collect()
+            };
+            self.chat_list.reset(rows.len());
+            pane.rows = Rc::new(rows);
+            pane.filter = Some(filter);
+        }
+        let senders = &pane.senders;
+        let rows = pane.rows.clone();
 
         let mut toolbar = div()
             .flex()
@@ -935,7 +973,7 @@ impl ReplayInsightsDialog {
             .child(div().w(px(72.)).child(t("replays.insights.channel")))
             .child(div().flex_1().child(t("replays.detail.chatMessage")));
 
-        let body = if filtered.is_empty() {
+        let body = if rows.is_empty() {
             div()
                 .p(colors.space(4))
                 .flex()
@@ -949,51 +987,50 @@ impl ReplayInsightsDialog {
                 }))
                 .into_any_element()
         } else {
-            div()
-                .id("replay-chat-scroll")
-                .min_h_0()
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .children(filtered.into_iter().enumerate().map(|(ix, message)| {
-                    div()
-                        .id(("replay-chat-row", ix))
-                        .flex()
-                        .items_start()
-                        .gap(colors.space(2))
-                        .px(colors.space(2))
-                        .py(px(5.))
-                        .border_b_1()
-                        .border_color(colors.border)
-                        .hover(|style| style.bg(colors.surface_hover))
-                        .text_size(px(12.))
-                        .child(
-                            div()
-                                .w(px(72.))
-                                .flex_none()
-                                .text_color(colors.muted)
-                                .font_family(colors.mono_font_family.clone())
-                                .child(format_chat_time(message.time_seconds)),
-                        )
-                        .child(
-                            div()
-                                .w(px(140.))
-                                .flex_none()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .truncate()
-                                .child(message.sender),
-                        )
-                        .child(
-                            div()
-                                .w(px(72.))
-                                .flex_none()
-                                .text_color(colors.muted)
-                                .truncate()
-                                .child(channel_label(&message.to)),
-                        )
-                        .child(div().flex_1().min_w_0().child(message.message))
-                }))
-                .into_any_element()
+            let details = details.clone();
+            let colors = colors.clone();
+            list(self.chat_list.clone(), move |ix, _, _| {
+                let message = &details.chat_messages[rows[ix]];
+                div()
+                    .id(("replay-chat-row", ix))
+                    .flex()
+                    .items_start()
+                    .gap(colors.space(2))
+                    .px(colors.space(2))
+                    .py(px(5.))
+                    .border_b_1()
+                    .border_color(colors.border)
+                    .hover(|style| style.bg(colors.surface_hover))
+                    .text_size(px(12.))
+                    .child(
+                        div()
+                            .w(px(72.))
+                            .flex_none()
+                            .text_color(colors.muted)
+                            .font_family(colors.mono_font_family.clone())
+                            .child(format_chat_time(message.time_seconds)),
+                    )
+                    .child(
+                        div()
+                            .w(px(140.))
+                            .flex_none()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate()
+                            .child(message.sender.clone()),
+                    )
+                    .child(
+                        div()
+                            .w(px(72.))
+                            .flex_none()
+                            .text_color(colors.muted)
+                            .truncate()
+                            .child(channel_label(&message.to)),
+                    )
+                    .child(div().flex_1().min_w_0().child(message.message.clone()))
+                    .into_any_element()
+            })
+            .min_h_0()
+            .into_any_element()
         };
 
         div()
@@ -1338,34 +1375,56 @@ impl ReplayInsightsDialog {
     }
 
     fn render_events_pane(
-        &self,
-        analysis: &ReplayAnalysis,
+        &mut self,
+        analysis: &Rc<ReplayAnalysis>,
         game_path: &str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = tokens(cx).clone();
-        let by_source: HashMap<i32, &faf_domain::state::ReplayArmy> = analysis
-            .armies
-            .iter()
-            .filter(|a| a.source >= 0)
-            .map(|a| (a.source, a))
-            .collect();
-        let timeline = replay_timeline(analysis);
-        if timeline.is_empty() {
+        if !matches!(&self.events_pane, Some(pane) if Rc::ptr_eq(&pane.analysis, analysis)) {
+            self.events_pane = Some(EventsPane {
+                analysis: analysis.clone(),
+                timeline: Rc::new(replay_timeline(analysis)),
+                armies: Rc::new(
+                    analysis
+                        .armies
+                        .iter()
+                        .filter(|a| a.source >= 0)
+                        .map(|a| (a.source, a.clone()))
+                        .collect(),
+                ),
+                filter: None,
+                rows: Rc::default(),
+            });
+        }
+        let pane = self.events_pane.as_mut().expect("set above");
+        if pane.timeline.is_empty() {
             return div()
                 .py(colors.space(4))
                 .text_color(colors.muted)
                 .child(t("replays.insights.noEvents"))
                 .into_any_element();
         }
-
-        let filtered: Vec<_> = timeline
-            .iter()
-            .filter(|event| {
-                (self.event_players.is_empty() || self.event_players.contains(&event.source))
-                    && (self.event_kinds.is_empty() || self.event_kinds.contains(&event.kind))
-            })
-            .collect();
+        let filter = (self.event_players.clone(), self.event_kinds.clone());
+        if pane.filter.as_ref() != Some(&filter) {
+            let (players, kinds) = &filter;
+            let rows: Vec<usize> = pane
+                .timeline
+                .iter()
+                .enumerate()
+                .filter(|(_, event)| {
+                    (players.is_empty() || players.contains(&event.source))
+                        && (kinds.is_empty() || kinds.contains(&event.kind))
+                })
+                .map(|(ix, _)| ix)
+                .collect();
+            self.events_list.reset(rows.len());
+            pane.rows = Rc::new(rows);
+            pane.filter = Some(filter);
+        }
+        let rows = pane.rows.clone();
+        let timeline = pane.timeline.clone();
+        let by_source = pane.armies.clone();
 
         let player_options: Vec<(String, String, Option<String>)> = analysis
             .armies
@@ -1453,7 +1512,7 @@ impl ReplayInsightsDialog {
             .child(div().w(px(180.)).child(t("replays.insights.player")))
             .child(div().flex_1().child(t("replays.insights.event")));
 
-        let body = if filtered.is_empty() {
+        let body = if rows.is_empty() {
             div()
                 .p(colors.space(4))
                 .flex()
@@ -1463,149 +1522,148 @@ impl ReplayInsightsDialog {
                 .child(t("replays.events.empty"))
                 .into_any_element()
         } else {
-            div()
-                .id("replay-events-scroll")
-                .min_h_0()
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .children(filtered.into_iter().enumerate().map(|(ix, event)| {
-                    let army = by_source.get(&event.source).copied();
-                    let faction = army.map_or(0, |a| a.faction);
-                    let mut addresses = Vec::new();
-                    if let (Some(enh), Some(fkey)) = (&event.enhancement, faction_key(faction)) {
-                        addresses.push(format!("enhancement-{fkey}_{enh}"));
-                    }
-                    if let Some(unit) = &event.unit {
-                        addresses.push(format!("unit-{unit}"));
-                    }
-                    let fallback_icon = faction_icon(faction, px(20.), cx);
-                    let picture = if addresses.is_empty() {
+            let colors = colors.clone();
+            let game_path = game_path.to_owned();
+            let show_teams = self.event_show_teams;
+            list(self.events_list.clone(), move |ix, _, cx| {
+                let event = &timeline[rows[ix]];
+                let army = by_source.get(&event.source);
+                let faction = army.map_or(0, |a| a.faction);
+                let mut addresses = Vec::new();
+                if let (Some(enh), Some(fkey)) = (&event.enhancement, faction_key(faction)) {
+                    addresses.push(format!("enhancement-{fkey}_{enh}"));
+                }
+                if let Some(unit) = &event.unit {
+                    addresses.push(format!("unit-{unit}"));
+                }
+                let fallback_icon = faction_icon(faction, px(20.), cx);
+                let picture = if addresses.is_empty() {
+                    div()
+                        .size(px(28.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .children(fallback_icon)
+                        .into_any_element()
+                } else {
+                    let fallback = Rc::new(move || {
                         div()
                             .size(px(28.))
-                            .flex_none()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .children(fallback_icon)
+                            .children(fallback_icon.clone())
                             .into_any_element()
-                    } else {
-                        let fallback = Rc::new(move || {
-                            div()
-                                .size(px(28.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .children(fallback_icon.clone())
-                                .into_any_element()
-                        });
-                        div()
-                            .size(px(28.))
-                            .flex_none()
-                            .rounded(colors.radius("sm"))
-                            .overflow_hidden()
-                            .child(icon_chain(game_path, addresses, px(28.), fallback))
-                            .into_any_element()
-                    };
-
-                    let description = if event.kind == ReplayEventKind::LastCommand {
-                        t("replays.events.lastCommand")
-                    } else {
-                        event.text.clone()
-                    };
-
-                    let team_tag = (self.event_show_teams)
-                        .then(|| {
-                            army.map(|a| {
-                                if a.team > 1 {
-                                    t_args(
-                                        "replays.events.team",
-                                        &[("team", &(a.team - 1).to_string())],
-                                    )
-                                } else {
-                                    t("replays.roster.freeForAll")
-                                }
-                            })
-                        })
-                        .flatten();
-
+                    });
                     div()
-                        .id(("replay-event-row", ix))
-                        .flex()
-                        .items_center()
-                        .gap(colors.space(2))
-                        .px(colors.space(2))
-                        .py(px(5.))
-                        .border_b_1()
-                        .border_color(colors.border)
-                        .hover(|style| style.bg(colors.surface_hover))
-                        .text_size(px(12.))
-                        .child(
-                            div()
-                                .w(px(72.))
-                                .flex_none()
-                                .text_color(colors.muted)
-                                .font_family(colors.mono_font_family.clone())
-                                .child(format_game_time(event.tick)),
-                        )
-                        .child(
-                            div()
-                                .w(px(180.))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .gap(px(6.))
-                                .min_w_0()
-                                .children(army.map(|a| {
-                                    div()
-                                        .size(px(10.))
-                                        .flex_none()
-                                        .rounded(px(2.))
-                                        .bg(player_color_hsla(a.color))
-                                        .border_1()
-                                        .border_color(colors.border_strong)
-                                }))
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .child(army.map(|a| a.name.clone()).unwrap_or_else(|| {
-                                            t("replays.insights.unknownPlayer")
-                                        })),
+                        .size(px(28.))
+                        .flex_none()
+                        .rounded(colors.radius("sm"))
+                        .overflow_hidden()
+                        .child(icon_chain(&game_path, addresses, px(28.), fallback))
+                        .into_any_element()
+                };
+
+                let description = if event.kind == ReplayEventKind::LastCommand {
+                    t("replays.events.lastCommand")
+                } else {
+                    event.text.clone()
+                };
+
+                let team_tag = show_teams
+                    .then(|| {
+                        army.map(|a| {
+                            if a.team > 1 {
+                                t_args(
+                                    "replays.events.team",
+                                    &[("team", &(a.team - 1).to_string())],
                                 )
-                                .children(team_tag.map(|tag| {
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(colors.muted)
-                                        .flex_none()
-                                        .child(tag)
-                                })),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .items_center()
-                                .gap(colors.space(2))
-                                .child(picture)
-                                .child(
-                                    div()
-                                        .id(("replay-event-description", ix))
-                                        .flex_1()
-                                        .min_w_0()
-                                        .when(event.kind == ReplayEventKind::LastCommand, |node| {
-                                            node.tooltip(|window, cx| {
-                                                gpui_kit::component::tooltip::Tooltip::new(t(
-                                                    "replays.events.lastCommandHint",
-                                                ))
-                                                .build(window, cx)
-                                            })
-                                        })
-                                        .child(description),
+                            } else {
+                                t("replays.roster.freeForAll")
+                            }
+                        })
+                    })
+                    .flatten();
+
+                div()
+                    .id(("replay-event-row", ix))
+                    .flex()
+                    .items_center()
+                    .gap(colors.space(2))
+                    .px(colors.space(2))
+                    .py(px(5.))
+                    .border_b_1()
+                    .border_color(colors.border)
+                    .hover(|style| style.bg(colors.surface_hover))
+                    .text_size(px(12.))
+                    .child(
+                        div()
+                            .w(px(72.))
+                            .flex_none()
+                            .text_color(colors.muted)
+                            .font_family(colors.mono_font_family.clone())
+                            .child(format_game_time(event.tick)),
+                    )
+                    .child(
+                        div()
+                            .w(px(180.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .min_w_0()
+                            .children(army.map(|a| {
+                                div()
+                                    .size(px(10.))
+                                    .flex_none()
+                                    .rounded(px(2.))
+                                    .bg(player_color_hsla(a.color))
+                                    .border_1()
+                                    .border_color(colors.border_strong)
+                            }))
+                            .child(
+                                div().truncate().child(
+                                    army.map(|a| a.name.clone())
+                                        .unwrap_or_else(|| t("replays.insights.unknownPlayer")),
                                 ),
-                        )
-                }))
-                .into_any_element()
+                            )
+                            .children(team_tag.map(|tag| {
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(colors.muted)
+                                    .flex_none()
+                                    .child(tag)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(colors.space(2))
+                            .child(picture)
+                            .child(
+                                div()
+                                    .id(("replay-event-description", ix))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .when(event.kind == ReplayEventKind::LastCommand, |node| {
+                                        node.tooltip(|window, cx| {
+                                            gpui_kit::component::tooltip::Tooltip::new(t(
+                                                "replays.events.lastCommandHint",
+                                            ))
+                                            .build(window, cx)
+                                        })
+                                    })
+                                    .child(description),
+                            ),
+                    )
+                    .into_any_element()
+            })
+            .min_h_0()
+            .into_any_element()
         };
 
         div()
@@ -1910,7 +1968,10 @@ impl Render for ReplayInsightsDialog {
         } else {
             match self.tab {
                 InsightTab::Options => self.render_options_pane(details.as_ref().unwrap(), cx),
-                InsightTab::Chat => self.render_chat_pane(details.as_ref().unwrap(), cx),
+                InsightTab::Chat => {
+                    let details = details.clone().unwrap();
+                    self.render_chat_pane(&details, cx)
+                }
                 InsightTab::Players => match &analysis {
                     Some(analysis) => self.render_players_pane(analysis, cx),
                     None => self.render_activity_fallback_pane(details.as_ref().unwrap(), cx),
@@ -3176,8 +3237,8 @@ mod tests {
                                     .width(px((f32::from(window.viewport_size().width) - 64.)
                                         .clamp(520., 1120.)))
                                     .overlay_closable(true)
-                                    .on_close(move |_, _, cx| {
-                                        close_handle.update(cx, |dlg, cx| dlg.on_close(cx));
+                                    .on_close(move |_, window, cx| {
+                                        close_handle.update(cx, |dlg, cx| dlg.on_close(window, cx));
                                     })
                                     .child(dialog.clone())
                             });

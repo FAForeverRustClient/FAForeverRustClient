@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use faf_domain::state::settings::ReplayChatTransfers;
 use faf_domain::state::{
     ReplayActivity, ReplayAnalysis, ReplayArmy, ReplayChatMessage, ReplayCommandStats, ReplayOrder,
     ReplayPoint, ReplayTeam,
@@ -669,9 +670,9 @@ pub struct ChatSender {
 
 /// Every sender in `messages`, alphabetically (case-insensitive), with counts
 /// from `counted`.
-pub fn chat_senders(
+pub fn chat_senders<'a>(
     messages: &[ReplayChatMessage],
-    counted: &[ReplayChatMessage],
+    counted: impl IntoIterator<Item = &'a ReplayChatMessage>,
 ) -> Vec<ChatSender> {
     let mut lines: HashMap<&str, usize> = HashMap::new();
     for message in messages {
@@ -694,6 +695,72 @@ pub fn chat_senders(
             .then_with(|| left.name.cmp(&right.name))
     });
     senders
+}
+
+/// What the Chat tab filters on, worked out once per replay. A replay may
+/// carry up to 20,000 chat lines, and lowercasing each of them on every
+/// keystroke or redraw is the cost this saves.
+pub struct ChatIndex {
+    /// Lowercased sender and message, by line.
+    lowered: Vec<(String, String)>,
+    transfer: Vec<bool>,
+    /// The channels lines were sent to, sorted, without the empty one.
+    pub channels: Vec<String>,
+    pub has_transfers: bool,
+}
+
+impl ChatIndex {
+    pub fn new(messages: &[ReplayChatMessage]) -> Self {
+        let lowered = messages
+            .iter()
+            .map(|m| (m.sender.to_lowercase(), m.message.to_lowercase()))
+            .collect();
+        let transfer: Vec<bool> = messages
+            .iter()
+            .map(|m| is_transfer_message(&m.message))
+            .collect();
+        let channels = messages
+            .iter()
+            .map(|m| m.to.as_str())
+            .filter(|ch| !ch.is_empty())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        Self {
+            has_transfers: transfer.iter().any(|&t| t),
+            lowered,
+            transfer,
+            channels,
+        }
+    }
+
+    /// Positions of the lines sent to `channel` (any when empty) that pass
+    /// the transfers choice and contain `needle` (already lowercased and
+    /// trimmed) in their sender or text. The sender filter is not applied:
+    /// the sender list counts lines before it.
+    pub fn matching(
+        &self,
+        messages: &[ReplayChatMessage],
+        channel: &str,
+        transfers: ReplayChatTransfers,
+        needle: &str,
+    ) -> Vec<usize> {
+        (0..messages.len())
+            .filter(|&ix| {
+                if !channel.is_empty() && messages[ix].to != channel {
+                    return false;
+                }
+                if transfers != ReplayChatTransfers::Show
+                    && matches!(transfers, ReplayChatTransfers::Hide) == self.transfer[ix]
+                {
+                    return false;
+                }
+                let (sender, message) = &self.lowered[ix];
+                needle.is_empty() || message.contains(needle) || sender.contains(needle)
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1562,6 +1629,40 @@ mod tests {
         ] {
             assert!(!is_transfer_message(talk), "{talk}");
         }
+    }
+
+    #[test]
+    fn chat_index_filters_by_channel_transfers_and_search() {
+        let line = |sender: &str, to: &str, message: &str| ReplayChatMessage {
+            sender: sender.into(),
+            message: message.into(),
+            time_seconds: 0,
+            to: to.into(),
+        };
+        let messages = vec![
+            line("Hawk", "all", "GG well played"),
+            line("Sainse", "allies", "Sent 300 mass to Hawk"),
+            line("rewer", "", "go mid"),
+            line("Hawk", "allies", "need energy"),
+        ];
+        let index = ChatIndex::new(&messages);
+        assert_eq!(index.channels, vec!["all", "allies"]);
+        assert!(index.has_transfers);
+
+        let show = ReplayChatTransfers::Show;
+        assert_eq!(index.matching(&messages, "", show, ""), vec![0, 1, 2, 3]);
+        assert_eq!(index.matching(&messages, "allies", show, ""), vec![1, 3]);
+        assert_eq!(
+            index.matching(&messages, "", ReplayChatTransfers::Hide, ""),
+            vec![0, 2, 3]
+        );
+        assert_eq!(
+            index.matching(&messages, "", ReplayChatTransfers::Only, ""),
+            vec![1]
+        );
+        // Sender or text, either case.
+        assert_eq!(index.matching(&messages, "", show, "hawk"), vec![0, 1, 3]);
+        assert_eq!(index.matching(&messages, "", show, "well"), vec![0]);
     }
 
     #[test]

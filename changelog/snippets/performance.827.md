@@ -1,0 +1,1 @@
+- The native beta stays responsive in long replay chats, on the replay heatmap and in busy chat channels.
