@@ -1379,6 +1379,11 @@ export type ChatPost = {
 	 *  can read the room. The room marks it.
 	 */
 	everyone: boolean,
+	/**
+	 *  Written in the Discord channel the room is linked with (`dc`): the
+	 *  author is a Discord name, with no FAF account behind it.
+	 */
+	fromDiscord?: boolean,
 };
 
 export type ChatPreferences = {
@@ -2840,6 +2845,12 @@ export type Draft = {
 	current: number,
 	/**  The pick that can still be taken back. */
 	lastPick: DraftPick | null,
+	/**
+	 *  A bounty auction rather than a pick order (`draft.auction`): captains
+	 *  buy players with play money on the website, `order` stays empty, and
+	 *  the teams fill as players are sold.
+	 */
+	auction?: boolean,
 };
 
 /**
@@ -2850,6 +2861,21 @@ export type DraftImage = {
 	name: string,
 	data: string,
 };
+
+/**
+ *  The order a captains draft's captains pick in: the service's `draftOrder`.
+ *
+ *  Three since the website added "snake last" (#820). A yes/no "snakes" read
+ *  that one as linear, showed it so, and wrote `linear` back over it when an
+ *  organiser saved the format from the client.
+ */
+export type DraftOrder =
+/**  The bottom seed first, on every pass. */
+"linear" |
+/**  Captain 1 first: 1 to N, then N to 1. */
+"snake" |
+/**  The last captain first: N to 1, then 1 to N. */
+"snakeLast";
 
 export type DraftPick = {
 	playerId: string,
@@ -3292,8 +3318,8 @@ export type FormatDraft = {
 	teamSize: number,
 	formation: Formation,
 	bracketKind: BracketKind,
-	/**  Whether the draft order snakes back on every other pass. */
-	draftSnakes: boolean,
+	/**  The order captains pick in. */
+	draftOrder: DraftOrder,
 };
 
 /**  How teams come together. */
@@ -11663,6 +11689,11 @@ export type Tourney = {
 	 *  reopened to everyone the first time somebody corrected its name.
 	 */
 	signupMode: SignupMode,
+	/**
+	 *  Whether nobody signs up without a Discord username on their account
+	 *  (#820). The service refuses such a signup, so the client asks first.
+	 */
+	requireDiscord: boolean,
 	vetoEnabled: boolean,
 	rating: RatingGate,
 	/**
@@ -11713,11 +11744,8 @@ export type Tourney = {
 	 *  They become the captains of the teams the service creates.
 	 */
 	pendingCaptains: string[],
-	/**
-	 *  Whether the draft order snakes back on every other pass, rather than
-	 *  running the same way each time.
-	 */
-	draftSnakes: boolean,
+	/**  The order the captains pick in. */
+	draftOrder: DraftOrder,
 	/**
 	 *  Whether this event's results came from somewhere else.
 	 *
@@ -12558,10 +12586,10 @@ export type TourneyDraft = {
 	/**  The lower bound the organiser wants, or 0. Display only. */
 	minTeams: number,
 	/**
-	 *  Whether the draft snakes back on every other pass. Only read for a
-	 *  captains draft, and sent only then.
+	 *  The order captains pick in. Only read for a captains draft, and sent
+	 *  only then.
 	 */
-	draftSnakes: boolean,
+	draftOrder: DraftOrder,
 	/**
 	 *  Create it as a proposal to the TD team rather than to host it (#569).
 	 *  Only read on creation; a proposal is always created as community.
@@ -13445,6 +13473,11 @@ export type TourneyTeam = {
 	 *  other direction.
 	 */
 	invites: TeamRequest[],
+	/**
+	 *  Withdrawn from a running Swiss by an organiser (`withdrawn.round`): the
+	 *  rounds it had played. The team keeps its record and is drawn no more.
+	 */
+	withdrawnAfter?: number | null,
 };
 
 /**

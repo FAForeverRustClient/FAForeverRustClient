@@ -1028,7 +1028,7 @@ export function isStructural(format: FormatDraft, event: Tourney): boolean {
     format.competition !== event.competition ||
     format.teamSize !== event.teamSize ||
     format.formation !== event.formation ||
-    format.draftSnakes !== event.draftSnakes
+    format.draftOrder !== event.draftOrder
   );
 }
 

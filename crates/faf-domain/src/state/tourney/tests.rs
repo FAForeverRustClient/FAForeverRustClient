@@ -33,6 +33,7 @@ fn team(id: &str, name: &str, players: &[&str]) -> TourneyTeam {
         captain_renamed: false,
         join_requests: Vec::new(),
         invites: Vec::new(),
+        withdrawn_after: None,
     }
 }
 
@@ -546,6 +547,7 @@ fn switching_events_drops_the_previous_ones_conversation_at_once() {
                     system: false,
                     reply_to: None,
                     everyone: false,
+                    from_discord: false,
                 }],
             },
             TourneyEvent::Selected {
@@ -618,6 +620,7 @@ fn posts_for_a_room_that_is_no_longer_open_are_ignored() {
                     system: false,
                     reply_to: None,
                     everyone: false,
+                    from_discord: false,
                 }],
             },
         ],
