@@ -1112,6 +1112,9 @@ const BRACKET_WIRE: Record<BracketSide, string> = {
   thirdPlace: "3p",
   swiss: "sw",
   freeForAll: "ffa",
+  decider: "dc",
+  qualifierWinners: "qw",
+  qualifierLosers: "ql",
 };
 
 /**

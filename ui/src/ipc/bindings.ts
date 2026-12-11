@@ -480,7 +480,8 @@ export type BracketKind = "single" | "double" | "swiss";
  *  Which part of the event a match belongs to.
  *
  *  An explicit field here, where Challonge used the sign of the round number.
- *  The server writes `wb` / `lb` / `gf` / `3p` / `sw` / `ffa`.
+ *  The server writes `wb` / `lb` / `gf` / `3p` / `sw` / `ffa`, and `dc` / `qw` /
+ *  `ql` since its deciders and qualifying brackets (#820).
  */
 export type BracketSide = "winners" | "losers" |
 /**  The bout between the two bracket winners. */
@@ -495,7 +496,13 @@ export type BracketSide = "winners" | "losers" |
 /**  A Swiss round, which has no elimination tree at all. */
 "swiss" |
 /**  A free-for-all round: many entrants, no two sides. */
-"freeForAll";
+"freeForAll" |
+/**  A decider for a place in the final after a Swiss, between teams level on record. */
+"decider" |
+/**  The winners side of a qualifying bracket, played until the playoffs' field is left. */
+"qualifierWinners" |
+/**  The losers side of a qualifying bracket. */
+"qualifierLosers";
 
 export type BrowsingPreferences = {
 	customGamesView: CustomGameView,

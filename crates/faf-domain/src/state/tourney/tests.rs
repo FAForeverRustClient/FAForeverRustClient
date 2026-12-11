@@ -988,6 +988,15 @@ fn unknown_wire_values_fall_back_without_inventing_meaning() {
     assert_eq!(BracketSide::from_wire(""), BracketSide::Winners);
     assert_eq!(BracketSide::from_wire("sw"), BracketSide::Swiss);
     assert_eq!(BracketSide::from_wire("ffa"), BracketSide::FreeForAll);
+    // The deciders and qualifying brackets (#820) used to read as winners.
+    for (wire, side) in [
+        ("dc", BracketSide::Decider),
+        ("qw", BracketSide::QualifierWinners),
+        ("ql", BracketSide::QualifierLosers),
+    ] {
+        assert_eq!(BracketSide::from_wire(wire), side);
+        assert_eq!(side.as_wire(), wire);
+    }
     assert_eq!(Formation::from_wire("premade"), Formation::Open);
     assert_eq!(BracketKind::from_wire("Double"), BracketKind::Double);
     assert_eq!(Competition::from_wire("FFA"), Competition::FreeForAll);

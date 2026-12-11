@@ -863,6 +863,11 @@ impl Tourney {
         match exit.bracket {
             BracketSide::GrandFinal => 1_000_000,
             BracketSide::Losers => 1_000 + i64::from(exit.round),
+            // Out before the playoffs began: behind everyone who reached them,
+            // whose shallowest exit is the winners side's round 1 at 10.
+            BracketSide::QualifierWinners | BracketSide::QualifierLosers => {
+                i64::from(exit.round).clamp(0, 9)
+            }
             BracketSide::ThirdPlace => {
                 let semis = i64::from(exit.round - 1) * 10;
                 semis + if self.won_third_place(&team.id) { 6 } else { 5 }
