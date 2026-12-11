@@ -1325,6 +1325,7 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::http::pictures::begin_frame(window, cx);
         let tokens = tokens(cx).clone();
         // Set before any tab renders, so their page padding follows the
         // window in the same frame.

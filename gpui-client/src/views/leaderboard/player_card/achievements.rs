@@ -293,7 +293,7 @@ fn achievement_card(achievement: &PlayerAchievement, cx: &App) -> Div {
         .child(if icon.is_empty() {
             star()
         } else {
-            img(icon.clone())
+            crate::http::pictures::img(icon.clone())
                 .size_full()
                 .object_fit(ObjectFit::Contain)
                 .with_fallback(star)

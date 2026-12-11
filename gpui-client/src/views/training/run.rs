@@ -1095,7 +1095,7 @@ impl TrainingView {
             .find(|url| !url.is_empty());
         if let Some(url) = stated.filter(|_| !resource.maps.is_empty()) {
             return Some(
-                img(url)
+                crate::http::pictures::img(url)
                     .size_full()
                     .object_fit(ObjectFit::Fill)
                     .into_any_element(),

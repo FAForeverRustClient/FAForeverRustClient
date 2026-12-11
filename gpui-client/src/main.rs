@@ -21,6 +21,7 @@ mod http;
 mod i18n;
 mod install_banner;
 mod instance;
+mod local_save;
 mod menu;
 mod notifications;
 mod register;
@@ -69,6 +70,8 @@ fn main() {
     };
     application.run(move |cx| {
         gpui_kit::init(cx);
+        http::pictures::install(cx);
+        local_save::install(cx);
         // After the kit, so its rem follows the web client's scale.
         text_scale::install(cx);
         // Held for the process lifetime so shutdown flushes the log.

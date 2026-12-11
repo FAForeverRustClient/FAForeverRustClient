@@ -613,7 +613,7 @@ fn queue_tile(
                     .role(Role::Image)
                     .aria_label(tier)
                     .tooltip(tip(title))
-                    .child(img(image).size(px(48.))),
+                    .child(crate::http::pictures::img(image).size(px(48.))),
             )
         });
     let Some(rating) = rating else {

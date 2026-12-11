@@ -7,9 +7,16 @@
 //! address in some catalogue cannot make the client fetch anything else or
 //! hold an unbounded body in memory. It runs on a small Tokio runtime of its
 //! own, apart from the core's.
+//!
+//! Pictures share a limited number of download slots, so a long grid cannot
+//! open hundreds of connections at once. Requests marked [`Unqueued`], such as
+//! the news hub's feed, skip those slots and never wait behind pictures.
+
+pub(crate) mod pictures;
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::http_client::http::HeaderValue;
@@ -20,11 +27,20 @@ const MAX_BYTES: usize = 8 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_REDIRECTS: usize = 5;
 const USER_AGENT: &str = concat!("faf-gpui/", env!("CARGO_PKG_VERSION"));
+/// Picture downloads running at once: enough to fill a vault page quickly,
+/// few enough that scrolling through a long grid stays a queue.
+const PICTURE_SLOTS: usize = 16;
+
+/// A request extension, never sent to the server, for a request that must
+/// not wait behind queued pictures.
+#[derive(Clone, Copy, Debug)]
+pub struct Unqueued;
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 pub struct ImageClient {
     client: reqwest::Client,
+    downloads: Arc<tokio::sync::Semaphore>,
     runtime: tokio::runtime::Runtime,
     user_agent: HeaderValue,
 }
@@ -44,6 +60,7 @@ impl ImageClient {
             .build()?;
         Ok(Self {
             client,
+            downloads: Arc::new(tokio::sync::Semaphore::new(PICTURE_SLOTS)),
             runtime,
             user_agent: HeaderValue::from_static(USER_AGENT),
         })
@@ -95,9 +112,20 @@ impl HttpClient for ImageClient {
             return Box::pin(async move { Err(anyhow::anyhow!(reason)) });
         }
         let client = self.client.clone();
-        let (reply, answer) = tokio::sync::oneshot::channel();
+        let downloads = request
+            .extensions()
+            .get::<Unqueued>()
+            .is_none()
+            .then(|| self.downloads.clone());
+        let (mut reply, answer) = tokio::sync::oneshot::channel();
         self.runtime.spawn(async move {
-            let result = async {
+            let download = async {
+                // Queue before the request timeout starts, which reqwest
+                // counts from `send`.
+                let _permit = match &downloads {
+                    Some(downloads) => Some(downloads.acquire().await?),
+                    None => None,
+                };
                 let response = client.get(&url).send().await?;
                 let status = response.status().as_u16();
                 let content_type = response
@@ -110,9 +138,15 @@ impl HttpClient for ImageClient {
                     builder = builder.header("content-type", value);
                 }
                 Ok(builder.body(AsyncBody::from(body))?)
+            };
+            // Stop once nobody waits: a news reload or a closed view drops
+            // its task. Pictures still loading stay in the picture cache, so
+            // their downloads run to the end.
+            tokio::select! {
+                biased;
+                _ = reply.closed() => (),
+                result = download => { let _ = reply.send(result); }
             }
-            .await;
-            let _ = reply.send(result);
         });
         Box::pin(async move {
             answer
@@ -133,6 +167,46 @@ mod tests {
         assert!(refusal(&Method::GET, "file:///etc/passwd").is_some());
         assert!(refusal(&Method::POST, "https://content.example/a.png").is_some());
         assert!(refusal(&Method::GET, "not a url").is_some());
+    }
+
+    #[test]
+    fn unqueued_requests_skip_busy_picture_slots() {
+        let client = ImageClient::new().unwrap();
+        // A closed local port: both requests fail fast once they are sent.
+        let request = |unqueued: bool| {
+            let builder = Request::get("https://127.0.0.1:9/");
+            let builder = if unqueued {
+                builder.extension(Unqueued)
+            } else {
+                builder
+            };
+            builder.body(AsyncBody::empty()).unwrap()
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let _busy = client
+                    .downloads
+                    .clone()
+                    .acquire_many_owned(PICTURE_SLOTS as u32)
+                    .await
+                    .unwrap();
+                let answered = |wait, request| tokio::time::timeout(wait, client.send(request));
+                assert!(
+                    answered(Duration::from_secs(10), request(true))
+                        .await
+                        .is_ok(),
+                    "an unqueued request is sent at once"
+                );
+                assert!(
+                    answered(Duration::from_millis(500), request(false))
+                        .await
+                        .is_err(),
+                    "a picture waits for a free slot"
+                );
+            });
     }
 
     // Reaches the network: `cargo test -- --ignored fetches_a_public_picture`.

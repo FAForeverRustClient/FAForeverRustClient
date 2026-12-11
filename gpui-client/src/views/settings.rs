@@ -145,8 +145,13 @@ impl SettingsView {
             cx,
         );
         let chat_ui = ChatUiState::new(core.clone(), &settings.chat, window, cx);
-        let notifications_ui =
-            NotificationsUiState::new(core.clone(), &settings.notifications, window, cx);
+        let notifications_ui = NotificationsUiState::new(
+            core.clone(),
+            &settings.notifications,
+            active_section == SettingsSection::Notifications,
+            window,
+            cx,
+        );
         let game_ui = GameUiState::new(&settings.game, window, cx);
         let paths_ui = PathsUiState::default();
 
@@ -231,6 +236,12 @@ impl SettingsView {
         let mut touches_changelog = event.touches(Slice::Changelog);
         let mut touches_mapgen = event.touches(Slice::MapGenerator);
         let prev_map_size = self.last_map_size;
+        if touches_lobby && self.active_tab == Tab::Settings {
+            touches_lobby = self.core.read(cx).read(|state| {
+                self.in_game != (state.lobby.join == JoinState::InGame)
+                    || self.matchmaker_queues != state.lobby.matchmaker_queues
+            });
+        }
 
         if !(touches_settings
             || touches_nav
@@ -339,9 +350,11 @@ impl SettingsView {
 
         if touches_nav && self.active_section != prev_section {
             self.page_scroll.set_offset(point(px(0.), px(0.)));
-            if self.active_section == SettingsSection::Notifications {
-                self.notifications_ui.reload_custom_sounds();
-            }
+        }
+        if (became_active || self.active_section != prev_section)
+            && self.active_section == SettingsSection::Notifications
+        {
+            self.notifications_ui.reload_custom_sounds();
         }
         if touches_settings {
             let core = self.core.clone();

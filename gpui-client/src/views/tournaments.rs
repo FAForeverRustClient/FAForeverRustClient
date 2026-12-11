@@ -184,7 +184,7 @@ impl TournamentsView {
                 .filter(|event| event.viewer.caster && event.status == TourneyStatus::Running)
                 .map(|event| event.id.clone())
         }) {
-            self.display.auto_streamer(&id);
+            self.display.auto_streamer(&id, cx);
         }
     }
 
@@ -528,7 +528,7 @@ impl TournamentsView {
                 let weak = cx.weak_entity();
                 shared::display::open_hotkeys(&this.display, window, cx, move |keys, _, cx| {
                     let _ = weak.update(cx, |this, cx| {
-                        this.display.set_hotkeys(keys);
+                        this.display.set_hotkeys(keys, cx);
                         cx.notify();
                     });
                 });
@@ -642,7 +642,7 @@ impl TournamentsView {
                                     .toggled(on)
                                     .when(on, |button| button.bg(colors.warn.opacity(0.1)))
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.display.toggle(action);
+                                        this.display.toggle(action, cx);
                                         cx.notify();
                                     })),
                             )
@@ -799,7 +799,7 @@ impl Render for TournamentsView {
                     {
                         return;
                     }
-                    this.display.toggle(action);
+                    this.display.toggle(action, cx);
                     cx.stop_propagation();
                     cx.notify();
                 }))

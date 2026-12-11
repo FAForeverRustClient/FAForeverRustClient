@@ -5,14 +5,12 @@
 
 use faf_domain::state::{
     AppState, ClientNotification, DesktopNotificationStyle, NotificationKind,
-    NotificationPreferences, NotificationSound,
+    NotificationPreferences, NotificationSound, NotificationState,
 };
 
 use super::gate::{happens_in_view, now_epoch_ms, RepeatCooldown};
 use super::popup::PopupCard;
-use super::presentation::{
-    action_label, notification_artwork, notification_tone, NotificationArtwork,
-};
+use super::presentation::{action_label, notification_tone, NotificationArtwork};
 use super::sound::{play_notification_sound, sound_for_kind};
 use super::text::{notification_body, notification_title, strip_html_tags};
 
@@ -193,7 +191,7 @@ pub struct DeliveryHooks<'a> {
     pub window_focused: bool,
     pub game_focused: bool,
     pub preview: bool,
-    pub artwork: &'a dyn Fn(&ClientNotification, &AppState) -> Option<NotificationArtwork>,
+    pub artwork: &'a dyn Fn(&ClientNotification) -> Option<NotificationArtwork>,
     pub flash_taskbar: &'a mut dyn FnMut(),
     pub show_inside: &'a mut dyn FnMut(Vec<ClientNotification>),
     pub show_desktop_popup: &'a mut dyn FnMut(Vec<PopupCard>, bool) -> Result<(), String>,
@@ -205,18 +203,17 @@ pub struct DeliveryHooks<'a> {
 /// desktop popup, OS system fallback, and in-client fallback on popup failure.
 pub fn deliver_notifications(
     items: Vec<ClientNotification>,
-    state: &AppState,
+    prefs: &NotificationPreferences,
+    notifications: &NotificationState,
     hooks: &mut DeliveryHooks<'_>,
 ) {
     if items.is_empty() {
         return;
     }
-    let prefs = &state.settings.notifications;
     let is_current = |item: &ClientNotification| -> bool {
         prefs.enabled
             && (hooks.preview
-                || state
-                    .notifications
+                || notifications
                     .items
                     .iter()
                     .any(|n| n.id == item.id && !n.read))
@@ -315,7 +312,7 @@ pub fn deliver_notifications(
     if !desktop.is_empty() && popup_style {
         let cards: Vec<PopupCard> = desktop
             .iter()
-            .map(|item| popup_card(item, (hooks.artwork)(item, state)))
+            .map(|item| popup_card(item, (hooks.artwork)(item)))
             .collect();
         match (hooks.show_desktop_popup)(cards, hooks.preview) {
             Ok(()) => {
@@ -389,11 +386,6 @@ pub fn deliver_notifications(
             (hooks.show_inside)(fallback_inside);
         }
     }
-}
-
-/// Default artwork resolver for live notifications.
-pub fn default_artwork(item: &ClientNotification, state: &AppState) -> Option<NotificationArtwork> {
-    notification_artwork(item, state)
 }
 
 #[cfg(test)]
@@ -485,12 +477,13 @@ mod tests {
 
         deliver_notifications(
             vec![item.clone()],
-            &state,
+            &state.settings.notifications,
+            &state.notifications,
             &mut DeliveryHooks {
                 window_focused: false,
                 game_focused: false,
                 preview: false,
-                artwork: &default_artwork,
+                artwork: &|_| None,
                 flash_taskbar: &mut || flashed = true,
                 show_inside: &mut |cards| inside_count += cards.len(),
                 show_desktop_popup: &mut |_, _| Err("unavailable".into()),

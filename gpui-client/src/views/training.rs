@@ -237,24 +237,33 @@ impl TrainingView {
             return;
         }
         let mut left_tab = false;
+        let mut redraw = training || auth || settings || nav;
         self.core.read(cx).read(|state| {
+            let visible = state.nav.active_tab == Tab::Training;
+            let entering = visible && !self.on_training_tab;
             if training {
                 if state.training.resources != self.training.resources {
                     self.series = model::series_index(&state.training.resources);
                 }
                 self.training = state.training.clone();
             }
-            if guides {
+            // The queue and run map are only rendered on this tab. The
+            // training slice itself still drives dialogs and query resets.
+            if visible && (guides || entering) {
                 self.guides = state.guides.clone();
+                redraw = true;
             }
-            if replays {
+            if visible && (replays || entering) {
+                let pending = self.replay_scan_pending;
                 self.replay_scan_pending = matches!(
                     state.replays.local_status,
                     VaultStatus::Idle | VaultStatus::Loading
                 );
+                redraw |= pending != self.replay_scan_pending;
             }
-            if maps {
+            if visible && (maps || entering) {
                 self.map_index.refresh(&state.maps.vault);
+                redraw = true;
             }
             if auth {
                 self.author = state
@@ -300,7 +309,9 @@ impl TrainingView {
                 cx,
             );
         }
-        cx.notify();
+        if redraw {
+            cx.notify();
+        }
     }
 
     // -- the library's query ------------------------------------------------

@@ -85,17 +85,17 @@ pub struct PopupQueue {
 }
 
 impl PopupQueue {
-    /// Admit a batch of cards under the current [`AppState`].
+    /// Admit cards using the same snapshot as the delivery decision.
     pub fn admit(
         &mut self,
-        state: &AppState,
+        preferences: &NotificationPreferences,
+        notifications: &NotificationState,
         mut cards: Vec<PopupCard>,
         preview: bool,
         hold: bool,
         dismiss_label: String,
     ) -> Result<bool, String> {
-        let preferences = &state.settings.notifications;
-        let eligible_ids = popup_notification_ids(&state.notifications, preferences);
+        let eligible_ids = popup_notification_ids(notifications, preferences);
         if preview {
             cards.retain(|card| is_preview(&card.id));
             cards.truncate(VISIBLE_CARDS);
@@ -103,7 +103,11 @@ impl PopupQueue {
             cards.retain(|card| {
                 let ok = eligible_ids.contains(&card.id);
                 if !ok {
-                    log_popup_skip(state, &card.id, popup_skip_reason(state, &card.id));
+                    log_popup_skip(
+                        notifications,
+                        &card.id,
+                        popup_skip_reason(preferences, notifications, &card.id),
+                    );
                 }
                 ok
             });
@@ -114,8 +118,7 @@ impl PopupQueue {
         self.refresh(&eligible_ids, preferences.toast_duration_seconds);
         self.enqueue(cards, preview && hold)?;
         if !preview {
-            let immediate: Vec<String> = state
-                .notifications
+            let immediate: Vec<String> = notifications
                 .items
                 .iter()
                 .filter(|item| {
@@ -284,9 +287,12 @@ pub fn popup_notification_ids(
 }
 
 /// Why a card dropped out of desktop popup admission.
-pub fn popup_skip_reason(state: &AppState, id: &str) -> &'static str {
-    let preferences = &state.settings.notifications;
-    let Some(notification) = state.notifications.items.iter().find(|item| item.id == id) else {
+pub fn popup_skip_reason(
+    preferences: &NotificationPreferences,
+    notifications: &NotificationState,
+    id: &str,
+) -> &'static str {
+    let Some(notification) = notifications.items.iter().find(|item| item.id == id) else {
         return "no longer in the history";
     };
     if notification.read {
@@ -302,9 +308,8 @@ pub fn popup_skip_reason(state: &AppState, id: &str) -> &'static str {
     }
 }
 
-fn log_popup_skip(state: &AppState, id: &str, reason: &str) {
-    let kind = state
-        .notifications
+fn log_popup_skip(notifications: &NotificationState, id: &str, reason: &str) {
+    let kind = notifications
         .items
         .iter()
         .find(|item| item.id == id)
@@ -665,7 +670,8 @@ impl DesktopPopupView {
 }
 
 impl Render for DesktopPopupView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::http::pictures::begin_frame(window, cx);
         let colors = tokens(cx).clone();
         let dismiss_label = if self.batch.dismiss_label.is_empty() {
             t("notifications.popup.dismiss")
@@ -822,7 +828,7 @@ pub fn render_desktop_card(
         .on_click(move |_, _, cx| main_interact(main_interaction, cx))
         .when_some(art_source, |row, source| {
             row.child(
-                img(source)
+                crate::http::pictures::img(source)
                     .flex_none()
                     .w(px(40.))
                     .h(px(40.))
@@ -1020,25 +1026,47 @@ mod tests {
             },
         ];
         assert_eq!(
-            popup_skip_reason(&state, "gone"),
+            popup_skip_reason(&state.settings.notifications, &state.notifications, "gone"),
             "no longer in the history"
         );
-        assert_eq!(popup_skip_reason(&state, "read"), "already read");
         assert_eq!(
-            popup_skip_reason(&state, "unread"),
+            popup_skip_reason(&state.settings.notifications, &state.notifications, "read"),
+            "already read"
+        );
+        assert_eq!(
+            popup_skip_reason(
+                &state.settings.notifications,
+                &state.notifications,
+                "unread"
+            ),
             "desktop notifications are off for this kind"
         );
         state.settings.notifications.desktop_style = DesktopNotificationStyle::System;
         assert_eq!(
-            popup_skip_reason(&state, "unread"),
+            popup_skip_reason(
+                &state.settings.notifications,
+                &state.notifications,
+                "unread"
+            ),
             "desktop style is not popup"
         );
         state.settings.notifications.desktop = false;
         assert_eq!(
-            popup_skip_reason(&state, "unread"),
+            popup_skip_reason(
+                &state.settings.notifications,
+                &state.notifications,
+                "unread"
+            ),
             "desktop notifications are off"
         );
         state.settings.notifications.enabled = false;
-        assert_eq!(popup_skip_reason(&state, "unread"), "notifications are off");
+        assert_eq!(
+            popup_skip_reason(
+                &state.settings.notifications,
+                &state.notifications,
+                "unread"
+            ),
+            "notifications are off"
+        );
     }
 }

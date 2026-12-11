@@ -12,12 +12,36 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 
-/// Enlarged copies kept before the cache starts over.
+/// Enlarged copies kept at once.
 const MAX_CACHED: usize = 512;
 
-/// Enlarged copies by source picture and size in device pixels.
+type AvatarKey = (ImageId, u32, u32);
+
+/// Track recency on hits. Only look for a victim on a miss at capacity.
 #[derive(Default)]
-struct Sharpened(HashMap<(ImageId, u32, u32), Arc<RenderImage>>);
+struct Sharpened {
+    images: HashMap<AvatarKey, (u64, Arc<RenderImage>)>,
+    clock: u64,
+}
+
+impl Sharpened {
+    fn get(&mut self, key: AvatarKey) -> Option<Arc<RenderImage>> {
+        let (used, image) = self.images.get_mut(&key)?;
+        self.clock += 1;
+        *used = self.clock;
+        Some(image.clone())
+    }
+
+    fn insert(&mut self, key: AvatarKey, image: Arc<RenderImage>) -> Option<Arc<RenderImage>> {
+        self.clock += 1;
+        self.images.insert(key, (self.clock, image));
+        if self.images.len() <= MAX_CACHED {
+            return None;
+        }
+        let (&oldest, _) = self.images.iter().min_by_key(|(_, (used, _))| *used)?;
+        self.images.remove(&oldest).map(|(_, image)| image)
+    }
+}
 
 impl Global for Sharpened {}
 
@@ -28,7 +52,7 @@ pub fn avatar(url: impl Into<SharedString>, width: f32, height: f32) -> Img {
     let source = Resource::Uri(SharedUri::from(url));
     img(ImageSource::from(
         move |window: &mut Window, cx: &mut App| {
-            let base = match window.use_asset::<ImgResourceLoader>(&source, cx)? {
+            let base = match crate::http::pictures::load(&source, window, cx)? {
                 Ok(base) => base,
                 Err(error) => return Some(Err(error)),
             };
@@ -67,11 +91,8 @@ fn sharpen(
         return base;
     };
     let key = (base.id, target_width, target_height);
-    if let Some(found) = cx
-        .try_global::<Sharpened>()
-        .and_then(|cache| cache.0.get(&key))
-    {
-        return found.clone();
+    if let Some(found) = cx.default_global::<Sharpened>().get(key) {
+        return found;
     }
     let Some(bytes) = base.as_bytes(0) else {
         return base;
@@ -88,16 +109,9 @@ fn sharpen(
         return base;
     };
     let sharp = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
-    let cache = cx.default_global::<Sharpened>();
-    if cache.0.len() >= MAX_CACHED {
-        let old: Vec<_> = cache.0.drain().map(|(_, image)| image).collect();
-        for image in old {
-            cx.drop_image(image, Some(window));
-        }
+    if let Some(old) = cx.default_global::<Sharpened>().insert(key, sharp.clone()) {
+        cx.drop_image(old, Some(window));
     }
-    cx.default_global::<Sharpened>()
-        .0
-        .insert(key, sharp.clone());
     sharp
 }
 
@@ -143,7 +157,26 @@ fn nearest(
 
 #[cfg(test)]
 mod tests {
-    use super::{nearest, target_size};
+    use super::{nearest, target_size, Sharpened, MAX_CACHED};
+    use gpui_kit::{ImageId, RenderImage};
+    use std::sync::Arc;
+
+    #[test]
+    fn recently_drawn_avatars_survive_cache_pressure() {
+        let mut cache = Sharpened::default();
+        let image = Arc::new(RenderImage::new(vec![image::Frame::new(
+            image::RgbaImage::new(1, 1),
+        )]));
+        let key = |n| (ImageId(n), 80, 40);
+        for n in 0..MAX_CACHED {
+            assert!(cache.insert(key(n), image.clone()).is_none());
+        }
+        assert!(cache.get(key(0)).is_some());
+        assert!(cache.insert(key(MAX_CACHED), image).is_some());
+        assert!(cache.get(key(0)).is_some());
+        assert!(cache.get(key(1)).is_none());
+        assert_eq!(cache.images.len(), MAX_CACHED);
+    }
 
     #[test]
     fn avatars_are_enlarged_to_the_screen_pixels_they_cover() {

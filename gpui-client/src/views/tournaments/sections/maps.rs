@@ -555,7 +555,7 @@ fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
         .border_color(colors.border)
         .bg(picture_bg)
         .child(if let Some(picture) = &map.picture {
-            img(picture.clone())
+            crate::http::pictures::img(picture.clone())
                 .size_full()
                 .object_fit(ObjectFit::Contain)
                 .into_any_element()
@@ -709,7 +709,7 @@ fn preview(map: &Tile, picture: &ImageSource, window: &mut Window, cx: &mut App)
                     .overflow_scroll()
                     .bg(colors.surface_raised)
                     .child(
-                        img(picture.clone())
+                        crate::http::pictures::img(picture.clone())
                             .object_fit(ObjectFit::Contain)
                             .w((size - colors.space(4)) * f32::from(level))
                             .h(height * f32::from(level)),

@@ -150,7 +150,7 @@ pub fn render_notification_card(
         })
         .when_some(art_source, |row, source| {
             row.child(
-                img(source)
+                crate::http::pictures::img(source)
                     .flex_none()
                     .w(px(40.))
                     .h(px(40.))

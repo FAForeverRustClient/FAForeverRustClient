@@ -145,10 +145,29 @@ impl Core {
         &self,
         command: impl Into<AppCommand>,
     ) -> impl std::future::Future<Output = Result<(), String>> + 'static {
+        let command = command.into();
+        self.dispatch_prepared(move |_| Some(command))
+    }
+
+    /// Build a queued patch from current state when its turn arrives, after
+    /// preceding writes have completed. Release the read lock before dispatch.
+    pub fn dispatch_from_state_and_wait(
+        &self,
+        build: impl FnOnce(&AppState) -> Option<AppCommand> + Send + 'static,
+    ) -> impl std::future::Future<Output = Result<(), String>> + Send + 'static {
+        self.dispatch_prepared(move |app| app.with_state(build))
+    }
+
+    fn dispatch_prepared(
+        &self,
+        build: impl FnOnce(&CoreApp) -> Option<AppCommand> + Send + 'static,
+    ) -> impl std::future::Future<Output = Result<(), String>> + Send + 'static {
         let app = self.app.clone();
         let delivery_errors = self.delivery_errors.clone();
-        let command = command.into();
         async move {
+            let Some(command) = build(&app) else {
+                return Ok(());
+            };
             let result = app.dispatch_and_wait(command).await;
             if let Err(reason) = &result {
                 let _ = delivery_errors.send(reason.clone());

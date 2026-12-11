@@ -111,7 +111,7 @@ fn single_key(input: &str) -> Option<char> {
         .then(|| byte.to_ascii_lowercase() as char)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct TourneyDisplay {
     pub show_players: bool,
     pub streamer: bool,
@@ -141,14 +141,14 @@ impl TourneyDisplay {
         }
     }
 
-    pub fn toggle(&mut self, action: HotkeyAction) {
+    pub fn toggle(&mut self, action: HotkeyAction, cx: &App) {
         let value = match action {
             HotkeyAction::Players => &mut self.show_players,
             HotkeyAction::Streamer => &mut self.streamer,
             HotkeyAction::PlayerView => &mut self.player_view,
         };
         *value = !*value;
-        self.save();
+        self.save(cx);
     }
 
     pub fn hotkey_action(&self, keystroke: &Keystroke) -> Option<HotkeyAction> {
@@ -158,17 +158,17 @@ impl TourneyDisplay {
         self.hotkeys.action_for(single_key(&keystroke.key)?)
     }
 
-    pub fn set_hotkeys(&mut self, hotkeys: Hotkeys) {
+    pub fn set_hotkeys(&mut self, hotkeys: Hotkeys, cx: &App) {
         self.hotkeys = hotkeys;
-        self.save();
+        self.save(cx);
     }
 
     /// Mask results the first time a caster opens a running event. A later
     /// manual change remains in effect across refreshes and restarts.
-    pub fn auto_streamer(&mut self, event_id: &str) {
+    pub fn auto_streamer(&mut self, event_id: &str, cx: &App) {
         if self.auto_streamed_events.insert(event_id.to_owned()) {
             self.streamer = true;
-            self.save();
+            self.save(cx);
         }
     }
 
@@ -189,7 +189,7 @@ impl TourneyDisplay {
     }
 
     #[allow(dead_code)] // Used when the bracket and match lists are ported.
-    pub fn toggle_matchup(&mut self, event_id: &str, match_id: &str) {
+    pub fn toggle_matchup(&mut self, event_id: &str, match_id: &str, cx: &App) {
         let matches = self.shown_matchups.entry(event_id.to_owned()).or_default();
         if !matches.remove(match_id) {
             matches.insert(match_id.to_owned());
@@ -197,10 +197,15 @@ impl TourneyDisplay {
         if matches.is_empty() {
             self.shown_matchups.remove(event_id);
         }
-        self.save();
+        self.save(cx);
     }
 
-    fn save(&self) {
+    fn save(&self, cx: &App) {
+        let snapshot = self.clone();
+        crate::local_save::enqueue(cx, move || snapshot.write_preferences());
+    }
+
+    fn write_preferences(&self) {
         let path = preferences_path();
         let bytes = json!({
             "showPlayers": self.show_players,

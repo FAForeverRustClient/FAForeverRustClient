@@ -75,7 +75,7 @@ impl GamePanel {
             if matches!(event, InputEvent::Change) {
                 let value = state.read(cx).value().to_string();
                 this.last_query = value.trim().to_lowercase();
-                widgets::persist_filter(&this.core, SEARCH_KEY, value.into(), cx);
+                widgets::remember_search(&this.core, SEARCH_KEY, value, cx);
                 this.rebuild_rows();
                 cx.notify();
             }

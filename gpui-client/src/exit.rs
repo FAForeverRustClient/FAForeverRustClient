@@ -235,6 +235,9 @@ impl MinimizedState for Window {
 pub fn watch(core: Entity<Core>, cx: &mut App) {
     let sweep_core = core.clone();
     cx.on_app_quit(move |cx| {
+        // App-wide so this also runs if the Changelog view was released.
+        crate::views::changelog::flush_filters(&sweep_core, cx);
+        crate::local_save::finish(cx);
         let sweep = sweep_core.read(cx).sweep_generated_maps();
         let executor = cx.background_executor().clone();
         // The sweep uses Tokio's file functions, so it runs on a Tokio

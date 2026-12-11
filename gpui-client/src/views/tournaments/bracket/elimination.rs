@@ -608,7 +608,7 @@ impl MatchTools {
         .on_click(move |_, _, cx| {
             let owner = owner.read(cx).owner.clone();
             let _ = owner.update(cx, |view, cx| {
-                view.display.toggle_matchup(&event, &id);
+                view.display.toggle_matchup(&event, &id, cx);
                 cx.notify();
             });
         })

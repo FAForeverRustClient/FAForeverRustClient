@@ -297,7 +297,7 @@ impl MatchmakerView {
                     .and_then(|p| secure_image_url(&p.avatar_url)),
                 |el, url| {
                     el.child(
-                        img(url)
+                        crate::http::pictures::img(url)
                             .w(px(40.))
                             .h(px(20.))
                             .object_fit(ObjectFit::Contain),
@@ -370,7 +370,7 @@ pub(super) fn division_badge(
         .then(|| placement.and_then(|p| secure_image_url(&p.image_url)))
         .flatten();
     let image = match remote {
-        Some(url) => img(url)
+        Some(url) => crate::http::pictures::img(url)
             .size_full()
             .object_fit(ObjectFit::Contain)
             .with_fallback(move || {

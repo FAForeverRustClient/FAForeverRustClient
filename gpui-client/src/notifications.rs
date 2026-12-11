@@ -35,8 +35,8 @@ use crate::theme::{icon, tokens, Tokens};
 
 use cards::{recovery_details_text, render_notification_card, CardHandlers, CardRenderOptions};
 use delivery::{
-    admit_notifications, default_artwork, deliver_notifications, delivery_for, is_urgent,
-    DeliveryHooks, DeliveryResult,
+    admit_notifications, deliver_notifications, delivery_for, is_urgent, DeliveryHooks,
+    DeliveryResult,
 };
 use gate::{expired_notifications, next_expiry, now_epoch_ms, RepeatCooldown};
 use popup::{is_preview, CardTimerState, PopupCard, PopupInteraction, PopupQueue, PopupWindowHost};
@@ -225,7 +225,14 @@ impl NotificationCenter {
     ) -> Result<(), String> {
         let dismiss = t("notifications.popup.dismiss");
         let (admitted, monitor, position) = self.core.read(cx).read(|state| {
-            let admitted = self.popup_queue.admit(state, cards, true, hold, dismiss);
+            let admitted = self.popup_queue.admit(
+                &state.settings.notifications,
+                &state.notifications,
+                cards,
+                true,
+                hold,
+                dismiss,
+            );
             let prefs = &state.settings.notifications;
             (
                 admitted,
@@ -416,19 +423,33 @@ impl NotificationCenter {
             let mut popup_cards_to_show: Option<Vec<PopupCard>> = None;
             let mut should_flash = false;
 
-            // Something arrived, which is rare: a snapshot here lets the
-            // system notification be sent while delivering, so a refused one
-            // is still reported as refused, without holding the state lock
-            // over the operating system's call.
-            let state = self.core.read(cx).read(|state| state.clone());
+            // Keep the OS calls outside the state lock. Only desktop popups
+            // need artwork, and the rest of the client can be arbitrarily large.
+            let (prefs, notifications, artwork) = self.core.read(cx).read(|state| {
+                let prefs = &state.settings.notifications;
+                let mut artwork = HashMap::new();
+                if prefs.desktop_style == faf_domain::state::DesktopNotificationStyle::Popup
+                    && (!window_focused || prefs.notify_when_focused)
+                {
+                    for item in &announcing {
+                        if delivery_for(item.kind, prefs).desktop {
+                            if let Some(art) = notification_artwork(item, state) {
+                                artwork.insert(item.id.clone(), art);
+                            }
+                        }
+                    }
+                }
+                (prefs.clone(), state.notifications.clone(), artwork)
+            });
             deliver_notifications(
                 announcing,
-                &state,
+                &prefs,
+                &notifications,
                 &mut DeliveryHooks {
                     window_focused,
                     game_focused,
                     preview: false,
-                    artwork: &default_artwork,
+                    artwork: &|item| artwork.get(&item.id).cloned(),
                     flash_taskbar: &mut || should_flash = true,
                     show_inside: &mut |cards| inside_to_add.extend(cards),
                     show_desktop_popup: &mut |cards, _preview| {
@@ -446,7 +467,8 @@ impl NotificationCenter {
             );
             let popup_admit = popup_cards_to_show.as_ref().map(|cards| {
                 self.popup_queue.admit(
-                    &state,
+                    &prefs,
+                    &notifications,
                     cards.clone(),
                     false,
                     false,
@@ -471,16 +493,14 @@ impl NotificationCenter {
                 };
                 if let Err(reason) = sync_res {
                     tracing::warn!(%reason, "desktop popup failed; falling back to system/in-client");
-                    let prefs = &state.settings.notifications;
                     let fallback_items: Vec<ClientNotification> = cards
                         .iter()
                         .filter_map(|card| {
-                            state
-                                .notifications
+                            notifications
                                 .items
                                 .iter()
                                 .find(|i| i.id == card.id && !i.read)
-                                .filter(|item| delivery_for(item.kind, prefs).popup)
+                                .filter(|item| delivery_for(item.kind, &prefs).popup)
                                 .cloned()
                         })
                         .collect();

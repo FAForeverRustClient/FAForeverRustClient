@@ -411,7 +411,11 @@ impl TrainingView {
                 .border_color(colors.border)
                 .bg(colors.color("picture-backdrop"))
                 .when_some(art, |tile, art| {
-                    tile.child(img(art).size_full().object_fit(ObjectFit::Cover))
+                    tile.child(
+                        crate::http::pictures::img(art)
+                            .size_full()
+                            .object_fit(ObjectFit::Cover),
+                    )
                 })
                 .when(self.basics_art.is_empty(), |tile| {
                     tile.child(

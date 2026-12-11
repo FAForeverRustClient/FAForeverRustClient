@@ -60,13 +60,16 @@ impl PartyChatState {
         }
     }
 
-    pub fn sync_from_state(&mut self, state: &faf_domain::state::AppState) {
+    pub fn sync_from_state(&mut self, state: &faf_domain::state::AppState, lobby_only: bool) {
         let room_name = party_chat_channel(
             &state.lobby.party,
             &state.social,
             state.auth.player.as_ref(),
         );
         let room_changed = self.room_name != room_name;
+        if lobby_only && !room_changed {
+            return;
+        }
         self.room_name = room_name;
         self.chat_connected = state.chat.status == ChatStatus::Connected;
         self.show_timestamps = state.settings.chat.show_timestamps;

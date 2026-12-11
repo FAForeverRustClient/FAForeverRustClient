@@ -389,11 +389,10 @@ impl ChatView {
         }
         // A busy channel delivers a line every second or two; most are
         // only that, new lines at the end.
-        let chat_only = touched(Slice::Chat)
+        let chat_update = touched(Slice::Chat)
             && ![
                 Slice::Settings,
                 Slice::Social,
-                Slice::Lobby,
                 Slice::Maps,
                 Slice::MapGenerator,
                 Slice::Nav,
@@ -401,7 +400,7 @@ impl ChatView {
             ]
             .into_iter()
             .any(touched);
-        if event.is_some() && chat_only && self.append_lines(window, cx) {
+        if event.is_some() && chat_update && self.append_lines(touched(Slice::Lobby), window, cx) {
             return;
         }
         let showing = self
@@ -562,13 +561,10 @@ impl ChatView {
         }
     }
 
-    /// The quick form of `refresh` for a chat change that added lines to
-    /// the channel on screen or changed its roster
-    /// (`ChatModel::sync_messages`): the people already known and the
-    /// composer stay as they are, the log gains the new rows, and the roster
-    /// is regrouped only when it changed. `false` when the change needs the full refresh; nothing
-    /// has been changed then.
-    fn append_lines(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// Append lines and regroup only changed rosters. A simultaneous
+    /// lobby change updates presences first. Fall back to a full refresh
+    /// when either projection cannot be updated incrementally.
+    fn append_lines(&mut self, lobby: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.model.showing || self.history_task.is_some() || self.today != today_key() {
             return false;
         }
@@ -580,7 +576,7 @@ impl ChatView {
         let board = self.roster.board;
         let synced = self.core.read(cx).read(|state| {
             if state.nav.active_tab == faf_domain::state::Tab::Chat {
-                self.model.sync_messages(state, board)
+                self.model.sync_channel(state, board, lobby)
             } else {
                 None
             }

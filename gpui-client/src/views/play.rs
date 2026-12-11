@@ -38,6 +38,15 @@ const MODES: [(PlayMode, &str); 4] = [
     (PlayMode::GalacticWar, "lobby.mode.galacticWar"),
 ];
 
+fn sync_game(games: &mut Vec<Game>, index: usize, game: &Game) -> bool {
+    match games.get_mut(index) {
+        Some(old) if old == game => return false,
+        Some(old) => old.clone_from(game),
+        None => games.push(game.clone()),
+    }
+    true
+}
+
 pub struct PlayView {
     core: Entity<Core>,
     mode: PlayMode,
@@ -276,6 +285,8 @@ impl PlayView {
             return;
         }
 
+        let was_custom = self.mode == PlayMode::Custom;
+        let mut custom_changed = false;
         let previous_join = self.join.clone();
         let old_prefill = self.host_prefill.clone();
         self.core.read(cx).read(|state| {
@@ -284,18 +295,25 @@ impl PlayView {
                 self.status = state.lobby.status;
                 self.join = state.lobby.join.clone();
                 self.host_prefill = state.lobby.host_prefill.clone();
-                self.games.clear();
-                self.coop_games.clear();
+                // Most lobby broadcasts only change presences or queues.
+                // Keep both lists current for joins, including in other modes.
+                let mut custom = 0;
+                let mut coop = 0;
                 for game in &state.lobby.games {
                     if browser::matchmaker_game(game) {
                         continue;
                     }
                     if browser::coop_game(game) {
-                        self.coop_games.push(game.clone());
+                        sync_game(&mut self.coop_games, coop, game);
+                        coop += 1;
                     } else {
-                        self.games.push(game.clone());
+                        custom_changed |= sync_game(&mut self.games, custom, game);
+                        custom += 1;
                     }
                 }
+                custom_changed |= custom != self.games.len();
+                self.games.truncate(custom);
+                self.coop_games.truncate(coop);
                 self.counts[0] = self.games.len();
                 self.counts[2] = self.coop_games.len();
                 self.counts[1] = state
@@ -408,7 +426,16 @@ impl PlayView {
                 });
             }
         }
-        if lobby || maps || mods || settings || social {
+        if self.mode == PlayMode::Custom
+            && (!was_custom
+                || became_visible
+                || custom_changed
+                || maps
+                || mods
+                || settings
+                || social
+                || auth)
+        {
             self.filter(cx);
         }
         cx.notify();

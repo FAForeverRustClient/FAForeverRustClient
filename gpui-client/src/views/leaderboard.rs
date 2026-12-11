@@ -17,7 +17,7 @@ mod pagination;
 mod ratings_panel;
 mod table;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::Duration;
 
 use faf_domain::state::settings::{BrowsingPreferencesPatch, PreferenceList};
@@ -69,6 +69,7 @@ pub struct LeaderboardView {
     /// The signed-in player, for "your placement" and the details actions.
     me: Option<(i32, String)>,
     friends: Vec<String>,
+    worn: Option<HashMap<i32, usize>>,
     mode_focus: Vec<FocusHandle>,
     ratings: ratings_panel::Ratings,
     league: league_panel::League,
@@ -99,6 +100,7 @@ impl LeaderboardView {
             filter_memory: FilterMemory::default(),
             me: None,
             friends: Vec::new(),
+            worn: None,
             mode_focus: MODES.iter().map(|_| cx.focus_handle()).collect(),
             ratings,
             league,
@@ -118,32 +120,7 @@ impl LeaderboardView {
     /// the lobby, as the player card does: the API leaves some selected
     /// avatars out (the signed-in player's own among them), while the lobby
     /// reports what every online player has on.
-    fn fill_worn_avatars(&mut self, players: &[faf_domain::state::PlayerProfile]) {
-        let missing: HashSet<i32> = self
-            .state
-            .rating_page
-            .entries
-            .iter()
-            .chain(&self.state.season_entries)
-            .filter(|entry| entry.avatar_url.is_none())
-            .map(|entry| entry.player_id)
-            .collect();
-        if missing.is_empty() {
-            return;
-        }
-        let worn: HashMap<i32, (String, String)> = players
-            .iter()
-            .filter(|player| missing.contains(&player.id) && !player.avatar_url.trim().is_empty())
-            .map(|player| {
-                (
-                    player.id,
-                    (player.avatar_url.clone(), player.avatar_tooltip.clone()),
-                )
-            })
-            .collect();
-        if worn.is_empty() {
-            return;
-        }
+    fn fill_worn_avatars(&mut self, players: &[PlayerProfile]) {
         let entries = self
             .state
             .rating_page
@@ -151,10 +128,24 @@ impl LeaderboardView {
             .iter_mut()
             .chain(&mut self.state.season_entries);
         for entry in entries.filter(|entry| entry.avatar_url.is_none()) {
-            if let Some((url, tooltip)) = worn.get(&entry.player_id) {
-                entry.avatar_url = Some(url.clone());
-                if entry.avatar_tooltip.is_none() && !tooltip.is_empty() {
-                    entry.avatar_tooltip = Some(tooltip.clone());
+            let worn = self.worn.get_or_insert_with(|| {
+                players
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, player)| !player.avatar_url.trim().is_empty())
+                    .map(|(index, player)| (player.id, index))
+                    .collect()
+            });
+            if let Some(player) = worn
+                .get(&entry.player_id)
+                .and_then(|&index| players.get(index))
+                .filter(|player| {
+                    player.id == entry.player_id && !player.avatar_url.trim().is_empty()
+                })
+            {
+                entry.avatar_url = Some(player.avatar_url.clone());
+                if entry.avatar_tooltip.is_none() && !player.avatar_tooltip.is_empty() {
+                    entry.avatar_tooltip = Some(player.avatar_tooltip.clone());
                 }
             }
         }
@@ -203,8 +194,10 @@ impl LeaderboardView {
         let mut former_names_changed = false;
         self.core.read(cx).read(|state| {
             if leaderboard {
+                if self.state.cross_ratings != state.leaderboard.cross_ratings {
+                    self.cross = table::cross_rating_index(&state.leaderboard.cross_ratings);
+                }
                 self.state = state.leaderboard.clone();
-                self.cross = table::cross_rating_index(&self.state.cross_ratings);
             }
             if settings {
                 let browsing = &state.settings.browsing;
@@ -221,6 +214,7 @@ impl LeaderboardView {
             }
             if social {
                 self.friends = state.social.friends.clone();
+                self.worn = None;
             }
             if leaderboard || social {
                 self.fill_worn_avatars(&state.social.players);

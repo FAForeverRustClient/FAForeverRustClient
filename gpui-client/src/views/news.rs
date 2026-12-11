@@ -247,7 +247,7 @@ fn picture(url: Option<&str>, height: f32, colors: &Tokens) -> Div {
         .justify_center()
         .map(|frame| match url {
             Some(url) => frame.child(
-                img(url.to_owned())
+                crate::http::pictures::img(url.to_owned())
                     .size_full()
                     .object_fit(ObjectFit::Cover)
                     .with_fallback(|| div().into_any_element()),

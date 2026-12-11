@@ -1674,6 +1674,14 @@ pub(super) struct LocalFilters {
 }
 
 impl LocalFilters {
+    pub fn uses_notes(&self) -> bool {
+        !self.note.is_empty() || !self.tags.is_empty()
+    }
+
+    pub fn uses_map_names(&self) -> bool {
+        self.sort == 2 || !self.query.map.is_empty()
+    }
+
     pub fn sort(&self) -> (usize, bool) {
         (self.sort, self.query.sort_descending)
     }
@@ -1691,24 +1699,43 @@ impl LocalFilters {
         let after = valid_date(&query.after);
         let before = valid_date(&query.before);
         let date_matters = after.is_some() || before.is_some();
+        let filter_notes = self.uses_notes();
+        let mut game_notes = HashMap::new();
+        let mut file_notes = HashMap::new();
+        if filter_notes {
+            // Preserve replay_note_for's first-match and game-before-path semantics.
+            for note in &social.replay_notes {
+                if note.replay_id > 0 {
+                    game_notes.entry(note.replay_id).or_insert(note);
+                } else if let Some(path) = note.path.as_deref() {
+                    file_notes.entry(path).or_insert(note);
+                }
+            }
+        }
         let mut indices: Vec<_> = replays
             .iter()
             .enumerate()
             .filter_map(|(index, replay)| {
                 let date = date_matters.then(|| local_iso_date(local_timestamp(replay).into()));
-                let matches_note = (self.note.is_empty() && self.tags.is_empty())
-                    || social
-                        .replay_note_for(replay.uid.unwrap_or_default(), Some(&replay.path))
-                        .is_some_and(|record| {
+                let matches_note = !filter_notes
+                    || (match replay.uid {
+                        Some(uid) if uid > 0 => game_notes.get(&uid),
+                        _ if !replay.path.is_empty() => {
+                            file_notes.get(normalize_replay_path(&replay.path).as_str())
+                        }
+                        _ => None,
+                    })
+                    .is_some_and(|record| {
+                        (self.note.is_empty() || {
                             let text = format!("{} {}", record.comment, record.tags.join(" "))
                                 .to_lowercase();
                             self.note.split_whitespace().all(|word| text.contains(word))
-                                && (self.tags.is_empty()
-                                    || record
-                                        .tags
-                                        .iter()
-                                        .any(|tag| self.tags.contains(&tag.to_lowercase())))
-                        });
+                        }) && (self.tags.is_empty()
+                            || record
+                                .tags
+                                .iter()
+                                .any(|tag| self.tags.contains(&tag.to_lowercase())))
+                    });
                 let coop = replay.mod_name.eq_ignore_ascii_case("coop");
                 let ladder = replay.mod_name.eq_ignore_ascii_case("ladder1v1");
                 let matches_mode = match self.mode {
@@ -1761,16 +1788,27 @@ impl LocalFilters {
                 matches.then_some(index)
             })
             .collect();
+        if matches!(self.sort, 1 | 2) {
+            let key = |&i: &usize| {
+                let replay = &replays[i];
+                if self.sort == 1 {
+                    local_title(replay)
+                } else {
+                    maps.display_name(&replay.map)
+                }
+                .to_lowercase()
+            };
+            // Reverse the key to preserve the original order of ties.
+            if query.sort_descending {
+                indices.sort_by_cached_key(|i| std::cmp::Reverse(key(i)));
+            } else {
+                indices.sort_by_cached_key(key);
+            }
+            return indices;
+        }
         indices.sort_by(|&a, &b| {
             let (left, right) = (&replays[a], &replays[b]);
             let order = match self.sort {
-                1 => local_title(left)
-                    .to_lowercase()
-                    .cmp(&local_title(right).to_lowercase()),
-                2 => maps
-                    .display_name(&left.map)
-                    .to_lowercase()
-                    .cmp(&maps.display_name(&right.map).to_lowercase()),
                 3 => local_player_count(left).cmp(&local_player_count(right)),
                 4 => left.file_size_bytes.cmp(&right.file_size_bytes),
                 _ => local_timestamp(left).cmp(&local_timestamp(right)),
@@ -1899,6 +1937,75 @@ pub(super) fn iso_date(timestamp: u64) -> String {
 mod tests {
     use super::{matches_local_lineup, range_spec, unit_text, valid_date, Field, Unit};
     use faf_domain::state::replays::{LocalReplayPlayer, LocalReplayTeam};
+
+    #[test]
+    fn local_sort_keeps_ties_and_note_lookup_matches_the_domain() {
+        use super::{LocalFilters, LocalReplay, LocalReplayStatus, MapIndex};
+        use faf_domain::state::{normalize_replay_path, ReplayNote, SocialPreferences};
+        let row = |name: &str, uid| LocalReplay {
+            path: r"archive\one.fafreplay".into(),
+            file_name: name.into(),
+            uid,
+            map: name.into(),
+            title: name.into(),
+            mod_name: "faf".into(),
+            recorder: String::new(),
+            start_time: None,
+            duration_seconds: None,
+            modified_time: 0,
+            file_size_bytes: 0,
+            num_players: 0,
+            teams: vec![],
+            average_rating: None,
+            sim_mods: vec![],
+            status: LocalReplayStatus::Complete,
+            watchable: true,
+            game_version: None,
+        };
+        let rows = [
+            row("bravo", Some(42)),
+            row("Alpha", None),
+            row("BRAVO", Some(7)),
+        ];
+        let maps = MapIndex::default();
+        let mut social = SocialPreferences::default();
+        let mut filter = LocalFilters::default();
+        for sort in [1, 2] {
+            filter.sort = sort;
+            filter.query.sort_descending = false;
+            assert_eq!(filter.indices(&rows, &maps, &social), [1, 0, 2]);
+            filter.query.sort_descending = true;
+            assert_eq!(filter.indices(&rows, &maps, &social), [0, 2, 1]);
+        }
+        let note = |replay_id, path, text: &str| ReplayNote {
+            replay_id,
+            path,
+            comment: text.into(),
+            tags: vec![],
+        };
+        social.replay_notes = vec![
+            note(42, None, "good"),
+            note(42, None, "duplicate"),
+            note(
+                0,
+                Some(normalize_replay_path("archive/one.fafreplay")),
+                "good",
+            ),
+        ];
+        for term in ["good", "duplicate"] {
+            filter.note = term.into();
+            let expected: Vec<_> = [0, 2, 1]
+                .into_iter()
+                .filter(|&i| {
+                    let row: &LocalReplay = &rows[i];
+                    social
+                        .replay_note_for(row.uid.unwrap_or_default(), Some(&row.path))
+                        .is_some_and(|note| note.comment == term)
+                })
+                .collect();
+            assert_eq!(filter.indices(&rows, &maps, &social), expected);
+        }
+    }
 
     #[test]
     fn local_replay_slot_narrows_only_the_first_search_name() {

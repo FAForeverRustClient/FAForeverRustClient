@@ -1,5 +1,5 @@
 use crate::menu::AccessibleMenu;
-use std::cmp::Ordering;
+use std::cmp::Reverse;
 
 use faf_domain::protocol::map_generator::is_generated_map;
 use faf_domain::state::lobby::{
@@ -48,15 +48,30 @@ pub(super) fn coop_game(game: &Game) -> bool {
     game.game_type.eq_ignore_ascii_case("coop") || game.mod_name.eq_ignore_ascii_case("coop")
 }
 
-fn compare(sort: CustomGameSort, left: &Game, right: &Game) -> Ordering {
-    let alphabetical = |left: &str, right: &str| left.to_lowercase().cmp(&right.to_lowercase());
+fn sort_games(indices: &mut [usize], games: &[Game], sort: CustomGameSort, reversed: bool) {
+    // All sorts are stable, including reversed sorts with equal keys.
+    fn ordered<K: Ord>(indices: &mut [usize], reversed: bool, key: impl Fn(usize) -> K) {
+        if reversed {
+            indices.sort_by_key(|&i| Reverse(key(i)));
+        } else {
+            indices.sort_by_key(|&i| key(i));
+        }
+    }
+    let alphabetical = |indices: &mut [usize], field: fn(&Game) -> &str| {
+        let key = |&i: &usize| field(&games[i]).to_lowercase();
+        if reversed {
+            indices.sort_by_cached_key(|i| Reverse(key(i)));
+        } else {
+            indices.sort_by_cached_key(key);
+        }
+    };
     match sort {
-        CustomGameSort::Players => right.players.cmp(&left.players),
-        CustomGameSort::Rating => right.average_rating.cmp(&left.average_rating),
-        CustomGameSort::Map => alphabetical(&left.map, &right.map),
-        CustomGameSort::Host => alphabetical(&left.host, &right.host),
-        CustomGameSort::Age => right.hosted_at.cmp(&left.hosted_at),
-        CustomGameSort::Title => alphabetical(&left.title, &right.title),
+        CustomGameSort::Players => ordered(indices, !reversed, |i| games[i].players),
+        CustomGameSort::Rating => ordered(indices, !reversed, |i| games[i].average_rating),
+        CustomGameSort::Age => ordered(indices, !reversed, |i| &games[i].hosted_at),
+        CustomGameSort::Map => alphabetical(indices, |g| &g.map),
+        CustomGameSort::Host => alphabetical(indices, |g| &g.host),
+        CustomGameSort::Title => alphabetical(indices, |g| &g.title),
     }
 }
 
@@ -101,15 +116,15 @@ impl PlayView {
             .iter()
             .enumerate()
             .filter_map(|(index, game)| {
-                let map = self.maps.display_name(&game.map);
+                let map = std::cell::LazyCell::new(|| self.maps.display_name(&game.map));
                 if !query.is_empty()
-                    && ![&*game.title, &game.host, &game.map, map, &game.mod_name]
+                    && ![&*game.title, &game.host, &game.map, *map, &game.mod_name]
                         .into_iter()
                         .any(|value| value.to_lowercase().contains(&query))
                 {
                     return None;
                 }
-                let matches = |rule| filters::matches_rule(game, map, rule);
+                let matches = |rule| filters::matches_rule(game, *map, rule);
                 let keep = prefs.allow_rules.iter().any(matches)
                     || !(prefs.hide_private && game.password_protected
                         || prefs.hide_modded && !game.sim_mods.is_empty()
@@ -119,14 +134,12 @@ impl PlayView {
                 keep.then_some(index)
             })
             .collect();
-        self.displayed.sort_by(|&left, &right| {
-            let order = compare(prefs.sort, &self.games[left], &self.games[right]);
-            if prefs.sort_reversed {
-                order.reverse()
-            } else {
-                order
-            }
-        });
+        sort_games(
+            &mut self.displayed,
+            &self.games,
+            prefs.sort,
+            prefs.sort_reversed,
+        );
         self.sync_rows();
     }
 
@@ -2567,19 +2580,25 @@ mod tests {
             map: "Astro".into(),
             ..game()
         };
+        assert_eq!(shown_title(&older.title), "1400+");
+        let games = [older, newer.clone(), newer];
         for sort in [
             CustomGameSort::Players,
             CustomGameSort::Rating,
             CustomGameSort::Age,
             CustomGameSort::Map,
         ] {
-            assert_eq!(compare(sort, &newer, &older), Ordering::Less, "{sort:?}");
+            let mut rows = [0, 1, 2];
+            sort_games(&mut rows, &games, sort, false);
+            assert_eq!(rows, [1, 2, 0], "{sort:?}");
+            sort_games(&mut rows, &games, sort, true);
+            assert_eq!(rows, [0, 1, 2], "{sort:?}");
         }
-        assert_eq!(
-            compare(CustomGameSort::Title, &older, &newer),
-            Ordering::Less
-        );
-        assert_eq!(shown_title(&older.title), "1400+");
+        let mut rows = [2, 1, 0];
+        sort_games(&mut rows, &games, CustomGameSort::Title, false);
+        assert_eq!(rows, [0, 2, 1]);
+        sort_games(&mut rows, &games, CustomGameSort::Title, true);
+        assert_eq!(rows, [2, 1, 0]);
     }
 
     #[test]

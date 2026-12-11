@@ -148,7 +148,7 @@ fn picture_chain(sources: &[String], cover: Rc<dyn Fn() -> AnyElement>) -> AnyEl
     };
     let rest = rest.to_vec();
     let loading = cover.clone();
-    img(source.clone())
+    crate::http::pictures::img(source.clone())
         .size_full()
         .object_fit(ObjectFit::Contain)
         .with_loading(move || loading())
@@ -407,7 +407,7 @@ pub(super) fn creator_tile_with_action(
     let picture = match model::https_url(&resource.image_url) {
         Some(url) => {
             let fallback = face.clone();
-            img(url)
+            crate::http::pictures::img(url)
                 .size_full()
                 .object_fit(ObjectFit::Cover)
                 .with_fallback(fallback)
@@ -483,7 +483,7 @@ fn channel_face(channel: &TrainingResource, overlap: bool, colors: &Tokens) -> D
     let picture = match model::https_url(&channel.image_url) {
         Some(url) => {
             let fallback = fallback.clone();
-            img(url)
+            crate::http::pictures::img(url)
                 .size_full()
                 .object_fit(ObjectFit::Cover)
                 .with_fallback(fallback)

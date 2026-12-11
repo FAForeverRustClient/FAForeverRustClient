@@ -69,12 +69,17 @@ impl WindowChoice {
 type PlayerBuildSide = (
     super::model::AnalysedPlayer,
     BTreeMap<MilestoneId, Option<u32>>,
-    Vec<FlowLane>,
+    Rc<Vec<FlowLane>>,
 );
 
 #[derive(Default)]
 pub(super) struct BuildOrderState {
     source_key: Option<String>,
+    analysis: std::rc::Weak<ReplayAnalysis>,
+    units: std::rc::Weak<Vec<UnitSummary>>,
+    catalogue: Rc<UnitCatalogue>,
+    players: Vec<super::model::AnalysedPlayer>,
+    sides: HashMap<i32, PlayerBuildSide>,
     pub pair: Option<(i32, i32)>,
     pub window_choice: WindowChoice,
     /// `(player_source, lane_id)` currently hovered.
@@ -84,15 +89,48 @@ pub(super) struct BuildOrderState {
 }
 
 impl BuildOrderState {
-    fn sync(&mut self, analysis: &ReplayAnalysis) {
-        if self.source_key.as_deref() == Some(&analysis.key) {
-            return;
+    fn sync(&mut self, analysis: &Rc<ReplayAnalysis>, units: &Rc<Vec<UnitSummary>>) {
+        // The dialog replaces the Rc on content change, even for the same replay key.
+        if !self.units.ptr_eq(&Rc::downgrade(units)) {
+            self.units = Rc::downgrade(units);
+            self.catalogue = Rc::new(unit_catalogue(units));
+            self.sides.clear();
         }
-        let players = analysed_players(analysis);
-        self.pair = default_pair(&players);
-        self.hovered_lane = None;
-        self.hovered_node = None;
-        self.source_key = Some(analysis.key.clone());
+        if !self.analysis.ptr_eq(&Rc::downgrade(analysis)) {
+            self.analysis = Rc::downgrade(analysis);
+            self.players = analysed_players(analysis);
+            self.sides.clear();
+            if self.source_key.as_deref() != Some(&analysis.key) {
+                self.pair = default_pair(&self.players);
+                self.hovered_lane = None;
+                self.hovered_node = None;
+                self.source_key = Some(analysis.key.clone());
+            }
+        }
+    }
+
+    fn side(&mut self, analysis: &ReplayAnalysis, source: i32) -> PlayerBuildSide {
+        let player = self
+            .players
+            .iter()
+            .find(|p| p.source == source)
+            .unwrap_or(&self.players[0]);
+        self.sides
+            .entry(player.source)
+            .or_insert_with(|| {
+                let entries =
+                    build_entries(&analysis.orders, &analysis.queue_changes, player.source);
+                let milestones = milestone_ticks(&entries, &self.catalogue);
+                let lanes = build_flow(
+                    &analysis.orders,
+                    &analysis.queue_changes,
+                    player.source,
+                    player.faction,
+                    &self.catalogue,
+                );
+                (player.clone(), milestones, Rc::new(lanes))
+            })
+            .clone()
     }
 }
 
@@ -178,15 +216,14 @@ fn truncate_chars(text: &str, max_chars: usize) -> String {
 impl ReplayInsightsDialog {
     pub(super) fn render_build_order(
         &mut self,
-        analysis: &ReplayAnalysis,
-        units: &[UnitSummary],
+        analysis: &Rc<ReplayAnalysis>,
+        units: &Rc<Vec<UnitSummary>>,
         game_path: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        self.build_order.sync(analysis);
+        self.build_order.sync(analysis, units);
         let colors = tokens(cx).clone();
-        let players = analysed_players(analysis);
         let Some((first_src, second_src)) = self.build_order.pair else {
             return div()
                 .py(colors.space(4))
@@ -194,7 +231,7 @@ impl ReplayInsightsDialog {
                 .child(t("replays.buildOrder.noPlayers"))
                 .into_any_element();
         };
-        if players.is_empty() {
+        if self.build_order.players.is_empty() {
             return div()
                 .py(colors.space(4))
                 .text_color(colors.muted)
@@ -202,31 +239,10 @@ impl ReplayInsightsDialog {
                 .into_any_element();
         }
 
-        let catalogue = unit_catalogue(units);
+        let catalogue = self.build_order.catalogue.clone();
         let known_catalogue = !catalogue.is_empty();
-
-        let sides: Vec<_> = [first_src, second_src]
-            .into_iter()
-            .map(|source| {
-                let player = players
-                    .iter()
-                    .find(|candidate| candidate.source == source)
-                    .unwrap_or(&players[0])
-                    .clone();
-                let entries =
-                    build_entries(&analysis.orders, &analysis.queue_changes, player.source);
-                let milestones = milestone_ticks(&entries, &catalogue);
-                let lanes = build_flow(
-                    &analysis.orders,
-                    &analysis.queue_changes,
-                    player.source,
-                    player.faction,
-                    &catalogue,
-                );
-                (player, milestones, lanes)
-            })
-            .collect();
-
+        let sides = [first_src, second_src].map(|source| self.build_order.side(analysis, source));
+        let players = &self.build_order.players;
         let player_choices: Vec<(i32, String)> = players
             .iter()
             .map(|player| (player.source, player.name.clone()))
@@ -805,7 +821,6 @@ impl ReplayInsightsDialog {
                 let bx = x_of(node.start);
                 let color = colors.color(node.category.color_token());
                 let name = node_name(node, catalogue);
-                let tooltip = node_tooltip(node, &name);
                 let next_node = lane.nodes.get(node_ix + 1);
                 let room = next_node.map_or(LABEL_MAX, |next| x_of(next.start) - bx);
                 let fits =
@@ -860,8 +875,17 @@ impl ReplayInsightsDialog {
                             if *hovered {
                                 dialog.build_order.hovered_lane =
                                     Some((player_source, hover_target));
-                                dialog.build_order.hovered_node =
-                                    Some((player_source, tooltip.clone()));
+                                let build = &mut dialog.build_order;
+                                build.hovered_node = build
+                                    .sides
+                                    .get(&player_source)
+                                    .and_then(|(_, _, lanes)| lanes.get(row)?.nodes.get(node_ix))
+                                    .map(|node| {
+                                        (
+                                            player_source,
+                                            node_tooltip(node, &node_name(node, &build.catalogue)),
+                                        )
+                                    });
                             } else {
                                 if dialog.build_order.hovered_lane
                                     == Some((player_source, hover_target))
@@ -1057,5 +1081,47 @@ pub(in crate::views) fn paint_duration_bar(
             }
             hx += 5.0;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BuildOrderState, ReplayAnalysis};
+    use faf_domain::state::ReplayArmy;
+    use std::rc::Rc;
+
+    #[test]
+    fn build_lanes_follow_analysis_and_unit_replacements() {
+        let analysis = Rc::new(ReplayAnalysis {
+            armies: vec![ReplayArmy {
+                source: 0,
+                name: "Player".into(),
+                army_name: "ARMY_1".into(),
+                faction: 1,
+                color: 1,
+                team: 1,
+                start_spot: 1,
+                human: true,
+                country: String::new(),
+                clan: String::new(),
+                rating: None,
+            }],
+            ..Default::default()
+        });
+        let mut build = BuildOrderState::default();
+        let units = Rc::new(vec![]);
+        build.sync(&analysis, &units);
+        let lanes = build.side(&analysis, 0).2;
+        build.sync(&analysis, &units);
+        assert!(Rc::ptr_eq(&lanes, &build.side(&analysis, 0).2));
+        let changed = Rc::new(ReplayAnalysis {
+            ticks: 42,
+            ..(*analysis).clone()
+        });
+        build.sync(&changed, &units);
+        let newer = build.side(&changed, 0).2;
+        assert!(!Rc::ptr_eq(&lanes, &newer));
+        build.sync(&changed, &Rc::new(vec![]));
+        assert!(!Rc::ptr_eq(&newer, &build.side(&changed, 0).2));
     }
 }

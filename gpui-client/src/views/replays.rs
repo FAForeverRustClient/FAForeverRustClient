@@ -61,6 +61,8 @@ pub struct ReplaysView {
     local_form: search::Form,
     local_filters: search::LocalFilters,
     local_page: usize,
+    local_matches: Vec<usize>,
+    local_watched: Vec<usize>,
     local_limit: u32,
     local_game_running: bool,
     local_rescan: Option<Task<()>>,
@@ -104,7 +106,9 @@ impl ReplaysView {
         let watched = cx.new(|_| watched::Watched::load());
         let watched_subscription = cx.observe(&watched, |view, _, cx| {
             if view.source == ReplaysSection::Local {
-                view.rebuild(cx);
+                view.core
+                    .read(cx)
+                    .read(|state| view.refresh_watched(&state.replays.local, cx));
                 view.maybe_read_local_headers(cx);
             }
             cx.notify();
@@ -151,6 +155,8 @@ impl ReplaysView {
             local_form,
             local_filters: search::LocalFilters::default(),
             local_page: 0,
+            local_matches: Vec::new(),
+            local_watched: Vec::new(),
             local_limit: LOCAL_BATCH,
             local_game_running: false,
             local_rescan: None,
@@ -403,11 +409,18 @@ impl ReplaysView {
         let results_changed = previous != self.source
             || match self.source {
                 ReplaysSection::Online => replays,
-                ReplaysSection::Local => replays || maps_changed || settings,
+                ReplaysSection::Local => {
+                    replays
+                        || (maps_changed && self.local_filters.uses_map_names())
+                        || (settings && self.local_filters.uses_notes())
+                }
                 ReplaysSection::Live => live || maps_changed,
             };
         if results_changed {
             self.rebuild(cx);
+        } else if self.source == ReplaysSection::Local && (maps_changed || settings) {
+            // Map labels and layout can change without affecting the sorted order.
+            self.grid_columns = None;
         }
         if active && self.source == ReplaysSection::Local && replays {
             self.maybe_read_local_headers(cx);
@@ -581,7 +594,11 @@ impl ReplaysView {
 
     fn apply_local_search(&mut self, cx: &mut Context<Self>) {
         self.local_filters = self.local_form.local_filters(cx);
-        self.local_page(0, cx);
+        self.local_page = 0;
+        self.rebuild(cx);
+        self.rewind();
+        self.maybe_read_local_headers(cx);
+        cx.notify();
     }
 
     fn scan_local(&self, cx: &App) {
@@ -595,10 +612,36 @@ impl ReplaysView {
 
     fn local_page(&mut self, page: usize, cx: &mut Context<Self>) {
         self.local_page = page;
-        self.rebuild(cx);
+        self.show_local_page();
         self.rewind();
         self.maybe_read_local_headers(cx);
         cx.notify();
+    }
+
+    fn show_local_page(&mut self) {
+        let matches = if self.local_watched_only {
+            &self.local_watched
+        } else {
+            &self.local_matches
+        };
+        self.matching = matches.len();
+        let (page, rows) = local_page_rows(matches, self.local_page);
+        self.local_page = page;
+        self.displayed = rows.to_vec();
+        self.grid_columns = None;
+    }
+
+    fn refresh_watched(&mut self, local: &[LocalReplay], cx: &App) {
+        let watched = self.watched.read(cx);
+        self.local_watched.clear();
+        self.local_watched.extend(
+            self.local_matches
+                .iter()
+                .copied()
+                .filter(|&i| local.get(i).is_some_and(|row| watched.contains_local(row))),
+        );
+        self.local_watched_count = self.local_watched.len();
+        self.show_local_page();
     }
 
     fn maybe_read_local_headers(&mut self, cx: &App) {
@@ -664,50 +707,29 @@ impl ReplaysView {
 
     fn rebuild(&mut self, cx: &App) {
         self.grid_columns = None;
-        self.core.read(cx).read(|state| {
-            self.displayed = match self.source {
-                ReplaysSection::Online => {
-                    self.total = state.replays.vault.len();
-                    self.matching = self.total;
-                    (0..self.total).collect()
-                }
-                ReplaysSection::Local => {
-                    self.total = state.replays.local.len();
-                    let indices = self.local_filters.indices(
-                        &state.replays.local,
-                        &self.maps,
-                        &state.settings.social,
-                    );
-                    let watched = self.watched.read(cx);
-                    let is_watched =
-                        |index: usize| watched.contains_local(&state.replays.local[index]);
-                    self.local_watched_count =
-                        indices.iter().filter(|&&index| is_watched(index)).count();
-                    let indices: Vec<_> = indices
-                        .into_iter()
-                        .filter(|&index| !self.local_watched_only || is_watched(index))
-                        .collect();
-                    self.matching = indices.len();
-                    self.local_page = self
-                        .local_page
-                        .min(self.matching.saturating_sub(1) / LOCAL_PAGE);
-                    indices
-                        .into_iter()
-                        .skip(self.local_page * LOCAL_PAGE)
-                        .take(LOCAL_PAGE)
-                        .collect()
-                }
-                ReplaysSection::Live => {
-                    self.total = state.lobby.live_games.len();
-                    let indices = self.live.indices(
-                        &state.lobby.live_games,
-                        &state.social.friends,
-                        &self.maps,
-                    );
-                    self.matching = indices.len();
-                    indices.into_iter().take(self.live.limit).collect()
-                }
-            };
+        self.core.read(cx).read(|state| match self.source {
+            ReplaysSection::Online => {
+                self.total = state.replays.vault.len();
+                self.matching = self.total;
+                self.displayed = (0..self.total).collect();
+            }
+            ReplaysSection::Local => {
+                self.total = state.replays.local.len();
+                self.local_matches = self.local_filters.indices(
+                    &state.replays.local,
+                    &self.maps,
+                    &state.settings.social,
+                );
+                self.refresh_watched(&state.replays.local, cx);
+            }
+            ReplaysSection::Live => {
+                self.total = state.lobby.live_games.len();
+                let indices =
+                    self.live
+                        .indices(&state.lobby.live_games, &state.social.friends, &self.maps);
+                self.matching = indices.len();
+                self.displayed = indices.into_iter().take(self.live.limit).collect();
+            }
         });
     }
 
@@ -763,6 +785,14 @@ impl Render for ReplaysView {
     }
 }
 
+fn local_page_rows(matches: &[usize], requested: usize) -> (usize, &[usize]) {
+    let page = requested.min(matches.len().saturating_sub(1) / LOCAL_PAGE);
+    (
+        page,
+        matches.chunks(LOCAL_PAGE).nth(page).unwrap_or_default(),
+    )
+}
+
 fn next_local_limit(limit: u32, total: u32, unread_depth: u32, at_end: bool) -> Option<u32> {
     (limit < total && (unread_depth > limit || at_end)).then(|| {
         unread_depth
@@ -812,6 +842,25 @@ fn generated_placeholder(map: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::next_local_limit;
+
+    #[test]
+    fn local_pages_preserve_sorted_indices_and_clamp_after_filtering() {
+        use super::{local_page_rows, LOCAL_PAGE};
+        let indices: Vec<_> = (0..2 * LOCAL_PAGE + 1).rev().collect();
+        assert_eq!(
+            local_page_rows(&indices, 1),
+            (1, &indices[LOCAL_PAGE..2 * LOCAL_PAGE])
+        );
+        assert_eq!(
+            local_page_rows(&indices, 9),
+            (2, &indices[2 * LOCAL_PAGE..])
+        );
+        assert_eq!(
+            local_page_rows(&indices[..LOCAL_PAGE], 2),
+            (0, &indices[..LOCAL_PAGE])
+        );
+        assert_eq!(local_page_rows(&[], 3), (0, &[][..]));
+    }
 
     #[test]
     fn local_replay_scanning_reads_ahead_when_a_filter_hides_unread_files() {

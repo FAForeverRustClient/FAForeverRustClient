@@ -105,9 +105,11 @@ pub(super) fn render(panel: &Manage<'_>) -> Div {
                         .rounded(colors.radius("sm"))
                         .overflow_hidden()
                         .bg(colors.bg)
-                        .children(
-                            preview.map(|url| img(url).size_full().object_fit(ObjectFit::Contain)),
-                        ),
+                        .children(preview.map(|url| {
+                            crate::http::pictures::img(url)
+                                .size_full()
+                                .object_fit(ObjectFit::Contain)
+                        })),
                 )
                 .child(div().flex_1().min_w_0().truncate().child(file.clone()))
                 .when(used, |row| {

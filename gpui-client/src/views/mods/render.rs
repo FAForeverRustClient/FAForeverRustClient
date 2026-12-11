@@ -2885,7 +2885,7 @@ fn preview(
         .size_full()
         .overflow_hidden()
         .child(match art {
-            Some(url) => img(url)
+            Some(url) => crate::http::pictures::img(url)
                 .size_full()
                 .object_fit(ObjectFit::Contain)
                 .with_loading(fallback)

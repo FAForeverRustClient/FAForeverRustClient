@@ -159,7 +159,7 @@ pub(super) fn render(
     let mut gallery = gallery.peekable();
     if gallery.peek().is_some() {
         main = main.child(actions(colors).children(gallery.map(|url| {
-            img(SharedString::from(url))
+            crate::http::pictures::img(SharedString::from(url))
                 .w(px(160.))
                 .h(px(112.))
                 .object_fit(ObjectFit::Contain)

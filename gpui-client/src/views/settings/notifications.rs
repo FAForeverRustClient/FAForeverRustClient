@@ -242,6 +242,7 @@ impl NotificationsUiState {
     pub fn new(
         core: Entity<Core>,
         prefs: &NotificationPreferences,
+        visible: bool,
         window: &mut Window,
         cx: &mut Context<super::SettingsView>,
     ) -> Self {
@@ -325,8 +326,14 @@ impl NotificationsUiState {
             },
         ));
 
-        let custom_sounds = faf_app::infra::notification_sounds::list_sounds().unwrap_or_default();
-        let displays = enumerate_displays();
+        let (custom_sounds, displays) = if visible {
+            (
+                faf_app::infra::notification_sounds::list_sounds().unwrap_or_default(),
+                enumerate_displays(),
+            )
+        } else {
+            Default::default()
+        };
 
         Self {
             volume_slider,

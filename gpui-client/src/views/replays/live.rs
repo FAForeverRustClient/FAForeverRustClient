@@ -127,7 +127,14 @@ impl Live {
             if self.tick.is_none() {
                 self.tick = Some(cx.spawn(async move |view, cx| loop {
                     cx.background_executor().timer(Duration::from_secs(1)).await;
-                    if view.update(cx, |_, cx| cx.notify()).is_err() {
+                    if view
+                        .update(cx, |view, cx| {
+                            if !view.displayed.is_empty() {
+                                cx.notify();
+                            }
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }));

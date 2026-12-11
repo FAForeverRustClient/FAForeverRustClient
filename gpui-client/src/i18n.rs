@@ -322,18 +322,16 @@ impl<'a> TsObjectParser<'a> {
     }
 }
 
-fn parsed_catalogs() -> &'static [HashMap<String, Message>; CATALOGS.len()] {
-    static PARSED: OnceLock<[HashMap<String, Message>; CATALOGS.len()]> = OnceLock::new();
-    PARSED.get_or_init(|| std::array::from_fn(|ix| parse(CATALOGS[ix].1)))
-}
-
 fn locale_index(code: &str) -> Option<usize> {
     CATALOGS.iter().position(|(name, _)| *name == code)
 }
 
 fn catalog_by_index(index: usize) -> &'static HashMap<String, Message> {
-    let parsed = parsed_catalogs();
-    parsed.get(index).unwrap_or(&parsed[0])
+    type Catalogue = HashMap<String, Message>;
+    static PARSED: [OnceLock<Catalogue>; CATALOGS.len()] =
+        [const { OnceLock::new() }; CATALOGS.len()];
+    let index = if index < CATALOGS.len() { index } else { 0 };
+    PARSED[index].get_or_init(|| parse(CATALOGS[index].1))
 }
 
 /// Whether `code` is an exact shipped catalogue code (`"en"`, `"de"`, ...).

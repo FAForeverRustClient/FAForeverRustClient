@@ -728,7 +728,7 @@ fn unit_icon(url: String, index: usize, colors: &Tokens) -> AnyElement {
         .overflow_hidden()
         .bg(tile)
         .child(
-            img(SharedString::from(url))
+            crate::http::pictures::img(SharedString::from(url))
                 .size(px(48.))
                 .with_fallback(move || div().size(px(48.)).bg(tile).into_any_element()),
         )
@@ -1163,7 +1163,7 @@ fn contents_row<V: ReaderHost>(
         .when_some(icon, |row, url| {
             let tile = colors.surface_raised;
             row.child(
-                img(SharedString::from(url))
+                crate::http::pictures::img(SharedString::from(url))
                     .size(px(24.))
                     .flex_none()
                     .with_fallback(move || div().size(px(24.)).bg(tile).into_any_element()),

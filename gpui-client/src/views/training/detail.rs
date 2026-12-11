@@ -1045,7 +1045,11 @@ pub(super) fn video_line(index: usize, href: &str, label: &str, colors: &Tokens)
             .overflow_hidden()
             .bg(colors.color("picture-backdrop"))
             .when_some(still, |frame, still| {
-                frame.child(img(still).size_full().object_fit(ObjectFit::Cover))
+                frame.child(
+                    crate::http::pictures::img(still)
+                        .size_full()
+                        .object_fit(ObjectFit::Cover),
+                )
             }),
     )
     .child(

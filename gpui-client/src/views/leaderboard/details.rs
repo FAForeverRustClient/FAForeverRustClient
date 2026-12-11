@@ -255,7 +255,7 @@ impl LeaderboardView {
                         .items_center()
                         .gap(px(6.))
                         .children(division_image.map(|url| {
-                            img(url)
+                            crate::http::pictures::img(url)
                                 .w(px(36.))
                                 .h(px(18.))
                                 .object_fit(ObjectFit::Contain)

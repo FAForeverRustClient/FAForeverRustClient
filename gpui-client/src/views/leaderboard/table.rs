@@ -714,7 +714,7 @@ fn division_cell(entry: &LeaderboardEntry, label: String) -> Div {
                 .h(px(18.))
                 .flex_none()
                 .children(image.map(|url| {
-                    img(url)
+                    crate::http::pictures::img(url)
                         .w(px(36.))
                         .h(px(18.))
                         .object_fit(ObjectFit::Contain)

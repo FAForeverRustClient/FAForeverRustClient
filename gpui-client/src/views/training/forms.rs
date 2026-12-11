@@ -1679,7 +1679,7 @@ impl ContributeForm {
                                 .overflow_hidden()
                                 .bg(colors.color("picture-backdrop"))
                                 .child(
-                                    img(att.image.clone())
+                                    crate::http::pictures::img(att.image.clone())
                                         .size_full()
                                         .object_fit(ObjectFit::Cover),
                                 ),

@@ -299,7 +299,7 @@ impl ChatModel {
     /// untouched, when the change is anything else: another channel, an
     /// edit, reactions, a topic, earlier history or a new name; the model is
     /// then rebuilt.
-    pub fn sync_messages(&mut self, state: &AppState, board: &str) -> Option<Synced> {
+    pub fn sync_channel(&mut self, state: &AppState, board: &str, lobby: bool) -> Option<Synced> {
         let chat = &state.chat;
         let channel = chat.channel(&chat.active_channel)?;
         let username = if chat.username.is_empty() {
@@ -329,6 +329,11 @@ impl ChatModel {
             return None;
         }
         let diff = diff_lines(&self.active.messages, &channel.messages)?;
+        // Check the channel before refreshing presences. A rejected mixed
+        // update leaves both projections untouched for the full rebuild.
+        if lobby && !self.sync_presences(state) {
+            return None;
+        }
         let roster = channel.users != self.active.users;
 
         let evicted = diff.keep.iter().any(|keep| !keep);
@@ -447,7 +452,7 @@ impl ChatModel {
     }
 }
 
-/// What `ChatModel::sync_messages` changed beyond the lines.
+/// What `ChatModel::sync_channel` changed beyond the lines.
 pub(super) struct Synced {
     /// The roster changed: its groups need working out again.
     pub roster: bool,
@@ -649,13 +654,32 @@ mod tests {
     }
 
     #[test]
+    fn mixed_chat_and_lobby_updates_keep_the_directory_and_obey_connection_changes() {
+        let mut state = room_state(vec![talk(1, "Self")]);
+        let mut model = ChatModel::from_state(&state, "global");
+        let profiles = model.profiles.clone();
+        room(&mut state).messages.push(talk(2, "Guest"));
+        assert!(model.sync_channel(&state, "global", true).is_some());
+        assert_same_as_rebuild(&model, &state);
+        assert!(Rc::ptr_eq(&profiles, &model.profiles));
+        let presences = model.presences.clone();
+        let topic = room(&mut state).topic.clone();
+        room(&mut state).topic = "Changed topic".into();
+        assert!(model.sync_channel(&state, "global", true).is_none());
+        assert!(Rc::ptr_eq(&presences, &model.presences));
+        room(&mut state).topic = topic;
+        state.lobby.status = LobbyStatus::Connected;
+        assert!(model.sync_channel(&state, "global", true).is_none());
+    }
+
+    #[test]
     fn new_lines_are_appended_without_a_rebuild() {
         let mut state = room_state(vec![talk(1, "Hawk"), talk(2, "Self")]);
         let mut model = ChatModel::from_state(&state, "global");
         room(&mut state).messages.push(talk(3, "Sainse"));
         room(&mut state).unread = 1;
         state.chat.channels[1].unread = 4;
-        assert!(model.sync_messages(&state, "global").is_some());
+        assert!(model.sync_channel(&state, "global", false).is_some());
         assert_same_as_rebuild(&model, &state);
         assert!(model.person("Sainse").is_some());
     }
@@ -673,7 +697,9 @@ mod tests {
         room(&mut state)
             .messages
             .push(line(2, "Ann", ChatMessageKind::Info));
-        let synced = model.sync_messages(&state, "global").expect("quick path");
+        let synced = model
+            .sync_channel(&state, "global", false)
+            .expect("quick path");
         assert!(synced.roster);
         assert_same_as_rebuild(&model, &state);
         assert_eq!(model.user("ann").map(|u| u.elevation.as_str()), Some("@"));
@@ -681,7 +707,7 @@ mod tests {
         assert!(model.person("Ann").is_some());
         // Lines alone leave the roster be.
         room(&mut state).messages.push(talk(3, "Ann"));
-        assert!(!model.sync_messages(&state, "global").unwrap().roster);
+        assert!(!model.sync_channel(&state, "global", false).unwrap().roster);
     }
 
     #[test]
@@ -692,7 +718,7 @@ mod tests {
         let mut model = ChatModel::from_state(&state, "global");
         // The oldest join leaves from the middle, the oldest line from the front.
         room(&mut state).messages = vec![talk(3, "Self"), info(4), info(5), talk(6, "rewer")];
-        assert!(model.sync_messages(&state, "global").is_some());
+        assert!(model.sync_channel(&state, "global", false).is_some());
         assert_same_as_rebuild(&model, &state);
         assert_eq!(model.message_by_msgid("m6").map(|(ix, _)| ix), Some(3));
     }
@@ -722,7 +748,10 @@ mod tests {
             let mut model = ChatModel::from_state(&state, "global");
             change(&mut state);
             room(&mut state).messages.push(talk(9, "Sainse"));
-            assert!(model.sync_messages(&state, "global").is_none(), "{what}");
+            assert!(
+                model.sync_channel(&state, "global", false).is_none(),
+                "{what}"
+            );
             assert_eq!(model.active.messages, base, "{what} changed the model");
         }
     }

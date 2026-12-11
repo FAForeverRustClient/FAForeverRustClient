@@ -9,10 +9,11 @@
 use std::sync::Arc;
 
 use faf_domain::protocol::markup::{first_link_url, to_plain_text};
-use gpui_kit::http_client::{AsyncBody, HttpClient, Inner};
+use gpui_kit::http_client::{AsyncBody, HttpClient, Inner, Request};
 use serde_json::Value;
 
 use crate::datetime;
+use crate::http::Unqueued;
 
 /// The page the tab stands in for, opened by "Open in browser".
 pub const NEWS_HUB_URL: &str = "https://www.faforever.com/newshub";
@@ -62,8 +63,12 @@ pub async fn fetch(client: Arc<dyn HttpClient>) -> anyhow::Result<Feed> {
 
 /// The body of an `https` GET, through the client GPUI loads pictures with
 /// (`crate::http`), which holds the whole body in memory under its size cap.
+/// Marked [`Unqueued`] so a backlog of pictures never delays the feed.
 async fn get(client: &Arc<dyn HttpClient>, url: &str) -> anyhow::Result<Vec<u8>> {
-    let response = client.get(url, AsyncBody::empty(), true).await?;
+    let request = Request::get(url)
+        .extension(Unqueued)
+        .body(AsyncBody::empty())?;
+    let response = client.send(request).await?;
     if !response.status().is_success() {
         anyhow::bail!("{url} answered {}", response.status());
     }

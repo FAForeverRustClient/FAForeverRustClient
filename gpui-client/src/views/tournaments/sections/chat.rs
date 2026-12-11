@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use faf_domain::state::tourney::{
     ChatPost, ChatRoom, RoomBadge, TourneyAction, TourneyLoadStatus, TourneyStatus,
@@ -23,7 +24,7 @@ struct Draft {
 struct RoomSnapshot {
     rooms: Vec<ChatRoom>,
     active: Option<ChatRoom>,
-    posts: Vec<ChatPost>,
+    posts: Rc<Vec<ChatPost>>,
     completed: usize,
     completed_attention: bool,
     organisers: Vec<String>,
@@ -55,7 +56,7 @@ pub(super) struct Room {
     search: bool,
     search_index: usize,
     tail: ListState,
-    posts: Vec<ChatPost>,
+    posts: Rc<Vec<ChatPost>>,
     sending: bool,
 }
 
@@ -81,7 +82,7 @@ impl Room {
             search: false,
             search_index: 0,
             tail: ListState::new(0, ListAlignment::Bottom, px(360.)),
-            posts: Vec::new(),
+            posts: Rc::default(),
             sending: false,
         }
     }
@@ -118,24 +119,42 @@ impl Room {
                         .collect()
                 };
             let organiser = event.viewer.organiser && !player_view;
-            let mut suggestions = event
-                .players
-                .iter()
-                .map(|p| p.name.clone())
-                .chain(event.organisers.iter().cloned())
-                .collect::<Vec<_>>();
-            suggestions.sort_unstable_by_key(|name| name.to_lowercase());
-            suggestions.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
-            if organiser {
-                suggestions.insert(0, "everyone".into());
-            }
+            let changing_room =
+                self.room.as_deref() != active.as_ref().map(|room| room.id.as_str());
+            // A room switch can restore a draft with an active mention.
+            let suggestions = if changing_room
+                || self
+                    .input
+                    .as_ref()
+                    .is_some_and(|input| input.read(cx).value().contains('@'))
+            {
+                let mut suggestions = event
+                    .players
+                    .iter()
+                    .map(|p| p.name.clone())
+                    .chain(event.organisers.iter().cloned())
+                    .collect::<Vec<_>>();
+                suggestions.sort_unstable_by_key(|name| name.to_lowercase());
+                suggestions.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+                if organiser {
+                    suggestions.insert(0, "everyone".into());
+                }
+                suggestions
+            } else {
+                Vec::new()
+            };
+            let posts = if self.pinned {
+                &state.pinned_posts
+            } else {
+                &state.chat_posts
+            };
             Some(RoomSnapshot {
                 rooms,
                 active,
-                posts: if self.pinned {
-                    state.pinned_posts.clone()
+                posts: if self.posts.as_ref() == posts {
+                    self.posts.clone()
                 } else {
-                    state.chat_posts.clone()
+                    Rc::new(posts.clone())
                 },
                 completed: count,
                 completed_attention: state.completed_wants_attention(),
@@ -317,11 +336,7 @@ impl Room {
         self.search_index = 0;
         self.tail.reset(0);
         self.tail.scroll_to_end();
-        self.posts.clear();
-    }
-
-    fn update_posts(&mut self, posts: Vec<ChatPost>) {
-        splice_posts(&self.tail, &mut self.posts, posts);
+        self.posts = Rc::default();
     }
 
     fn query(&self, cx: &App) -> String {
@@ -393,7 +408,7 @@ impl Render for Room {
         } else {
             "tourney-main-chat"
         });
-        let Some(mut room) = self.snapshot(cx) else {
+        let Some(room) = self.snapshot(cx) else {
             return body;
         };
         self.mount_fields(window, cx);
@@ -402,7 +417,10 @@ impl Render for Room {
             window,
             cx,
         );
-        self.update_posts(std::mem::take(&mut room.posts));
+        if !Rc::ptr_eq(&self.posts, &room.posts) {
+            splice_posts(&self.tail, &self.posts, &room.posts);
+            self.posts = room.posts.clone();
+        }
 
         if !self.pinned {
             if !self.initially_opened
@@ -1037,8 +1055,8 @@ impl Room {
     }
 }
 
-fn splice_posts(list: &ListState, old: &mut Vec<ChatPost>, posts: Vec<ChatPost>) {
-    if posts == *old {
+fn splice_posts(list: &ListState, old: &[ChatPost], posts: &[ChatPost]) {
+    if posts == old {
         return;
     }
     // A capped service log can drop its first messages while adding at the tail.
@@ -1049,9 +1067,9 @@ fn splice_posts(list: &ListState, old: &mut Vec<ChatPost>, posts: Vec<ChatPost>)
         .unwrap_or(0);
     if dropped > 0 {
         list.splice(0..dropped, 0);
-        old.drain(..dropped);
     }
-    let start = posts.iter().zip(&*old).take_while(|(a, b)| a == b).count();
+    let old = &old[dropped..];
+    let start = posts.iter().zip(old).take_while(|(a, b)| a == b).count();
     let end = posts[start..]
         .iter()
         .rev()
@@ -1062,7 +1080,6 @@ fn splice_posts(list: &ListState, old: &mut Vec<ChatPost>, posts: Vec<ChatPost>)
     if keep_tail {
         list.scroll_to_end();
     }
-    *old = posts;
 }
 
 fn highlights(post: &ChatPost, index: usize, search_match: Option<usize>, mentioned: bool) -> bool {
@@ -1088,14 +1105,12 @@ mod tests {
             reply_to: None,
             everyone: false,
         };
-        let mut old = vec![post("a", "One"), post("b", "Two"), post("c", "Three")];
+        let old = vec![post("a", "One"), post("b", "Two"), post("c", "Three")];
         let list = ListState::new(old.len(), ListAlignment::Bottom, px(360.));
         let current = vec![post("b", "Two"), post("c", "Edited"), post("d", "Four")];
-        splice_posts(&list, &mut old, current.clone());
-        assert_eq!(old, current);
+        splice_posts(&list, &old, &current);
         assert_eq!(list.item_count(), 3);
-        splice_posts(&list, &mut old, Vec::new());
-        assert!(old.is_empty());
+        splice_posts(&list, &current, &[]);
         assert_eq!(list.item_count(), 0);
     }
 }

@@ -375,7 +375,9 @@ impl TrainingView {
                                     .rounded(colors.radius("sm"))
                                     .when_some(avatar, |plate, url| {
                                         plate.child(
-                                            img(url).size_full().object_fit(ObjectFit::Contain),
+                                            crate::http::pictures::img(url)
+                                                .size_full()
+                                                .object_fit(ObjectFit::Contain),
                                         )
                                     }),
                             )

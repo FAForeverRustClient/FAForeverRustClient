@@ -635,7 +635,11 @@ impl Frame {
                             .bottom_0()
                             .w(relative(0.78))
                             .opacity(0.55)
-                            .child(img(src.clone()).size_full().object_fit(ObjectFit::Cover)),
+                            .child(
+                                crate::http::pictures::img(src.clone())
+                                    .size_full()
+                                    .object_fit(ObjectFit::Cover),
+                            ),
                     )
                     .child(div().absolute().inset_0().bg(linear_gradient(
                         90.,

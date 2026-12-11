@@ -538,7 +538,7 @@ impl LeaderboardView {
                 .items_center()
                 .justify_center()
                 .child(
-                    img(url)
+                    crate::http::pictures::img(url)
                         .w(px(80.))
                         .h(px(52.))
                         .object_fit(ObjectFit::Contain),

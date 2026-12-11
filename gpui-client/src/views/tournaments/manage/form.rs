@@ -1136,7 +1136,7 @@ impl Form {
                             .as_ref()
                             .filter(|_| attached)
                             .map(|preview| {
-                                img(preview.clone())
+                                crate::http::pictures::img(preview.clone())
                                     .max_h(colors.space(4) * 8.)
                                     .object_fit(ObjectFit::Contain)
                             }),

@@ -113,9 +113,11 @@ pub(super) fn render(panel: &Manage<'_>) -> Div {
                         .rounded(colors.radius("md"))
                         .bg(colors.bg)
                         .overflow_hidden()
-                        .children(
-                            url.map(|url| img(url).size_full().object_fit(ObjectFit::Contain)),
-                        );
+                        .children(url.map(|url| {
+                            crate::http::pictures::img(url)
+                                .size_full()
+                                .object_fit(ObjectFit::Contain)
+                        }));
                     Some(
                         stack(colors)
                             .id(SharedString::from(format!("map-db-{}", map.id)))
@@ -329,7 +331,7 @@ fn edit_map(panel: &Manage<'_>, map: Option<&TourneyMap>) -> gpui_kit::component
                             !form.values.flag("remove") && form.values.text("image").is_empty()
                         })
                         .map(|url| {
-                            img(url.clone())
+                            crate::http::pictures::img(url.clone())
                                 .max_h(colors.space(4) * 8.)
                                 .object_fit(ObjectFit::Contain)
                         }),

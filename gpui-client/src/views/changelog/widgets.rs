@@ -419,29 +419,79 @@ pub fn stored_filter(state: &AppState, key: &str) -> Option<serde_json::Value> {
         .and_then(|raw| serde_json::from_str(raw).ok())
 }
 
-/// Store a list's filter for the next start, when the setting asks for it.
-/// Within a session the view keeps it itself.
-pub fn persist_filter(core: &Entity<Core>, key: &str, value: serde_json::Value, cx: &App) {
-    let encoded = value.to_string();
-    let filters = core.read(cx).read(|state| {
-        if state.settings.general.filter_memory != FilterMemory::Restart {
-            return None;
-        }
-        let mut filters = state.settings.browsing.remembered_filters.clone();
-        if filters.get(key) == Some(&encoded) {
-            return None;
-        }
-        filters.insert(key.to_string(), encoded);
-        Some(filters)
-    });
-    if let Some(remembered_filters) = filters {
-        core.read(cx).dispatch(SettingsCommand::PatchBrowsing {
-            patch: Box::new(BrowsingPreferencesPatch {
-                remembered_filters: Some(remembered_filters),
-                ..Default::default()
-            }),
-        });
+// All three searches patch the same remembered_filters map. Batch text
+// edits together, keeping filtering synchronous and discrete choices immediate.
+#[derive(Default)]
+struct PendingFilters {
+    edits: std::collections::BTreeMap<String, String>,
+    timer: Option<Task<()>>,
+}
+
+impl Global for PendingFilters {}
+
+fn filter_patch(
+    state: &AppState,
+    edits: std::collections::BTreeMap<String, String>,
+) -> Option<SettingsCommand> {
+    let saved = &state.settings.browsing.remembered_filters;
+    if state.settings.general.filter_memory != FilterMemory::Restart
+        || edits
+            .iter()
+            .all(|(key, value)| saved.get(key) == Some(value))
+    {
+        return None;
     }
+    let mut filters = saved.clone();
+    filters.extend(edits);
+    Some(SettingsCommand::PatchBrowsing {
+        patch: Box::new(BrowsingPreferencesPatch {
+            remembered_filters: Some(filters),
+            ..Default::default()
+        }),
+    })
+}
+
+pub fn flush_filters(core: &Entity<Core>, cx: &mut App) {
+    let pending = cx.default_global::<PendingFilters>();
+    pending.timer = None;
+    let edits = std::mem::take(&mut pending.edits);
+    if edits.is_empty() {
+        return;
+    }
+    let save = core
+        .read(cx)
+        .dispatch_from_state_and_wait(move |state| filter_patch(state, edits).map(Into::into));
+    crate::local_save::enqueue_async(cx, async move {
+        let _ = save.await;
+    });
+}
+
+pub fn remember_search(core: &Entity<Core>, key: &str, value: String, cx: &mut App) {
+    if !core
+        .read(cx)
+        .read(|s| s.settings.general.filter_memory == FilterMemory::Restart)
+    {
+        return;
+    }
+    let core = core.clone();
+    let timer = cx.spawn(async move |cx| {
+        cx.background_executor()
+            .timer(std::time::Duration::from_millis(200))
+            .await;
+        cx.update(|cx| flush_filters(&core, cx));
+    });
+    let pending = cx.default_global::<PendingFilters>();
+    pending
+        .edits
+        .insert(key.to_owned(), serde_json::Value::String(value).to_string());
+    pending.timer = Some(timer);
+}
+
+pub fn persist_filter(core: &Entity<Core>, key: &str, value: serde_json::Value, cx: &mut App) {
+    cx.default_global::<PendingFilters>()
+        .edits
+        .insert(key.to_owned(), value.to_string());
+    flush_filters(core, cx);
 }
 
 /// Whether filters are forgotten when a list is left.
@@ -457,4 +507,35 @@ pub fn muted_line(text: String, cx: &App) -> Div {
         .text_size(px(12.))
         .text_color(colors.muted)
         .child(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{filter_patch, AppState, FilterMemory, SettingsCommand};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn queued_search_patches_keep_other_filters_and_respect_memory_changes() {
+        let mut state = AppState::default();
+        state.settings.general.filter_memory = FilterMemory::Restart;
+        let edits = BTreeMap::from([("changelog.search".to_string(), r#""last""#.to_string())]);
+        let key = "changelog.units.tech";
+        state
+            .settings
+            .browsing
+            .remembered_filters
+            .insert(key.into(), "2".into());
+        let Some(SettingsCommand::PatchBrowsing { patch }) = filter_patch(&state, edits.clone())
+        else {
+            panic!("expected a changed search");
+        };
+        let merged = patch.remembered_filters.unwrap();
+        assert_eq!(merged[key], "2");
+        assert_eq!(merged["changelog.search"], edits["changelog.search"]);
+        state.settings.browsing.remembered_filters = merged;
+        assert!(filter_patch(&state, edits.clone()).is_none());
+        state.settings.browsing.remembered_filters.clear();
+        state.settings.general.filter_memory = FilterMemory::Never;
+        assert!(filter_patch(&state, edits).is_none());
+    }
 }

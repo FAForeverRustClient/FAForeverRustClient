@@ -519,7 +519,7 @@ fn detail(
                 )
                 .on_click(move |_, _, cx| {
                     let _ = owner.update(cx, |view, cx| {
-                        view.display.toggle_matchup(&event_id, &id);
+                        view.display.toggle_matchup(&event_id, &id, cx);
                         cx.notify();
                     });
                 }),

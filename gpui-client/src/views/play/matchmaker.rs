@@ -275,8 +275,12 @@ impl MatchmakerView {
                 self.queues = queues;
                 self.matchmaking = state.lobby.matchmaking.clone();
                 self.party = state.lobby.party.clone();
-                self.open_games = state.lobby.games.clone();
-                self.live_games = state.lobby.live_games.clone();
+                if self.open_games != state.lobby.games {
+                    self.open_games.clone_from(&state.lobby.games);
+                }
+                if self.live_games != state.lobby.live_games {
+                    self.live_games.clone_from(&state.lobby.live_games);
+                }
                 self.join = state.lobby.join.clone();
             }
             if player_card || auth {
@@ -304,7 +308,8 @@ impl MatchmakerView {
                 self.recent_status = state.replays.recent_matchmaker_status.clone();
             }
             if chat || lobby || social || auth || settings {
-                self.party_chat.sync_from_state(state);
+                self.party_chat
+                    .sync_from_state(state, !(chat || social || auth || settings));
             }
         });
         true
@@ -761,7 +766,7 @@ impl MatchmakerView {
                                     .child(self.profile_name(display_name, cx))
                                     .when_some(avatar_url, |el, url| {
                                         el.child(
-                                            img(url)
+                                            crate::http::pictures::img(url)
                                                 .w(px(40.))
                                                 .h(px(20.))
                                                 .object_fit(ObjectFit::Contain),

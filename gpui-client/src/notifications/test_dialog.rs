@@ -479,47 +479,47 @@ impl NotificationTestDialogView {
                 }
             }
             TestMode::Delivery => {
-                let state = self.core.read(cx).read(|s| s.clone());
-                let prefs = &state.settings.notifications;
-                let mut enabled_items = Vec::new();
-                for sample in &samples {
-                    if prefs.enabled && !sample_event_enabled(sample.item.kind, prefs) {
-                        self.push_result(TestResultEntry {
-                            label: Some(sample.item.title.clone()),
-                            outcome: ResultOutcome::Delivery(DeliveryOutcome::EventDisabled),
-                            detail: None,
-                        });
-                    } else {
-                        enabled_items.push(sample.item.clone());
-                    }
-                }
-
+                let core = self.core.clone();
                 let main_window = center.as_ref().map(|c| c.read(cx).main_window());
                 let window_focused = main_window
                     .and_then(|handle| handle.update(cx, |_, w, _| w.is_window_active()).ok())
                     .unwrap_or(true);
-
                 let mut collected_results: Vec<DeliveryResult> = Vec::new();
-                let admitted = admit_notifications(
-                    enabled_items,
-                    &state,
-                    &mut self.cooldown,
-                    window_focused,
-                    |_| {},
-                    |r| collected_results.push(r),
-                );
+                let (prefs, notifications, admitted) = core.read(cx).read(|state| {
+                    let prefs = &state.settings.notifications;
+                    let mut enabled_items = Vec::new();
+                    for sample in &samples {
+                        if prefs.enabled && !sample_event_enabled(sample.item.kind, prefs) {
+                            self.push_result(TestResultEntry {
+                                label: Some(sample.item.title.clone()),
+                                outcome: ResultOutcome::Delivery(DeliveryOutcome::EventDisabled),
+                                detail: None,
+                            });
+                        } else {
+                            enabled_items.push(sample.item.clone());
+                        }
+                    }
 
+                    let admitted = admit_notifications(
+                        enabled_items,
+                        state,
+                        &mut self.cooldown,
+                        window_focused,
+                        |_| {},
+                        |r| collected_results.push(r),
+                    );
+
+                    (prefs.clone(), state.notifications.clone(), admitted)
+                });
                 let mut added_toasts: Vec<SampleCard> = Vec::new();
                 let mut should_flash = false;
                 let mut popup_cards: Option<Vec<_>> = None;
-                let artwork_lookup =
-                    |item: &faf_domain::state::ClientNotification,
-                     _: &faf_domain::state::AppState| {
-                        samples
-                            .iter()
-                            .find(|s| s.item.id == item.id)
-                            .and_then(|s| s.artwork.clone())
-                    };
+                let artwork_lookup = |item: &faf_domain::state::ClientNotification| {
+                    samples
+                        .iter()
+                        .find(|s| s.item.id == item.id)
+                        .and_then(|s| s.artwork.clone())
+                };
 
                 let mut flash_taskbar = || should_flash = true;
                 let mut show_inside = |inside: Vec<faf_domain::state::ClientNotification>| {
@@ -545,7 +545,8 @@ impl NotificationTestDialogView {
 
                 deliver_notifications(
                     admitted,
-                    &state,
+                    &prefs,
+                    &notifications,
                     &mut DeliveryHooks {
                         window_focused,
                         game_focused: false,
@@ -591,7 +592,7 @@ impl NotificationTestDialogView {
                 }
 
                 if !added_toasts.is_empty() {
-                    let duration_seconds = state.settings.notifications.toast_duration_seconds;
+                    let duration_seconds = prefs.toast_duration_seconds;
                     for toast in added_toasts.into_iter().rev() {
                         let id = toast.item.id.clone();
                         self.local_toasts.retain(|t| t.item.id != id);
@@ -860,6 +861,7 @@ impl NotificationTestDialogView {
 
 impl Render for NotificationTestDialogView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::http::pictures::begin_frame(window, cx);
         let colors = tokens(cx).clone();
         let prefs = self
             .core

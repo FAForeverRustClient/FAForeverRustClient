@@ -733,7 +733,7 @@ fn picture_chain(sources: &[ImageSource], placeholder: Rc<dyn Fn() -> AnyElement
         return placeholder();
     };
     let rest = rest.to_vec();
-    img(source.clone())
+    crate::http::pictures::img(source.clone())
         .size_full()
         .object_fit(ObjectFit::Cover)
         .with_loading({

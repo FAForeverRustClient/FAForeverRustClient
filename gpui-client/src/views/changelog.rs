@@ -18,6 +18,7 @@ mod units;
 mod units_model;
 mod verdict;
 mod widgets;
+pub(crate) use widgets::flush_filters;
 
 use faf_domain::protocol::changelog::ChangelogSearchMatch;
 use faf_domain::state::{
@@ -90,6 +91,9 @@ impl ChangelogView {
             .read(|state| (state.nav.changelog_section, state.nav.active_tab));
         let visible = tab == Tab::Changelog;
         let shown = visible && (!self.visible || section != self.section);
+        if self.visible && (!visible || section != self.section) {
+            widgets::flush_filters(&self.core, cx);
+        }
         if self.visible && !visible && widgets::forgets_filters(&self.core, cx) {
             self.game
                 .update(cx, |panel, cx| panel.forget_filters(window, cx));

@@ -32,7 +32,11 @@ pub fn player_chip(player: &PlayerSummary, override_name: Option<&str>, colors: 
         .rounded(colors.radius("sm"))
         .overflow_hidden()
         .when_some(https_url(&player.avatar_url), |slot, url| {
-            slot.child(img(url).size_full().object_fit(ObjectFit::Contain))
+            slot.child(
+                crate::http::pictures::img(url)
+                    .size_full()
+                    .object_fit(ObjectFit::Contain),
+            )
         });
     div()
         .flex()

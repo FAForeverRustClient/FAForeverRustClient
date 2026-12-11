@@ -107,10 +107,9 @@ impl TrainingView {
                                 })),
                         )
                         .when(!me.avatar_url.is_empty(), |account| {
-                            account.children(
-                                model::https_url(&me.avatar_url)
-                                    .map(|url| img(url).size(px(28.)).rounded_full()),
-                            )
+                            account.children(model::https_url(&me.avatar_url).map(|url| {
+                                crate::http::pictures::img(url).size(px(28.)).rounded_full()
+                            }))
                         })
                         .child(
                             div()

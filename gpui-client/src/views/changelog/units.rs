@@ -103,7 +103,7 @@ impl UnitsPanel {
             if matches!(event, InputEvent::Change) {
                 let value = state.read(cx).value().to_string();
                 this.query = value.trim().to_lowercase();
-                widgets::persist_filter(&this.core, SEARCH_KEY, value.into(), cx);
+                widgets::remember_search(&this.core, SEARCH_KEY, value, cx);
                 this.rebuild_grid();
                 cx.notify();
             }
@@ -1697,7 +1697,7 @@ fn unit_picture(unit: &UnitSummary, size: f32, colors: &Tokens) -> AnyElement {
         .overflow_hidden()
         .bg(tile)
         .children(openable_link(&unit.icon_url).map(|url| {
-            img(SharedString::from(url))
+            crate::http::pictures::img(SharedString::from(url))
                 .size(px(size))
                 .with_fallback(move || div().size(px(size)).bg(fallback).into_any_element())
         }))

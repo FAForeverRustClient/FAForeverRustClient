@@ -12,49 +12,82 @@ use super::*;
 use faf_domain::AppState;
 
 #[derive(Default)]
-pub(in crate::views) struct MapIndex {
+pub(in crate::views) struct MapIndex(Rc<MapLookup>);
+
+#[derive(Default)]
+struct MapLookup {
     records: Vec<CatalogueMap>,
     folders: HashMap<String, usize>,
     versions: HashMap<String, usize>,
     names: HashMap<String, usize>,
 }
 
-impl MapIndex {
-    pub fn refresh(&mut self, maps: &[CatalogueMap]) -> bool {
-        if self.records.len() == maps.len()
+impl MapLookup {
+    fn matches(&self, maps: &[CatalogueMap]) -> bool {
+        self.records.len() == maps.len()
             && self
                 .records
                 .iter()
                 .zip(maps)
                 .all(|(old, new)| std::ptr::eq(&**old, &**new))
-        {
-            return false;
-        }
-        self.records = maps.to_vec();
-        self.folders.clear();
-        self.versions.clear();
-        self.names.clear();
+    }
+
+    fn build(maps: &[CatalogueMap]) -> Self {
+        let mut lookup = Self {
+            records: maps.to_vec(),
+            folders: HashMap::with_capacity(maps.len()),
+            versions: HashMap::with_capacity(maps.len()),
+            names: HashMap::with_capacity(maps.len()),
+        };
         for (index, map) in maps.iter().enumerate() {
-            self.folders
+            lookup
+                .folders
                 .entry(map.folder_name.to_lowercase())
                 .or_insert(index);
-            self.versions
+            lookup
+                .versions
                 .entry(base_folder_name(&map.folder_name))
                 .or_insert(index);
-            self.names
+            lookup
+                .names
                 .entry(map.display_name.to_lowercase())
                 .or_insert(index);
         }
+        lookup
+    }
+}
+
+// All GPUI views are on the same thread. A weak reference lets the final
+// consumer release the catalogue and its lookup tables on logout or close.
+thread_local! {
+    static SHARED_MAPS: RefCell<std::rc::Weak<MapLookup>> = const { RefCell::new(std::rc::Weak::new()) };
+}
+
+impl MapIndex {
+    pub fn refresh(&mut self, maps: &[CatalogueMap]) -> bool {
+        if self.0.matches(maps) {
+            return false;
+        }
+        self.0 = SHARED_MAPS.with(|shared| {
+            let mut slot = shared.borrow_mut();
+            if let Some(index) = slot.upgrade().filter(|lookup| lookup.matches(maps)) {
+                return index;
+            }
+            let index = Rc::new(MapLookup::build(maps));
+            *slot = Rc::downgrade(&index);
+            index
+        });
         true
     }
 
     pub fn find(&self, map: &str) -> Option<&VaultMap> {
         let name = normalized_folder(map);
-        self.folders
+        self.0
+            .folders
             .get(&name)
-            .or_else(|| self.versions.get(&base_folder_name(&name)))
-            .or_else(|| self.names.get(&map.trim().to_lowercase()))
-            .map(|&index| &*self.records[index])
+            .or_else(|| self.0.versions.get(&base_folder_name(&name)))
+            .or_else(|| self.0.names.get(&map.trim().to_lowercase()))
+            .map(|&index| &*self.0.records[index])
     }
 
     pub fn display_name<'a>(&'a self, map: &'a str) -> &'a str {
@@ -692,7 +725,7 @@ fn preview_chain(
         return placeholder();
     };
     let rest = rest.to_vec();
-    img(source.clone())
+    crate::http::pictures::img(source.clone())
         .id(("map-preview-image", rest.len()))
         .role(Role::Image)
         .aria_label(alt.clone())
@@ -843,6 +876,51 @@ pub(in crate::views) fn png_data_bytes(data: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::{folder_version, official_metadata, OFFICIAL_MAPS};
     use super::{normalized_folder, official_map, png_data_bytes, preview_url};
+
+    #[test]
+    fn shared_map_index_detects_replacements_at_equal_length() {
+        use super::{CatalogueMap, MapIndex, VaultMap};
+        let map = |name: &str| {
+            CatalogueMap::from(VaultMap {
+                map_id: 1,
+                version_id: 1,
+                display_name: name.into(),
+                author: None,
+                author_id: None,
+                folder_name: "custom.v0001".into(),
+                version: "1".into(),
+                description: String::new(),
+                map_type: String::new(),
+                max_players: 2,
+                width: 512,
+                height: 512,
+                games_played: 0,
+                version_games_played: 0,
+                ranked: false,
+                hidden: false,
+                recommended: false,
+                rating_tenths: 0,
+                reviews: 0,
+                created_at: String::new(),
+                download_url: String::new(),
+                thumbnail_url: String::new(),
+                thumbnail_url_large: String::new(),
+            })
+        };
+        let mut first = MapIndex::default();
+        let mut second = MapIndex::default();
+        let mut maps = [map("Original")];
+        assert!(first.refresh(&maps));
+        assert!(second.refresh(&maps));
+        assert!(std::rc::Rc::ptr_eq(&first.0, &second.0));
+        assert!(!first.refresh(&maps));
+        maps[0] = map("Edited");
+        assert!(first.refresh(&maps));
+        assert_eq!(first.display_name("custom.v0001"), "Edited");
+        assert_eq!(second.display_name("custom.v0001"), "Original");
+        assert!(second.refresh(&maps));
+        assert!(std::rc::Rc::ptr_eq(&first.0, &second.0));
+    }
 
     #[test]
     fn play_map_preview_sources_use_real_folders_and_png_data() {
