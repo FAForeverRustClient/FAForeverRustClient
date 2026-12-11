@@ -531,8 +531,12 @@ pub(super) fn render(
             // A side where anyone shows an avatar keeps the slot on every
             // row, so the names line up; a side without any drops it
             // (`.replay-detail-team:not(:has(.replay-player-avatar > img))`).
-            let shows_avatar =
-                |member: &Member| member.avatar_url.as_deref().is_some_and(|url| !url.is_empty());
+            let shows_avatar = |member: &Member| {
+                member
+                    .avatar_url
+                    .as_deref()
+                    .is_some_and(|url| !url.is_empty())
+            };
             let avatar_slot = detail && team.members.iter().any(shows_avatar);
             let combined = (detail && !observer && playing > 1)
                 .then(|| {
@@ -621,26 +625,32 @@ pub(super) fn render(
                             .text_size(px(12.))
                         })),
                 )
-                .children(team.members.into_iter().enumerate().map(|(ix, mut member)| {
-                    let key = format!("{team_id}-{ix}");
-                    let won = per_player && parse_outcome(&member.outcome) == Outcome::Victory;
-                    member.avatar_slot = avatar_slot;
-                    render_member(
-                        member,
-                        &key,
-                        observer,
-                        detail,
-                        results,
-                        actions.as_ref(),
-                        cx,
-                    )
-                    .when(won, |row| {
-                        row.mx(px(-4.))
-                            .px(px(4.))
-                            .rounded(colors.radius("sm"))
-                            .bg(colors.ok.opacity(0.12))
-                    })
-                }))
+                .children(
+                    team.members
+                        .into_iter()
+                        .enumerate()
+                        .map(|(ix, mut member)| {
+                            let key = format!("{team_id}-{ix}");
+                            let won =
+                                per_player && parse_outcome(&member.outcome) == Outcome::Victory;
+                            member.avatar_slot = avatar_slot;
+                            render_member(
+                                member,
+                                &key,
+                                observer,
+                                detail,
+                                results,
+                                actions.as_ref(),
+                                cx,
+                            )
+                            .when(won, |row| {
+                                row.mx(px(-4.))
+                                    .px(px(4.))
+                                    .rounded(colors.radius("sm"))
+                                    .bg(colors.ok.opacity(0.12))
+                            })
+                        }),
+                )
         }));
     div()
         .flex()

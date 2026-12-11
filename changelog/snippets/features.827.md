@@ -1,0 +1,1 @@
+- A beta of the new native client, built without a web view, is on the release page beside the regular installer.

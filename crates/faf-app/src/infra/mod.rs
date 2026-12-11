@@ -151,7 +151,10 @@ pub use auth::FakeAuth;
 pub use changelog::{ChangelogClient, ChangelogConfig, FakeChangelog};
 pub use chat_fake::FakeChat;
 pub use clan::{ClanClient, ClanConfig, FakeClan};
-pub use client_update::{ClientUpdateConfig, FakeClientUpdates, GitHubUpdates};
+pub use client_update::{
+    offer_native_beta_installers, ClientUpdateConfig, FakeClientUpdates, GitHubUpdates,
+    InstallerFlavor,
+};
 pub use connectivity::{ConnectivityProbe, FakeConnectivity, IceSessionMemory};
 pub use coop::{CoopClient, CoopConfig, FakeCoop};
 pub use discord::{DiscordClient, DiscordConfig, FakeDiscord};

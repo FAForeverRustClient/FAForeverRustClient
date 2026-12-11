@@ -1,8 +1,8 @@
 # Native GPUI frontend
 
-A second, native frontend for the FAForever Rust Client, built with [GPUI](https://gpui.rs) on the unchanged `faf-app` core. It covers every tab of the current client and runs against the live FAF services. The Tauri client stays the shipped product until this one can replace it.
+A second, native frontend for the FAForever Rust Client, built with [GPUI](https://gpui.rs) on the unchanged `faf-app` core. It covers every tab of the current client and runs against the live FAF services. The Tauri client stays the shipped product; this one ships beside it as a beta.
 
-This folder is a Cargo workspace of its own, with its own `Cargo.lock` and `target/`. It is not part of the root workspace and not built by CI.
+This folder is a Cargo workspace of its own, with its own `Cargo.lock` and `target/`. It is not part of the root workspace. CI builds and tests it on Windows and Linux in its own job (`gpui` in `.github/workflows/ci.yml`).
 
 ## Running it
 
@@ -14,6 +14,15 @@ $env:FAF_FAKE_AUTH = "1"; cargo run -j 1
 With `FAF_FAKE_AUTH=1` it runs offline with a local test account. Without it, it signs in for real and connects to the live FAF services. `FAF_LANG=de` (or any other catalogue language) starts it in that language.
 
 Checks, as for the rest of the repository: `cargo fmt --all -- --check`, `cargo clippy --all-targets -j 1 -- -D warnings` and `cargo test -j 1`.
+
+## Beta releases
+
+Every release carries the beta beside the web client's installers, built by `publish-native` in `.github/workflows/release.yml`:
+
+- Windows: `FAForever.Client.Beta_<version>_x64-native-installer.exe`, built from `packaging/windows/installer.nsi`. It installs per user under its own name, next to the web client, and the beta updates itself with it.
+- Linux: `FAForever.Client.Beta_<version>_amd64-native.tar.gz`, an archive to unpack anywhere. The beta announces a newer release with a link to its page.
+
+Both put the helpers (`natives/`) beside the executable, where a release build looks for them. The names are chosen so that no web client takes a beta file for its own update; `NATIVE_BETA_INSTALLERS` in `crates/faf-app/src/infra/client_update.rs` explains the rule. Settings are shared with the web client.
 
 ## Structure
 

@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, posix, relative, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { detectChecks, selectChecks } from "./ci-changes.mjs";
 
-const all = { rust: true, frontend: true, bindings: true, conformance: true };
-const docs = { rust: false, frontend: false, bindings: false, conformance: false };
+const all = { rust: true, frontend: true, bindings: true, conformance: true, gpui: true };
+const docs = { rust: false, frontend: false, bindings: false, conformance: false, gpui: false };
 const ui = { ...docs, frontend: true };
 
 test("documentation and snippets retain only the always-on workflow guards", () => {
@@ -21,7 +21,9 @@ test("the concurrency doc runs the Rust test that checks its generated tables", 
 });
 
 test("UI changes skip Rust compilation but generated contracts are still verified", () => {
-  assert.deepEqual(selectChecks(["docs/ci.md", "ui/src/App.tsx", "ui/public/icon.png"]), ui);
+  assert.deepEqual(selectChecks(["docs/ci.md", "ui/src/App.tsx", "ui/src/styles/app.css"]), ui);
+  // The native client embeds the public folder, so that builds it as well.
+  assert.deepEqual(selectChecks(["ui/src/App.tsx", "ui/public/icon.png"]), { ...ui, gpui: true });
   assert.deepEqual(selectChecks(["ui/name\nwith newline.ts"]), ui);
   for (const generated of ["bindings.ts", "initialState.ts"]) {
     assert.deepEqual(selectChecks([`ui/src/ipc/${generated}`]), { ...ui, bindings: true });
@@ -42,6 +44,56 @@ test("Rust inputs and unknown paths run every check, including Markdown fixtures
     assert.deepEqual(selectChecks(["docs/ci.md", path]), all, path);
   }
   assert.deepEqual(selectChecks([]), all);
+});
+
+test("the native client's changes build it alone", () => {
+  assert.deepEqual(selectChecks(["gpui-client/src/shell.rs", "gpui-client/Cargo.lock"]), { ...docs, gpui: true });
+  assert.deepEqual(selectChecks(["gpui-client/src/shell.rs", "crates/faf-app/src/lib.rs"]), all);
+});
+
+test("web files the native client embeds build it too", () => {
+  for (const path of [
+    "ui/src/i18n/catalog/en.ts", "ui/src/design-system/tokens.css", "ui/public/flags/de.png",
+    "ui/src/features/nav/tabs.tsx", "ui/src/shared/chatEmoticons.ts",
+  ]) {
+    assert.deepEqual(selectChecks([path]), { ...ui, gpui: true }, path);
+  }
+  assert.deepEqual(selectChecks(["ui/src/features/chat/ChatView.tsx"]), ui);
+});
+
+// Every web file the native client reads at build time, from its own source.
+function gpuiInputs() {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const crate = join(root, "gpui-client");
+  const found = [];
+  const repoPath = (from, literal) => relative(root, join(from, literal)).split(sep).join(posix.sep);
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith(".rs")) {
+        const text = readFileSync(path, "utf8");
+        for (const match of text.matchAll(/include_(?:str|bytes)!\(\s*"([^"]+)"/g)) {
+          found.push(repoPath(dirname(path), match[1]));
+        }
+      }
+    }
+  };
+  walk(join(crate, "src"));
+  const build = readFileSync(join(crate, "build.rs"), "utf8");
+  for (const match of build.matchAll(/manifest_dir\.join\("([^"]+)"\)/g)) {
+    // A folder, such as the flags: any file in it.
+    found.push(`${repoPath(crate, match[1])}/any.png`);
+  }
+  return found.filter((path) => path.startsWith("ui/"));
+}
+
+test("every web file the native client embeds selects its build", () => {
+  const inputs = gpuiInputs();
+  assert.ok(inputs.length > 10, `only ${inputs.length} inputs found`);
+  for (const path of inputs) {
+    assert.equal(selectChecks([path]).gpui, true, path);
+  }
 });
 
 test("pushes and invalid event data cannot suppress checks", () => {
@@ -83,7 +135,7 @@ test("the real Git diff covers the whole PR, renames, deletions and large file l
       CI_HEAD_SHA: snippetHead, GITHUB_OUTPUT: output,
     },
   });
-  assert.equal(readFileSync(output, "utf8"), "rust=false\nfrontend=true\nbindings=false\nconformance=false\n");
+  assert.equal(readFileSync(output, "utf8"), "rust=false\nfrontend=true\nbindings=false\nconformance=false\ngpui=false\n");
   const deletedHead = tree(["docs/readme.md"]);
   assert.deepEqual(detect(deletedHead, uiHead), ui, "deleted UI files still need frontend tests");
 

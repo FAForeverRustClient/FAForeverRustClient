@@ -231,7 +231,9 @@ async fn bootstrap(app: &CoreApp) -> Result<(), String> {
 /// Start the core and its event bridge. Call once, from inside `Application::run`.
 pub fn start(cx: &mut gpui_kit::App) -> (Entity<Core>, Runtime) {
     // Same selection as the Tauri shell: the real services by default,
-    // `FAF_FAKE_AUTH=1` for a fully offline session.
+    // `FAF_FAKE_AUTH=1` for a fully offline session. Updates come from the
+    // same releases, but from this client's own beta installers.
+    faf_app::infra::offer_native_beta_installers();
     start_with_ports(faf_app::infra::ports_from_env, cx)
 }
 
