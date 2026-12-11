@@ -250,6 +250,16 @@ jobs:
       - name: cargo deny
         run: cargo deny check licenses bans sources
 
+      # The native client (`gpui-client/`) has a lockfile of its own, which
+      # the two steps above never read. Same tools and the same policy: the
+      # root deny.toml. No ignores: the quick-xml advisories above come in
+      # through Tauri, and the native tree has an unaffected quick-xml.
+      - name: cargo audit (native client)
+        run: cargo audit --file gpui-client/Cargo.lock
+
+      - name: cargo deny (native client)
+        run: cargo deny --manifest-path gpui-client/Cargo.toml --config deny.toml check licenses bans sources
+
   # GitHub lists every author and co-author on the default branch as a
   # contributor, so a commit co-authored by an AI assistant or a bot account
   # puts that account on the repository's page. Caught here, at the pull
