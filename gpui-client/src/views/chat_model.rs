@@ -4,8 +4,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use faf_domain::protocol::lobby::party_chat_channel;
 use faf_domain::state::{
-    AppState, ChatChannel, ChatMessageKind, ChatNameColors, ChatStatus, ChatUser, LobbyStatus,
-    PlayerProfile, Tab, DEFAULT_CHANNEL,
+    AppState, ChatChannel, ChatMessage, ChatMessageKind, ChatNameColors, ChatStatus, ChatUser,
+    LobbyStatus, PlayerProfile, Tab, DEFAULT_CHANNEL,
 };
 
 use super::game_card::{displayed_rating, game_presence_index, GamePresence};
@@ -129,21 +129,8 @@ impl ChatModel {
         } else {
             &chat.username
         };
-        let friends = name_set(&state.social.friends);
-        let foes = name_set(&state.social.foes);
-        let staff = name_set(&state.social.staff);
         let muted = name_set(&state.settings.chat.muted_players);
-        let notes_by_id: HashMap<i32, &str> = state
-            .settings
-            .social
-            .player_notes
-            .iter()
-            .filter(|entry| !entry.note.trim().is_empty())
-            .map(|entry| (entry.player_id, entry.note.as_str()))
-            .collect();
         let preferences = DisplayPreferences::from_state(state);
-        let social_known =
-            state.lobby.status == LobbyStatus::Connected && !state.social.players.is_empty();
         let profiles = reuse.profiles.unwrap_or_else(|| {
             Rc::new(
                 state
@@ -190,6 +177,7 @@ impl ChatModel {
                     game: presences.get(&peer_key).cloned(),
                 }
             });
+        let directory = Directory::new(state, &profiles, board);
         let mut visible_messages = Vec::new();
         let mut users_by_name = HashMap::new();
         let mut msgid_index = HashMap::new();
@@ -219,34 +207,24 @@ impl ChatModel {
                 .filter(|name| !name.is_empty())
             {
                 let key = name.to_ascii_lowercase();
-                people.entry(key.clone()).or_insert_with(|| {
-                    let profile = profiles.get(&key);
-                    Person {
-                        friend: friends.contains(&key),
-                        foe: foes.contains(&key),
-                        staff: staff.contains(&key),
-                        clan: profile.map_or_else(String::new, |p| p.clan.clone()),
-                        country: profile.map_or_else(String::new, |p| p.country.clone()),
-                        avatar_url: profile.map_or_else(String::new, |p| p.avatar_url.clone()),
-                        avatar_tooltip: profile
-                            .map_or_else(String::new, |p| p.avatar_tooltip.clone()),
-                        note: profile
-                            .and_then(|p| notes_by_id.get(&p.id))
-                            .map(|note| (*note).to_owned()),
-                        has_account: !social_known || profile.is_some(),
-                        rating: displayed_rating(profile, board),
-                    }
-                });
+                if let std::collections::hash_map::Entry::Vacant(entry) = people.entry(key) {
+                    let person = directory.person(entry.key());
+                    entry.insert(person);
+                }
             }
-            visible_messages.extend(channel.messages.iter().enumerate().filter_map(
-                |(ix, line)| {
-                    let sender = line.sender.to_ascii_lowercase();
-                    ((preferences.show_joins_parts || line.kind != ChatMessageKind::Info)
-                        && !(state.settings.chat.hide_foe_messages && foes.contains(&sender))
-                        && !muted.contains(&sender))
-                    .then_some(ix)
-                },
-            ));
+            let lines = LineFilter {
+                show_joins_parts: preferences.show_joins_parts,
+                hide_foe_messages: state.settings.chat.hide_foe_messages,
+                foes: &directory.foes,
+                muted: &muted,
+            };
+            visible_messages.extend(
+                channel
+                    .messages
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(ix, line)| lines.shows(line).then_some(ix)),
+            );
         }
         let party_room = party_chat_channel(
             &state.lobby.party,
@@ -313,6 +291,112 @@ impl ChatModel {
         true
     }
 
+    /// Take a chat change that only added lines to the active channel (and
+    /// perhaps evicted old ones) or touched other channels' counters. Copies
+    /// the new lines alone and indexes only them, instead of copying the
+    /// channel, its roster and everyone's entry again. `false`, with the
+    /// model untouched, when the change is anything else: another channel,
+    /// roster changes, an edit, reactions, a topic, earlier history or a new
+    /// name; the model is then rebuilt.
+    pub fn sync_messages(&mut self, state: &AppState, board: &str) -> bool {
+        let chat = &state.chat;
+        let Some(channel) = chat.channel(&chat.active_channel) else {
+            return false;
+        };
+        let username = if chat.username.is_empty() {
+            state
+                .auth
+                .player
+                .as_ref()
+                .map_or("", |player| player.name.as_str())
+        } else {
+            &chat.username
+        };
+        // A private conversation's peer status reads every other roster.
+        if channel.name != self.active.name
+            || channel.is_private()
+            || chat.status != self.status
+            || username != self.username
+            || channel.topic != self.active.topic
+            || channel.history_exhausted != self.active.history_exhausted
+            || channel.users != self.active.users
+            || channel.reactions != self.active.reactions
+            || chat.channels.len() != self.channels.len()
+            || chat
+                .channels
+                .iter()
+                .zip(&self.channels)
+                .any(|(next, summary)| next.name != summary.name)
+        {
+            return false;
+        }
+        let Some(diff) = diff_lines(&self.active.messages, &channel.messages) else {
+            return false;
+        };
+
+        let evicted = diff.keep.iter().any(|keep| !keep);
+        if evicted {
+            let mut keep = diff.keep.iter();
+            self.active
+                .messages
+                .retain(|_| *keep.next().expect("one flag per line"));
+        }
+        let first_new = self.active.messages.len();
+        self.active
+            .messages
+            .extend_from_slice(&channel.messages[diff.first_added..]);
+
+        let foes = name_set(&state.social.foes);
+        let muted = name_set(&state.settings.chat.muted_players);
+        let lines = LineFilter {
+            show_joins_parts: self.preferences.show_joins_parts,
+            hide_foe_messages: state.settings.chat.hide_foe_messages,
+            foes: &foes,
+            muted: &muted,
+        };
+        let messages = &self.active.messages;
+        // Positions shift when lines leave, so the two indexes are worked out
+        // again then; that is still only the lines, not the people.
+        let indexed_from = if evicted {
+            self.msgid_index.clear();
+            self.visible_messages.clear();
+            0
+        } else {
+            first_new
+        };
+        for (ix, line) in messages.iter().enumerate().skip(indexed_from) {
+            if !line.msgid.is_empty() {
+                self.msgid_index.entry(line.msgid.clone()).or_insert(ix);
+            }
+            if lines.shows(line) {
+                self.visible_messages.push(ix);
+            }
+        }
+        let newcomers: Vec<String> = messages[first_new..]
+            .iter()
+            .map(|line| line.sender.to_ascii_lowercase())
+            .filter(|key| !key.is_empty() && !self.people.contains_key(key))
+            .collect();
+        if !newcomers.is_empty() {
+            let directory = Directory::new(state, &self.profiles, board);
+            for key in newcomers {
+                let person = directory.person(&key);
+                self.people.insert(key, person);
+            }
+        }
+
+        self.active.unread = channel.unread;
+        self.active.unread_mentions = channel.unread_mentions;
+        if self.active.typing != channel.typing {
+            self.active.typing.clone_from(&channel.typing);
+        }
+        for (summary, next) in self.channels.iter_mut().zip(&chat.channels) {
+            summary.unread = next.unread;
+            summary.mentions = next.unread_mentions;
+        }
+        true
+    }
+
     pub fn can_send(&self) -> bool {
         self.status == ChatStatus::Connected && !self.active.name.is_empty()
     }
@@ -346,6 +430,115 @@ impl ChatModel {
     }
 }
 
+/// Which lines of a channel the log shows.
+struct LineFilter<'a> {
+    show_joins_parts: bool,
+    hide_foe_messages: bool,
+    foes: &'a HashSet<String>,
+    muted: &'a HashSet<String>,
+}
+
+impl LineFilter<'_> {
+    fn shows(&self, line: &ChatMessage) -> bool {
+        let sender = line.sender.to_ascii_lowercase();
+        (self.show_joins_parts || line.kind != ChatMessageKind::Info)
+            && !(self.hide_foe_messages && self.foes.contains(&sender))
+            && !self.muted.contains(&sender)
+    }
+}
+
+/// What a participant's entry is made from.
+struct Directory<'a> {
+    friends: HashSet<String>,
+    foes: HashSet<String>,
+    staff: HashSet<String>,
+    notes_by_id: HashMap<i32, &'a str>,
+    social_known: bool,
+    profiles: &'a HashMap<String, PlayerProfile>,
+    board: &'a str,
+}
+
+impl<'a> Directory<'a> {
+    fn new(
+        state: &'a AppState,
+        profiles: &'a HashMap<String, PlayerProfile>,
+        board: &'a str,
+    ) -> Self {
+        Self {
+            friends: name_set(&state.social.friends),
+            foes: name_set(&state.social.foes),
+            staff: name_set(&state.social.staff),
+            notes_by_id: state
+                .settings
+                .social
+                .player_notes
+                .iter()
+                .filter(|entry| !entry.note.trim().is_empty())
+                .map(|entry| (entry.player_id, entry.note.as_str()))
+                .collect(),
+            social_known: state.lobby.status == LobbyStatus::Connected
+                && !state.social.players.is_empty(),
+            profiles,
+            board,
+        }
+    }
+
+    /// The entry for a lowercase name.
+    fn person(&self, key: &str) -> Person {
+        let profile = self.profiles.get(key);
+        Person {
+            friend: self.friends.contains(key),
+            foe: self.foes.contains(key),
+            staff: self.staff.contains(key),
+            clan: profile.map_or_else(String::new, |p| p.clan.clone()),
+            country: profile.map_or_else(String::new, |p| p.country.clone()),
+            avatar_url: profile.map_or_else(String::new, |p| p.avatar_url.clone()),
+            avatar_tooltip: profile.map_or_else(String::new, |p| p.avatar_tooltip.clone()),
+            note: profile
+                .and_then(|p| self.notes_by_id.get(&p.id))
+                .map(|note| (*note).to_owned()),
+            has_account: !self.social_known || profile.is_some(),
+            rating: displayed_rating(profile, self.board),
+        }
+    }
+}
+
+/// How a channel's lines went from `old` to `new`: which old lines are
+/// still there (`keep`, one flag per old line) and where the added ones
+/// start in `new`.
+struct LineDiff {
+    keep: Vec<bool>,
+    first_added: usize,
+}
+
+/// Lines are matched by their local id, which only grows. `None` when the
+/// change is not lines leaving and lines arriving at the end: a kept line
+/// whose content changed (an edit or a redaction), or nothing kept at all
+/// (earlier history put in front, or a different list).
+fn diff_lines(old: &[ChatMessage], new: &[ChatMessage]) -> Option<LineDiff> {
+    let mut keep = vec![false; old.len()];
+    let mut next = 0;
+    for (ix, line) in old.iter().enumerate() {
+        match new.get(next) {
+            Some(candidate) if candidate.id == line.id => {
+                if candidate != line {
+                    return None;
+                }
+                keep[ix] = true;
+                next += 1;
+            }
+            _ => {}
+        }
+    }
+    if next == 0 && !old.is_empty() {
+        return None;
+    }
+    Some(LineDiff {
+        keep,
+        first_added: next,
+    })
+}
+
 fn presence_index(state: &AppState) -> HashMap<String, GamePresence> {
     game_presence_index(&state.lobby.games, &state.lobby.live_games, now_seconds())
 }
@@ -363,8 +556,124 @@ pub(super) fn now_seconds() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::{ChatModel, Reuse};
-    use faf_domain::state::{AppState, LobbyStatus};
+    use faf_domain::state::{
+        AppState, ChatChannel, ChatMessage, ChatMessageKind, ChatUser, LobbyStatus,
+    };
     use std::rc::Rc;
+
+    const ROOM: &str = "#aeolus";
+
+    fn line(id: u32, sender: &str, kind: ChatMessageKind) -> ChatMessage {
+        ChatMessage {
+            id: id.to_string(),
+            sender: sender.into(),
+            content: format!("line {id}"),
+            timestamp: String::new(),
+            kind,
+            msgid: format!("m{id}"),
+            reply_to: String::new(),
+        }
+    }
+
+    fn talk(id: u32, sender: &str) -> ChatMessage {
+        line(id, sender, ChatMessageKind::Message)
+    }
+
+    fn room_state(messages: Vec<ChatMessage>) -> AppState {
+        let mut state = AppState::default();
+        state.chat.username = "Self".into();
+        state.chat.active_channel = ROOM.into();
+        state.chat.channels.push(ChatChannel {
+            name: ROOM.into(),
+            users: vec![ChatUser::new("Self", "")],
+            messages,
+            ..Default::default()
+        });
+        state.chat.channels.push(ChatChannel {
+            name: "#other".into(),
+            ..Default::default()
+        });
+        state
+    }
+
+    fn room(state: &mut AppState) -> &mut ChatChannel {
+        state
+            .chat
+            .channels
+            .iter_mut()
+            .find(|channel| channel.name == ROOM)
+            .unwrap()
+    }
+
+    /// The quick path must leave the model as a full rebuild would.
+    fn assert_same_as_rebuild(model: &ChatModel, state: &AppState) {
+        let full = ChatModel::from_state(state, "global");
+        assert_eq!(model.active, full.active);
+        assert_eq!(model.visible_messages, full.visible_messages);
+        assert_eq!(model.msgid_index, full.msgid_index);
+        for key in full.people.keys() {
+            assert!(model.people.contains_key(key), "{key} missing");
+        }
+        let counts = |m: &ChatModel| {
+            m.channels
+                .iter()
+                .map(|c| (c.name.clone(), c.unread, c.mentions))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(counts(model), counts(&full));
+    }
+
+    #[test]
+    fn new_lines_are_appended_without_a_rebuild() {
+        let mut state = room_state(vec![talk(1, "Hawk"), talk(2, "Self")]);
+        let mut model = ChatModel::from_state(&state, "global");
+        room(&mut state).messages.push(talk(3, "Sainse"));
+        room(&mut state).unread = 1;
+        state.chat.channels[1].unread = 4;
+        assert!(model.sync_messages(&state, "global"));
+        assert_same_as_rebuild(&model, &state);
+        assert!(model.person("Sainse").is_some());
+    }
+
+    #[test]
+    fn evicted_lines_leave_from_anywhere_while_new_ones_arrive() {
+        let info = |id| line(id, "Hawk", ChatMessageKind::Info);
+        let mut state = room_state(vec![talk(1, "Hawk"), info(2), talk(3, "Self"), info(4)]);
+        state.settings.chat.show_joins_parts = false;
+        let mut model = ChatModel::from_state(&state, "global");
+        // The oldest join leaves from the middle, the oldest line from the front.
+        room(&mut state).messages = vec![talk(3, "Self"), info(4), info(5), talk(6, "rewer")];
+        assert!(model.sync_messages(&state, "global"));
+        assert_same_as_rebuild(&model, &state);
+        assert_eq!(model.message_by_msgid("m6").map(|(ix, _)| ix), Some(3));
+    }
+
+    #[test]
+    fn anything_but_new_lines_asks_for_a_rebuild_and_changes_nothing() {
+        let base = vec![talk(1, "Hawk"), talk(2, "Self")];
+        type Change = (&'static str, fn(&mut AppState));
+        let changes: [Change; 5] = [
+            ("an edit", |s| room(s).messages[1].content = "edited".into()),
+            ("earlier history", |s| {
+                room(s).messages.insert(0, talk(0, "Old"))
+            }),
+            ("a roster change", |s| {
+                room(s).users.push(ChatUser::new("Hawk", ""))
+            }),
+            ("a topic", |s| room(s).topic = "new".into()),
+            ("another channel", |s| {
+                s.chat.active_channel = "#other".into()
+            }),
+        ];
+        for (what, change) in changes {
+            let mut state = room_state(base.clone());
+            let mut model = ChatModel::from_state(&state, "global");
+            change(&mut state);
+            room(&mut state).messages.push(talk(9, "Sainse"));
+            assert!(!model.sync_messages(&state, "global"), "{what}");
+            assert_eq!(model.active.messages, base, "{what} changed the model");
+        }
+    }
 
     #[test]
     fn a_lobby_change_updates_presences_until_the_connection_changes() {

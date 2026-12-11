@@ -387,6 +387,23 @@ impl ChatView {
                 return;
             }
         }
+        // A busy channel delivers a line every second or two; most are
+        // only that, new lines at the end.
+        let chat_only = touched(Slice::Chat)
+            && ![
+                Slice::Settings,
+                Slice::Social,
+                Slice::Lobby,
+                Slice::Maps,
+                Slice::MapGenerator,
+                Slice::Nav,
+                Slice::Auth,
+            ]
+            .into_iter()
+            .any(touched);
+        if event.is_some() && chat_only && self.append_lines(window, cx) {
+            return;
+        }
         let showing = self
             .core
             .read(cx)
@@ -543,6 +560,65 @@ impl ChatView {
                 });
             }));
         }
+    }
+
+    /// The quick form of `refresh` for a chat change that only added lines
+    /// to the channel on screen (`ChatModel::sync_messages`): the roster,
+    /// the people and the composer stay as they are, and the log gains the
+    /// new rows. `false` when the change needs the full refresh; nothing
+    /// has been changed then.
+    fn append_lines(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.model.showing || self.history_task.is_some() || self.today != today_key() {
+            return false;
+        }
+        let old_ids: Vec<String> = self
+            .rows
+            .iter()
+            .map(|&ix| self.model.active.messages[ix].id.clone())
+            .collect();
+        let board = self.roster.board;
+        let appended = self.core.read(cx).read(|state| {
+            state.nav.active_tab == faf_domain::state::Tab::Chat
+                && self.model.sync_messages(state, board)
+        });
+        if !appended {
+            return false;
+        }
+
+        let limit = self.model.preferences.visible_limit;
+        if self.log.is_following_tail() {
+            self.shown = self
+                .shown
+                .max(INITIAL_VISIBLE_MESSAGES.min(limit))
+                .min(limit);
+        } else if let Some(oldest) = old_ids.first() {
+            // Keep the visible anchor and the rows already revealed.
+            let model = &self.model;
+            if let Some(at) = model
+                .visible_messages
+                .iter()
+                .position(|&ix| model.active.messages[ix].id == *oldest)
+            {
+                self.shown = self.shown.max(model.visible_messages.len() - at);
+            }
+        }
+        let rows = if self.is_filtered() {
+            self.model.visible_messages.clone()
+        } else {
+            recent_rows(&self.model, self.shown)
+        };
+        let old: Vec<&str> = old_ids.iter().map(String::as_str).collect();
+        let new: Vec<&str> = rows
+            .iter()
+            .map(|&ix| self.model.active.messages[ix].id.as_str())
+            .collect();
+        splice_log(&self.log, &old, &new);
+        self.rows = rows;
+        self.update_matches(false);
+        self.mark_read(window, cx);
+        self.schedule_expiry(window, cx);
+        cx.notify();
+        true
     }
 
     fn sync_log(&mut self, next: &ChatModel, switched: bool) {
