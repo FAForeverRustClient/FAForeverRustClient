@@ -1,0 +1,5 @@
+- The native beta stays responsive in long replay chats, on the replay heatmap and in busy chat channels.
+- Sorting and paging through large local replay collections in the native beta is faster.
+- The native beta releases map, mod and replay previews you have scrolled past, so long browsing uses less memory.
+- New notifications no longer make the native beta stutter while a large replay is open.
+- Marking replays as watched or changing tournament display options no longer pauses the native beta; closing it waits for these saves.

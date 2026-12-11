@@ -1,0 +1,1265 @@
+use std::collections::BTreeMap;
+
+use faf_domain::state::tourney::{TourneyAdmin, TourneyPlayer, TourneyStatus, TourneyTeam};
+use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::{Selectable, WindowExt};
+
+use super::*;
+use crate::i18n::{t_args, t_count};
+use crate::theme::icon;
+
+pub(super) fn render(
+    event: &Tourney,
+    state: &TourneyState,
+    d: &DetailContext<'_>,
+    organiser: bool,
+    cx: &App,
+) -> Div {
+    let colors = d.colors;
+    let busy = !ready_write(state);
+    let mine = event.my_team();
+    let open = event.teams_are_open();
+    let columns = if d.narrow { 2 } else { 3 };
+    let mut body = stack(colors).gap(colors.space(4));
+    let mut forming = None;
+    if event.premade_teams && event.team_size > 1 && event.status == TourneyStatus::Signup {
+        body = body.child(premade(event, d, organiser, busy));
+    }
+    if event.may_create_team() {
+        body = body.child(
+            panel(colors)
+                .child(heading(
+                    "tourney-create-team",
+                    t("tournaments.teams.createLabel"),
+                ))
+                .child(muted(
+                    t_args(
+                        "tournaments.teams.createHint",
+                        &[("size", &event.team_size.to_string())],
+                    ),
+                    colors,
+                ))
+                .child(actions(colors).child(text_button(
+                    "tournaments.teams.create",
+                    "tournaments.teams.createPlaceholder",
+                    String::new(),
+                    event,
+                    busy,
+                    d,
+                    |tournament_id, name| TourneyWrite::CreateTeam {
+                        tournament_id,
+                        name,
+                    },
+                ))),
+        );
+    }
+    let invited = event.my_invites();
+    if !invited.is_empty() {
+        body = body.child(
+            panel(colors)
+                .child(heading(
+                    "tourney-my-team-invitations",
+                    t("tournaments.teams.invitedYou"),
+                ))
+                .children(invited.into_iter().map(|team| {
+                    let response = |accept| TourneyWrite::RespondInvite {
+                        tournament_id: event.id.clone(),
+                        team_id: team.id.clone(),
+                        accept,
+                    };
+                    actions(colors)
+                        .id((
+                            ElementId::from("team-invitation"),
+                            SharedString::from(team.id.clone()),
+                        ))
+                        .child(div().flex_1().child(name_of(event, Some(&team.id))))
+                        .child(write(
+                            "accept",
+                            "tournaments.teams.accept",
+                            response(true),
+                            busy || event.would_exceed_team_cap(team),
+                            d.core,
+                        ))
+                        .child(write(
+                            "decline",
+                            "tournaments.teams.decline",
+                            response(false),
+                            busy,
+                            d.core,
+                        ))
+                })),
+        );
+    }
+    if event.teams.is_empty() {
+        body = body.child(panel(colors).child(muted(
+            t(if event.teams_are_self_organised() {
+                "tournaments.teams.none"
+            } else {
+                "tournaments.teams.notYours"
+            }),
+            colors,
+        )));
+    } else if open {
+        let lineup = event.team_lineup();
+        for (key, ids) in [
+            ("tournaments.teams.participants", &lineup.participants),
+            ("tournaments.teams.waiting", &lineup.waiting),
+            ("tournaments.teams.forming", &lineup.forming),
+        ] {
+            if ids.is_empty() && key != "tournaments.teams.participants" {
+                continue;
+            }
+            let mut group = page_panel(colors).child(team_group_title(key, ids.len(), colors));
+            if ids.is_empty() {
+                group = group.child(muted(t("tournaments.teams.noFullTeams"), colors));
+            }
+            if key == "tournaments.teams.waiting" {
+                let mut hint = t_args(
+                    "tournaments.teams.waitingHint",
+                    &[("cap", &event.max_teams.to_string())],
+                );
+                if organiser {
+                    hint = format!("{hint} {}", t("tournaments.teams.waitingSwapHint"));
+                }
+                group = group.child(muted(hint, colors));
+            }
+            if key == "tournaments.teams.forming" {
+                group = group.child(muted(
+                    t_args(
+                        "tournaments.teams.formingHint",
+                        &[("size", &event.team_size.to_string())],
+                    ),
+                    colors,
+                ));
+            }
+            let mut cards = div()
+                .grid()
+                .grid_cols(columns)
+                .gap(colors.space(3))
+                .items_start();
+            for team in ids.iter().filter_map(|id| event.team(id)) {
+                let mut card = team_card(event, state, team, d, organiser, cx);
+                if organiser
+                    && key == "tournaments.teams.waiting"
+                    && !lineup.participants.is_empty()
+                {
+                    let choices = lineup
+                        .participants
+                        .iter()
+                        .map(|out_id| {
+                            (
+                                name_of(event, Some(out_id)),
+                                admin(
+                                    &event.id,
+                                    TourneyAdmin::SwapTeam {
+                                        in_id: team.id.clone(),
+                                        out_id: out_id.clone(),
+                                    },
+                                ),
+                            )
+                        })
+                        .collect();
+                    card = card.child(actions(colors).child(choose_button_with(
+                        "swap",
+                        "tournaments.teams.swapIn",
+                        t_args(
+                            "tournaments.teams.swapTitle",
+                            &[("team", &name_of(event, Some(&team.id)))],
+                        ),
+                        Some((
+                            t("tournaments.teams.swapHint"),
+                            t("tournaments.teams.swapOut"),
+                            "tournaments.teams.swap",
+                        )),
+                        choices,
+                        busy,
+                        d.core,
+                    )));
+                }
+                cards = cards.child(card);
+            }
+            if !ids.is_empty() {
+                group = group.child(cards);
+            }
+            if key == "tournaments.teams.forming" {
+                forming = Some(group);
+            } else {
+                body = body.child(group);
+            }
+        }
+    } else {
+        let mut teams = event.teams.iter().collect::<Vec<_>>();
+        teams.sort_by_key(|team| {
+            (
+                (team.division <= 0, team.division),
+                team.final_rank.unwrap_or(i32::MAX),
+                team.seed <= 0,
+                team.seed,
+            )
+        });
+        if event.divisions > 1 {
+            for group in teams.chunk_by(|a, b| a.division == b.division) {
+                let division = group[0].division;
+                let label = if division > 0 {
+                    t_args(
+                        "tournaments.bracket.divisionNumber",
+                        &[("number", &division.to_string())],
+                    )
+                } else {
+                    t("tournaments.teams.unassignedDivision")
+                };
+                body =
+                    body.child(
+                        stack(colors)
+                            .child(heading(
+                                ("teams-division", division.max(0) as usize),
+                                format!("{label} · {}", group.len()),
+                            ))
+                            .child(
+                                div()
+                                    .grid()
+                                    .grid_cols(columns)
+                                    .gap(colors.space(3))
+                                    .children(group.iter().map(|team| {
+                                        team_card(event, state, team, d, organiser, cx)
+                                    })),
+                            ),
+                    );
+            }
+        } else {
+            body = body.child(
+                div()
+                    .grid()
+                    .grid_cols(columns)
+                    .gap(colors.space(3))
+                    .children(
+                        teams
+                            .into_iter()
+                            .map(|team| team_card(event, state, team, d, organiser, cx)),
+                    ),
+            );
+        }
+    }
+
+    let mut free = if event.subs.is_empty() {
+        event.unteamed()
+    } else {
+        event
+            .subs
+            .iter()
+            .filter_map(|id| event.player(id))
+            .collect()
+    };
+    if !free.is_empty() {
+        let sort = d.ui.read(cx).free_agent_sort;
+        match sort {
+            FreeAgentSort::Rating => free.sort_by_key(|p| std::cmp::Reverse(p.rating)),
+            FreeAgentSort::Name => free.sort_by_cached_key(|p| p.name.to_lowercase()),
+            FreeAgentSort::Newest => free.sort_by_key(|p| std::cmp::Reverse(p.signed_at)),
+        }
+        let recruiting =
+            mine.filter(|team| open && event.is_captain_of(team) && !event.team_is_full(team));
+        let rated = free.iter().filter_map(|p| p.rating).collect::<Vec<_>>();
+        let mut looking = t("tournaments.teams.freeAgentsLooking");
+        if !rated.is_empty() {
+            let average = (rated.iter().map(|&r| f64::from(r)).sum::<f64>() / rated.len() as f64)
+                .round() as i32;
+            looking = format!(
+                "{looking} · {}",
+                t_args(
+                    "tournaments.teams.averageRating",
+                    &[("rating", &average.to_string())]
+                )
+            );
+        }
+        let mut header = actions(colors)
+            .child(
+                team_group_title(
+                    if event.subs.is_empty() {
+                        "tournaments.teams.freeAgents"
+                    } else {
+                        "tournaments.teams.reserves"
+                    },
+                    free.len(),
+                    colors,
+                )
+                .flex_1(),
+            )
+            .child(
+                div()
+                    .id("tourney-agent-sort")
+                    .role(Role::Group)
+                    .aria_label(t("tournaments.teams.sortBy"))
+                    .flex()
+                    .items_center()
+                    .border_1()
+                    .border_color(colors.border_strong)
+                    .rounded(colors.radius("md"))
+                    .overflow_hidden()
+                    .children(
+                        [
+                            (FreeAgentSort::Rating, "tournaments.teams.sortRating"),
+                            (FreeAgentSort::Name, "tournaments.teams.sortName"),
+                            (FreeAgentSort::Newest, "tournaments.teams.sortNewest"),
+                        ]
+                        .map(|(order, key)| {
+                            let ui = d.ui.clone();
+                            button(key, t(key))
+                                .ghost()
+                                .h(px(28.))
+                                .rounded(px(0.))
+                                .when(order != FreeAgentSort::Rating, |button| {
+                                    button.border_l_1().border_color(colors.border_strong)
+                                })
+                                .selected(sort == order)
+                                .when(sort == order, |button| button.primary())
+                                .on_click(move |_, _, cx| {
+                                    ui.update(cx, |ui, cx| {
+                                        ui.free_agent_sort = order;
+                                        App::notify(cx, ui.owner.entity_id());
+                                    })
+                                })
+                        }),
+                    ),
+            );
+        if organiser && open {
+            let choices = free
+                .iter()
+                .filter(|player| player.team_id.is_none() && !player.pending)
+                .map(|player| (player.id.clone(), player.name.clone()))
+                .collect::<Vec<_>>();
+            if !choices.is_empty() {
+                let core = d.core.clone();
+                let event_id = event.id.clone();
+                header = header.child(
+                    button(
+                        "tourney-team-from-agent",
+                        t("tournaments.teams.fromFreeAgent"),
+                    )
+                    .icon(icon("plus").size(px(14.)))
+                    .disabled(busy)
+                    .on_click(move |_, window, cx| {
+                        let dialog = cx.new(|cx| FreeAgentTeam {
+                            core: core.clone(),
+                            event_id: event_id.clone(),
+                            players: choices.clone(),
+                            selected: None,
+                            name: cx
+                                .new(|cx| gpui_kit::component::input::InputState::new(window, cx)),
+                        });
+                        window.open_dialog(cx, move |frame, window, _| {
+                            frame
+                                .title(t("tournaments.teams.fromFreeAgent"))
+                                .width(px(460.).min(window.viewport_size().width - px(32.)))
+                                .child(dialog.clone())
+                        });
+                    }),
+                );
+            }
+        }
+        let mut group = page_panel(colors)
+            .child(header)
+            .when(event.subs.is_empty(), |p| {
+                p.child(muted(looking, colors).text_size(px(12.)))
+            });
+        if let Some(team) = recruiting {
+            group = group
+                .child(muted(t("tournaments.teams.youCanInvite"), colors))
+                .children(free.into_iter().map(|p| {
+                    let invited = team.invites.iter().any(|invite| invite.player_id == p.id);
+                    let command = if invited {
+                        admin(
+                            &event.id,
+                            TourneyAdmin::CancelTeamInvite {
+                                team_id: team.id.clone(),
+                                player_id: p.id.clone(),
+                            },
+                        )
+                    } else {
+                        TourneyWrite::InviteToTeam {
+                            tournament_id: event.id.clone(),
+                            team_id: team.id.clone(),
+                            player_id: p.id.clone(),
+                        }
+                    };
+                    actions(colors)
+                        .id((
+                            ElementId::from("tourney-team-agent"),
+                            SharedString::from(p.id.clone()),
+                        ))
+                        .child(div().flex_1().child(p.name.clone()))
+                        .child(muted(
+                            p.rating
+                                .map_or_else(|| t("common.notAvailable"), |r| r.to_string()),
+                            colors,
+                        ))
+                        .child(write(
+                            "invite-agent",
+                            if invited {
+                                "tournaments.teams.cancelInvite"
+                            } else {
+                                "tournaments.teams.inviteAction"
+                            },
+                            command,
+                            busy || (!invited
+                                && event.rating.max_team.is_some_and(|max| {
+                                    event.team_rating(team) + p.rating.unwrap_or_default() > max
+                                })),
+                            d.core,
+                        ))
+                }));
+        } else {
+            let rows = free
+                .into_iter()
+                .map(|p| (p.clone(), state.profile_of(p).cloned()))
+                .collect::<Vec<_>>();
+            let columns = columns as usize;
+            let len = rows.len().div_ceil(columns);
+            let palette = colors.clone();
+            let core = d.core.clone();
+            group = group.child(
+                uniform_list("tourney-free-agent-rows", len, move |range, _, cx| {
+                    range
+                        .map(|i| {
+                            div()
+                                .w_full()
+                                .grid()
+                                .grid_cols(columns as u16)
+                                .h(px(52.))
+                                .pb(palette.space(1))
+                                .gap(palette.space(2))
+                                .children(
+                                    rows[i * columns..((i + 1) * columns).min(rows.len())]
+                                        .iter()
+                                        .map(|(player, profile)| {
+                                            div()
+                                                .flex()
+                                                .min_w_0()
+                                                .items_center()
+                                                .gap(palette.space(2))
+                                                .px(palette.space(2))
+                                                .border_1()
+                                                .border_color(palette.border)
+                                                .rounded(palette.radius("md"))
+                                                .bg(palette.surface)
+                                                .child(
+                                                    div()
+                                                        .flex_none()
+                                                        .size(px(30.))
+                                                        .rounded(palette.radius("md"))
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .bg(palette.surface_raised)
+                                                        .text_color(palette.muted)
+                                                        .child(icon("user").size(px(14.))),
+                                                )
+                                                .child(div().flex_1().min_w_0().child(
+                                                    shared::entrant_name(
+                                                        SharedString::from(player.id.clone()),
+                                                        &player.name,
+                                                        player.faf_id,
+                                                        profile.as_ref(),
+                                                        &core,
+                                                        cx,
+                                                    ),
+                                                ))
+                                                .children(player.rating.map(|rating| {
+                                                    muted(rating.to_string(), &palette)
+                                                        .text_size(px(12.))
+                                                }))
+                                        }),
+                                )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .w_full()
+                .h(px((52. * len as f32).min(384.))),
+            );
+        }
+        body = body.child(group);
+    }
+    body = body.children(forming);
+    if open && !event.teams.is_empty() {
+        body = body.child(places_panel(event, colors));
+    }
+    if open && !event.viewer.is_signed_up() && !event.may_create_team() {
+        body = body.child(panel(colors).child(muted(t("tournaments.teams.enterFirst"), colors)));
+    }
+    if let Some(at) = event.check_in_deadline {
+        body = body.child(
+            panel(colors)
+                .child(heading(
+                    "tourney-team-checkin-deadline",
+                    t("tournaments.teams.checkInTitle"),
+                ))
+                .child(muted(
+                    t_args(
+                        if at < super::super::super::unix_now() {
+                            "tournaments.teams.deadlinePassed"
+                        } else {
+                            "tournaments.teams.deadline"
+                        },
+                        &[("when", &present::date(Some(at), true))],
+                    ),
+                    colors,
+                )),
+        );
+    }
+    body
+}
+
+fn team_group_title(key: &'static str, count: usize, colors: &Tokens) -> Div {
+    actions(colors)
+        .child(panel_label(key, t(key), colors))
+        .child(super::super::super::chrome::count_chip(
+            count.to_string(),
+            false,
+            colors,
+        ))
+}
+
+/// How places are given out while teams form: first come, the waiting list,
+/// and the minimum the organiser aims for.
+struct FreeAgentTeam {
+    core: Entity<Core>,
+    event_id: String,
+    players: Vec<(String, String)>,
+    selected: Option<usize>,
+    name: Entity<gpui_kit::component::input::InputState>,
+}
+
+impl Render for FreeAgentTeam {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = crate::theme::tokens(cx).clone();
+        let label = t("tournaments.teams.fromFreeAgentName");
+        let active = self.selected.and_then(|index| self.players.get(index));
+        let current = active.map_or_else(
+            || t("tournaments.teams.fromFreeAgentPlayer"),
+            |(_, name)| name.clone(),
+        );
+        let entity = cx.entity();
+        let ready = self.core.read(cx).read(|state| ready_write(&state.tourney));
+        stack(&colors)
+            .child(super::bracket::choice(
+                "free-agent-player",
+                current,
+                t("tournaments.teams.fromFreeAgentPlayer"),
+                self.selected,
+                self.players
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (_, name))| (Some(index), name.clone()))
+                    .collect(),
+                false,
+                move |index, _, cx| {
+                    entity.update(cx, |form, cx| {
+                        form.selected = index;
+                        cx.notify();
+                    })
+                },
+            ))
+            .child(div().child(label.clone()))
+            .child(gpui_kit::component::input::Input::new(&self.name).aria_label(label))
+            .child(
+                actions(&colors)
+                    .justify_end()
+                    .child(
+                        button("free-agent-cancel", t("common.cancel"))
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        button("free-agent-create", t("tournaments.teams.create"))
+                            .disabled(!ready || active.is_none())
+                            .on_click(cx.listener(|form, _, window, cx| {
+                                let Some((id, _)) =
+                                    form.selected.and_then(|index| form.players.get(index))
+                                else {
+                                    return;
+                                };
+                                let valid = form.core.read(cx).read(|state| {
+                                    ready_write(&state.tourney)
+                                        && state.tourney.open_event().is_some_and(|event| {
+                                            event.id == form.event_id
+                                                && event.viewer.organiser
+                                                && event.teams_are_open()
+                                                && event.player(id).is_some_and(|p| {
+                                                    !p.pending && p.team_id.is_none()
+                                                })
+                                        })
+                                });
+                                if valid {
+                                    form.core.read(cx).dispatch(admin(
+                                        &form.event_id,
+                                        TourneyAdmin::CreateTeamFor {
+                                            player_id: id.clone(),
+                                            name: form
+                                                .name
+                                                .read(cx)
+                                                .value()
+                                                .trim()
+                                                .chars()
+                                                .take(30)
+                                                .collect(),
+                                        },
+                                    ));
+                                    window.close_dialog(cx);
+                                }
+                            })),
+                    ),
+            )
+    }
+}
+
+fn places_panel(event: &Tourney, colors: &Tokens) -> Div {
+    let minimum = (event.min_teams > 0).then(|| {
+        if event.max_teams > 0 {
+            t_args(
+                "tournaments.teams.minMax",
+                &[
+                    ("min", &event.min_teams.to_string()),
+                    ("max", &event.max_teams.to_string()),
+                ],
+            )
+        } else {
+            t_args(
+                "tournaments.teams.minOnly",
+                &[("min", &event.min_teams.to_string())],
+            )
+        }
+    });
+    panel(colors)
+        .child(heading(
+            "tourney-team-places",
+            t("tournaments.teams.howPlaces"),
+        ))
+        .child(div().child(t("tournaments.teams.firstCome")))
+        .when(event.max_teams > 0, |p| {
+            p.child(div().child(t("tournaments.teams.signUpAnyway")))
+        })
+        .children(minimum.map(|line| div().child(line)))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum FreeAgentSort {
+    #[default]
+    Rating,
+    Name,
+    Newest,
+}
+
+pub(super) fn team_card(
+    event: &Tourney,
+    state: &TourneyState,
+    team: &TourneyTeam,
+    d: &DetailContext<'_>,
+    organiser: bool,
+    cx: &App,
+) -> Stateful<Div> {
+    let colors = d.colors;
+    let busy = !ready_write(state);
+    let open = event.teams_are_open();
+    let mine = event.viewer.member_team_id.as_deref() == Some(&team.id);
+    let captain = event.is_captain_of(team);
+    let name = name_of(event, Some(&team.id));
+    let rating = event.team_rating(team);
+    let rated = event
+        .members(team)
+        .into_iter()
+        .filter_map(|p| p.rating)
+        .collect::<Vec<_>>();
+    let average = (!rated.is_empty()).then(|| {
+        let average =
+            (rated.iter().map(|&r| f64::from(r)).sum::<f64>() / rated.len() as f64).round();
+        t_args(
+            "tournaments.draft.average",
+            &[("rating", &average.to_string())],
+        )
+    });
+    let count = team.player_ids.len();
+    let mut body = panel(colors)
+        .id((
+            ElementId::from("event-team"),
+            SharedString::from(team.id.clone()),
+        ))
+        .child(
+            actions(colors)
+                .child(heading("heading", name.clone()).flex_1())
+                .when(mine, |p| {
+                    p.child(present::badge(
+                        t("tournaments.teams.yourTeam"),
+                        colors.accent,
+                        colors,
+                    ))
+                })
+                .when(team.checked_in, |p| {
+                    p.child(present::badge(
+                        t("tournaments.entrants.checkedIn"),
+                        colors.ok,
+                        colors,
+                    ))
+                })
+                .when(
+                    mine && !team.checked_in && open && event.team_is_full(team),
+                    |p| {
+                        p.child(present::badge(
+                            t("tournaments.teams.notCheckedIn"),
+                            colors.warn,
+                            colors,
+                        ))
+                    },
+                )
+                .children(
+                    team.final_rank
+                        .map(|rank| muted(format!("#{rank}"), colors)),
+                )
+                .when(team.division > 0 && event.divisions > 1, |p| {
+                    p.child(muted(
+                        t_args(
+                            "tournaments.bracket.divisionNumber",
+                            &[("number", &team.division.to_string())],
+                        ),
+                        colors,
+                    ))
+                }),
+        )
+        .child(
+            actions(colors)
+                .child(muted(
+                    t_args(
+                        "tournaments.teams.size",
+                        &[
+                            ("have", &count.to_string()),
+                            ("want", &event.team_size.to_string()),
+                        ],
+                    ),
+                    colors,
+                ))
+                .children(average.map(|label| muted(label, colors)))
+                .child({
+                    let hint = t(if event.rating.max_team.is_some() {
+                        "tournaments.teams.combinedOfMax"
+                    } else {
+                        "tournaments.teams.combinedTitle"
+                    });
+                    muted(
+                        match event.rating.max_team {
+                            Some(max) => t_args(
+                                "tournaments.teams.ratingOfMax",
+                                &[("rating", &rating.to_string()), ("max", &max.to_string())],
+                            ),
+                            None => t_args(
+                                "tournaments.teams.combined",
+                                &[("rating", &rating.to_string())],
+                            ),
+                        },
+                        colors,
+                    )
+                    .id("team-rating")
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
+                    })
+                }),
+        );
+    let members = event.members(team);
+    if !members.is_empty() {
+        body = body.child(
+            shared::PlayerTable {
+                event,
+                state,
+                players: members.clone(),
+                show_team: false,
+                show_standing: false,
+                action: None,
+            }
+            .render("roster", px(260.), d.core, cx),
+        );
+        if let Some(captain) = team.captain_id.as_deref().and_then(|id| event.player(id)) {
+            body = body.child(muted(
+                format!("{} · {}", t("tournaments.teams.captain"), captain.name),
+                colors,
+            ));
+        }
+    }
+    if open {
+        let slots = (event.team_size.max(0) as usize).saturating_sub(members.len());
+        body = body.children((0..slots).map(|_| {
+            div()
+                .flex()
+                .items_center()
+                .gap(colors.space(1))
+                .text_color(colors.muted)
+                .child(crate::theme::icon("plus").size(px(12.)))
+                .child(t("tournaments.teams.openSlot"))
+        }));
+    }
+    if mine && open && !team.checked_in && event.team_is_full(team) {
+        let now = super::super::super::unix_now();
+        if event.may_check_in(now) {
+            body = body.child(muted(t("tournaments.teams.anyMember"), colors));
+        } else if let Some(opens) = event.check_in_opens_at.filter(|opens| *opens > now) {
+            body = body.child(muted(
+                t_args(
+                    "tournaments.teams.checkInOpens",
+                    &[("when", &present::date(Some(opens), true))],
+                ),
+                colors,
+            ));
+        }
+    }
+    let mut controls = Vec::new();
+    let id = &event.id;
+    let team_id = &team.id;
+    if event.may_rename(team) && (organiser || captain) {
+        let team_id = team_id.clone();
+        controls.push(text_button(
+            "tournaments.teams.rename",
+            "tournaments.teams.renamePrompt",
+            team.name.clone(),
+            event,
+            busy,
+            d,
+            move |tournament_id, name| TourneyWrite::RenameTeam {
+                tournament_id,
+                team_id: team_id.clone(),
+                name,
+            },
+        ));
+    }
+    if open && mine {
+        controls.push(confirm(
+            "leave",
+            "tournaments.teams.leave",
+            t("tournaments.teams.leaveConfirm"),
+            TourneyWrite::LeaveTeam {
+                tournament_id: id.clone(),
+            },
+            busy,
+            d.core,
+        ));
+    }
+    if open && (captain || organiser) {
+        controls.push(confirm(
+            "disband",
+            "tournaments.teams.disband",
+            t("tournaments.teams.disbandConfirm"),
+            TourneyWrite::DisbandTeam {
+                tournament_id: id.clone(),
+                team_id: team_id.clone(),
+            },
+            busy,
+            d.core,
+        ));
+        let choices = members
+            .into_iter()
+            .filter(|p| team.captain_id.as_deref() != Some(&p.id))
+            .map(|p| {
+                (
+                    p.name.clone(),
+                    TourneyWrite::SetCaptain {
+                        tournament_id: id.clone(),
+                        team_id: team_id.clone(),
+                        player_id: p.id.clone(),
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
+        if !choices.is_empty() {
+            let current = team
+                .captain_id
+                .as_deref()
+                .and_then(|id| event.player(id))
+                .map(|player| player.name.clone())
+                .unwrap_or_default();
+            controls.push(choose_button_with(
+                "captain",
+                "tournaments.teams.changeCaptain",
+                t_args("tournaments.teams.changeCaptainTitle", &[("team", &name)]),
+                Some((
+                    t_args("tournaments.teams.changeCaptainHint", &[("name", &current)]),
+                    t("tournaments.teams.newCaptain"),
+                    "tournaments.teams.makeCaptain",
+                )),
+                choices,
+                busy,
+                d.core,
+            ));
+        }
+    }
+    if organiser && event.team_is_full(team) && event.status == TourneyStatus::Signup {
+        controls.push(write(
+            "check-in",
+            if team.checked_in {
+                "tournaments.teams.uncheck"
+            } else {
+                "tournaments.action.checkIn"
+            },
+            admin(
+                id,
+                TourneyAdmin::TeamCheckIn {
+                    team_id: team_id.clone(),
+                    checked_in: !team.checked_in,
+                },
+            ),
+            busy,
+            d.core,
+        ));
+    }
+    if open && event.has_asked_to_join(team) {
+        body = body.child(present::badge(
+            t("tournaments.teams.requestPending"),
+            colors.warn,
+            colors,
+        ));
+        controls.push(write(
+            "withdraw-request",
+            "tournaments.teams.cancelAsk",
+            TourneyWrite::CancelJoin {
+                tournament_id: id.clone(),
+                team_id: team_id.clone(),
+            },
+            busy,
+            d.core,
+        ));
+    } else if event.may_request_join(team) {
+        let slots = (event.team_size - count as i32).max(0);
+        let core = d.core.clone();
+        let command = TourneyWrite::RequestJoin {
+            tournament_id: id.clone(),
+            team_id: team_id.clone(),
+        };
+        controls.push(
+            button(
+                "join",
+                t_count("tournaments.teams.askOpen", i64::from(slots)),
+            )
+            .disabled(busy)
+            .on_click(move |_, _, cx| core.read(cx).dispatch(command.clone())),
+        );
+    } else if open
+        && event.may_create_team()
+        && !event.team_is_full(team)
+        && event.would_exceed_team_cap(team)
+    {
+        body = body.child(muted(t("tournaments.teams.overCap"), colors));
+    }
+    if open && captain && !team.join_requests.is_empty() {
+        body = body
+            .child(heading("requests", t("tournaments.teams.requests")))
+            .children(team.join_requests.iter().map(|request| {
+                let command = |accept| TourneyWrite::RespondJoin {
+                    tournament_id: id.clone(),
+                    team_id: team_id.clone(),
+                    player_id: request.player_id.clone(),
+                    accept,
+                };
+                actions(colors)
+                    .id((
+                        ElementId::from("request"),
+                        SharedString::from(request.player_id.clone()),
+                    ))
+                    .child(div().flex_1().child(request.name.clone()))
+                    .child(write(
+                        "accept",
+                        "tournaments.teams.accept",
+                        command(true),
+                        busy || event.team_is_full(team),
+                        d.core,
+                    ))
+                    .child(write(
+                        "decline",
+                        "tournaments.teams.decline",
+                        command(false),
+                        busy,
+                        d.core,
+                    ))
+            }));
+    }
+    if open && (captain || organiser) && !team.invites.is_empty() {
+        body = body
+            .child(heading(
+                "sent-invites",
+                t_count("tournaments.teams.invitesSent", team.invites.len() as i64),
+            ))
+            .children(team.invites.iter().map(|invite| {
+                actions(colors)
+                    .id((
+                        ElementId::from("sent"),
+                        SharedString::from(invite.player_id.clone()),
+                    ))
+                    .child(div().flex_1().child(invite.name.clone()))
+                    .child(muted(t("tournaments.teams.waitingForReply"), colors))
+                    .child(write(
+                        "cancel",
+                        "tournaments.teams.cancelInvite",
+                        admin(
+                            id,
+                            TourneyAdmin::CancelTeamInvite {
+                                team_id: team_id.clone(),
+                                player_id: invite.player_id.clone(),
+                            },
+                        ),
+                        busy,
+                        d.core,
+                    ))
+            }));
+    }
+    body.when(!controls.is_empty(), |p| {
+        p.child(actions(colors).children(controls))
+    })
+}
+
+fn premade(event: &Tourney, d: &DetailContext<'_>, organiser: bool, busy: bool) -> Div {
+    let colors = d.colors;
+    let size = event.team_size.max(1) as usize;
+    let mut groups: BTreeMap<String, (&str, Vec<&TourneyPlayer>)> = BTreeMap::new();
+    for entrant in &event.players {
+        let name = entrant.team_name.trim();
+        groups
+            .entry(name.to_lowercase())
+            .or_insert_with(|| (name, Vec::new()))
+            .1
+            .push(entrant);
+    }
+    let mut groups = groups.into_values().collect::<Vec<_>>();
+    groups.sort_by_key(|(name, roster)| (name.is_empty(), std::cmp::Reverse(roster.len())));
+    let own = event
+        .viewer
+        .signed_up_player_id
+        .as_deref()
+        .and_then(|id| event.player(id));
+    let set_name = |id: Option<String>, key: &'static str, value: String| {
+        text_button(
+            key,
+            if id.is_some() {
+                "tournaments.premade.editTitle"
+            } else {
+                "tournaments.premade.teamName"
+            },
+            value,
+            event,
+            busy,
+            d,
+            move |tournament_id, team_name| {
+                admin(
+                    &tournament_id,
+                    TourneyAdmin::SetTeamName {
+                        player_id: id.clone(),
+                        team_name,
+                    },
+                )
+            },
+        )
+    };
+    panel(colors)
+        .child(heading(
+            "tourney-premade",
+            t("tournaments.overview.formationPremade"),
+        ))
+        .children(own.map(|player| {
+            let name = player.team_name.trim();
+            stack(colors)
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(t("tournaments.premade.yours")),
+                )
+                .child(div().child(if name.is_empty() {
+                    t("tournaments.premade.none")
+                } else {
+                    t_args("tournaments.premade.entered", &[("name", name)])
+                }))
+                .child(actions(colors).child(set_name(
+                    None,
+                    "tournaments.premade.placeholder",
+                    player.team_name.clone(),
+                )))
+        }))
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(t("tournaments.premade.forming")),
+        )
+        .child(muted(
+            t_args(
+                "tournaments.premade.formingHint",
+                &[("size", &event.team_size.to_string())],
+            ),
+            colors,
+        ))
+        .children(groups.into_iter().map(|(name, roster)| {
+            let count = roster.len();
+            stack(colors)
+                .child(
+                    actions(colors)
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(if name.is_empty() {
+                                    t("tournaments.premade.noName")
+                                } else {
+                                    name.to_owned()
+                                }),
+                        )
+                        .when(!name.is_empty(), |row| {
+                            row.child(muted(format!("{count} / {size}"), colors))
+                        }),
+                )
+                .when(name.is_empty(), |p| {
+                    p.child(muted(t("tournaments.premade.noNameHint"), colors))
+                })
+                .when(!name.is_empty() && count > size, |p| {
+                    p.child(div().text_color(colors.color("warn-text")).child(t_args(
+                        "tournaments.premade.tooMany",
+                        &[("size", &size.to_string())],
+                    )))
+                })
+                .children(roster.into_iter().map(|p| {
+                    let mine = event.viewer.signed_up_player_id.as_deref() == Some(&p.id);
+                    actions(colors)
+                        .id((
+                            ElementId::from("premade-player"),
+                            SharedString::from(p.id.clone()),
+                        ))
+                        .child(div().flex_1().child(p.name.clone()))
+                        .when(organiser && !mine, |row| {
+                            row.child(set_name(
+                                Some(p.id.clone()),
+                                "tournaments.premade.setTeam",
+                                p.team_name.clone(),
+                            ))
+                            .when(!p.team_name.is_empty(), |row| {
+                                row.child(write(
+                                    "clear",
+                                    "maps.view.clear",
+                                    admin(
+                                        &event.id,
+                                        TourneyAdmin::SetTeamName {
+                                            player_id: Some(p.id.clone()),
+                                            team_name: String::new(),
+                                        },
+                                    ),
+                                    busy,
+                                    d.core,
+                                ))
+                            })
+                        })
+                }))
+        }))
+        .when(organiser, |p| {
+            p.child(muted(t("tournaments.premade.emptySub"), colors))
+        })
+}
+
+fn admin(id: &str, change: TourneyAdmin) -> TourneyWrite {
+    TourneyWrite::Administer {
+        tournament_id: id.to_owned(),
+        change,
+    }
+}
+
+fn text_button(
+    key: &'static str,
+    prompt: &'static str,
+    value: String,
+    event: &Tourney,
+    busy: bool,
+    d: &DetailContext<'_>,
+    command: impl Fn(String, String) -> TourneyWrite + 'static,
+) -> Button {
+    let event = event.id.clone();
+    let core = d.core.clone();
+    let command = std::rc::Rc::new(command);
+    button(key, t(key))
+        .disabled(busy)
+        .on_click(move |_, window, cx| {
+            let id = event.clone();
+            let core = core.clone();
+            let command = command.clone();
+            shared::ask_text(
+                t(prompt),
+                value.clone(),
+                shared::TextOptions::default(),
+                window,
+                cx,
+                move |name, _, cx| {
+                    core.read(cx).dispatch(command(id.clone(), name));
+                },
+            );
+        })
+}
+
+pub(super) fn choose_button(
+    id: impl Into<ElementId>,
+    key: &str,
+    title: String,
+    choices: Vec<(String, TourneyWrite)>,
+    busy: bool,
+    core: &Entity<Core>,
+) -> Button {
+    choose_button_with(id, key, title, None, choices, busy, core)
+}
+
+/// A choice dialog with a hint and a label over the list: what choosing does,
+/// and what is being chosen.
+pub(super) fn choose_button_with(
+    id: impl Into<ElementId>,
+    key: &str,
+    title: String,
+    hint: Option<(String, String, &str)>,
+    choices: Vec<(String, TourneyWrite)>,
+    busy: bool,
+    core: &Entity<Core>,
+) -> Button {
+    let core = core.clone();
+    let hint = hint.map(|(hint, label, action)| (hint, label, t(action)));
+    button(id, t(key))
+        .disabled(busy)
+        .on_click(move |_, window, cx| {
+            let title = title.clone();
+            let core = core.clone();
+            let choices = choices.clone();
+            let hint = hint.clone();
+            window.open_dialog(cx, move |dialog, window, cx| {
+                let colors = crate::theme::tokens(cx);
+                dialog
+                    .title(title.clone())
+                    .width(px(460.).min(window.viewport_size().width - px(32.)))
+                    .children(hint.as_ref().map(|(hint, label, _)| {
+                        stack(colors)
+                            .child(muted(hint.clone(), colors))
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(label.clone()))
+                    }))
+                    .child(
+                        div()
+                            .id("tourney-options")
+                            .overflow_y_scroll()
+                            .max_h(px(380.))
+                            .child(stack(colors).children(choices.iter().enumerate().map(
+                                |(i, (label, command))| {
+                                    let core = core.clone();
+                                    let command = command.clone();
+                                    let title = hint
+                                        .as_ref()
+                                        .map(|(_, _, action)| format!("{action} · {label}"));
+                                    button(
+                                        ("tourney-option", i),
+                                        title.unwrap_or_else(|| label.clone()),
+                                    )
+                                    .on_click(
+                                        move |_, window, cx| {
+                                            if core
+                                                .read(cx)
+                                                .read(|state| ready_write(&state.tourney))
+                                            {
+                                                core.read(cx).dispatch(command.clone());
+                                                window.close_dialog(cx);
+                                            }
+                                        },
+                                    )
+                                },
+                            ))),
+                    )
+            });
+        })
+}

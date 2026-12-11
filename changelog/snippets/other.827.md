@@ -1,0 +1,1 @@
+- No visible changes: CI now builds, tests and checks the dependencies of the native client.
