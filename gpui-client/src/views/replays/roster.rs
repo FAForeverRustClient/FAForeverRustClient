@@ -10,6 +10,11 @@ pub(super) struct Member {
     name: String,
     alias: Option<String>,
     faction: Option<i32>,
+    country: Option<String>,
+    avatar_url: Option<String>,
+    avatar_tooltip: Option<String>,
+    /// Whether the row keeps an avatar slot, set per side when it renders.
+    avatar_slot: bool,
     rating: Option<i32>,
     rating_change: Option<i32>,
     outcome: String,
@@ -29,6 +34,9 @@ impl From<&ReplayPlayer> for Member {
             faction: player.faction,
             rating: player.rating,
             rating_change: player.rating_change,
+            country: player.country.clone(),
+            avatar_url: player.avatar_url.clone(),
+            avatar_tooltip: player.avatar_tooltip.clone(),
             outcome: player.outcome.clone(),
             start_spot: player.start_spot,
             ..Self::default()
@@ -44,6 +52,7 @@ impl From<&LocalReplayPlayer> for Member {
             rating: player.rating,
             start_spot: player.start_spot,
             ai: player.ai,
+            country: player.country.clone(),
             ..Self::default()
         }
     }
@@ -212,6 +221,13 @@ fn merge_local(teams: &mut Vec<Team>, local: Option<&LocalReplay>) {
                 }
                 member.rating = member.rating.or(player.rating);
                 member.faction = member.faction.or(player.faction);
+                if let Some(country) = player
+                    .country
+                    .as_ref()
+                    .filter(|country| !country.is_empty())
+                {
+                    member.country = Some(country.clone());
+                }
                 member.start_spot = member.start_spot.or(player.start_spot);
             }
         }
@@ -446,12 +462,42 @@ impl PlayerActions {
 }
 
 pub(super) fn render(
-    teams: Vec<Team>,
+    mut teams: Vec<Team>,
     detail: bool,
     results: bool,
     actions: Option<PlayerActions>,
+    core: &Core,
     cx: &App,
 ) -> Div {
+    core.read(|state| {
+        let show_flags = state.settings.appearance.replay_flags;
+        for player in teams.iter_mut().flat_map(|team| &mut team.members) {
+            if !show_flags {
+                player.country = None;
+            }
+            if player.ai || (!show_flags && !detail) {
+                continue;
+            }
+            let needs_country = show_flags && player.country.as_deref().is_none_or(str::is_empty);
+            let needs_avatar = detail && player.avatar_tooltip.as_deref().is_none_or(str::is_empty);
+            if !(needs_country || needs_avatar) {
+                continue;
+            }
+            if let Some(profile) = state.social.player(&player.name) {
+                if needs_country && !profile.country.is_empty() {
+                    player.country = Some(profile.country.clone());
+                }
+                if needs_avatar && !profile.avatar_url.is_empty() {
+                    if player.avatar_url.as_deref().is_none_or(str::is_empty) {
+                        player.avatar_url = Some(profile.avatar_url.clone());
+                        player.avatar_tooltip = Some(profile.avatar_tooltip.clone());
+                    } else if player.avatar_url.as_deref() == Some(profile.avatar_url.as_str()) {
+                        player.avatar_tooltip = Some(profile.avatar_tooltip.clone());
+                    }
+                }
+            }
+        }
+    });
     let colors = tokens(cx).clone();
     let playing = teams.iter().filter(|team| team.id >= 0).count();
     let winner = (results && detail).then(|| winner_line(&teams)).flatten();
@@ -482,6 +528,12 @@ pub(super) fn render(
                     _ => None,
                 });
             let per_player = results && !observer && sole;
+            // A side where anyone shows an avatar keeps the slot on every
+            // row, so the names line up; a side without any drops it
+            // (`.replay-detail-team:not(:has(.replay-player-avatar > img))`).
+            let shows_avatar =
+                |member: &Member| member.avatar_url.as_deref().is_some_and(|url| !url.is_empty());
+            let avatar_slot = detail && team.members.iter().any(shows_avatar);
             let combined = (detail && !observer && playing > 1)
                 .then(|| {
                     team.members
@@ -569,9 +621,10 @@ pub(super) fn render(
                             .text_size(px(12.))
                         })),
                 )
-                .children(team.members.into_iter().enumerate().map(|(ix, member)| {
+                .children(team.members.into_iter().enumerate().map(|(ix, mut member)| {
                     let key = format!("{team_id}-{ix}");
                     let won = per_player && parse_outcome(&member.outcome) == Outcome::Victory;
+                    member.avatar_slot = avatar_slot;
                     render_member(
                         member,
                         &key,
@@ -682,6 +735,24 @@ fn render_member(
     let alias_label = alias
         .filter(|_| detail)
         .map(|alias| t_args("replays.roster.playedAs", &[("name", alias)]));
+    // An empty slot when this player has none (`.replay-player-avatar`).
+    let avatar = member.avatar_slot.then(|| {
+        let url = member.avatar_url.filter(|url| !url.is_empty());
+        let tooltip = member.avatar_tooltip.filter(|tooltip| !tooltip.is_empty());
+        div()
+            .id(SharedString::from(format!("replay-avatar-{key}")))
+            .flex_none()
+            .w(px(36.))
+            .h(px(18.))
+            .rounded(colors.radius("sm"))
+            .overflow_hidden()
+            .when_some(url.as_ref().and(tooltip), |slot, tooltip| {
+                slot.tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+                })
+            })
+            .children(url.map(|url| crate::avatar::avatar(url, 36., 18.)))
+    });
     div()
         .flex()
         .min_w_0()
@@ -689,6 +760,7 @@ fn render_member(
         .items_center()
         .gap(px(6.))
         .text_size(px(13.))
+        .children(avatar)
         .when(observer, |row| {
             let label = t("replays.roster.observer");
             row.child(
@@ -705,6 +777,21 @@ fn render_member(
             )
         })
         .children(faction.map(|icon| div().flex_none().child(icon)))
+        .children(member.country.and_then(|country| {
+            let flag = crate::flags::flag(&country)?;
+            let label = country.to_ascii_uppercase();
+            Some(
+                div()
+                    .id(SharedString::from(format!("replay-country-{key}")))
+                    .role(Role::Image)
+                    .aria_label(label.clone())
+                    .flex_none()
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
+                    })
+                    .child(img(flag).size(px(16.)).object_fit(ObjectFit::Contain)),
+            )
+        }))
         .child(
             div()
                 .min_w_0()
@@ -834,7 +921,7 @@ mod tests {
                         faction: Some(3),
                         rating: Some(1500),
                         ai: false,
-                        country: None,
+                        country: Some("de".into()),
                         start_spot: Some(5),
                     },
                     LocalReplayPlayer {
@@ -863,6 +950,7 @@ mod tests {
         assert_eq!(human.alias.as_deref(), Some("OldName"));
         assert_eq!(human.faction, Some(3));
         assert_eq!(human.start_spot, Some(5));
+        assert_eq!(human.country.as_deref(), Some("de"));
         assert!(teams[0].members[1].ai);
     }
 }

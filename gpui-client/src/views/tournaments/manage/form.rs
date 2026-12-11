@@ -492,18 +492,27 @@ impl Form {
                     areas.insert(field.id.clone(), input);
                 }
                 Control::Text(value, false) | Control::Date(value, _) => {
+                    let with_time = matches!(field.control, Control::Date(_, true));
                     let value = if matches!(field.control, Control::Date(_, false)) {
                         crate::datetime::date_field_text(value)
                     } else {
                         value.clone()
                     };
+                    let displayed = if with_time {
+                        crate::views::date_input::date_time_text(&value)
+                    } else {
+                        value.clone()
+                    };
                     let input = cx.new(|cx| {
-                        let state = InputState::new(window, cx).default_value(value.clone());
+                        let state = InputState::new(window, cx).default_value(displayed);
                         if let Some(placeholder) = &field.placeholder {
                             return state.placeholder(placeholder.clone());
                         }
                         match field.control {
-                            Control::Date(_, true) => state.placeholder("YYYY-MM-DD HH:mm"),
+                            Control::Date(_, true) => state.placeholder(format!(
+                                "{} HH:mm",
+                                crate::datetime::date_field_placeholder(),
+                            )),
                             Control::Date(_, false) => {
                                 state.placeholder(crate::datetime::date_field_placeholder())
                             }
@@ -513,7 +522,12 @@ impl Form {
                     let id = field.id.clone();
                     subscriptions.push(cx.subscribe(&input, move |this, input, event, cx| {
                         if matches!(event, InputEvent::Change) {
-                            let value = input.read(cx).value().to_string();
+                            let typed = input.read(cx).value();
+                            let value = if with_time {
+                                crate::views::date_input::date_time_value(&typed)
+                            } else {
+                                typed.to_string()
+                            };
                             if id == "event-date" && local_seconds(&value).is_some() {
                                 let day = value.trim().get(..10);
                                 if day != this.values.text("schedule-day").get(..10) {
@@ -608,10 +622,16 @@ impl Form {
     fn restore_initial(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(initial) = &self.initial_values {
             self.values = initial.clone();
-            for (id, input) in &self.inputs {
-                input.update(cx, |input, cx| {
-                    input.set_value(self.values.text(id), window, cx);
-                });
+            for field in &self.dialog.fields {
+                if let Some(input) = self.inputs.get(&field.id) {
+                    let value = self.values.text(&field.id);
+                    let value = if matches!(field.control, Control::Date(_, true)) {
+                        crate::views::date_input::date_time_text(value)
+                    } else {
+                        value.to_owned()
+                    };
+                    input.update(cx, |input, cx| input.set_value(value, window, cx));
+                }
             }
             self.error = None;
             cx.notify();
@@ -934,20 +954,24 @@ impl Form {
                     .text_size(crate::text_scale::body())
                     .aria_label(label.clone())
                     .disabled(busy);
-                if matches!(field.control, Control::Date(_, false)) {
-                    // A day alone takes the shared regional field with its
-                    // calendar; date and time together stay typed in UTC.
-                    crate::views::date_input::date_input(
+                match field.control {
+                    Control::Date(_, false) => crate::views::date_input::date_input(
                         format!("organiser-{id}"),
                         &self.inputs[id],
                         input,
                         busy,
                         cx,
-                    )
-                    .into_any_element()
-                } else {
-                    input.into_any_element()
+                    ),
+                    Control::Date(_, true) => crate::views::date_input::date_time_input(
+                        format!("organiser-{id}"),
+                        &self.inputs[id],
+                        input,
+                        busy,
+                        cx,
+                    ),
+                    _ => input,
                 }
+                .into_any_element()
             }
             Control::Toggle(_) => {
                 let id = id.to_string();
@@ -1340,7 +1364,7 @@ impl Form {
             let value = format!("{first} {time}");
             self.set("schedule-day", value.clone(), cx);
             self.inputs["event-date"].update(cx, |input, cx| {
-                input.set_value(value.clone(), window, cx);
+                input.set_value(crate::views::date_input::date_time_text(&value), window, cx);
             });
             self.set("event-date", value, cx);
             self.values.lists.insert("days".into(), days);
@@ -1548,6 +1572,7 @@ pub(super) fn load_status(
 #[cfg(test)]
 mod tests {
     use super::{local_input, local_seconds};
+    use crate::views::date_input::{date_time_text, date_time_value};
 
     #[test]
     fn manage_dates_round_trip_and_reject_invalid_days() {
@@ -1556,6 +1581,10 @@ mod tests {
             local_seconds(&local_input(Some(timestamp))),
             Some(timestamp)
         );
+        let rendered = date_time_text(&local_input(Some(timestamp)));
+        assert_eq!(local_seconds(&date_time_value(&rendered)), Some(timestamp));
+        assert_eq!(date_time_value(""), "");
+        assert_eq!(date_time_value("2026-11-27"), "2026-11-27");
         assert!(local_seconds("2026-02-30 10:30").is_none());
         assert!(local_seconds("2026-11-27 24:00").is_none());
     }

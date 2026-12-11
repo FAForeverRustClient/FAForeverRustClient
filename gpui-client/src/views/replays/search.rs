@@ -639,6 +639,7 @@ impl Form {
         if !online {
             second.push(
                 vault::submit("replays-local-submit")
+                    .when(vault::narrow_search(cx), |button| button.flex_grow(1.))
                     .label(t("replays.search.submit"))
                     .on_click(cx.listener(|this, _, _, cx| this.apply_local_search(cx)))
                     .into_any_element(),
@@ -1085,9 +1086,9 @@ impl Form {
             Field::Player | Field::Map => labelled
                 .flex_grow(1.)
                 .flex_shrink(1.)
-                .flex_basis(px(if self.online { 180. } else { 160. }))
-                .min_w(px(if self.online { 150. } else { 128. }))
-                .when(!self.online, |field| field.max_w(px(420.)))
+                .flex_basis(px(180.))
+                .min_w(px(150.))
+                .max_w(px(420.))
                 .into_any_element(),
             _ => labelled.min_w(px(128.)).flex_1().into_any_element(),
         }

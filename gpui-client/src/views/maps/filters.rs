@@ -7,6 +7,7 @@ use faf_domain::state::maps::base_folder_name;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::Sizable;
+use gpui_kit::prelude::FluentBuilder;
 use serde_json::{json, Value};
 
 use super::*;
@@ -937,8 +938,8 @@ impl MapsView {
         let form = &self.forms[index];
         let online = self.online();
         let primary = vec![
-            vault::grow(filter_input("maps.view.map", &form.name, cx)).into_any_element(),
-            vault::grow(filter_input("maps.view.author", &form.author, cx)).into_any_element(),
+            vault::grow(filter_input("maps.view.map", &form.name, cx), cx).into_any_element(),
+            vault::grow(filter_input("maps.view.author", &form.author, cx), cx).into_any_element(),
         ];
         // The installed list filters as it is typed into; only the vault
         // has a Search button, as in the web panel.
@@ -946,6 +947,7 @@ impl MapsView {
         if online {
             primary.push(
                 vault::submit("maps-submit")
+                    .when(vault::narrow_search(cx), |button| button.flex_grow(1.))
                     .on_click(cx.listener(|view, _, window, cx| view.submit_search(window, cx)))
                     .into_any_element(),
             );

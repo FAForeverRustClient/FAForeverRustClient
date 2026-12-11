@@ -168,6 +168,7 @@ impl ReplayDetail {
                     Slice::Maps,
                     Slice::Replays,
                     Slice::Settings,
+                    Slice::Social,
                     Slice::Lobby,
                     Slice::MapGenerator,
                     Slice::Install,
@@ -862,7 +863,14 @@ impl ReplayDetail {
                     "replays.detail.noLineup"
                 }))
             } else {
-                roster::render(teams, true, self.show_result && !live, menu, cx)
+                roster::render(
+                    teams,
+                    true,
+                    self.show_result && !live,
+                    menu,
+                    self.core.read(cx),
+                    cx,
+                )
             })
     }
 }

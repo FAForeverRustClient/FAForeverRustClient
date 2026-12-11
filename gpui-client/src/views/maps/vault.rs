@@ -395,23 +395,28 @@ pub(in crate::views) fn failure_text(key: &str, reason: &str) -> String {
     )
 }
 
-/// A search field that grows to 420 px and no further
-/// (`.search-panel-field-grow`).
-/// A narrow field that keeps to its content, such as a select
-/// (`.search-panel-field-compact`).
-pub(in crate::views) fn compact(node: Div) -> Div {
-    node.flex_grow(0.)
-        .flex_shrink(1.)
-        .flex_basis(px(160.))
-        .max_w(px(220.))
+pub(in crate::views) fn narrow_search(cx: &App) -> bool {
+    cx.try_global::<crate::theme::MainWindowWidth>()
+        .is_some_and(|width| width.0 <= 700.)
 }
 
-pub(in crate::views) fn grow(node: Div) -> Div {
+/// A select that keeps to its content on wider windows.
+pub(in crate::views) fn compact(node: Div, cx: &App) -> Div {
+    let narrow = narrow_search(cx);
+    node.flex_grow(if narrow { 1. } else { 0. })
+        .flex_shrink(1.)
+        .flex_basis(px(if narrow { 180. } else { 160. }))
+        .max_w(px(220.))
+        .min_w_0()
+}
+
+/// A search field that uses the spare row width, up to 420 px.
+pub(in crate::views) fn grow(node: Div, cx: &App) -> Div {
     node.flex_grow(1.)
         .flex_shrink(1.)
-        .flex_basis(px(220.))
+        .flex_basis(px(if narrow_search(cx) { 180. } else { 220. }))
         .max_w(px(420.))
-        .min_w(px(150.))
+        .min_w_0()
 }
 
 pub(in crate::views) fn button(id: impl Into<ElementId>, key: &str) -> Button {

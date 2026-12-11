@@ -140,38 +140,48 @@ impl ModsView {
             "mods.view.anyModName"
         };
         let primary = vec![
-            grow(vault::field(
-                "mods.view.mod",
-                text_input(&self.fields.search, search_hint, cx),
+            grow(
+                vault::field(
+                    "mods.view.mod",
+                    text_input(&self.fields.search, search_hint, cx),
+                    cx,
+                ),
                 cx,
-            )),
-            vault::compact(vault::field(
-                "mods.view.searchIn",
-                div()
-                    .id("mod-search-in-tooltip")
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(t("mods.view.searchInHint"))
-                            .build(window, cx)
-                    })
-                    .child(choice(
-                        "mods-name-scope",
-                        self.scope,
-                        &SCOPE_OPTIONS,
-                        cx,
-                        |this, scope, _, cx| {
-                            this.scope = scope;
-                            cx.notify();
-                        },
-                    )),
+            ),
+            vault::compact(
+                vault::field(
+                    "mods.view.searchIn",
+                    div()
+                        .id("mod-search-in-tooltip")
+                        .tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(t("mods.view.searchInHint"))
+                                .build(window, cx)
+                        })
+                        .child(choice(
+                            "mods-name-scope",
+                            self.scope,
+                            &SCOPE_OPTIONS,
+                            cx,
+                            |this, scope, _, cx| {
+                                this.scope = scope;
+                                cx.notify();
+                            },
+                        )),
+                    cx,
+                ),
                 cx,
-            ))
+            )
             .into_any_element(),
-            grow(vault::field(
-                "mods.view.creator",
-                text_input(&self.fields.creator, "mods.view.anyCreatorUploader", cx),
+            grow(
+                vault::field(
+                    "mods.view.creator",
+                    text_input(&self.fields.creator, "mods.view.anyCreatorUploader", cx),
+                    cx,
+                ),
                 cx,
-            )),
+            ),
             vault::submit("mods-search")
+                .when(vault::narrow_search(cx), |button| button.flex_grow(1.))
                 .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx)))
                 .into_any_element(),
         ];
@@ -322,20 +332,26 @@ impl ModsView {
 
     fn installed_search(&self, cx: &mut Context<Self>) -> Div {
         let primary = vec![
-            grow(vault::field(
-                "mods.view.mod",
-                text_input(
-                    &self.library_search,
-                    "mods.installed.searchInstalledMods",
+            grow(
+                vault::field(
+                    "mods.view.mod",
+                    text_input(
+                        &self.library_search,
+                        "mods.installed.searchInstalledMods",
+                        cx,
+                    ),
                     cx,
                 ),
                 cx,
-            )),
-            grow(vault::field(
-                "mods.view.creator",
-                text_input(&self.library_creator, "mods.view.anyCreatorUploader", cx),
+            ),
+            grow(
+                vault::field(
+                    "mods.view.creator",
+                    text_input(&self.library_creator, "mods.view.anyCreatorUploader", cx),
+                    cx,
+                ),
                 cx,
-            )),
+            ),
         ];
         let mut secondary: Vec<_> = LIBRARY_CATEGORIES
             .into_iter()
@@ -527,7 +543,7 @@ impl ModsView {
                 .flex_1()
                 .min_h_0()
                 .min_w_0()
-                .when(stale, |node| node.opacity(0.65))
+                .when(stale, |node| node.opacity(0.5))
                 .child(
                     uniform_list(
                         list_id,
@@ -619,8 +635,6 @@ impl ModsView {
     }
 
     fn status(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        // Loading, install and toggle progress show in the status bar, so the
-        // page only carries what needs an action or a reading here.
         let status = match self.section {
             ModsSection::Installed => (
                 &self.installed_status,
@@ -640,12 +654,19 @@ impl ModsView {
                 },
             ),
         };
+        let load_notice = |status: &ModListStatus, key: &str| match status {
+            ModListStatus::Failed { reason } => Some((vault::failure_text(key, reason), true)),
+            ModListStatus::Cancelled => Some((t("status.activity.cancelled"), false)),
+            _ => None,
+        };
         let mut parts = Vec::new();
         if self.section == ModsSection::Vault && self.category != Category::Favorites {
-            if let ModListStatus::Failed { reason } = &self.catalogue_status {
+            if let Some((message, error)) =
+                load_notice(&self.catalogue_status, "mods.view.vaultFailed")
+            {
                 parts.push(vault::notice(
-                    vault::failure_text("mods.view.vaultFailed", reason),
-                    true,
+                    message,
+                    error,
                     Some(
                         vault::button("retry-mod-catalogue", "common.retry").on_click(
                             cx.listener(|this, _, _, cx| this.send(ModsCommand::LoadVault, cx)),
@@ -655,10 +676,10 @@ impl ModsView {
                 ));
             }
         }
-        if let ModListStatus::Failed { reason } = status.0 {
+        if let Some((message, error)) = load_notice(status.0, status.1) {
             parts.push(vault::notice(
-                vault::failure_text(status.1, reason),
-                true,
+                message,
+                error,
                 Some(
                     vault::button("retry-mod-list", "common.retry").on_click(
                         cx.listener(move |this, _, _, cx| this.send(status.2.clone(), cx)),
@@ -2740,8 +2761,8 @@ fn display_date(value: &str) -> String {
     crate::datetime::short_date_of(value, &t("common.notAvailable"))
 }
 
-fn grow(node: Div) -> AnyElement {
-    vault::grow(node).into_any_element()
+fn grow(node: Div, cx: &App) -> AnyElement {
+    vault::grow(node, cx).into_any_element()
 }
 
 fn narrow(node: Div) -> AnyElement {

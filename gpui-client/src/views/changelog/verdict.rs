@@ -2,13 +2,7 @@
 //! nerf colours. Ported from `ui/src/shared/balanceVerdict.ts`, which has no
 //! Rust original. A stat's direction describes its effect on the unit, not
 //! whether a patch is good for the game; unknown labels stay neutral.
-//!
-//! The patch notes' side is the plain case only: one quantity on each side,
-//! in the same unit. The web client's readings of compound annotations (a
-//! charge's average drain, a stun's uptime, a spread's damage density, a DPS
-//! pair after the damage, an energy-per-mass ratio, unpacking intervals) are
-//! not ported; those lines stay neutral here, which is never wrong, only
-//! less informative.
+//! Compound annotations count when their understood effects agree.
 
 use faf_domain::protocol::changelog::ChangelogChange;
 use faf_domain::protocol::unit_history::{UnitStat, UnitValueKey, WeaponStat};
@@ -427,7 +421,6 @@ const IMPLICIT_SECONDS: &[&str] = &[
     "unpackinganimationtime",
     "unpackinganimationduration",
     "weaponunpacktimeout",
-    "stunduration",
 ];
 
 const FRACTION_LABELS: &[&str] = &[
@@ -710,7 +703,9 @@ fn comparable(before: Quantity, after: Quantity, label: &str) -> bool {
         return true;
     }
     let seconds = |unit: &str| unit.is_empty() || unit == "s";
-    let implicit = IMPLICIT_SECONDS.contains(&label) && seconds(before.unit) && seconds(after.unit);
+    let implicit = (IMPLICIT_SECONDS.contains(&label) || label == "stunduration")
+        && seconds(before.unit)
+        && seconds(after.unit);
     let drain = |unit: &str| matches!(unit, "" | "energy" | "energy/s");
     let free_charge = label == "chargedrainrate"
         && (before.value == 0.0 || after.value == 0.0)
@@ -728,6 +723,260 @@ fn boolean(text: &str) -> Option<bool> {
     match text.to_ascii_lowercase().as_str() {
         "true" => Some(true),
         "false" => Some(false),
+        _ => None,
+    }
+}
+
+fn unanimous(effects: impl IntoIterator<Item = Option<Verdict>>) -> Option<Verdict> {
+    let mut effects = effects.into_iter().flatten();
+    let first = effects.next()?;
+    effects.all(|effect| effect == first).then_some(first)
+}
+
+fn compare(direction: i8, before: f64, after: f64) -> Option<Verdict> {
+    verdict(Some(direction), Some(before), Some(after))
+}
+
+fn annotation(text: &str) -> Option<(&str, &str)> {
+    let (main, note) = text.trim().strip_suffix(')')?.split_once('(')?;
+    (!main.trim().is_empty() && !note.trim().is_empty() && !note.contains(['(', ')']))
+        .then_some((main.trim(), note.trim()))
+}
+
+fn arrow_pair(text: &str) -> Option<(&str, &str)> {
+    ["-->", "->", "\u{2192}"]
+        .into_iter()
+        .find_map(|arrow| text.split_once(arrow))
+}
+
+fn read_unit(text: &str, unit: &str) -> Option<f64> {
+    let reading = quantity(text, false)?;
+    (reading.unit == unit).then_some(reading.value)
+}
+
+fn duration_range(text: &str) -> Option<(f64, f64)> {
+    if let Some(q) = quantity(text, false).filter(|q| matches!(q.unit, "" | "s")) {
+        return Some((q.value, q.value));
+    }
+    let text = text.trim().replace(['\u{a0}', '\u{202f}'], " ");
+    for (first, rest) in number_readings(&text) {
+        let Some(rest) = rest.trim_start().strip_prefix(['-', '\u{2013}']) else {
+            continue;
+        };
+        for (last, tail) in number_readings(rest.trim_start()) {
+            if let Some((unit, factor)) = unit_tail(tail) {
+                if matches!(unit, "" | "s") && first <= last {
+                    return Some((first * factor, last * factor));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn unpacking(change: &ChangelogChange) -> Option<Verdict> {
+    let (before_min, before_max) = duration_range(&change.old)?;
+    let (after_min, after_max) = duration_range(&change.new)?;
+    if after_min > before_max {
+        Some(Verdict::Nerf)
+    } else if after_max < before_min {
+        Some(Verdict::Buff)
+    } else {
+        None
+    }
+}
+
+fn charge_cost(text: &str) -> Option<(f64, f64)> {
+    let (amount, average) =
+        annotation(text).map_or((text, None), |(main, note)| (main, Some(note)));
+    let amount = quantity(amount, false)?;
+    if !matches!(amount.unit, "" | "energy") {
+        return None;
+    }
+    let average = match average {
+        Some(note) => read_unit(
+            note.to_ascii_lowercase().strip_suffix(" average")?,
+            "energy/s",
+        )?,
+        None if amount.value == 0. => 0.,
+        None => return None,
+    };
+    Some((amount.value, average))
+}
+
+fn energy_per_mass(change: &ChangelogChange) -> Option<Verdict> {
+    let (amount, note) = annotation(&change.new)?;
+    let ratio = note.to_ascii_lowercase();
+    let (old_ratio, new_ratio) = arrow_pair(ratio.strip_suffix(" energy per mass")?)?;
+    let before = quantity(&change.old, false)?;
+    let after = quantity(amount, false)?;
+    if before.unit != after.unit || !matches!(before.unit, "" | "energy") {
+        return None;
+    }
+    unanimous([
+        compare(-1, before.value, after.value),
+        compare(-1, read_unit(old_ratio, "")?, read_unit(new_ratio, "")?),
+    ])
+}
+
+fn stun(text: &str) -> Option<[f64; 3]> {
+    let text = text.trim().to_ascii_lowercase();
+    let (shot, rest) = text.split_once('(')?;
+    let (volley, uptime) = rest.split_once(')')?;
+    let uptime = uptime.trim().strip_prefix('(')?.strip_suffix(')')?;
+    Some([
+        read_unit(shot.trim_end().strip_suffix(" per shot")?, "s")?,
+        read_unit(volley.trim().strip_suffix(" per volley")?, "s")?,
+        read_unit(uptime.trim().strip_suffix(" stun uptime")?, "%")?,
+    ])
+}
+
+fn spread(change: &ChangelogChange) -> Option<Verdict> {
+    let (radius, note) = annotation(&change.new)?;
+    let note = note.to_ascii_lowercase();
+    let density = note
+        .strip_prefix("approximately ")?
+        .strip_suffix("% dmg/area")?
+        .trim();
+    if !density.starts_with(['+', '-']) {
+        return None;
+    }
+    let before = quantity(&change.old, false)?;
+    let after = quantity(radius, false)?;
+    if before.unit != after.unit {
+        return None;
+    }
+    unanimous([
+        compare(-1, before.value, after.value),
+        compare(1, 0., density.parse().ok()?),
+    ])
+}
+
+fn read_dps(text: &str, implied: bool) -> Option<f64> {
+    let lower = text.to_ascii_lowercase();
+    let Some((value, tail)) = lower.split_once(" dps") else {
+        return implied.then(|| read_unit(text, "")).flatten();
+    };
+    let value = read_unit(value, "")?;
+    let tail = tail.trim();
+    if tail.is_empty() {
+        return Some(value);
+    }
+    let count = tail.strip_prefix(['x', '\u{d7}'])?.trim();
+    if count.is_empty() || !count.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let total = value * count.parse::<f64>().ok()?;
+    total.is_finite().then_some(total)
+}
+
+fn with_dps(change: &ChangelogChange, label: &str, direction: i8) -> Option<Verdict> {
+    let (old, old_note) = annotation(&change.old)
+        .map_or((change.old.as_str(), None), |(main, note)| {
+            (main, Some(note))
+        });
+    let (new, new_note) = annotation(&change.new)?;
+    let before = stat_quantity(old, label)?;
+    let after = stat_quantity(new, label)?;
+    if !comparable(before, after, label) {
+        return None;
+    }
+    let (previous, next) = if let Some(old_note) = old_note {
+        let implied = change
+            .label
+            .trim_end()
+            .rsplit_once('(')
+            .is_some_and(|(_, note)| {
+                note.strip_suffix(')')
+                    .is_some_and(|suffix| suffix.trim().eq_ignore_ascii_case("dps"))
+            });
+        (read_dps(old_note, implied)?, read_dps(new_note, implied)?)
+    } else {
+        let note = new_note.to_ascii_lowercase();
+        let pair = note
+            .strip_prefix("dps")?
+            .trim_start()
+            .trim_start_matches(':');
+        let (old, new) = arrow_pair(pair)?;
+        (read_unit(old, "")?, read_unit(new, "")?)
+    };
+    unanimous([
+        compare(direction, before.value, after.value),
+        compare(1, previous, next),
+    ])
+}
+
+const UNPACKING_LABELS: &[&str] = &[
+    "unpackinganimation",
+    "unpackinganimationtime",
+    "unpackinganimationduration",
+    "weaponunpacktimeout",
+];
+const ENERGY_COST_LABELS: &[&str] = &[
+    "energycost",
+    "buildcostenergy",
+    "powercost",
+    "rebuildenergycost",
+    "teleportflatenergycost",
+    "chargecost",
+    "powerbuildcost",
+    "repairenergycost",
+    "energycosts",
+    "energycosttofire",
+];
+const DAMAGE_LABELS: &[&str] = &[
+    "damage",
+    "additionaldamage",
+    "damagepervolley",
+    "flakdamage",
+    "bolterdamage",
+    "mainprojectiledamage",
+    "childprojectiledamage",
+    "damagepershot",
+    "initialdamage",
+    "torpedodamage",
+    "gatlinggundamage",
+    "bombdamage",
+    "crashdamage",
+    "deathweapondamage",
+    "overchargedamage",
+    "phasonbeamgeneratordamage",
+    "gatlingplasmacannondamage",
+    "heavysinnunthecannondamage",
+    "oblivioncannondamage",
+    "gausscannondamage",
+];
+
+fn annotated_verdict(change: &ChangelogChange, label: &str, direction: i8) -> Option<Verdict> {
+    match label {
+        "chargecost" => {
+            let (before, before_drain) = charge_cost(&change.old)?;
+            let (after, after_drain) = charge_cost(&change.new)?;
+            unanimous([
+                compare(-1, before, after),
+                compare(-1, before_drain, after_drain),
+            ])
+        }
+        "stunduration" => {
+            let before = stun(&change.old)?;
+            let after = stun(&change.new)?;
+            unanimous(
+                before
+                    .into_iter()
+                    .zip(after)
+                    .map(|(old, new)| compare(1, old, new)),
+            )
+        }
+        "fixedspreadradius" => spread(change),
+        label if ENERGY_COST_LABELS.contains(&label) => energy_per_mass(change),
+        label if UNPACKING_LABELS.contains(&label) => unpacking(change),
+        label
+            if DAMAGE_LABELS.contains(&label)
+                || FRACTION_LABELS.contains(&label)
+                || IMPLICIT_SECONDS.contains(&label) =>
+        {
+            with_dps(change, label, direction)
+        }
         _ => None,
     }
 }
@@ -751,8 +1000,19 @@ pub fn changelog_verdict(change: &ChangelogChange, stat_context: Option<&str>) -
         }
     }
     let direction = direction_of(&label)??;
-    let before = stat_quantity(&change.old, &label)?;
-    let after = stat_quantity(&change.new, &label)?;
+    if ["chargecost", "fixedspreadradius"].contains(&label.as_str())
+        && [&change.old, &change.new]
+            .iter()
+            .any(|text| text.contains(['(', ')']))
+    {
+        return annotated_verdict(change, &label, direction);
+    }
+    let (Some(before), Some(after)) = (
+        stat_quantity(&change.old, &label),
+        stat_quantity(&change.new, &label),
+    ) else {
+        return annotated_verdict(change, &label, direction);
+    };
     if !comparable(before, after, &label) {
         return None;
     }
@@ -797,6 +1057,63 @@ mod tests {
     }
 
     #[test]
+    fn annotated_patch_notes_match_the_web_verdicts() {
+        use Verdict::{Buff, Nerf};
+        let cases = [
+            (
+                "Energy cost",
+                "6000",
+                "12000 (20 -> 30 energy per mass)",
+                Some(Nerf),
+            ),
+            (
+                "Energy cost",
+                "12000",
+                "6000 (20 -> 30 energy per mass)",
+                None,
+            ),
+            (
+                "Charge cost",
+                "0 E",
+                "72000 E (3750 E/s average)",
+                Some(Nerf),
+            ),
+            (
+                "Stun duration",
+                "1.5s per shot (2.3s per volley) (70% stun uptime)",
+                "0.4s per shot (1.2s per volley) (36% stun uptime)",
+                Some(Nerf),
+            ),
+            (
+                "Stun duration",
+                "1.5s per shot (2.3s per volley) (36% stun uptime)",
+                "0.4s per shot (1.2s per volley) (70% stun uptime)",
+                None,
+            ),
+            (
+                "Fixed spread radius",
+                "70",
+                "63 (approximately +23% dmg/area)",
+                Some(Buff),
+            ),
+            ("Unpacking Animation", "1-2s", "4s", Some(Nerf)),
+            ("Unpacking Animation", "1-2s", "1.5s", None),
+            ("Damage", "64", "57 (DPS 256 -> 228)", Some(Nerf)),
+            ("Damage", "64 (256 DPS)", "57 (300 DPS)", None),
+            ("Damage (DPS)", "10 (20)", "12 (25)", Some(Buff)),
+            ("Damage", "10 (20 DPS x2)", "12 (25 DPS x2)", Some(Buff)),
+            ("Damage", "10", "20 (including friendly fire)", None),
+        ];
+        for (label, old, new, expected) in cases {
+            assert_eq!(
+                changelog_verdict(&change(label, old, new), None),
+                expected,
+                "{label}: {old} -> {new}"
+            );
+        }
+    }
+
+    #[test]
     fn plain_note_lines_get_a_verdict() {
         assert_eq!(
             changelog_verdict(&change("Health", "3000", "3,200"), None),
@@ -837,13 +1154,13 @@ mod tests {
     }
 
     #[test]
-    fn unknown_or_compound_lines_stay_neutral() {
+    fn unknown_or_ambiguous_lines_stay_neutral() {
         assert_eq!(
             changelog_verdict(&change("Self damage", "10", "20"), None),
             None
         );
         assert_eq!(
-            changelog_verdict(&change("Damage", "64", "57 (DPS 256 -> 228)"), None),
+            changelog_verdict(&change("Damage", "64", "57 (DPS 256 -> 300)"), None),
             None
         );
         assert_eq!(

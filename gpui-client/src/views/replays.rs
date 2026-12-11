@@ -278,6 +278,11 @@ impl ReplaysView {
 
         let local_lobby = lobby && next_active && self.source == ReplaysSection::Local;
         let live = self.source == ReplaysSection::Live && (lobby || social || mods);
+        let roster_flags_changed = social
+            && self
+                .core
+                .read(cx)
+                .read(|state| state.settings.appearance.replay_flags);
         if !(nav
             || became_active
             || replays
@@ -285,6 +290,7 @@ impl ReplaysView {
             || settings
             || live
             || local_lobby
+            || roster_flags_changed
             || other_relevant
             || flushed_other)
         {

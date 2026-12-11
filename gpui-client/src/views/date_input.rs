@@ -55,13 +55,57 @@ pub fn date_input(
     disabled: bool,
     cx: &App,
 ) -> Input {
-    input.suffix(calendar_button(id.into(), state, disabled, cx))
+    input.suffix(calendar_button(id.into(), state, disabled, false, cx))
+}
+
+/// A calendar for a local date and time field. Picking a day keeps the
+/// entered wall-clock time, so changing the date never resets the deadline.
+pub fn date_time_input(
+    id: impl Into<SharedString>,
+    state: &Entity<InputState>,
+    input: Input,
+    disabled: bool,
+    cx: &App,
+) -> Input {
+    input.suffix(calendar_button(id.into(), state, disabled, true, cx))
+}
+
+/// Display an ISO local timestamp in the same regional order as the date-only field.
+pub fn date_time_text(iso: &str) -> String {
+    iso.split_once(' ').map_or_else(
+        || iso.to_owned(),
+        |(day, time)| format!("{} {time}", datetime::date_field_text(day)),
+    )
+}
+
+/// Keep unfinished input visible to the form validator. A blank entry stays blank.
+pub fn date_time_value(text: &str) -> String {
+    let (day, time) = split_date_time(text);
+    let date = datetime::date_field_value(day);
+    match time {
+        Some(time) if !date.is_empty() => format!("{date} {time}"),
+        _ => text.to_owned(),
+    }
+}
+
+fn split_date_time(text: &str) -> (&str, Option<&str>) {
+    let text = text.trim();
+    if let Some((date, time)) = text.rsplit_once(char::is_whitespace) {
+        if time.contains(':') {
+            return (date.trim_end(), Some(time));
+        }
+    }
+    if text.contains(':') && !text.contains(char::is_whitespace) {
+        return ("", Some(text));
+    }
+    (text, None)
 }
 
 fn calendar_button(
     id: SharedString,
     state: &Entity<InputState>,
     disabled: bool,
+    with_time: bool,
     cx: &App,
 ) -> AnyElement {
     let colors = tokens(cx);
@@ -94,21 +138,25 @@ fn calendar_button(
             let host = window.use_keyed_state(
                 SharedString::from(format!("{id}-calendar-host")),
                 cx,
-                move |window, cx| CalendarHost::new(field, window, cx),
+                move |window, cx| CalendarHost::new(field, with_time, window, cx),
             );
             // Open on the field's day, as the web calendar opens on its value.
-            let shown = Date::Single(
-                datetime::parse_date_field(&state.read(cx).value()).and_then(
-                    |(year, month, day)| {
-                        civil::Date::new(
-                            i16::try_from(year).ok()?,
-                            i8::try_from(month).ok()?,
-                            i8::try_from(day).ok()?,
-                        )
-                        .ok()
-                    },
-                ),
-            );
+            let value = state.read(cx).value();
+            let day = if with_time {
+                split_date_time(&value).0
+            } else {
+                &value
+            };
+            let shown = Date::Single(datetime::parse_date_field(day).and_then(
+                |(year, month, day)| {
+                    civil::Date::new(
+                        i16::try_from(year).ok()?,
+                        i8::try_from(month).ok()?,
+                        i8::try_from(day).ok()?,
+                    )
+                    .ok()
+                },
+            ));
             let calendar = host.update(cx, |host, _| {
                 host.popover = Some(popover);
                 host.calendar.clone()
@@ -130,7 +178,12 @@ struct CalendarHost {
 }
 
 impl CalendarHost {
-    fn new(field: Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        field: Entity<InputState>,
+        with_time: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let calendar = cx.new(|cx| CalendarState::new(window, cx));
         let picked = cx.subscribe_in(
             &calendar,
@@ -140,7 +193,13 @@ impl CalendarHost {
                     return;
                 };
                 let iso = format!("{:04}-{:02}-{:02}", day.year(), day.month(), day.day());
-                let text = datetime::date_field_text(&iso);
+                let text = if with_time {
+                    let value = field.read(cx).value();
+                    let time = split_date_time(&value).1.unwrap_or("00:00");
+                    format!("{} {time}", datetime::date_field_text(&iso))
+                } else {
+                    datetime::date_field_text(&iso)
+                };
                 field.update(cx, |input, cx| input.replace_all(text, window, cx));
                 if let Some(popover) = host.popover.as_ref().and_then(WeakEntity::upgrade) {
                     popover.update(cx, |popover, cx| popover.dismiss(window, cx));

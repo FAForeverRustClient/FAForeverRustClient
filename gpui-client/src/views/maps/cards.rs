@@ -55,8 +55,6 @@ impl MapsView {
         let online = self.online();
         let wide = Self::wide(window);
         let viewport_w = f32::from(window.viewport_size().width);
-        // Loading and install progress show in the status bar, so the page only
-        // carries what needs an action here: failures with their retry.
         let state = if !online {
             (&self.installed_status, "maps.view.scanFailed")
         } else if self.local_results() {
@@ -64,12 +62,19 @@ impl MapsView {
         } else {
             (&self.browse_status, "maps.view.searchFailed")
         };
+        let load_notice = |status: &MapListStatus, key: &str| match status {
+            MapListStatus::Failed { reason } => Some((vault::failure_text(key, reason), true)),
+            MapListStatus::Cancelled => Some((t("status.activity.cancelled"), false)),
+            _ => None,
+        };
         let mut notices = Vec::new();
         if online && !self.local_results() {
-            if let MapListStatus::Failed { reason } = &self.catalogue_status {
+            if let Some((message, error)) =
+                load_notice(&self.catalogue_status, "maps.view.vaultFailed")
+            {
                 notices.push(notice(
-                    vault::failure_text("maps.view.vaultFailed", reason),
-                    true,
+                    message,
+                    error,
                     Some(
                         vault::button("maps-retry-catalogue", "common.retry").on_click(
                             cx.listener(|view, _, _, cx| view.send(MapsCommand::LoadVault, cx)),
@@ -81,26 +86,19 @@ impl MapsView {
         }
         let list_status = state.0;
         let failed = matches!(list_status, MapListStatus::Failed { .. });
-        match list_status {
-            MapListStatus::Failed { reason } => {
-                let message = vault::failure_text(state.1, reason);
-                let retry = vault::button("maps-retry", "common.retry").on_click(cx.listener(
-                    |view, _, _, cx| {
-                        if !view.online() {
-                            view.rescan(cx);
-                        } else if view.local_results() {
-                            view.send(MapsCommand::LoadVault, cx);
-                        } else {
-                            view.search(cx);
-                        }
-                    },
-                ));
-                notices.push(notice(message, true, Some(retry), cx));
-            }
-            MapListStatus::Idle
-            | MapListStatus::Loading
-            | MapListStatus::Ready
-            | MapListStatus::Cancelled => {}
+        if let Some((message, error)) = load_notice(list_status, state.1) {
+            let retry = vault::button("maps-retry", "common.retry").on_click(cx.listener(
+                |view, _, _, cx| {
+                    if !view.online() {
+                        view.rescan(cx);
+                    } else if view.local_results() {
+                        view.send(MapsCommand::LoadVault, cx);
+                    } else {
+                        view.search(cx);
+                    }
+                },
+            ));
+            notices.push(notice(message, error, Some(retry), cx));
         }
         if online && matches!(self.installed_status, MapListStatus::Failed { .. }) {
             notices.push(notice(t("maps.view.detectionUnavailable"), false, None, cx));
@@ -200,7 +198,7 @@ impl MapsView {
                 .aria_label(t("nav.tab.maps.label"))
                 .min_h_0()
                 .flex_1()
-                .when(stale, |node| node.opacity(0.65))
+                .when(stale, |node| node.opacity(0.5))
                 .child(
                     uniform_list(
                         list_id,

@@ -288,6 +288,9 @@ pub struct Shell {
     theme: Theme,
     density: UiDensity,
     reduce_motion: bool,
+    background_name: String,
+    background_path: Option<std::path::PathBuf>,
+    background_dim: u8,
     /// Each tab's view, built on its first visit by `views::build`, keyed by tab id.
     views: HashMap<&'static str, AnyView>,
     login: Entity<LoginView>,
@@ -421,6 +424,9 @@ impl Shell {
             theme: Theme::ForgeDark,
             density: UiDensity::Comfortable,
             reduce_motion: false,
+            background_name: String::new(),
+            background_path: None,
+            background_dim: 0,
             views: HashMap::new(),
             login,
             status_bar,
@@ -620,18 +626,29 @@ impl Shell {
             self.ready = true;
             cx.notify();
         }
-        let (active, signed_in, theme, density, reduce_motion, use_24_hour, sidebar_width) =
-            self.core.read(cx).read(|state| {
-                (
-                    state.nav.active_tab,
-                    state.auth.status == AuthStatus::LoggedIn,
-                    state.settings.theme,
-                    state.settings.appearance.density,
-                    state.settings.appearance.reduce_motion,
-                    state.settings.chat.use_24_hour_time,
-                    state.settings.appearance.sidebar_width,
-                )
-            });
+        let (
+            active,
+            signed_in,
+            theme,
+            density,
+            reduce_motion,
+            use_24_hour,
+            sidebar_width,
+            background,
+            dim,
+        ) = self.core.read(cx).read(|state| {
+            (
+                state.nav.active_tab,
+                state.auth.status == AuthStatus::LoggedIn,
+                state.settings.theme,
+                state.settings.appearance.density,
+                state.settings.appearance.reduce_motion,
+                state.settings.chat.use_24_hour_time,
+                state.settings.appearance.sidebar_width,
+                state.settings.appearance.background_image.clone(),
+                state.settings.appearance.background_dim,
+            )
+        });
         // Changed in Settings rather than by dragging; a drag in progress wins.
         let sidebar_width = clamp_sidebar_width(f32::from(sidebar_width));
         if self.resize_drag.is_none() && sidebar_width != self.sidebar_width {
@@ -642,6 +659,15 @@ impl Shell {
         if crate::datetime::set_use_24_hour(use_24_hour) {
             cx.refresh_windows();
         }
+        let wallpaper_changed = self.background_name != background || self.background_dim != dim;
+        if self.background_name != background {
+            if let Some(path) = self.background_path.take() {
+                ImageSource::from(path).remove_asset(cx);
+            }
+            self.background_path = faf_app::infra::backgrounds::background_path(&background).ok();
+            self.background_name = background;
+        }
+        self.background_dim = dim;
         let view_changed = self.signed_in != signed_in || self.active != active;
         let appearance_changed =
             self.theme != theme || self.density != density || self.reduce_motion != reduce_motion;
@@ -667,7 +693,7 @@ impl Shell {
         {
             self.workspace_focus.focus(window, cx);
         }
-        if view_changed || appearance_changed {
+        if view_changed || appearance_changed || wallpaper_changed {
             cx.notify();
         }
     }
@@ -1395,9 +1421,27 @@ impl Render for Shell {
                             &[("tab", &tab_label(self.active))],
                         ))
                     })
+                    .relative()
                     .flex_1()
                     .min_w_0()
                     .h_full()
+                    .when_some(
+                        self.background_path.as_ref().filter(|_| self.signed_in),
+                        |main, path| {
+                            main.child(
+                                img(path.as_path())
+                                    .absolute()
+                                    .inset_0()
+                                    .size_full()
+                                    .object_fit(ObjectFit::Cover),
+                            )
+                            .child(
+                                div().absolute().inset_0().bg(tokens
+                                    .bg
+                                    .opacity(f32::from(self.background_dim.min(90)) / 100.)),
+                            )
+                        },
+                    )
                     .child(workspace),
             )
             .when_some(resizer, |row, resizer| row.child(resizer));

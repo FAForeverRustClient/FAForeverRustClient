@@ -436,6 +436,7 @@ impl Render for LeaderboardView {
         // window: the view scrolls as a whole, as the web page does when
         // `.leaderboard-view` gives up its fixed height.
         let stacked = one_column(window);
+        let narrow_header = f32::from(window.viewport_size().width) <= 760.;
         div()
             .id("leaderboard")
             .size_full()
@@ -458,6 +459,7 @@ impl Render for LeaderboardView {
                     .flex()
                     .items_end()
                     .justify_between()
+                    .when(narrow_header, |header| header.flex_col().items_start())
                     .gap(colors.space(3))
                     .border_b_1()
                     .border_color(colors.border)

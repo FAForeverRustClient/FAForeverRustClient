@@ -1140,6 +1140,7 @@ impl ReplaysView {
                             replay_id: click.uid(),
                             close_replay: false,
                         }),
+                        self.core.read(cx),
                         cx,
                     ))
                 })

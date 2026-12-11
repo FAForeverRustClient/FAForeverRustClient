@@ -255,7 +255,7 @@ impl LeaderboardView {
         cx.notify();
     }
 
-    fn league_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn league_tabs(&self, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
         let leagues: Vec<(i32, String)> = self
             .state
@@ -269,6 +269,7 @@ impl LeaderboardView {
             .id("leaderboard-leagues")
             .role(Role::TabList)
             .aria_label(t("leaderboard.leagues.leagueQueues"))
+            .when(narrow, |tabs| tabs.w_full())
             .flex()
             .flex_wrap()
             .gap(colors.space(1))
@@ -347,7 +348,12 @@ impl LeaderboardView {
             )
     }
 
-    fn season_toolbar(&self, season: &LeagueSeason, cx: &mut Context<Self>) -> impl IntoElement {
+    fn season_toolbar(
+        &self,
+        season: &LeagueSeason,
+        narrow: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let colors = tokens(cx).clone();
         let seasons: Vec<(i32, i32)> = self
             .state
@@ -362,6 +368,7 @@ impl LeaderboardView {
         let picker = crate::controls::button("leaderboard-season")
             .h(px(32.))
             .min_w(px(160.))
+            .when(narrow, |picker| picker.w(px(240.)).max_w_full())
             .label(names::season_label(season.season_number))
             .tooltip(t("leaderboard.leagues.season"))
             .dropdown_caret(true)
@@ -391,25 +398,39 @@ impl LeaderboardView {
             .flex()
             .items_center()
             .gap(colors.space(3))
+            .when(narrow, |toolbar| {
+                toolbar
+                    .flex_col()
+                    .items_start()
+                    .w_full()
+                    .mt(colors.space(2))
+                    .mb(colors.space(3))
+            })
             .child(picker)
             .child(
                 div()
-                    .text_color(if season.active {
-                        colors.ok
-                    } else {
-                        colors.muted
-                    })
-                    .child(t(if season.active {
-                        "leaderboard.leagues.active"
-                    } else {
-                        "leaderboard.leagues.finished"
-                    })),
+                    .flex()
+                    .items_center()
+                    .gap(colors.space(3))
+                    .child(
+                        div()
+                            .text_color(if season.active {
+                                colors.ok
+                            } else {
+                                colors.muted
+                            })
+                            .child(t(if season.active {
+                                "leaderboard.leagues.active"
+                            } else {
+                                "leaderboard.leagues.finished"
+                            })),
+                    )
+                    .child(format!(
+                        "{} \u{2013} {}",
+                        format::date(&season.start_date),
+                        format::date(&season.end_date)
+                    )),
             )
-            .child(format!(
-                "{} \u{2013} {}",
-                format::date(&season.start_date),
-                format::date(&season.end_date)
-            ))
     }
 
     fn own_card(&self, season: &LeagueSeason, cx: &App) -> impl IntoElement {
@@ -852,6 +873,7 @@ impl LeaderboardView {
     ) -> impl IntoElement {
         let colors = tokens(cx).clone();
         let with_details = !super::one_column(window);
+        let narrow_header = f32::from(window.viewport_size().width) <= 760.;
         // Stacked, every level takes its content's height and the view
         // scrolls; the table gets a fixed height instead of the rest.
         let stacked = !with_details;
@@ -876,11 +898,14 @@ impl LeaderboardView {
             .gap(colors.space(3))
             .border_b_1()
             .border_color(colors.border)
-            .child(self.league_tabs(cx))
+            .when(narrow_header, |header| {
+                header.flex_col().items_stretch().flex_nowrap()
+            })
+            .child(self.league_tabs(narrow_header, cx))
             .children(
                 season
                     .as_ref()
-                    .map(|season| self.season_toolbar(season, cx)),
+                    .map(|season| self.season_toolbar(season, narrow_header, cx)),
             );
         let body = season.map(|season| {
             let results = match &self.state.season_status {
