@@ -666,7 +666,8 @@ pub fn render_appearance_panels(
     group2.push(
         setting_row(
             t("settings.appearance.interfaceScale"),
-            Some(t("settings.appearance.interfaceScaleNativeHint")),
+            (!crate::interface_scale::SUPPORTED)
+                .then(|| t("settings.appearance.interfaceScaleNativeHint")),
             None,
             None,
             segmented_control(

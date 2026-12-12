@@ -12,6 +12,9 @@ publish = false
 # client's Cargo.lock, CI jobs and target directory untouched, and nobody
 # building the Tauri client pays for GPUI's dependency tree.
 [workspace]
+# GPUI's patched Windows platform is a dependency, not a member: CI's fmt
+# and clippy keep to the client's own code.
+exclude = ["vendor"]
 
 # Line tables instead of full debug info (mirroring the root workspace), so
 # MSVC does not build a ~1 GB PDB on every relink. Dependencies get no debug
@@ -71,6 +74,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # on the Windows API through the `windows` version GPUI already uses.
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
+# The interface zoom (`src/interface_scale.rs`): GPUI's Windows platform,
+# vendored with the zoom added, see `vendor/gpui-pre-windows/src/interface_zoom.rs`.
+gpui-pre-windows = "=0.3.14"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
@@ -86,3 +92,11 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+# GPUI's Windows platform with an interface zoom on top of the display scale
+# (`vendor/gpui-pre-windows/src/interface_zoom.rs`), so Settings, Appearance,
+# "Interface scale" zooms the native client as the web view's zoom does the
+# standard one. Upgrading GPUI means vendoring the new release and carrying
+# the zoom over: the changes are marked "FAForever native client".
+[patch.crates-io]
+gpui-pre-windows = { path = "vendor/gpui-pre-windows" }

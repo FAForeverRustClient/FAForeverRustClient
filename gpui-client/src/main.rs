@@ -23,6 +23,7 @@ mod http;
 mod i18n;
 mod install_banner;
 mod instance;
+mod interface_scale;
 mod local_save;
 mod menu;
 mod notifications;
@@ -96,6 +97,7 @@ fn main() {
 
         // Where the window was when the client last ran, if a display still
         // shows it.
+        interface_scale::init(&core, cx);
         let bounds = window_state::initial_bounds(cx);
         let (main_window, shell) = gpui_kit::open_window(
             WindowOptions {
@@ -114,6 +116,7 @@ fn main() {
         )
         .expect("open the main window");
         window_state::track(main_window, shell, cx);
+        interface_scale::follow(&core_for_close, main_window, cx);
         // The close button goes the way the tray's Quit does during a game.
         let close_core = core_for_close.clone();
         let _ = main_window.update(cx, |_, window, cx| {
