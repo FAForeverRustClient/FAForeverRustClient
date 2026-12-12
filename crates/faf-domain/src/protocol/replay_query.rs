@@ -1021,13 +1021,16 @@ mod tests {
     #[test]
     fn the_scan_filter_carries_no_implicit_date_floor() {
         // Completeness: two players who last met years ago must still be found.
+        // Substring names, because those are what the single-name path still
+        // floors: the scan has none even then.
         let q = ReplayQuery {
             player: "Stormlord, Foley".into(),
+            exact_player: false,
             ..query()
         };
         assert_eq!(
             q.fallback_months(),
-            Some(6),
+            Some(12),
             "the single-name path still has one"
         );
         assert!(!build_scan_filter(&q, &[42], None)
