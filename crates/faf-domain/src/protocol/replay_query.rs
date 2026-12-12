@@ -817,7 +817,7 @@ mod tests {
 
     #[test]
     fn an_empty_query_has_no_filter() {
-        assert_eq!(build_filter(&query(), None, None), None);
+        assert_eq!(build_filter(&query(), None), None);
     }
 
     #[test]
