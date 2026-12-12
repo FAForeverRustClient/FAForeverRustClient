@@ -1,0 +1,1 @@
+- Searching a player's replays now finds their whole history, and other searches reach back a year instead of three months.
