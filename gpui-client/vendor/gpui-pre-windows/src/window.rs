@@ -55,6 +55,8 @@ pub struct WindowsWindowState {
 
     pub callbacks: Callbacks,
     pub frame_signal: Arc<PlatformFrameSignal>,
+    // FAForever native client, see `frame_demand.rs`.
+    pub(crate) frame_demand: Arc<crate::frame_demand::FrameDemand>,
     pub input_handler: Cell<Option<PlatformInputHandler>>,
     pub ime_enabled: Cell<bool>,
     pub pending_surrogate: Cell<Option<u16>>,
@@ -173,6 +175,7 @@ impl WindowsWindowState {
             min_size,
             callbacks,
             frame_signal: Arc::new(PlatformFrameSignal::new()),
+            frame_demand: Arc::new(crate::frame_demand::FrameDemand::new()),
             input_handler: Cell::new(input_handler),
             ime_enabled: Cell::new(true),
             pending_surrogate: Cell::new(pending_surrogate),
@@ -978,6 +981,19 @@ impl PlatformWindow for WindowsWindow {
         self.state.callbacks.request_frame.set(Some(callback));
     }
 
+    // FAForever native client, see `frame_demand.rs`: GPUI wakes the window
+    // when it needs a frame, so the vsync thread can rest while it is idle.
+    fn frame_waker(&self) -> Option<std::rc::Rc<dyn Fn()>> {
+        let demand = self.state.frame_demand.clone();
+        Some(std::rc::Rc::new(move || demand.wake()))
+    }
+
+    // GPUI calls this without the frame waker when a window only needs a
+    // present (FAForever native client, see `frame_demand.rs`).
+    fn schedule_frame(&self) {
+        self.state.frame_demand.wake();
+    }
+
     fn on_input(&self, callback: Box<dyn FnMut(PlatformInput) -> DispatchEventResult>) {
         self.state.callbacks.input.set(Some(callback));
     }
@@ -1040,6 +1056,7 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn draw(&self, scene: &Scene) {
+        self.state.frame_demand.mark_drawn();
         self.state
             .renderer
             .borrow_mut()

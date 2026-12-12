@@ -42,11 +42,18 @@ use gpui::*;
 struct TrackedWindow {
     handle: SafeHwnd,
     frame_signal: Arc<PlatformFrameSignal>,
+    // FAForever native client, see `frame_demand.rs`.
+    frame_demand: Arc<crate::frame_demand::FrameDemand>,
 }
 
 impl TrackedWindow {
     fn as_raw(&self) -> HWND {
         self.handle.as_raw()
+    }
+
+    /// Shown and not minimized: a window that can show a new frame.
+    fn drawable(&self) -> bool {
+        unsafe { IsWindowVisible(self.as_raw()).as_bool() && !IsIconic(self.as_raw()).as_bool() }
     }
 }
 
@@ -442,9 +449,32 @@ impl WindowsPlatform {
             .name("VSyncProvider".to_owned())
             .spawn(move || {
                 let vsync_provider = VSyncProvider::new();
+                // FAForever native client, see `frame_demand.rs`: wait for a
+                // vsync only while a shown window wants a frame, and otherwise
+                // sleep until one does. Every shown window is still invalidated
+                // once a second, in case some change asked for no frame.
+                let mut last_refresh = std::time::Instant::now();
                 loop {
-                    let signal_source = vsync_provider.wait_for_vsync();
-                    let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
+                    let Some(windows) = all_windows.upgrade() else {
+                        break;
+                    };
+                    let wanted = windows
+                        .read()
+                        .iter()
+                        .any(|window| window.frame_demand.is_wanted() && window.drawable());
+                    drop(windows);
+                    let (signal_source, signal_at) = if wanted {
+                        let signal_source = vsync_provider.wait_for_vsync();
+                        let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
+                        (signal_source, signal_at)
+                    } else {
+                        crate::frame_demand::wait_for_demand(crate::frame_demand::IDLE_CHECK);
+                        (FrameRequestSource::LocalSchedule, None)
+                    };
+                    let refresh = last_refresh.elapsed() >= crate::frame_demand::REFRESH;
+                    if refresh {
+                        last_refresh = std::time::Instant::now();
+                    }
                     if stop.load(Ordering::Acquire) {
                         break;
                     }
@@ -464,16 +494,18 @@ impl WindowsPlatform {
                         break;
                     };
                     for hwnd in all_windows.read().iter() {
+                        if !hwnd.drawable() {
+                            // Hidden windows may not consume WM_PAINT until shown again,
+                            // and showing or restoring one paints it anyway.
+                            hwnd.frame_signal.take();
+                            continue;
+                        }
+                        if !hwnd.frame_demand.is_wanted() && !refresh {
+                            continue;
+                        }
                         unsafe {
                             if let Some(signal_at) = signal_at {
-                                if IsWindowVisible(hwnd.as_raw()).as_bool()
-                                    && !IsIconic(hwnd.as_raw()).as_bool()
-                                {
-                                    hwnd.frame_signal.record(signal_at, signal_source);
-                                } else {
-                                    // Hidden windows may not consume WM_PAINT until shown again.
-                                    hwnd.frame_signal.take();
-                                }
+                                hwnd.frame_signal.record(signal_at, signal_source);
                             }
                             RedrawWindow(Some(hwnd.as_raw()), None, None, RDW_INVALIDATE)
                                 .ok()
@@ -752,6 +784,7 @@ impl Platform for WindowsPlatform {
         self.raw_window_handles.write().push(TrackedWindow {
             handle: handle.into(),
             frame_signal: window.state.frame_signal.clone(),
+            frame_demand: window.state.frame_demand.clone(),
         });
 
         Ok(Box::new(window))

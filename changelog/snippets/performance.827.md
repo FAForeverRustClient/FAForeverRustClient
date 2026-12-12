@@ -7,3 +7,4 @@
 - Moving the heatmap "Smoothing" slider in Replay Insights redraws faster in the native beta.
 - The News tab of the native beta loads faster.
 - The native beta starts and switches languages faster.
+- The native beta on Windows uses almost no processor time while it is minimized, hidden or idle.

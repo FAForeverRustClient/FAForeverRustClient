@@ -11,6 +11,7 @@ mod directx_renderer;
 mod dispatcher;
 mod display;
 mod events;
+mod frame_demand;
 mod interface_zoom;
 mod keyboard;
 mod platform;

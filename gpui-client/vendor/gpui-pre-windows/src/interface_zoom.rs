@@ -19,7 +19,11 @@ pub(crate) fn zoom() -> f32 {
 /// Set the interface zoom (1.0 is none). Windows opened afterwards use it;
 /// pass an open window's handle to [`apply_interface_zoom`] to redraw it.
 pub fn set_interface_zoom(zoom: f32) {
-    let zoom = if zoom.is_finite() { zoom.clamp(0.5, 3.0) } else { 1.0 };
+    let zoom = if zoom.is_finite() {
+        zoom.clamp(0.5, 3.0)
+    } else {
+        1.0
+    };
     ZOOM.store(zoom.to_bits(), Ordering::Relaxed);
 }
 

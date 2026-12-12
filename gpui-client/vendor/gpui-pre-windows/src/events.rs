@@ -885,16 +885,20 @@ impl WindowsWindowInner {
             return Some(0);
         }
         self.state.scale_factor.set(scale_factor);
-        self.state.direct_manipulation.set_scale_factor(scale_factor);
+        self.state
+            .direct_manipulation
+            .set_scale_factor(scale_factor);
         let mut origin = POINT { x: 0, y: 0 };
         let mut client = RECT::default();
         unsafe {
             let _ = ClientToScreen(handle, &mut origin);
             GetClientRect(handle, &mut client).log_err();
         }
-        self.state
-            .origin
-            .set(logical_point(origin.x as f32, origin.y as f32, scale_factor));
+        self.state.origin.set(logical_point(
+            origin.x as f32,
+            origin.y as f32,
+            scale_factor,
+        ));
         let device_size = size(
             DevicePixels((client.right - client.left).max(1)),
             DevicePixels((client.bottom - client.top).max(1)),
@@ -1388,6 +1392,9 @@ impl WindowsWindowInner {
 
     fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
         self.state.direct_manipulation.on_pointer_hit_test(wparam);
+        // A gesture may start: draw frames to run it (FAForever native client,
+        // see `frame_demand.rs`).
+        self.state.frame_demand.wake();
         None
     }
 
@@ -1404,10 +1411,15 @@ impl WindowsWindowInner {
             // re-invalidates every window on each vsync (see
             // `begin_vsync_thread`), so the deferred frame still gets drawn,
             // at most one vsync late.
+            // (FAForever native client: only while the window wants frames, so it
+            // asks for one; see `frame_demand.rs`.)
+            self.state.frame_demand.wake();
             unsafe { ValidateRect(Some(handle), None).ok().log_err() };
             return Some(0);
         };
         let mut request_frame = self.state.callbacks.request_frame.take()?;
+        // FAForever native client, see `frame_demand.rs`.
+        self.state.frame_demand.begin_frame();
 
         self.state.direct_manipulation.update();
 
@@ -1437,6 +1449,13 @@ impl WindowsWindowInner {
             signal_at,
             signal_source,
         });
+
+        // A touchpad gesture or its inertia needs `update` every frame
+        // (FAForever native client, see `frame_demand.rs`).
+        if self.state.direct_manipulation.is_moving() {
+            self.state.frame_demand.wake();
+        }
+        self.state.frame_demand.end_frame();
 
         self.state.callbacks.request_frame.set(Some(request_frame));
         self.update_ime_enabled(handle);
