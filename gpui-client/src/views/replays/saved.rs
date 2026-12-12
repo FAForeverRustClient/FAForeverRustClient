@@ -1,9 +1,11 @@
 use serde_json::{json, Value};
 
+use crate::views::saved_searches::{self, Described};
+
 use super::*;
 
-const ONLINE: &str = "replays.online";
-const LOCAL: &str = "replays.local";
+pub(super) const ONLINE: &str = "replays.online";
+pub(super) const LOCAL: &str = "replays.local";
 
 impl ReplaysView {
     pub(super) fn open_saved_searches(
@@ -35,44 +37,26 @@ impl ReplaysView {
             fields.remove("after");
             fields.insert("afterDays".into(), json!(days));
         }
-        let parent = cx.weak_entity();
-        let core = self.core.clone();
-        let view = cx.new(|cx| {
-            let name = vault::input(window, cx, "replays.search.presetsNamePlaceholder", "");
-            let input = cx.subscribe_in(
-                &name,
-                window,
-                |view: &mut SavedSearches, source, event, window, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. })
-                        && source.update(cx, |input, cx| {
-                            input.marked_text_range(window, cx).is_none()
-                        })
-                    {
-                        view.save(window, cx);
-                    }
-                    cx.notify();
-                },
-            );
-            let updates = cx.subscribe(&core, |_, _, event: &StateChanged, cx| {
-                if event.touches(Slice::Settings) {
-                    cx.notify();
-                }
-            });
-            SavedSearches {
-                parent,
-                core,
-                name,
-                list: if online { ONLINE } else { LOCAL },
-                query: query.to_string(),
-                _subscriptions: [input, updates],
-            }
-        });
-        window.open_dialog(cx, move |dialog, window, _| {
-            dialog
-                .title(t("replays.search.presets"))
-                .width((window.viewport_size().width - px(32.)).clamp(px(240.), px(520.)))
-                .child(view.clone())
-        });
+        let current = query.to_string();
+        let owner = cx.weak_entity();
+        let spec = saved_searches::Spec::new(
+            if online { ONLINE } else { LOCAL },
+            current.clone(),
+            signature(&current),
+            |preset, _| {
+                Some(Described {
+                    summary: preset_summary(preset)?,
+                    signature: signature(&preset.query),
+                    disabled: false,
+                })
+            },
+            move |preset, window, cx| {
+                owner
+                    .update(cx, |view, cx| view.apply_saved(preset, window, cx))
+                    .unwrap_or(false)
+            },
+        );
+        saved_searches::open(self.core.clone(), spec, window, cx);
     }
 
     fn apply_saved(
@@ -134,164 +118,11 @@ fn days_ago(days: u64) -> String {
     filters::near_date(days)
 }
 
-struct SavedSearches {
-    parent: WeakEntity<ReplaysView>,
-    core: Entity<Core>,
-    name: Entity<InputState>,
-    list: &'static str,
-    query: String,
-    _subscriptions: [Subscription; 2],
-}
-
-impl SavedSearches {
-    fn save(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let name = self.name.read(cx).value().trim().to_owned();
-        if name.is_empty() {
-            return;
-        }
-        self.core
-            .read(cx)
-            .dispatch(SettingsCommand::SaveSearchPreset {
-                preset: SearchPreset {
-                    list: self.list.to_owned(),
-                    name,
-                    query: self.query.clone(),
-                },
-            });
-        self.name
-            .update(cx, |input, cx| input.set_value("", window, cx));
-    }
-}
-
-impl Render for SavedSearches {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = tokens(cx).clone();
-        let entries: Vec<_> = self.core.read(cx).read(|state| {
-            state
-                .settings
-                .browsing
-                .search_presets
-                .iter()
-                .filter(|entry| entry.list == self.list)
-                .cloned()
-                .collect()
-        });
-        let name = self.name.read(cx).value().trim().to_owned();
-        let overwrite = entries
-            .iter()
-            .any(|entry| entry.name.eq_ignore_ascii_case(&name));
-        let save = if overwrite {
-            "replays.search.presetsOverwrite"
-        } else {
-            "replays.search.presetsSave"
-        };
-        let entry_count = entries.len();
-        let parent = self.parent.clone();
-        let core = self.core.clone();
-        let rows = uniform_list("saved-replay-searches", entry_count, move |range, _, _| {
-            entries[range]
-                .iter()
-                .enumerate()
-                .map(|(index, entry)| {
-                    let parent = parent.clone();
-                    let core = core.clone();
-                    let id = SharedString::from(entry.name.clone());
-                    let load = entry.clone();
-                    let (list, name) = (entry.list.clone(), entry.name.clone());
-                    let summary = preset_summary(entry);
-                    div()
-                        .h(px(56.))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .flex()
-                                .flex_col()
-                                .items_start()
-                                .child(
-                                    crate::controls::button(id.clone())
-                                        .h(px(32.))
-                                        .label(entry.name.clone())
-                                        .on_click(move |_, window, cx| {
-                                            if parent
-                                                .update(cx, |view, cx| {
-                                                    view.apply_saved(&load, window, cx)
-                                                })
-                                                .unwrap_or(false)
-                                            {
-                                                window.close_dialog(cx);
-                                            }
-                                        }),
-                                )
-                                .children(summary.map(|summary| {
-                                    div()
-                                        .w_full()
-                                        .truncate()
-                                        .text_size(px(12.))
-                                        .text_color(colors.muted)
-                                        .child(summary)
-                                })),
-                        )
-                        .child(
-                            crate::controls::button((id, index))
-                                .h(px(32.))
-                                .label(t("replays.tags.delete"))
-                                .accessibility_label(t_args(
-                                    "replays.search.presetsDeleteAria",
-                                    &[("name", &name)],
-                                ))
-                                .on_click(move |_, _, cx| {
-                                    core.read(cx).dispatch(SettingsCommand::DeleteSearchPreset {
-                                        list: list.clone(),
-                                        name: name.clone(),
-                                    })
-                                }),
-                        )
-                })
-                .collect::<Vec<_>>()
-        })
-        .h(px((entry_count.min(7) as f32) * 56.));
-        div()
-            .flex()
-            .flex_col()
-            .gap(colors.space(2))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(colors.space(2))
-                    .child(
-                        Input::new(&self.name)
-                            .small()
-                            .min_h(px(32.))
-                            .text_size(crate::text_scale::body())
-                            .aria_label(t("replays.search.presetsNameAria")),
-                    )
-                    .child(
-                        vault::button("save-replay-search", save)
-                            .primary()
-                            .disabled(name.is_empty())
-                            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-                    ),
-            )
-            .when(overwrite, |node| {
-                node.child(div().text_color(colors.muted).child(t_args(
-                    "replays.search.presetsWillOverwrite",
-                    &[("name", &name)],
-                )))
-            })
-            .child(if entry_count == 0 {
-                div()
-                    .text_color(colors.muted)
-                    .child(t("replays.search.presetsEmpty"))
-                    .into_any_element()
-            } else {
-                rows.into_any_element()
-            })
-    }
+/// A saved query in one canonical spelling, so two that differ only in key
+/// order or spacing read as the same search.
+fn signature(query: &str) -> String {
+    serde_json::from_str::<Value>(query)
+        .map_or_else(|_| query.to_owned(), |value| value.to_string())
 }
 
 fn preset_summary(preset: &SearchPreset) -> Option<String> {

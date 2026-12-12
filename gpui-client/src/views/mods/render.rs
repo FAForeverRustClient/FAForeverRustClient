@@ -231,8 +231,7 @@ impl ModsView {
         }
         secondary.push(div().flex_1().into_any_element());
         secondary.push(
-            vault::button("saved-mod-searches", "replays.search.presets")
-                .icon(crate::theme::icon("star").size(px(15.)))
+            crate::views::saved_searches::trigger("saved-mod-searches", &self.core, SEARCH_KEY, cx)
                 .on_click(cx.listener(|this, _, window, cx| this.open_saved_searches(window, cx)))
                 .into_any_element(),
         );

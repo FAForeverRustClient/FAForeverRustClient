@@ -195,6 +195,11 @@ pub(super) struct Filters {
 }
 
 impl Filters {
+    /// The map name searched for.
+    pub fn search(&self) -> &str {
+        &self.query.search
+    }
+
     pub fn vault(preset: Preset) -> Self {
         Self {
             preset,
@@ -1008,12 +1013,14 @@ impl MapsView {
         secondary.push(div().flex_1().into_any_element());
         if online {
             secondary.push(
-                vault::button("maps-saved-searches", "replays.search.presets")
-                    .icon(crate::theme::icon("star").size(px(15.)))
-                    .on_click(
-                        cx.listener(|view, _, window, cx| view.open_saved_searches(window, cx)),
-                    )
-                    .into_any_element(),
+                crate::views::saved_searches::trigger(
+                    "maps-saved-searches",
+                    &self.core,
+                    FILTER_KEYS[0],
+                    cx,
+                )
+                .on_click(cx.listener(|view, _, window, cx| view.open_saved_searches(window, cx)))
+                .into_any_element(),
             );
         }
         secondary.push(

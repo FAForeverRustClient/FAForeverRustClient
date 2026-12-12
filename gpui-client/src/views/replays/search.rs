@@ -735,12 +735,22 @@ impl Form {
             presets.push(super::friend::trigger(cx));
         }
         presets.push(
-            vault::button("replays-saved-searches", "replays.search.presets")
-                .icon(crate::theme::icon("star").size(px(15.)))
-                .on_click(cx.listener(move |this, _, window, cx| {
+            crate::views::saved_searches::trigger(
+                "replays-saved-searches",
+                core,
+                if online {
+                    super::saved::ONLINE
+                } else {
+                    super::saved::LOCAL
+                },
+                cx,
+            )
+            .on_click(
+                cx.listener(move |this, _, window, cx| {
                     this.open_saved_searches(online, window, cx)
-                }))
-                .into_any_element(),
+                }),
+            )
+            .into_any_element(),
         );
         presets.push(vault::divider(cx).into_any_element());
         if online {
