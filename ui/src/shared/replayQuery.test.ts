@@ -101,7 +101,7 @@ describe("the date floor toggle", () => {
   it("gives the landing query a visible bound instead of the backend's hidden one", () => {
     const query = personalReplayQuery("TestPlayer", isoDaysAgo(365));
     // Non-empty `after` is what suppresses `ReplayQuery::fallback_months`, so
-    // the six-month floor no longer applies behind the user's back.
+    // no floor applies behind the user's back.
     expect(query.after).not.toBe("");
   });
 

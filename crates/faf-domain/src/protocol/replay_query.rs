@@ -26,12 +26,16 @@
 //! runs once per name and intersects the game ids
 //! ([`intersect_game_ids`], [`ids_filter`]).
 //!
-//! **Unbounded searches get a date floor.** The Python client's comment is
-//! blunt about why: a filtered query with no time bound can take the database
-//! tens of seconds. It therefore adds `startTime=ge=<3 months ago>` (6 months
-//! when a player name narrows it) whenever the user set filters but no
-//! explicit dates. [`ReplayQuery::fallback_months`] is that rule; the caller
-//! supplies the resulting timestamp so this module stays clock-free.
+//! **Unbounded searches get a date floor, unless a login narrows them.** The
+//! Python client's comment is blunt about why: a filtered query with no time
+//! bound can take the database tens of seconds. It adds
+//! `startTime=ge=<3 months ago>` (6 with a player name); the Java client's
+//! search starts its date filter one year back, and its player view reads 365
+//! days. This client used the Python numbers, which hid half of what the Java
+//! client finds, and for a player who stopped playing a while ago, all of it.
+//! The floor is now one year, as in the Java client, and an exact login has
+//! none: see [`ReplayQuery::fallback_months`]. The caller supplies the
+//! resulting timestamp so this module stays clock-free.
 
 use std::collections::HashSet;
 
@@ -361,21 +365,30 @@ impl ReplayQuery {
     ///
     /// `None` when the query already has an explicit `after` bound, or when it
     /// has no filters at all (the plain newest-first feed is cheap: the API
-    /// just takes the first page of an index scan). Otherwise the Python
-    /// client's rule: 3 months, or 6 when a player name is doing the narrowing.
+    /// just takes the first page of an index scan). Otherwise twelve: the
+    /// Java client's default, its search's date filter starting one year back.
     ///
     /// Also `None` for a lookup by game id. The id is the primary key, so the
     /// query is cheap without a bound, and a bound only hides what was asked
     /// for: a replay tagged a year ago (#324), or an old id typed by hand.
+    ///
+    /// And `None` when an exact login narrows the search, for the same reason.
+    /// The login is an index lookup, the player's games are a second one, and
+    /// the shared-games scan has run unbounded on exactly that ground since it
+    /// was written. A bound there only hid a player's own history: "Replays"
+    /// on the card of somebody who last played two years ago found nothing at
+    /// all. A substring login is a scan of every login there is, and keeps the
+    /// floor.
     pub fn fallback_months(&self) -> Option<u32> {
         if !self.after.is_empty()
             || !self.has_narrowing_filter()
             || !self.replay_id.is_empty()
             || !self.replay_ids.is_empty()
+            || (self.exact_player && !self.player_names().is_empty())
         {
             return None;
         }
-        Some(if self.player.is_empty() { 3 } else { 6 })
+        Some(12)
     }
 }
 
@@ -904,7 +917,7 @@ mod tests {
             build_filter(&alone, None, None).unwrap(),
             r#"(playerStats.startSpot=="3")"#
         );
-        assert_eq!(alone.fallback_months(), Some(3));
+        assert_eq!(alone.fallback_months(), Some(12));
         // Nothing below slot 1 is a slot.
         let zero = ReplayQuery {
             player_slot: Some(0),
@@ -1286,11 +1299,11 @@ mod tests {
             ..query()
         };
         assert_eq!(typed.fallback_months(), None);
-        let named = ReplayQuery {
-            player: "Ada".into(),
+        let mapped = ReplayQuery {
+            map: "Setons".into(),
             ..query()
         };
-        assert_eq!(named.fallback_months(), Some(6));
+        assert_eq!(mapped.fallback_months(), Some(12));
     }
 
     #[test]
@@ -1476,22 +1489,51 @@ mod tests {
     }
 
     #[test]
-    fn a_filtered_query_gets_a_three_month_floor() {
+    fn a_filtered_query_gets_the_java_clients_one_year_floor() {
         let q = ReplayQuery {
             map: "Setons".into(),
             ..query()
         };
-        assert_eq!(q.fallback_months(), Some(3));
+        assert_eq!(q.fallback_months(), Some(12));
     }
 
     #[test]
-    fn a_player_search_gets_a_six_month_floor() {
-        // A login narrows the query enough that the database can afford more.
+    fn an_exact_player_search_reaches_back_to_the_players_first_game() {
+        // "Replays" on a player card, in the leaderboard or in the chat menu
+        // sends exactly this. With a floor, somebody who last played two years
+        // ago had no replays at all.
         let q = ReplayQuery {
             player: "Stormlord".into(),
+            exact_player: true,
             ..query()
         };
-        assert_eq!(q.fallback_months(), Some(6));
+        assert_eq!(q.fallback_months(), None);
+        // Still none with other filters beside the login: it is the login
+        // that keeps the query on an index.
+        let with_map = ReplayQuery {
+            map: "Setons".into(),
+            ..q.clone()
+        };
+        assert_eq!(with_map.fallback_months(), None);
+        // A name that is only spaces and commas names nobody.
+        let blank = ReplayQuery {
+            player: " , ".into(),
+            map: "Setons".into(),
+            ..q
+        };
+        assert_eq!(blank.fallback_months(), Some(12));
+    }
+
+    #[test]
+    fn a_substring_player_search_keeps_the_floor() {
+        // `login=="*storm*"` reads every login there is; that is the slow path
+        // the floor exists for.
+        let q = ReplayQuery {
+            player: "storm".into(),
+            exact_player: false,
+            ..query()
+        };
+        assert_eq!(q.fallback_months(), Some(12));
     }
 
     #[test]
@@ -1551,7 +1593,7 @@ mod tests {
             only_ranked: true,
             ..query()
         };
-        assert_eq!(q.fallback_months(), Some(3));
+        assert_eq!(q.fallback_months(), Some(12));
     }
 
     #[test]
