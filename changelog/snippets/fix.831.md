@@ -1,1 +1,1 @@
-- Searching a player's replays now finds their whole history, and other searches reach back a year instead of three months.
+- Replay searches without a start date now reach back through all of FAF's history, so you can look through every game a player ever played.

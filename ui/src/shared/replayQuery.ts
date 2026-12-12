@@ -13,12 +13,11 @@ export const EMPTY_REPLAY_QUERY: ReplayQuery = INITIAL_STATE.replays.vaultQuery;
 /**
  * The bound that means "no bound", predating FAF itself.
  *
- * The backend applies its own date floor to a narrowing search that carries no
- * `after` (`ReplayQuery::fallback_months`: one year, none for an exact login or
- * a game id). That exists to keep an unbounded query off the API's slow path, and
- * it is right by default. But a user who explicitly asks for all of history has
- * to be able to get it, and an `after` earlier than any replay is how that is
- * expressed without weakening the default.
+ * What unticking "Recent only" writes. It dates from when the backend floored a
+ * narrowing search without `after` to the last few months, so "all of history"
+ * had to be a date older than any replay. The backend adds no floor any more and
+ * an empty `after` searches all of history too; this value stays because saved
+ * searches carry it.
  */
 export const ALL_TIME_AFTER = "2010-01-01";
 
@@ -27,8 +26,8 @@ export const ALL_TIME_AFTER = "2010-01-01";
  *
  * Three states hide in one string field: a date the user (or a preset) chose,
  * [`ALL_TIME_AFTER`] meaning "explicitly all of history", and empty meaning "no
- * bound in the query", which the backend may then floor invisibly, or not at
- * all when nothing else narrows the search. Only the first is "Recent only".
+ * bound in the query", which searches all of history as well. Only the first
+ * is "Recent only".
  */
 export function isRecentBound(after: string): boolean {
   return after !== "" && after !== ALL_TIME_AFTER;
@@ -57,10 +56,10 @@ export function isoDaysAgo(days: number): string {
  * Personal, newest-first landing query; falls back to the public feed pre-auth.
  *
  * The date bound is explicit on purpose. The backend used to apply its own
- * six-month floor to a player search (`ReplayQuery::fallback_months`) and
- * silently hide everything older, which looked like the vault having only five
- * pages; it applies none to an exact login now, so this bound is what keeps
- * the landing page to the recent past. One year, matching the "Recent only"
+ * six-month floor to a player search and silently hide everything older, which
+ * looked like the vault having only five pages; it applies none now, so this
+ * bound is what keeps the landing page to the recent past. One year, matching
+ * the "Recent only"
  * toggle that controls it: the bound is visible in the form, and the toggle
  * turns it off.
  */

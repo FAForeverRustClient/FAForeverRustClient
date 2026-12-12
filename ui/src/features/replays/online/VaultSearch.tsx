@@ -221,14 +221,12 @@ export function VaultSearch({ featuredMods, leaderboards, self, friends, initial
               sortBy: "reviewScore",
               sortDescending: true,
               minReviewScore: 4,
-              // An explicit bound, because `minReviewScore` counts as a
-              // narrowing filter and the backend then silently applies its
-              // cost floor (`ReplayQuery::fallback_months`, three months when
-              // this was written, one year now). Almost nobody reviews a
+              // An explicit bound, from when the backend silently floored a
+              // filtered search to three months: almost nobody reviews a
               // replay, so "best reviewed" was really "best reviewed since
-              // May" and returned a handful of results. Three
-              // years still bounds the query, and being explicit means the
-              // date shows up in the form instead of being invisible.
+              // May" and returned a handful of results. The backend floors
+              // nothing now; three years keeps the preset about the recent
+              // game, and the date shows up in the form.
               after: isoDaysAgo(365 * 3),
             }
           : base;
