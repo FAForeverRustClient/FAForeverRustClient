@@ -29,7 +29,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use std::time::Duration;
 
 use faf_domain::state::guides::{GuidesCommand, GuidesState};
@@ -104,7 +103,8 @@ pub struct TrainingView {
     map_filter: Entity<InputState>,
     query_timer: Option<Task<()>>,
     syncing_inputs: bool,
-    basics_art: Vec<(TrainingTopic, Arc<Image>)>,
+    /// The bundled picture of each basics topic, decoded when first drawn.
+    basics_art: Vec<(TrainingTopic, &'static [u8])>,
     columns_hint: usize,
     map_index: MapIndex,
     map_previews: PreviewCache,
@@ -143,13 +143,7 @@ impl TrainingView {
         ));
         let basics_art = TrainingTopic::BASICS
             .iter()
-            .filter_map(|&topic| {
-                let bytes = model::basic_art(topic)?;
-                Some((
-                    topic,
-                    Arc::new(Image::from_bytes(ImageFormat::Webp, bytes.to_vec())),
-                ))
-            })
+            .filter_map(|&topic| Some((topic, model::basic_art(topic)?)))
             .collect();
         let mut view = Self {
             core,

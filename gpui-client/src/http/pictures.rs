@@ -69,6 +69,151 @@ pub(crate) fn img(source: impl Into<ImageSource>) -> Img {
     }
 }
 
+/// A remote picture never drawn larger than `bound` (logical pixels, filled
+/// as `ObjectFit::Cover` fills it). A larger picture is scaled down after
+/// decoding to what the window's scale needs for that box, so neither the
+/// copy kept in memory nor its GPU texture is bigger than what is shown. The
+/// download and the disk cache stay those of the plain address.
+pub(crate) fn img_within(url: impl Into<SharedString>, bound: Size<Pixels>) -> Img {
+    let url: SharedString = url.into();
+    gpui_kit::img(move |window: &mut Window, cx: &mut App| {
+        let source = Resource::Uri(fitted(&url, bound, window.scale_factor()).into());
+        load(&source, window, cx)
+    })
+}
+
+/// A picture bundled with the client, drawn no larger than `bound` (logical
+/// pixels, as `ObjectFit::Cover` fills it): decoded in the background and
+/// kept at the size the window's scale needs, like [`img_within`].
+pub(crate) fn bundled_within(
+    bytes: &'static [u8],
+    format: ImageFormat,
+    bound: Size<Pixels>,
+) -> Img {
+    gpui_kit::img(move |window: &mut Window, cx: &mut App| {
+        let scale = window.scale_factor();
+        let side = |length: Pixels| (f32::from(length) * scale).ceil().max(1.) as u32;
+        let source = (Bundle(bytes), format, side(bound.width), side(bound.height));
+        window.use_asset::<Bundled>(&source, cx)
+    })
+}
+
+/// Bundled bytes by address: they never change, and hashing the address
+/// spares hashing the whole picture on every frame.
+#[derive(Clone, Copy)]
+struct Bundle(&'static [u8]);
+
+impl PartialEq for Bundle {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.0, other.0)
+    }
+}
+
+impl Eq for Bundle {}
+
+impl std::hash::Hash for Bundle {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.as_ptr().hash(state);
+        self.0.len().hash(state);
+    }
+}
+
+struct Bundled;
+impl Asset for Bundled {
+    type Source = (Bundle, ImageFormat, u32, u32);
+    type Output = Result<Arc<RenderImage>, ImageCacheError>;
+    fn load(
+        (bytes, format, width, height): Self::Source,
+        cx: &mut App,
+    ) -> impl Future<Output = Self::Output> + Send + 'static {
+        let renderer = cx.svg_renderer();
+        async move {
+            let image = Image::from_bytes(format, bytes.0.to_vec())
+                .to_image_data(renderer)
+                .map_err(|error| ImageCacheError::Other(Arc::new(error)))?;
+            Ok(shrink(image, (width, height)))
+        }
+    }
+}
+
+const FIT: &str = "#fit=";
+
+/// The cache key of `url` drawn within `bound` at `scale`: the address with
+/// the box in device pixels as a fragment, which no request carries.
+fn fitted(url: &str, bound: Size<Pixels>, scale: f32) -> String {
+    if url.contains('#') {
+        return url.to_owned();
+    }
+    let side = |length: Pixels| (f32::from(length) * scale).ceil().max(1.) as u32;
+    format!("{url}{FIT}{}x{}", side(bound.width), side(bound.height))
+}
+
+/// The address to fetch for a cache key, and the box to fit, if any.
+fn unfitted(source: &Resource) -> (Resource, Option<(u32, u32)>) {
+    if let Resource::Uri(uri) = source {
+        if let Some((url, fit)) = uri.rsplit_once(FIT) {
+            if let Some((width, height)) = fit.split_once('x') {
+                if let (Ok(width), Ok(height)) = (width.parse(), height.parse()) {
+                    return (Resource::Uri(url.to_owned().into()), Some((width, height)));
+                }
+            }
+        }
+    }
+    (source.clone(), None)
+}
+
+/// The size `width` by `height` scales down to while it still covers a
+/// `bound_width` by `bound_height` box, or `None` when that would save
+/// little (under a fifth of the pixels) or nothing.
+fn covering(width: u32, height: u32, bound_width: u32, bound_height: u32) -> Option<(u32, u32)> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let factor = (bound_width as f32 / width as f32).max(bound_height as f32 / height as f32);
+    if factor * factor > 0.8 {
+        return None;
+    }
+    // Rounded, but never below the box: float error must not cost a pixel.
+    let scaled = |side: u32, bound: u32| {
+        ((side as f32 * factor).round() as u32)
+            .max(bound)
+            .clamp(1, side)
+    };
+    Some((scaled(width, bound_width), scaled(height, bound_height)))
+}
+
+/// `image` scaled down to cover the box, with a smooth filter. Animated
+/// pictures keep their frames.
+fn shrink(image: Arc<RenderImage>, (bound_width, bound_height): (u32, u32)) -> Arc<RenderImage> {
+    if image.frame_count() != 1 {
+        return image;
+    }
+    let size = image.size(0);
+    let (Ok(width), Ok(height)) = (u32::try_from(size.width.0), u32::try_from(size.height.0))
+    else {
+        return image;
+    };
+    let Some((target_width, target_height)) = covering(width, height, bound_width, bound_height)
+    else {
+        return image;
+    };
+    let Some(bytes) = image.as_bytes(0) else {
+        return image;
+    };
+    // GPUI's BGRA order: every channel is filtered alike, so the order holds.
+    let Some(source) = image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(width, height, bytes)
+    else {
+        return image;
+    };
+    let small = image::imageops::resize(
+        &source,
+        target_width,
+        target_height,
+        image::imageops::FilterType::Triangle,
+    );
+    Arc::new(RenderImage::new(vec![image::Frame::new(small)]))
+}
+
 pub(crate) fn install(cx: &App) {
     cx.on_window_closed(|cx, id| {
         let queue = cx.try_global::<Scheduler>().cloned();
@@ -169,9 +314,10 @@ impl Pictures {
     fn sync_visible(&self, queue: Option<&Scheduler>) {
         if let Some(queue) = queue {
             queue.visible(
+                // Downloads go by the plain address, without a fit box.
                 self.frames
                     .values()
-                    .flat_map(|frame| frame.sources.iter().cloned()),
+                    .flat_map(|frame| frame.sources.iter().map(|source| unfitted(source).0)),
             );
         }
     }
@@ -185,7 +331,8 @@ impl Asset for Picture {
     type Output = Result<Arc<RenderImage>, ImageCacheError>;
     fn load(source: Resource, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
         let queue = cx.try_global::<Scheduler>().cloned();
-        let load = ImageAssetLoader::load(source, cx);
+        let (fetch, fit) = unfitted(&source);
+        let load = ImageAssetLoader::load(fetch, cx);
         async move {
             let mut work = Duration::ZERO;
             let mut load = std::pin::pin!(load);
@@ -196,6 +343,15 @@ impl Asset for Picture {
                 result
             })
             .await;
+            let result = match (result, fit) {
+                (Ok(image), Some(bound)) => {
+                    let start = Instant::now();
+                    let image = shrink(image, bound);
+                    work += start.elapsed();
+                    Ok(image)
+                }
+                (result, _) => result,
+            };
             if let Some(queue) = queue.filter(|_| result.is_ok()) {
                 queue.decoded(work);
             }
@@ -442,7 +598,9 @@ impl Budget {
 
 #[cfg(test)]
 mod tests {
-    use super::{Budget, FramePictures, Resource, MAX_BYTES, MAX_ENTRIES};
+    use super::{
+        covering, fitted, shrink, unfitted, Budget, FramePictures, Resource, MAX_BYTES, MAX_ENTRIES,
+    };
     use std::time::{Duration, Instant};
 
     #[test]
@@ -531,6 +689,51 @@ mod tests {
                 .detach();
             });
         assert!(completed.load(std::sync::atomic::Ordering::Acquire));
+    }
+
+    #[test]
+    fn fitted_keys_fetch_the_plain_address_and_carry_the_device_box() {
+        use gpui_kit::{px, size};
+        let url = "https://example.org/story.jpg";
+        let key = fitted(url, size(px(640.), px(360.)), 1.5);
+        assert_eq!(key, "https://example.org/story.jpg#fit=960x540");
+        let (fetch, fit) = unfitted(&Resource::Uri(key.into()));
+        assert_eq!(fetch, Resource::Uri(url.into()));
+        assert_eq!(fit, Some((960, 540)));
+        // An address with its own fragment is left alone, and a plain one
+        // has nothing to fit.
+        let own = "https://example.org/a.jpg#top";
+        assert_eq!(fitted(own, size(px(10.), px(10.)), 1.), own);
+        assert_eq!(unfitted(&Resource::Uri(url.into())).1, None);
+    }
+
+    #[test]
+    fn pictures_shrink_only_while_they_still_cover_the_box() {
+        // A wide picture keeps the box height, a tall one the box width.
+        assert_eq!(covering(2048, 1280, 640, 360), Some((640, 400)));
+        assert_eq!(covering(1513, 769, 640, 360), Some((708, 360)));
+        // Already small enough, or too little to gain.
+        assert_eq!(covering(320, 180, 640, 360), None);
+        assert_eq!(covering(700, 394, 640, 360), None);
+        assert_eq!(covering(0, 10, 640, 360), None);
+    }
+
+    #[test]
+    fn shrink_keeps_one_frame_at_the_covering_size() {
+        use gpui_kit::RenderImage;
+        use std::sync::Arc;
+        let big = image::RgbaImage::from_pixel(1600, 900, image::Rgba([10, 20, 30, 255]));
+        let image = Arc::new(RenderImage::new(vec![image::Frame::new(big)]));
+        let small = shrink(image, (400, 225));
+        assert_eq!(small.frame_count(), 1);
+        let size = small.size(0);
+        assert_eq!((size.width.0, size.height.0), (400, 225));
+        assert_eq!(&small.as_bytes(0).unwrap()[..4], &[10, 20, 30, 255]);
+        // Smaller than the box: the same picture comes back.
+        let tiny = Arc::new(RenderImage::new(vec![image::Frame::new(
+            image::RgbaImage::new(100, 50),
+        )]));
+        assert!(Arc::ptr_eq(&shrink(tiny.clone(), (400, 225)), &tiny));
     }
 
     #[test]

@@ -19,3 +19,4 @@
 - The leaderboard and the tutorial list show what they showed last time at once and update when the new data arrives.
 - Player cards reuse the list of achievements for a day instead of downloading it every time.
 - The native beta's News tab shows the stories from your last visit at once and keeps them when it cannot reach the website.
+- The native beta keeps News and Training pictures only as large as they are shown, using about 100 MB less memory.

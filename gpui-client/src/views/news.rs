@@ -28,6 +28,14 @@ const CARD_MIN: f32 = 250.;
 /// From this content width the featured story puts its picture beside the
 /// text rather than above it.
 const FEATURE_SIDE_BY_SIDE: f32 = 640.;
+/// The largest box a story picture fills: the stacked featured story stays
+/// under `FEATURE_SIDE_BY_SIDE` wide, beside its text it is half of
+/// `MEASURE`, and one card per row is narrower still. Pictures are kept no
+/// larger than this needs, a fixed box so resizing the window reuses them.
+const PICTURE_BOUND: Size<Pixels> = Size {
+    width: px(FEATURE_SIDE_BY_SIDE),
+    height: px(FEATURE_SIDE_BY_SIDE * 9. / 16.),
+};
 
 enum State {
     /// Not asked for yet: the first time the tab is drawn, it loads.
@@ -275,7 +283,7 @@ fn picture(url: Option<&str>, height: f32, colors: &Tokens) -> Div {
         .justify_center()
         .map(|frame| match url {
             Some(url) => frame.child(
-                crate::http::pictures::img(url.to_owned())
+                crate::http::pictures::img_within(url.to_owned(), PICTURE_BOUND)
                     .size_full()
                     .object_fit(ObjectFit::Cover)
                     .with_fallback(|| div().into_any_element()),
