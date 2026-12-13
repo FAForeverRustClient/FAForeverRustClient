@@ -17,7 +17,6 @@ mod pagination;
 mod ratings_panel;
 mod table;
 
-use std::collections::HashMap;
 use std::time::Duration;
 
 use faf_domain::state::settings::{BrowsingPreferencesPatch, PreferenceList};
@@ -70,7 +69,6 @@ pub struct LeaderboardView {
     /// The signed-in player, for "your placement" and the details actions.
     me: Option<(i32, String)>,
     friends: Vec<String>,
-    worn: Option<HashMap<i32, usize>>,
     mode_focus: Vec<FocusHandle>,
     ratings: ratings_panel::Ratings,
     league: league_panel::League,
@@ -101,7 +99,6 @@ impl LeaderboardView {
             filter_memory: FilterMemory::default(),
             me: None,
             friends: Vec::new(),
-            worn: None,
             mode_focus: MODES.iter().map(|_| cx.focus_handle()).collect(),
             ratings,
             league,
@@ -121,7 +118,11 @@ impl LeaderboardView {
     /// the lobby, as the player card does: the API leaves some selected
     /// avatars out (the signed-in player's own among them), while the lobby
     /// reports what every online player has on.
-    fn fill_worn_avatars(&mut self, players: &[PlayerProfile]) {
+    fn fill_worn_avatars(
+        &mut self,
+        players: &[PlayerProfile],
+        directory: &crate::directory::Directory,
+    ) {
         let entries = self
             .state
             .rating_page
@@ -129,21 +130,7 @@ impl LeaderboardView {
             .iter_mut()
             .chain(&mut self.state.season_entries);
         for entry in entries.filter(|entry| entry.avatar_url.is_none()) {
-            let worn = self.worn.get_or_insert_with(|| {
-                players
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, player)| !player.avatar_url.trim().is_empty())
-                    .map(|(index, player)| (player.id, index))
-                    .collect()
-            });
-            if let Some(player) = worn
-                .get(&entry.player_id)
-                .and_then(|&index| players.get(index))
-                .filter(|player| {
-                    player.id == entry.player_id && !player.avatar_url.trim().is_empty()
-                })
-            {
+            if let Some(player) = directory.ids(players).avatar(players, entry.player_id) {
                 entry.avatar_url = Some(player.avatar_url.clone());
                 if entry.avatar_tooltip.is_none() && !player.avatar_tooltip.is_empty() {
                     entry.avatar_tooltip = Some(player.avatar_tooltip.clone());
@@ -205,10 +192,9 @@ impl LeaderboardView {
             }
             if social {
                 self.friends = state.social.friends.clone();
-                self.worn = None;
             }
             if leaderboard || social {
-                self.fill_worn_avatars(&state.social.players);
+                self.fill_worn_avatars(&state.social.players, &self.core.read(cx).directory);
             }
             if auth {
                 self.me = state

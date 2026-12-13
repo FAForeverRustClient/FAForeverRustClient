@@ -359,11 +359,10 @@ impl PlayView {
                     .player
                     .as_ref()
                     .and_then(|player| {
-                        state
-                            .social
-                            .players
-                            .iter()
-                            .find(|profile| profile.id == player.id)
+                        self.core
+                            .read(cx)
+                            .directory
+                            .player(&state.social.players, player.id)
                     })
                     .cloned();
             }

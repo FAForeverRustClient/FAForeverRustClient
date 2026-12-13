@@ -226,7 +226,11 @@ fn tab_icon(tab: Tab) -> &'static str {
 }
 
 fn tab_label(tab: Tab) -> SharedString {
-    i18n::label(match tab {
+    i18n::label(tab_label_key(tab))
+}
+
+fn tab_label_key(tab: Tab) -> &'static str {
+    match tab {
         Tab::News => "nav.tab.news.label",
         Tab::Chat => "nav.tab.chat.label",
         Tab::Play => "nav.tab.play.label",
@@ -241,7 +245,7 @@ fn tab_label(tab: Tab) -> SharedString {
         Tab::Units => "nav.tab.units.label",
         Tab::Links => "nav.tab.links.label",
         Tab::Settings => "nav.tab.settings.label",
-    })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -328,6 +332,8 @@ pub struct Shell {
     /// One handle per rail entry, in `TAB_ORDER`, so an entry keeps its focus
     /// across renders and the shell can draw its focus ring.
     rail_focus: Vec<FocusHandle>,
+    hover_load: Option<(Tab, Task<()>)>,
+    switch_started: Option<(Tab, std::time::Instant)>,
     /// The workspace, focusable from code only and never a Tab stop. A tab
     /// chosen with the pointer hands focus here, as the web client's
     /// `TabBarProps.onPointerSelect`: a clicked entry that kept the focus
@@ -454,6 +460,8 @@ impl Shell {
             resizer_focus: cx.focus_handle(),
             profile_focus: cx.focus_handle(),
             rail_focus: TAB_ORDER.iter().map(|_| cx.focus_handle()).collect(),
+            hover_load: None,
+            switch_started: None,
             workspace_focus: cx.focus_handle(),
             _subscription: subscription,
             _startup_subscription: startup_subscription,
@@ -680,6 +688,16 @@ impl Shell {
         let view_changed = self.signed_in != signed_in || self.active != active;
         let appearance_changed =
             self.theme != theme || self.density != density || self.reduce_motion != reduce_motion;
+        if view_changed {
+            self.hover_load = None;
+            if self.active != active && signed_in && self.signed_in {
+                if self.switch_started.is_none_or(|(tab, _)| tab != active) {
+                    self.switch_started = Some((active, std::time::Instant::now()));
+                }
+            } else {
+                self.switch_started = None;
+            }
+        }
         self.active = active;
         self.signed_in = signed_in;
         if appearance_changed {
@@ -705,6 +723,39 @@ impl Shell {
         if view_changed || appearance_changed || wallpaper_changed {
             cx.notify();
         }
+    }
+
+    fn hover_tab(&mut self, tab: Tab, entered: bool, cx: &mut Context<Self>) {
+        if !entered {
+            if self
+                .hover_load
+                .as_ref()
+                .is_some_and(|(target, _)| *target == tab)
+            {
+                self.hover_load = None;
+            }
+            return;
+        }
+        self.hover_load = None;
+        if !self.signed_in
+            || self.active == tab
+            || !matches!(tab, Tab::Play | Tab::Maps | Tab::Mods | Tab::Leaderboard)
+        {
+            return;
+        }
+        self.hover_load = Some((
+            tab,
+            cx.spawn(async move |shell, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(100))
+                    .await;
+                let _ = shell.update(cx, |shell, cx| {
+                    if shell.signed_in && shell.active != tab {
+                        crate::views::warm_tab(tab, &shell.core, cx);
+                    }
+                });
+            }),
+        ));
     }
 
     /// The navigation landmark, labelled like the web client's `<nav>`.
@@ -740,6 +791,9 @@ impl Shell {
             // Like `:focus-visible`: only while the keyboard is in use.
             let ring = keyboard && focus.is_focused(window);
             let select = cx.listener(move |shell, event: &ClickEvent, window, cx| {
+                if shell.active != tab {
+                    shell.switch_started = Some((tab, std::time::Instant::now()));
+                }
                 shell.core.read(cx).dispatch(NavCommand::Select { tab });
                 if matches!(event, ClickEvent::Mouse(_)) {
                     shell.workspace_focus.focus(window, cx);
@@ -758,6 +812,9 @@ impl Shell {
                 .track_focus(focus)
                 .accessibility_label(name.clone())
                 .on_click(select)
+                .on_hover(cx.listener(move |shell, hovered: &bool, _, cx| {
+                    shell.hover_tab(tab, *hovered, cx)
+                }))
                 .on_a11y_action(AccessibleAction::Click, select_from_reader)
                 .when(active, |entry| {
                     entry.a11y_synthetic_children(|builder| {
@@ -1336,6 +1393,43 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::http::pictures::begin_frame(window, cx);
+        if self.ready
+            && cx
+                .try_global::<crate::Startup>()
+                .is_some_and(|s| s.ready.get().is_none())
+        {
+            cx.defer(|cx| {
+                cx.global::<crate::Startup>()
+                    .ready
+                    .get_or_init(std::time::Instant::now);
+            });
+        }
+        #[cfg(windows)]
+        {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let Ok(handle) = HasWindowHandle::window_handle(window) {
+                if let RawWindowHandle::Win32(win32) = handle.as_raw() {
+                    gpui_windows::set_main_screen(
+                        win32.hwnd.get(),
+                        if !self.ready {
+                            "settings.perf.startup"
+                        } else if !self.signed_in {
+                            "auth.signIn"
+                        } else {
+                            tab_label_key(self.active)
+                        },
+                    );
+                }
+            }
+        }
+        if self
+            .switch_started
+            .is_some_and(|(tab, _)| tab == self.active)
+        {
+            if let Some((_, start)) = self.switch_started.take() {
+                cx.defer(move |cx| crate::http::pictures::tab_drawn(start.elapsed(), cx));
+            }
+        }
         let tokens = tokens(cx).clone();
         // Set before any tab renders, so their page padding follows the
         // window in the same frame.

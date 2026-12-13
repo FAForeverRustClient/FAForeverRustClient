@@ -15,6 +15,7 @@ mod core;
 mod countries;
 mod datetime;
 mod diagnostics;
+mod directory;
 mod errors;
 mod exit;
 mod file_picker;
@@ -42,7 +43,18 @@ mod window_state;
 
 use gpui_kit::*;
 
+/// Consecutive stages from process entry to the first ready screen render.
+/// Includes asynchronous startup, not the time for remote content to arrive.
+struct Startup {
+    started: std::time::Instant,
+    kit: std::time::Instant,
+    core: std::time::Instant,
+    ready: std::cell::OnceCell<std::time::Instant>,
+}
+impl Global for Startup {}
+
 fn main() {
+    let started = std::time::Instant::now();
     // Before anything else: this process may be the Steam status helper the
     // launcher starts beside a game, which is not a client and must not reach
     // the single-instance check (as in `src-tauri/src/lib.rs`).
@@ -66,15 +78,31 @@ fn main() {
     let application = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
     // Remote pictures need a client; without one GPUI shows every `img(url)`
     // as its fallback.
-    let application = match http::ImageClient::new() {
-        Ok(client) => application.with_http_client(std::sync::Arc::new(client)),
+    let picture_cache = faf_app::infra::cache_dir()
+        .ok()
+        .and_then(|root| http::disk::DiskCache::new(root.join("gpui-pictures")).ok());
+    let (application, scheduler) = match http::ImageClient::new(picture_cache.clone()) {
+        Ok(client) => {
+            let scheduler = client.scheduler.clone();
+            (
+                application.with_http_client(std::sync::Arc::new(client)),
+                Some(scheduler),
+            )
+        }
         Err(error) => {
             tracing::warn!(%error, "remote pictures are off: no HTTP client");
-            application
+            (application, None)
         }
     };
     application.run(move |cx| {
         gpui_kit::init(cx);
+        let kit = std::time::Instant::now();
+        if let Some(scheduler) = scheduler {
+            cx.set_global(scheduler);
+        }
+        if let Some(cache) = picture_cache {
+            cx.set_global(cache);
+        }
         http::pictures::install(cx);
         local_save::install(cx);
         // After the kit, so its rem follows the web client's scale.
@@ -88,6 +116,12 @@ fn main() {
             i18n::set_language(&language);
         }
         let (core, runtime) = core::start(cx);
+        cx.set_global(Startup {
+            started,
+            kit,
+            core: std::time::Instant::now(),
+            ready: Default::default(),
+        });
         // The runtime lives as long as the application does.
         cx.set_global(RuntimeHolder(Some(runtime)));
         instance.run(core.clone(), arguments, cx);

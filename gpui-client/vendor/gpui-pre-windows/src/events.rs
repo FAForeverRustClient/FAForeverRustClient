@@ -1443,12 +1443,18 @@ impl WindowsWindowInner {
             (None, FrameRequestSource::NativeCallback),
             |(at, source)| (Some(at), source),
         );
+        // FAForever native client: measure only callbacks that draw.
+        let started = std::time::Instant::now();
         request_frame(RequestFrameOptions {
             require_presentation: false,
             force_render,
             signal_at,
             signal_source,
         });
+
+        self.state
+            .frame_demand
+            .record_draw_time(handle.0 as isize, started.elapsed());
 
         // A touchpad gesture or its inertia needs `update` every frame
         // (FAForever native client, see `frame_demand.rs`).

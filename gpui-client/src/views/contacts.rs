@@ -47,14 +47,14 @@ enum PresenceKind {
 /// Shared lookup tables built once per refresh and reused for both friends and foes.
 struct DirectoryIndex<'a> {
     ids: HashMap<String, i32>,
-    avatars: HashMap<String, (&'a str, &'a str)>,
+    players: &'a [faf_domain::state::PlayerProfile],
+    names: &'a HashMap<String, usize>,
 }
 
 impl<'a> DirectoryIndex<'a> {
-    fn from_social(social: &'a SocialState) -> Self {
-        let mut ids: HashMap<String, i32> = HashMap::with_capacity(
-            social.players.len() + social.contacts.entries.len() + social.login_lookups.len(),
-        );
+    fn from_social(social: &'a SocialState, directory: &'a crate::directory::Directory) -> Self {
+        let mut ids: HashMap<String, i32> =
+            HashMap::with_capacity(social.contacts.entries.len() + social.login_lookups.len());
         for lookup in &social.login_lookups {
             if let Some(id) = lookup.id {
                 ids.insert(lookup.login.to_ascii_lowercase(), id);
@@ -65,17 +65,11 @@ impl<'a> DirectoryIndex<'a> {
                 ids.insert(login.to_ascii_lowercase(), contact.player_id);
             }
         }
-        let mut avatars: HashMap<String, (&'a str, &'a str)> =
-            HashMap::with_capacity(social.players.len());
-        for player in &social.players {
-            let lower = player.login.to_ascii_lowercase();
-            ids.insert(lower.clone(), player.id);
-            avatars.insert(
-                lower,
-                (player.avatar_url.as_str(), player.avatar_tooltip.as_str()),
-            );
+        Self {
+            ids,
+            players: &social.players,
+            names: directory.names(&social.players),
         }
-        Self { ids, avatars }
     }
 }
 
@@ -87,14 +81,15 @@ pub(crate) fn contact_rows(
     relation: Relation,
     online: &HashSet<String>,
 ) -> Vec<ContactRow> {
-    let index = DirectoryIndex::from_social(social);
-    contact_rows_with_index(social, relation, online, &index)
+    let directory = crate::directory::Directory::default();
+    let index = DirectoryIndex::from_social(social, &directory);
+    contact_rows_with_index(social, relation, &|key| online.contains(key), &index)
 }
 
 fn contact_rows_with_index(
     social: &SocialState,
     relation: Relation,
-    online: &HashSet<String>,
+    online: &impl Fn(&str) -> bool,
     index: &DirectoryIndex<'_>,
 ) -> Vec<ContactRow> {
     let names = match relation {
@@ -106,14 +101,21 @@ fn contact_rows_with_index(
     let mut by_key: HashMap<String, ContactRow> = HashMap::with_capacity(names.len());
     for login in names {
         let key = login.to_ascii_lowercase();
-        let (avatar_url, avatar_tooltip) = index.avatars.get(&key).copied().unwrap_or(("", ""));
+        let live = index
+            .names
+            .get(&key)
+            .and_then(|&i| index.players.get(i))
+            .filter(|p| p.login.eq_ignore_ascii_case(login));
+        let (avatar_url, avatar_tooltip) = live.map_or(("", ""), |p| {
+            (p.avatar_url.as_str(), p.avatar_tooltip.as_str())
+        });
         by_key.insert(
             key.clone(),
             ContactRow {
                 key: format!("login:{key}"),
                 login: Some(login.clone()),
-                player_id: index.ids.get(&key).copied(),
-                online: online.contains(&key),
+                player_id: live.map(|p| p.id).or_else(|| index.ids.get(&key).copied()),
+                online: online(&key),
                 avatar_url: avatar_url.to_owned(),
                 avatar_tooltip: avatar_tooltip.to_owned(),
             },
@@ -323,11 +325,7 @@ impl ContactsDialog {
                 .player
                 .as_ref()
                 .map_or("", |player| player.name.as_str());
-            let mut online: HashSet<String> = social
-                .players
-                .iter()
-                .map(|player| player.login.to_ascii_lowercase())
-                .collect();
+            let mut online = HashSet::new();
             for channel in &state.chat.channels {
                 for user in &channel.users {
                     online.insert(user.name.to_ascii_lowercase());
@@ -343,7 +341,8 @@ impl ContactsDialog {
                 .entries
                 .iter()
                 .any(|entry| entry.login.is_none());
-            let index = DirectoryIndex::from_social(social);
+            let index = DirectoryIndex::from_social(social, &self.core.read(cx).directory);
+            let online = |key: &str| index.names.contains_key(key) || online.contains(key);
             Some(ContactsSnapshot {
                 open,
                 refreshing: social.contacts.refreshing,
@@ -942,19 +941,7 @@ impl ContactsDialog {
 }
 
 fn find_player_game(open: &[Game], live: &[Game], name: &str) -> Option<(Game, bool)> {
-    for (is_live, list) in [(true, live), (false, open)] {
-        if let Some(game) = list.iter().rev().find(|game| {
-            game.host.eq_ignore_ascii_case(name)
-                || game
-                    .teams
-                    .values()
-                    .flatten()
-                    .any(|player| player.eq_ignore_ascii_case(name))
-        }) {
-            return Some((game.clone(), is_live));
-        }
-    }
-    None
+    crate::directory::game_for(open, live, name).map(|(game, live)| (game.clone(), live))
 }
 
 /// Account actions menu for a contact row, reusing the known offline account id

@@ -8,7 +8,7 @@ use faf_domain::state::{
     LobbyStatus, PlayerProfile, Tab, DEFAULT_CHANNEL,
 };
 
-use super::game_card::{displayed_rating, game_presence_index, GamePresence};
+use super::game_card::{displayed_rating, game_presence, GamePresence};
 
 pub(super) struct ChannelSummary {
     pub name: String,
@@ -59,6 +59,8 @@ pub(super) struct ChatModel {
     pub showing: bool,
     pub channels: Vec<ChannelSummary>,
     pub active: ChatChannel,
+    // Same positions as active.messages, including filtered and historical rows.
+    pub prepared: Vec<super::messages::Line>,
     pub username: String,
     pub preferences: DisplayPreferences,
     pub visible_messages: Vec<usize>,
@@ -70,9 +72,10 @@ pub(super) struct ChatModel {
     /// The whole player directory, keyed by lowercase login. Shared with the
     /// next model unless the social or auth state changed: a chat line must
     /// not copy thousands of profiles.
-    pub profiles: Rc<HashMap<String, PlayerProfile>>,
+    pub profiles: Rc<crate::directory::Profiles>,
     /// Who is in which game. Rebuilt only for lobby changes.
-    pub presences: Rc<HashMap<String, GamePresence>>,
+    pub presences: Rc<crate::directory::Games>,
+    presence_time: u32,
     /// The lobby inputs the rest of the model depends on (accounts are known
     /// only while connected; the party room is pinned). While they hold, a
     /// lobby change touches only `presences` and the peer's game.
@@ -107,8 +110,8 @@ pub(super) struct Peer {
 /// What a rebuild may take over from the model before it.
 #[derive(Default)]
 pub(super) struct Reuse {
-    pub profiles: Option<Rc<HashMap<String, PlayerProfile>>>,
-    pub presences: Option<Rc<HashMap<String, GamePresence>>>,
+    pub profiles: Option<Rc<crate::directory::Profiles>>,
+    pub presences: Option<Rc<crate::directory::Games>>,
 }
 
 impl ChatModel {
@@ -132,18 +135,17 @@ impl ChatModel {
         let muted = name_set(&state.settings.chat.muted_players);
         let preferences = DisplayPreferences::from_state(state);
         let profiles = reuse.profiles.unwrap_or_else(|| {
-            Rc::new(
-                state
-                    .social
-                    .players
-                    .iter()
-                    .map(|profile| (profile.login.to_ascii_lowercase(), profile.clone()))
-                    .collect(),
+            crate::directory::Profiles::snapshot(
+                &Default::default(),
+                &state.social.players,
+                &Rc::default(),
             )
         });
-        let presences = reuse
-            .presences
-            .unwrap_or_else(|| Rc::new(presence_index(state)));
+        let presences = reuse.presences.unwrap_or_else(|| {
+            crate::directory::Directory::default()
+                .games(&state.lobby.games, &state.lobby.live_games)
+        });
+        let presence_time = now_seconds();
         let mut people = HashMap::new();
         let peer = active
             .filter(|channel| channel.is_private())
@@ -167,14 +169,16 @@ impl ChatModel {
                         .iter()
                         .any(|player| !player.login.eq_ignore_ascii_case(username));
                 Peer {
-                    online: if on_chat || profiles.contains_key(&peer_key) {
+                    online: if on_chat || profiles.get(&peer_key).is_some() {
                         Some(true)
                     } else if directory_ready {
                         Some(false)
                     } else {
                         None
                     },
-                    game: presences.get(&peer_key).cloned(),
+                    game: presences
+                        .find(&peer_key)
+                        .map(|(game, live)| game_presence(game, live, &peer_key, presence_time)),
                 }
             });
         let directory = Directory::new(state, &profiles, board);
@@ -250,6 +254,9 @@ impl ChatModel {
                             .is_some_and(|name| channel.name.eq_ignore_ascii_case(name)),
                 })
                 .collect(),
+            prepared: (0..active.map_or(0, |c| c.messages.len()))
+                .map(|_| Default::default())
+                .collect(),
             active: active.cloned().unwrap_or_default(),
             username: username.to_owned(),
             preferences,
@@ -259,6 +266,7 @@ impl ChatModel {
             people,
             profiles,
             presences,
+            presence_time,
             collapsed_groups: name_set(&state.settings.chat.hidden_roster_categories),
             peer,
             hover_panels: state.settings.appearance.hover_panels,
@@ -267,10 +275,33 @@ impl ChatModel {
         }
     }
 
-    /// Take a lobby change: who is in which game. `false` when the change
-    /// reaches further (the connection or the party room) and the model has
-    /// to be rebuilt instead.
-    pub fn sync_presences(&mut self, state: &AppState) -> bool {
+    pub fn reuse_lines(&mut self, old: &mut Self) {
+        if self.active.name != old.active.name {
+            return;
+        }
+        for (i, (line, previous)) in self
+            .active
+            .messages
+            .iter()
+            .zip(&old.active.messages)
+            .enumerate()
+        {
+            if line == previous {
+                self.prepared[i] = std::mem::take(&mut old.prepared[i]);
+                if self.preferences.use_24_hour_time != old.preferences.use_24_hour_time {
+                    self.prepared[i].reset_time();
+                }
+            }
+        }
+    }
+
+    /// None requires a full rebuild (connection or party room changed).
+    /// Otherwise report whether a game or its replay availability changed.
+    pub fn sync_presences(
+        &mut self,
+        state: &AppState,
+        directory: &crate::directory::Directory,
+    ) -> Option<bool> {
         let party_room = party_chat_channel(
             &state.lobby.party,
             &state.social,
@@ -279,16 +310,30 @@ impl ChatModel {
         if self.lobby_connected != (state.lobby.status == LobbyStatus::Connected)
             || self.party_room != party_room
         {
-            return false;
+            return None;
         }
-        self.presences = Rc::new(presence_index(state));
+        let next = directory.games(&state.lobby.games, &state.lobby.live_games);
+        let now = now_seconds();
+        if Rc::ptr_eq(&next, &self.presences)
+            && (self.presence_time == now
+                || next.live.iter().all(|game| {
+                    use super::game_card::is_live_replay_delayed;
+                    is_live_replay_delayed(game.launched_at, self.presence_time)
+                        == is_live_replay_delayed(game.launched_at, now)
+                }))
+        {
+            return Some(false);
+        }
+        self.presences = next;
+        self.presence_time = now;
         if let Some(peer) = &mut self.peer {
+            let name = &self.active.name;
             peer.game = self
                 .presences
-                .get(&self.active.name.to_ascii_lowercase())
-                .cloned();
+                .find(&name.to_ascii_lowercase())
+                .map(|(game, live)| game_presence(game, live, name, self.presence_time));
         }
-        true
+        Some(true)
     }
 
     /// Take a chat change that added lines to the active channel (perhaps
@@ -299,7 +344,12 @@ impl ChatModel {
     /// untouched, when the change is anything else: another channel, an
     /// edit, reactions, a topic, earlier history or a new name; the model is
     /// then rebuilt.
-    pub fn sync_channel(&mut self, state: &AppState, board: &str, lobby: bool) -> Option<Synced> {
+    pub fn sync_channel(
+        &mut self,
+        state: &AppState,
+        board: &str,
+        lobby: Option<&crate::directory::Directory>,
+    ) -> Option<Synced> {
         let chat = &state.chat;
         let channel = chat.channel(&chat.active_channel)?;
         let username = if chat.username.is_empty() {
@@ -331,13 +381,16 @@ impl ChatModel {
         let diff = diff_lines(&self.active.messages, &channel.messages)?;
         // Check the channel before refreshing presences. A rejected mixed
         // update leaves both projections untouched for the full rebuild.
-        if lobby && !self.sync_presences(state) {
-            return None;
+        if let Some(directory) = lobby {
+            self.sync_presences(state, directory)?;
         }
         let roster = channel.users != self.active.users;
 
         let evicted = diff.keep.iter().any(|keep| !keep);
         if evicted {
+            let mut keep = diff.keep.iter();
+            self.prepared
+                .retain(|_| *keep.next().expect("one flag per line"));
             let mut keep = diff.keep.iter();
             self.active
                 .messages
@@ -347,6 +400,8 @@ impl ChatModel {
         self.active
             .messages
             .extend_from_slice(&channel.messages[diff.first_added..]);
+        self.prepared
+            .resize_with(self.active.messages.len(), Default::default);
 
         let foes = name_set(&state.social.foes);
         let muted = name_set(&state.settings.chat.muted_players);
@@ -416,7 +471,10 @@ impl ChatModel {
             summary.unread = next.unread;
             summary.mentions = next.unread_mentions;
         }
-        Some(Synced { roster })
+        Some(Synced {
+            roster,
+            retained: evicted.then_some(diff.keep),
+        })
     }
 
     pub fn can_send(&self) -> bool {
@@ -431,8 +489,9 @@ impl ChatModel {
         self.profiles.get(&name.to_ascii_lowercase())
     }
 
-    pub fn presence(&self, name: &str) -> Option<&GamePresence> {
-        self.presences.get(&name.to_ascii_lowercase())
+    pub fn presence(&self, name: &str) -> Option<GamePresence> {
+        let (game, live) = self.presences.find(&name.to_ascii_lowercase())?;
+        Some(game_presence(game, live, name, self.presence_time))
     }
 
     pub fn user(&self, name: &str) -> Option<&ChatUser> {
@@ -456,6 +515,8 @@ impl ChatModel {
 pub(super) struct Synced {
     /// The roster changed: its groups need working out again.
     pub roster: bool,
+    /// When history was evicted, one flag per original message.
+    pub retained: Option<Vec<bool>>,
 }
 
 /// Which lines of a channel the log shows.
@@ -482,16 +543,12 @@ struct Directory<'a> {
     staff: HashSet<String>,
     notes_by_id: HashMap<i32, &'a str>,
     social_known: bool,
-    profiles: &'a HashMap<String, PlayerProfile>,
+    profiles: &'a crate::directory::Profiles,
     board: &'a str,
 }
 
 impl<'a> Directory<'a> {
-    fn new(
-        state: &'a AppState,
-        profiles: &'a HashMap<String, PlayerProfile>,
-        board: &'a str,
-    ) -> Self {
+    fn new(state: &'a AppState, profiles: &'a crate::directory::Profiles, board: &'a str) -> Self {
         Self {
             friends: name_set(&state.social.friends),
             foes: name_set(&state.social.foes),
@@ -565,10 +622,6 @@ fn diff_lines(old: &[ChatMessage], new: &[ChatMessage]) -> Option<LineDiff> {
         keep,
         first_added: next,
     })
-}
-
-fn presence_index(state: &AppState) -> HashMap<String, GamePresence> {
-    game_presence_index(&state.lobby.games, &state.lobby.live_games, now_seconds())
 }
 
 fn name_set(names: &[String]) -> HashSet<String> {
@@ -659,17 +712,23 @@ mod tests {
         let mut model = ChatModel::from_state(&state, "global");
         let profiles = model.profiles.clone();
         room(&mut state).messages.push(talk(2, "Guest"));
-        assert!(model.sync_channel(&state, "global", true).is_some());
+        assert!(model
+            .sync_channel(&state, "global", Some(&Default::default()))
+            .is_some());
         assert_same_as_rebuild(&model, &state);
         assert!(Rc::ptr_eq(&profiles, &model.profiles));
         let presences = model.presences.clone();
         let topic = room(&mut state).topic.clone();
         room(&mut state).topic = "Changed topic".into();
-        assert!(model.sync_channel(&state, "global", true).is_none());
+        assert!(model
+            .sync_channel(&state, "global", Some(&Default::default()))
+            .is_none());
         assert!(Rc::ptr_eq(&presences, &model.presences));
         room(&mut state).topic = topic;
         state.lobby.status = LobbyStatus::Connected;
-        assert!(model.sync_channel(&state, "global", true).is_none());
+        assert!(model
+            .sync_channel(&state, "global", Some(&Default::default()))
+            .is_none());
     }
 
     #[test]
@@ -679,7 +738,7 @@ mod tests {
         room(&mut state).messages.push(talk(3, "Sainse"));
         room(&mut state).unread = 1;
         state.chat.channels[1].unread = 4;
-        assert!(model.sync_channel(&state, "global", false).is_some());
+        assert!(model.sync_channel(&state, "global", None).is_some());
         assert_same_as_rebuild(&model, &state);
         assert!(model.person("Sainse").is_some());
     }
@@ -698,7 +757,7 @@ mod tests {
             .messages
             .push(line(2, "Ann", ChatMessageKind::Info));
         let synced = model
-            .sync_channel(&state, "global", false)
+            .sync_channel(&state, "global", None)
             .expect("quick path");
         assert!(synced.roster);
         assert_same_as_rebuild(&model, &state);
@@ -707,7 +766,7 @@ mod tests {
         assert!(model.person("Ann").is_some());
         // Lines alone leave the roster be.
         room(&mut state).messages.push(talk(3, "Ann"));
-        assert!(!model.sync_channel(&state, "global", false).unwrap().roster);
+        assert!(!model.sync_channel(&state, "global", None).unwrap().roster);
     }
 
     #[test]
@@ -718,9 +777,26 @@ mod tests {
         let mut model = ChatModel::from_state(&state, "global");
         // The oldest join leaves from the middle, the oldest line from the front.
         room(&mut state).messages = vec![talk(3, "Self"), info(4), info(5), talk(6, "rewer")];
-        assert!(model.sync_channel(&state, "global", false).is_some());
+        assert!(model.sync_channel(&state, "global", None).is_some());
         assert_same_as_rebuild(&model, &state);
         assert_eq!(model.message_by_msgid("m6").map(|(ix, _)| ix), Some(3));
+    }
+
+    #[test]
+    fn prepared_lines_follow_eviction_and_reject_edits_with_the_same_id() {
+        let mut state = room_state(vec![talk(1, "Hawk"), talk(2, "Self")]);
+        let mut model = ChatModel::from_state(&state, "global");
+        assert!(model.prepared[0].matches(&model.active.messages[0], "line 1"));
+        assert!(model.prepared[1].matches(&model.active.messages[1], "line 2"));
+        room(&mut state).messages = vec![talk(2, "Self"), talk(3, "Guest")];
+        model.sync_channel(&state, "global", None).unwrap();
+        assert!(model.prepared[0].matches(&model.active.messages[0], "line 2"));
+        assert!(model.prepared[1].matches(&model.active.messages[1], "line 3"));
+        room(&mut state).messages[0].content = "edited".into();
+        let mut next = ChatModel::from_state(&state, "global");
+        next.reuse_lines(&mut model);
+        assert!(next.prepared[0].matches(&next.active.messages[0], "edited"));
+        assert!(!next.prepared[0].matches(&next.active.messages[0], "line 2"));
     }
 
     #[test]
@@ -749,7 +825,7 @@ mod tests {
             change(&mut state);
             room(&mut state).messages.push(talk(9, "Sainse"));
             assert!(
-                model.sync_channel(&state, "global", false).is_none(),
+                model.sync_channel(&state, "global", None).is_none(),
                 "{what}"
             );
             assert_eq!(model.active.messages, base, "{what} changed the model");
@@ -761,12 +837,14 @@ mod tests {
         let mut state = AppState::default();
         let mut model = ChatModel::from_state(&state, "global");
         let profiles = model.profiles.clone();
-        assert!(model.sync_presences(&state));
+        let directory = Default::default();
+        assert_eq!(model.sync_presences(&state, &directory), Some(true));
+        assert_eq!(model.sync_presences(&state, &directory), Some(false));
         assert!(Rc::ptr_eq(&profiles, &model.profiles));
 
         state.lobby.status = LobbyStatus::Connected;
         assert!(
-            !model.sync_presences(&state),
+            model.sync_presences(&state, &directory).is_none(),
             "accounts become known on connect, so the model is rebuilt"
         );
     }

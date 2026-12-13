@@ -6,7 +6,6 @@
 //! `gameSummary.ts`, `GameSummaryCard.tsx`, `GameSummaryPopover.tsx`,
 //! `PlayerRatingCard.tsx`, and `ratingRows.ts`.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use faf_domain::protocol::map_generator::is_generated_map;
@@ -163,68 +162,24 @@ pub(super) fn is_live_replay_delayed(launched_at: Option<u32>, now_seconds: u32)
     live_replay_delay_remaining(launched_at, now_seconds) > 0
 }
 
-/// Build a case-insensitive index from login to authoritative game presence.
-/// Live games win over open lobbies.
-pub(super) fn game_presence_index(
-    open_games: &[Game],
-    live_games: &[Game],
+pub(super) fn game_presence(
+    game: Arc<Game>,
+    live: bool,
+    login: &str,
     now_seconds: u32,
-) -> HashMap<String, GamePresence> {
-    let mut result = HashMap::with_capacity((open_games.len() + live_games.len()) * 4);
-    let mut seen = HashSet::new();
-    for game in open_games {
-        seen.clear();
-        let shared = Arc::new(game.clone());
-        for login in std::iter::once(game.host.as_str())
-            .chain(game.teams.values().flatten().map(String::as_str))
-        {
-            if login.is_empty() {
-                continue;
-            }
-            let key = login.to_ascii_lowercase();
-            if seen.insert(key.clone()) {
-                let status = if game.host.eq_ignore_ascii_case(login) {
-                    GamePresenceStatus::Hosting
-                } else {
-                    GamePresenceStatus::Lobbying
-                };
-                result.insert(
-                    key,
-                    GamePresence {
-                        game: shared.clone(),
-                        status,
-                    },
-                );
-            }
-        }
-    }
-    for game in live_games {
-        let status = if is_live_replay_delayed(game.launched_at, now_seconds) {
+) -> GamePresence {
+    let status = if live {
+        if is_live_replay_delayed(game.launched_at, now_seconds) {
             GamePresenceStatus::PlayingDelayed
         } else {
             GamePresenceStatus::Playing
-        };
-        seen.clear();
-        let shared = Arc::new(game.clone());
-        for login in std::iter::once(game.host.as_str())
-            .chain(game.teams.values().flatten().map(String::as_str))
-        {
-            if login.is_empty() {
-                continue;
-            }
-            let key = login.to_ascii_lowercase();
-            if seen.insert(key.clone()) {
-                result.insert(
-                    key,
-                    GamePresence {
-                        game: shared.clone(),
-                        status,
-                    },
-                );
-            }
         }
-    }
-    result
+    } else if game.host.eq_ignore_ascii_case(login) {
+        GamePresenceStatus::Hosting
+    } else {
+        GamePresenceStatus::Lobbying
+    };
+    GamePresence { game, status }
 }
 
 /// Find the authoritative game presence for one player without indexing every game.
@@ -237,40 +192,13 @@ pub(super) fn game_presence_for_player(
     if login.is_empty() {
         return None;
     }
-    let contains_player = |game: &Game| {
-        game.host.eq_ignore_ascii_case(login)
-            || game
-                .teams
-                .values()
-                .flatten()
-                .any(|name| name.eq_ignore_ascii_case(login))
-    };
-    if let Some(game) = live_games.iter().rev().find(|g| contains_player(g)) {
-        let status = if is_live_replay_delayed(game.launched_at, now_seconds) {
-            GamePresenceStatus::PlayingDelayed
-        } else {
-            GamePresenceStatus::Playing
-        };
-        return Some(GamePresence {
-            game: Arc::new(game.clone()),
-            status,
-        });
-    }
-    open_games
-        .iter()
-        .rev()
-        .find(|g| contains_player(g))
-        .map(|game| {
-            let status = if game.host.eq_ignore_ascii_case(login) {
-                GamePresenceStatus::Hosting
-            } else {
-                GamePresenceStatus::Lobbying
-            };
-            GamePresence {
-                game: Arc::new(game.clone()),
-                status,
-            }
-        })
+    let (game, live) = crate::directory::game_for(open_games, live_games, login)?;
+    Some(game_presence(
+        Arc::new(game.clone()),
+        live,
+        login,
+        now_seconds,
+    ))
 }
 
 /// Epoch second when the elapsed clock for `presence` started.
@@ -416,7 +344,7 @@ fn team_order(id: &str) -> (u8, i64, &str) {
 
 pub(super) fn game_team_summaries(
     game: &Game,
-    profiles: &HashMap<String, PlayerProfile>,
+    profiles: &crate::directory::Profiles,
 ) -> Vec<GameSummaryTeam> {
     let leaderboard = game_leaderboard(&game.rating_type);
     let mut occupied: Vec<(&String, &Vec<String>)> = game
@@ -1291,7 +1219,7 @@ impl ChatView {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::BTreeMap;
 
     use faf_domain::state::{Game, PlayerLobbyRating, PlayerProfile};
 
@@ -1395,13 +1323,34 @@ mod tests {
     }
 
     #[test]
+    fn presence_snapshots_share_games_and_keep_live_and_latest_priority() {
+        let directory = crate::directory::Directory::default();
+        let open = [game(1, "Fred", &[])];
+        let mut live = [game(2, "Jim", &[("1", &["Fred"])]), game(3, "Fred", &[])];
+        let first = directory.games(&open, &live);
+        let same = directory.games(&open, &live);
+        assert!(std::rc::Rc::ptr_eq(&first, &same));
+        let (found, running) = first.find("fred").unwrap();
+        assert!(running);
+        assert_eq!(found.id, 3);
+        live[1].host = "Other".into();
+        let next = directory.games(&open, &live);
+        assert_eq!(next.find("fred").unwrap().0.id, 2);
+        assert!(std::sync::Arc::ptr_eq(&first.live[0], &next.live[0]));
+        assert_eq!(first.find("fred").unwrap().0.id, 3);
+    }
+
+    #[test]
     fn team_summaries_add_ratings_keep_observers_last_and_use_game_board() {
         let _guard = crate::i18n::lock_language();
         crate::i18n::set_language("en");
 
-        let mut profiles = HashMap::new();
-        profiles.insert("alpha".to_owned(), profile("Alpha", 1200, "us"));
-        profiles.insert("bravo".to_owned(), profile("Bravo", 1400, "de"));
+        let profiles = crate::directory::Profiles::snapshot(
+            &Default::default(),
+            &[profile("Alpha", 1200, "us"), profile("Bravo", 1400, "de")],
+            &Default::default(),
+        );
+
         let g = game(
             1,
             "Alpha",
@@ -1421,11 +1370,11 @@ mod tests {
 
         let ffa = game(1, "Alpha", &[("1", &["Alpha", "Bravo"])]);
         assert_eq!(
-            game_team_summaries(&ffa, &HashMap::new())[0].label,
+            game_team_summaries(&ffa, &Default::default())[0].label,
             "Free for all"
         );
         let mixed = game(2, "Alpha", &[("1", &["Alpha"]), ("2", &["Bravo"])]);
-        let mixed_labels: Vec<_> = game_team_summaries(&mixed, &HashMap::new())
+        let mixed_labels: Vec<_> = game_team_summaries(&mixed, &Default::default())
             .into_iter()
             .map(|team| team.label)
             .collect();
@@ -1439,8 +1388,11 @@ mod tests {
             deviation: 65.0,
             games_played: 416,
         });
-        let mut ladder_profiles = HashMap::new();
-        ladder_profiles.insert("valkyra".to_owned(), laddered);
+        let ladder_profiles = crate::directory::Profiles::snapshot(
+            &Default::default(),
+            &[laddered],
+            &Default::default(),
+        );
         let mut ladder_game = game(1, "Valkyra", &[("2", &["Valkyra"])]);
         ladder_game.rating_type = "ladder_1v1".to_owned();
         assert_eq!(

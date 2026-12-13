@@ -131,6 +131,7 @@ impl HeldChanges {
 /// views can subscribe to [`StateChanged`].
 pub struct Core {
     app: Arc<CoreApp>,
+    pub directory: crate::directory::Directory,
     delivery_errors: mpsc::UnboundedSender<String>,
     startup_in_progress: bool,
     startup_error: Option<String>,
@@ -319,7 +320,13 @@ fn start_with_ports(
                     changed.insert(next);
                 }
                 if this
-                    .update(cx, |_, cx| cx.emit(StateChanged(changed)))
+                    .update(cx, |core, cx| {
+                        let event = StateChanged(changed);
+                        if event.touches(Slice::Social) {
+                            core.directory.invalidate();
+                        }
+                        cx.emit(event);
+                    })
                     .is_err()
                 {
                     break;
@@ -341,6 +348,7 @@ fn start_with_ports(
         });
         Core {
             app,
+            directory: Default::default(),
             delivery_errors,
             startup_in_progress: false,
             startup_error: None,

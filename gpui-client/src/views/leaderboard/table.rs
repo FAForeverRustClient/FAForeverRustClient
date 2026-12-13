@@ -477,6 +477,23 @@ impl LeaderboardView {
             ("leaderboard-rows", kind as usize),
             shown,
             cx.processor(move |this, range: Range<usize>, window, cx| {
+                if !this.core.read(cx).read(|state| state.session.offline_auth) {
+                    let name = match kind {
+                        TableKind::League => "league",
+                        TableKind::Ratings => "ratings",
+                    };
+                    let entries = this.table_entries(kind);
+                    let order = &this.table_state(kind).order;
+                    crate::http::pictures::ahead(
+                        name,
+                        range.clone(),
+                        1,
+                        shown,
+                        window,
+                        cx,
+                        |row| entries.get(*order.get(row)?)?.avatar_url.clone(),
+                    );
+                }
                 this.table_rows(kind, range, window, cx)
             }),
         )

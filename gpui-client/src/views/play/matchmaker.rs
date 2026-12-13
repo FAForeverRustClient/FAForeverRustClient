@@ -38,7 +38,7 @@ use model::{
     active_search_queues, faction_color_token, faction_id_from_name, faction_label,
     format_clock_duration, members_in_game, now_millis, party_chat_width, placement_for_queue,
     placement_label, players_in_rating_range, queue_rating_graph, queue_title, rating_for_queue,
-    seconds_until, secure_image_url, state_for_queue, toggle_faction, with_party_chat_resized,
+    secure_image_url, state_for_queue, toggle_faction, with_party_chat_resized, PopTime,
     QueueDisplayState, QueueRatingGraph, MATCHMAKER_FACTIONS, RATING_GRAPH_TICKS,
 };
 use party::division_badge;
@@ -63,8 +63,7 @@ pub(super) struct MatchmakerView {
     queues: Vec<MatchmakerQueue>,
     matchmaking: MatchmakingState,
     party: PartyState,
-    open_games: Vec<Game>,
-    live_games: Vec<Game>,
+    games: std::rc::Rc<crate::directory::Games>,
     join: JoinState,
     party_profiles: Vec<PlayerProfile>,
     friends: HashSet<String>,
@@ -84,7 +83,68 @@ pub(super) struct MatchmakerView {
     art: PreviewCache,
     held: HeldChanges,
     _subscription: Subscription,
-    _clock_task: Task<()>,
+}
+
+// The parent observes only the keyed holder. The text entity notifies on
+// its own, and dropping its row also cancels the pending wake-up.
+#[derive(IntoElement, Clone, PartialEq, Eq)]
+enum ClockLabel {
+    Pop(PopTime),
+    Age(String),
+}
+
+struct Clock {
+    source: ClockLabel,
+    wake: Option<Task<()>>,
+}
+
+impl RenderOnce for ClockLabel {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let holder = window.use_keyed_state("matchmaker-clock", cx, |_, cx| {
+            cx.new(|_| Clock {
+                source: self.clone(),
+                wake: None,
+            })
+        });
+        let clock = holder.read(cx).clone();
+        if clock.read(cx).source != self {
+            clock.update(cx, |clock, _| {
+                clock.wake = None;
+                clock.source = self;
+            });
+        }
+        clock
+    }
+}
+
+impl Render for Clock {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let now = now_millis();
+        let (text, delay) = match &self.source {
+            ClockLabel::Pop(pop) => (
+                format_clock_duration(pop.remaining(now)),
+                pop.next_change(now),
+            ),
+            ClockLabel::Age(iso) => (
+                model::format_age_or_date(iso, now),
+                model::next_age_change(iso, now),
+            ),
+        };
+        if self.wake.is_none() {
+            self.wake = delay.map(|millis| {
+                cx.spawn(async move |clock, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(millis))
+                        .await;
+                    let _ = clock.update(cx, |clock, cx| {
+                        clock.wake = None;
+                        cx.notify();
+                    });
+                })
+            });
+        }
+        text
+    }
 }
 
 impl MatchmakerView {
@@ -102,21 +162,6 @@ impl MatchmakerView {
             },
         );
         let party_chat = PartyChatState::new(window, cx);
-        // One-second foreground clock for queue pop countdowns. Only triggers a
-        // redraw while Matchmaking is visible (or a search is running) and at
-        // least one queue exists.
-        let clock_task = cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(Duration::from_secs(1)).await;
-            let keep_going = this.update(cx, |this, cx| {
-                if !this.queues.is_empty() && (this.visible || this.is_searching()) {
-                    cx.notify();
-                }
-            });
-            if keep_going.is_err() {
-                break;
-            }
-        });
-
         let mut view = Self {
             core,
             play,
@@ -137,8 +182,7 @@ impl MatchmakerView {
             queues: Vec::new(),
             matchmaking: MatchmakingState::Idle,
             party: PartyState::default(),
-            open_games: Vec::new(),
-            live_games: Vec::new(),
+            games: Default::default(),
             join: JoinState::Idle,
             party_profiles: Vec::new(),
             friends: HashSet::new(),
@@ -161,7 +205,6 @@ impl MatchmakerView {
             art: PreviewCache::default(),
             held: HeldChanges::default(),
             _subscription: subscription,
-            _clock_task: clock_task,
         };
         view.refresh(&StateChanged([Slice::All].into()), window, cx);
         view
@@ -259,8 +302,12 @@ impl MatchmakerView {
                         .iter()
                         .map(|member| member.player_id));
             if social || auth || roster_changed {
-                self.party_profiles =
-                    model::party_profiles(&state.social.players, &state.lobby.party, self.own_id);
+                self.party_profiles = model::party_profiles(
+                    &self.core.read(cx).directory,
+                    &state.social.players,
+                    &state.lobby.party,
+                    self.own_id,
+                );
             }
             if social || auth {
                 self.friends = state
@@ -291,12 +338,11 @@ impl MatchmakerView {
                 self.queues = queues;
                 self.matchmaking = state.lobby.matchmaking.clone();
                 self.party = state.lobby.party.clone();
-                if self.open_games != state.lobby.games {
-                    self.open_games.clone_from(&state.lobby.games);
-                }
-                if self.live_games != state.lobby.live_games {
-                    self.live_games.clone_from(&state.lobby.live_games);
-                }
+                self.games = self
+                    .core
+                    .read(cx)
+                    .directory
+                    .games(&state.lobby.games, &state.lobby.live_games);
                 self.join = state.lobby.join.clone();
             }
             if player_card || auth {
@@ -911,7 +957,6 @@ impl MatchmakerView {
 
     fn render_queues_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let now = now_millis();
         let party_size = self.party.members.len() as i32;
         let party_needs_leader = self.party_needs_leader();
         let preparing = self.is_preparing();
@@ -929,8 +974,7 @@ impl MatchmakerView {
             .map(|q| q.queue_name.clone())
             .collect();
         let busy_members = members_in_game(
-            &self.open_games,
-            &self.live_games,
+            &self.games,
             &self.party,
             &self.party_profiles,
             self.own_id,
@@ -943,8 +987,10 @@ impl MatchmakerView {
             && busy_members.is_empty();
 
         let active_mm_games: Vec<&Game> = self
-            .live_games
+            .games
+            .live
             .iter()
+            .map(std::sync::Arc::as_ref)
             .filter(|game| game.game_type.eq_ignore_ascii_case("matchmaker"))
             .collect();
 
@@ -1043,7 +1089,6 @@ impl MatchmakerView {
                     .flex_wrap()
                     .gap(px(16.))
                     .children(self.queues.iter().map(|queue| {
-                        let remaining = seconds_until(queue, now);
                         let active_games = active_mm_games
                             .iter()
                             .filter(|game| game.max_players == queue.team_size * 2)
@@ -1079,7 +1124,6 @@ impl MatchmakerView {
                             party_size > queue.team_size,
                             state_for_queue(&self.matchmaking, &queue.queue_name),
                             active_games,
-                            remaining,
                             queue_rating.as_ref(),
                             in_range,
                             queue_placement,
@@ -1205,7 +1249,6 @@ impl MatchmakerView {
         incompatible: bool,
         status: QueueDisplayState,
         active_games: usize,
-        seconds_until_pop: i64,
         rating: Option<&PlayerRatingSummary>,
         in_range: Option<usize>,
         placement: Option<&PlayerLeaguePlacement>,
@@ -1439,7 +1482,16 @@ impl MatchmakerView {
                             .pr(px(108.))
                             .text_size(px(12.))
                             .text_color(colors.muted)
-                            .child(fact("hourglass", format_clock_duration(seconds_until_pop)))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .child(
+                                        crate::theme::icon("hourglass").size(px(16.)).flex_none(),
+                                    )
+                                    .child(ClockLabel::Pop(PopTime::from_queue(queue))),
+                            )
                             .child(
                                 fact(
                                     "users",

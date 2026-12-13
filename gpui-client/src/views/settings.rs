@@ -20,6 +20,7 @@ mod game;
 mod general;
 mod notifications;
 mod paths;
+mod performance;
 mod sections;
 
 pub(crate) use appearance::TileGridMeasurement;

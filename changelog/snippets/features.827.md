@@ -11,3 +11,5 @@
 - In the native beta, Settings, Game, "Use FAF Debugger when starting Forged Alliance" starts the game through FAForever's debugger.
 - In the native beta, the mod vault offers "UI mods" and "Simulation mods" as ticks beside the presets.
 - In the native beta, saved searches in Maps, Mods and Replays offer Undo after a delete, a filter for long lists, a summary per search and a mark on the search on screen.
+- In the native beta, Settings, Cache, "Image cache" shows the space downloaded images use and clears them apart from game files.
+- In the native beta, Settings, Diagnostics, "Performance" shows startup, tab switch and drawing times, slow frames by screen, image cache use, and client CPU and memory.

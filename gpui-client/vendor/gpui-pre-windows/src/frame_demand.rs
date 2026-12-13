@@ -53,6 +53,29 @@ impl FrameDemand {
         self.drew.store(false, Ordering::Release);
     }
 
+    pub(crate) fn record_draw_time(&self, hwnd: isize, elapsed: Duration) {
+        if self.drew.load(Ordering::Acquire) {
+            let label = MAIN_SCREEN.with(|screen| {
+                let (window, label) = screen.get();
+                (hwnd == window).then_some(label)
+            });
+            RECENT.with_borrow_mut(|samples| {
+                if samples.len() == SAMPLE_LIMIT {
+                    samples.pop_front();
+                }
+                samples.push_back((label, elapsed));
+            });
+            DRAW_TIMES.with(|times| {
+                let (count, total, slow) = times.get();
+                times.set((
+                    count + 1,
+                    total + elapsed,
+                    slow + u64::from(elapsed > Duration::from_millis(16)),
+                ));
+            });
+        }
+    }
+
     pub(crate) fn mark_drawn(&self) {
         self.drew.store(true, Ordering::Release);
     }
@@ -101,9 +124,70 @@ pub(crate) fn wait_for_demand(timeout: Duration) {
     *woken = false;
 }
 
+// FAForever native client. All windows draw on the same UI thread.
+const SAMPLE_LIMIT: usize = 2048;
+type Sample = (Option<&'static str>, Duration);
+/// Associate future draws with a static screen key for the main window only.
+pub fn set_main_screen(hwnd: isize, label: &'static str) {
+    MAIN_SCREEN.with(|screen| screen.set((hwnd, label)));
+}
+
+/// A bounded snapshot, including unlabelled secondary windows.
+pub fn recent_frames() -> Vec<Sample> {
+    RECENT.with_borrow(|samples| samples.iter().copied().collect())
+}
+
+thread_local! {
+    static MAIN_SCREEN: std::cell::Cell<(isize, &'static str)> = const { std::cell::Cell::new((0, "")) };
+    static RECENT: std::cell::RefCell<std::collections::VecDeque<Sample>> =
+        std::cell::RefCell::new(std::collections::VecDeque::with_capacity(SAMPLE_LIMIT));
+    static DRAW_TIMES: std::cell::Cell<(u64, Duration, u64)> =
+        const { std::cell::Cell::new((0, Duration::ZERO, 0)) };
+}
+
+/// Drawn frame count, cumulative callback time and frames exceeding 16 ms.
+pub fn frame_statistics() -> (u64, Duration, u64) {
+    DRAW_TIMES.with(std::cell::Cell::get)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timings_count_drawn_frames_and_skip_idle_ticks() {
+        let demand = FrameDemand::new();
+        let (count, time, slow) = frame_statistics();
+        demand.begin_frame();
+        demand.record_draw_time(1, Duration::from_millis(50));
+        demand.end_frame();
+        demand.begin_frame();
+        demand.mark_drawn();
+        demand.record_draw_time(1, Duration::from_millis(20));
+        demand.end_frame();
+        assert_eq!(
+            frame_statistics(),
+            (count + 1, time + Duration::from_millis(20), slow + 1)
+        );
+    }
+
+    #[test]
+    fn recent_samples_drop_oldest_and_distinguish_secondary_windows() {
+        let demand = FrameDemand::new();
+        set_main_screen(3, "play");
+        demand.mark_drawn();
+        for _ in 0..SAMPLE_LIMIT {
+            demand.record_draw_time(3, Duration::ZERO);
+        }
+        demand.record_draw_time(4, Duration::from_millis(20));
+        set_main_screen(3, "chat");
+        demand.record_draw_time(3, Duration::from_millis(5));
+        let samples = recent_frames();
+        assert_eq!(samples.len(), SAMPLE_LIMIT);
+        assert_eq!(samples[0].0, Some("play"));
+        assert_eq!(samples[SAMPLE_LIMIT - 2].0, None);
+        assert_eq!(samples[SAMPLE_LIMIT - 1].0, Some("chat"));
+    }
 
     #[test]
     fn an_idle_frame_stops_the_demand_and_a_wake_restarts_it() {

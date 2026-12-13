@@ -382,6 +382,7 @@ pub fn render_diagnostics_panels(
 
     vec![
         settings_group("settings-group-diagnostics", None, diag_rows, colors).into_any_element(),
+        super::performance::Performance.into_any_element(),
         mapgen_group.into_any_element(),
     ]
 }

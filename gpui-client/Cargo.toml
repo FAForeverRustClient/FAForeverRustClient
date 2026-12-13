@@ -60,6 +60,8 @@ jiff = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 # Remote pictures (`src/http.rs`): the same reqwest the core already uses.
 reqwest = "0.12"
+# Opaque disk keys and integrity checks for remote pictures.
+sha2 = "0.10"
 anyhow = "1"
 # Frames for avatars enlarged pixel-sharp (`src/avatar.rs`): the version
 # GPUI decodes pictures with.
@@ -76,6 +78,9 @@ serde_json = "1"
 regex = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 # The tray icon (`src/tray.rs`) and notifications (`src/notifications/`),
 # on the Windows API through the `windows` version GPUI already uses.
@@ -94,6 +99,8 @@ windows = { version = "0.62", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_LibraryLoader",
     "Win32_System_Registry",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
     "Win32_UI_HiDpi",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",

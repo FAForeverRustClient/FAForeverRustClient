@@ -148,6 +148,104 @@ fn open_version_folder(name: &str) {
     }
 }
 
+// The panel lives only while the Cache page is mounted. A fresh visit
+// measures the directory again, while ordinary redraws reuse the result.
+#[derive(IntoElement)]
+struct PicturePanel;
+
+impl RenderOnce for PicturePanel {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        window.use_keyed_state("settings-picture-cache", cx, |_, cx| {
+            PictureUsage::request(false, cx)
+        })
+    }
+}
+
+enum PictureUsage {
+    Pending,
+    Ready(crate::http::disk::Usage),
+    Failed,
+}
+
+impl PictureUsage {
+    fn request(clear: bool, cx: &mut Context<Self>) -> Self {
+        let Some(cache) = cx.try_global::<crate::http::disk::DiskCache>().cloned() else {
+            return Self::Failed;
+        };
+        cx.spawn(async move |view, cx| {
+            let usage = cache.inspect(clear).await;
+            let _ = view.update(cx, |this, cx| {
+                *this = usage.map_or(Self::Failed, Self::Ready);
+                cx.notify();
+            });
+        })
+        .detach();
+        Self::Pending
+    }
+}
+
+impl Render for PictureUsage {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::component::Disableable;
+
+        let colors = crate::theme::tokens(cx).clone();
+        let limit = format_bytes(crate::http::disk::LIMIT as f64);
+        let label = match self {
+            Self::Ready(usage) => t_args(
+                "settings.pictures.usage",
+                &[
+                    ("count", &usage.files.to_string()),
+                    ("size", &format_bytes(usage.bytes as f64)),
+                    ("limit", &limit),
+                ],
+            ),
+            Self::Pending => t("embed.loading"),
+            Self::Failed => t("settings.pictures.failed"),
+        };
+        let busy = matches!(self, Self::Pending);
+        let empty = matches!(self, Self::Ready(usage) if usage.files == 0);
+        let actions = div()
+            .flex()
+            .items_center()
+            .flex_wrap()
+            .gap(colors.space(2))
+            .child(
+                crate::controls::button("settings-pictures-refresh")
+                    .h(px(32.))
+                    .label(crate::i18n::label("settings.game.refreshCache"))
+                    .disabled(busy)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        *this = Self::request(false, cx);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                crate::controls::button("settings-pictures-clear")
+                    .h(px(32.))
+                    .label(crate::i18n::label("settings.pictures.clear"))
+                    .disabled(busy || empty)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        *this = Self::request(true, cx);
+                        cx.notify();
+                    })),
+            );
+        settings_group(
+            "settings-group-pictures",
+            Some(t("settings.pictures.title")),
+            vec![setting_row(
+                label,
+                Some(t("settings.pictures.hint")),
+                None,
+                None,
+                actions,
+                &colors,
+            )
+            .into_any_element()],
+            &colors,
+        )
+    }
+}
+
 pub fn render_cache_panels(
     core: &Entity<Core>,
     prefs: &GamePreferences,
@@ -484,6 +582,7 @@ pub fn render_cache_panels(
             colors,
         )
         .into_any_element(),
+        PicturePanel.into_any_element(),
     ]
 }
 

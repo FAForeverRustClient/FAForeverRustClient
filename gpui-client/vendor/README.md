@@ -17,6 +17,7 @@ What differs from the published crate, each marked "FAForever native client" in 
 - `src/gpui_windows.rs`: the modules and the zoom's exports.
 - `src/window.rs`: a new window's scale factor is multiplied by the zoom; the bounds the client saves stay in screen units. The window hands GPUI its frame waker and `schedule_frame`, and counts a draw as demand.
 - `src/events.rs`: the same on a DPI change; the window's minimum size stays in screen units; `WM_GPUI_INTERFACE_ZOOM_CHANGED` applies a new zoom to an open window. Each frame that neither draws nor asks for another ends the window's demand; a touchpad gesture and its inertia keep it.
+- `src/frame_demand.rs` and `src/events.rs` also measure the duration of frame callbacks that draw, for Settings > Diagnostics. The most recent 2048 draws retain the duration and a static screen key. Secondary windows are counted separately from the main tab.
 - `src/direct_manipulation.rs`: whether a touchpad gesture or its inertia is running.
 - `src/clipboard.rs`: one comment's em dash replaced with a colon, for the repository's text check.
 

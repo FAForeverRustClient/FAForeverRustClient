@@ -113,16 +113,39 @@ pub(super) fn now_millis() -> i64 {
         .unwrap_or(0)
 }
 
-/// Whole seconds until `queue` pops next, never below zero and never above the
-/// server's delta. Mirrors `queuePopClock.ts`.
-pub(super) fn seconds_until(queue: &MatchmakerQueue, now_ms: i64) -> i64 {
-    let delta = i64::from(queue.queue_pop_time_seconds.max(0));
-    let Some(at_ms) = parse_rfc3339_ms(&queue.queue_pops_at) else {
-        return delta;
-    };
-    let diff = at_ms - now_ms;
-    let remaining = if diff <= 0 { 0 } else { (diff + 999) / 1000 };
-    remaining.min(delta)
+/// A server countdown without the queue's player/rating payload.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct PopTime {
+    limit: i64,
+    deadline: Option<i64>,
+}
+
+impl PopTime {
+    pub fn from_queue(queue: &MatchmakerQueue) -> Self {
+        Self {
+            limit: i64::from(queue.queue_pop_time_seconds.max(0)),
+            deadline: parse_rfc3339_ms(&queue.queue_pops_at),
+        }
+    }
+
+    /// Whole seconds until the pop, capped at the server's delta.
+    pub fn remaining(self, now: i64) -> i64 {
+        let Some(deadline) = self.deadline else {
+            return self.limit;
+        };
+        let diff = deadline - now;
+        let remaining = if diff <= 0 { 0 } else { (diff + 999) / 1000 };
+        remaining.min(self.limit)
+    }
+
+    pub fn next_change(self, now: i64) -> Option<u64> {
+        let remaining = self.remaining(now);
+        if remaining == 0 {
+            return None;
+        }
+        let delay = self.deadline? - now - (remaining - 1) * 1000;
+        Some(delay.clamp(1, 60_000) as u64)
+    }
 }
 
 /// Format seconds as `m:ss` (or `h:mm:ss` when an hour or more).
@@ -482,26 +505,21 @@ pub(super) fn players_in_games(open_games: &[Game], live_games: &[Game]) -> Hash
 }
 
 pub(super) fn party_profiles(
+    directory: &crate::directory::Directory,
     players: &[PlayerProfile],
     party: &PartyState,
     own_id: Option<i32>,
 ) -> Vec<PlayerProfile> {
-    players
-        .iter()
-        .filter(|player| {
-            Some(player.id) == own_id
-                || party
-                    .members
-                    .iter()
-                    .any(|member| member.player_id == player.id)
-        })
-        .cloned()
-        .collect()
+    directory.ids(players).select(
+        players,
+        own_id
+            .into_iter()
+            .chain(party.members.iter().map(|m| m.player_id)),
+    )
 }
 
 pub(super) fn members_in_game(
-    open_games: &[Game],
-    live_games: &[Game],
+    games: &crate::directory::Games,
     party: &PartyState,
     players: &[PlayerProfile],
     own_id: Option<i32>,
@@ -518,10 +536,11 @@ pub(super) fn members_in_game(
         own_id.into_iter().collect()
     };
     let in_any_game = |name: &str| {
-        open_games
+        games
+            .open
             .iter()
             .filter(|game| !is_matchmaker_lobby(game))
-            .chain(live_games.iter())
+            .chain(games.live.iter())
             .any(|game| game.teams.values().flatten().any(|seated| seated == name))
     };
     let mut names = Vec::new();
@@ -1050,6 +1069,17 @@ pub(super) fn format_signed_rating(change: i32) -> String {
     }
 }
 
+pub(super) fn next_age_change(iso: &str, now: i64) -> Option<u64> {
+    let elapsed = now - parse_rfc3339_ms(iso)?;
+    let unit = match elapsed {
+        ..3_600_000 => 60_000,
+        3_600_000..86_400_000 => 3_600_000,
+        86_400_000..1_209_600_000 => 86_400_000,
+        _ => return None,
+    };
+    Some((unit - elapsed.max(0) % unit) as u64)
+}
+
 /// Compact age or calendar date for recent matchmaker games.
 pub(super) fn format_age_or_date(iso: &str, now_ms: i64) -> String {
     let Some(ts_ms) = parse_rfc3339_ms(iso) else {
@@ -1119,9 +1149,9 @@ mod tests {
         format_clock_duration, format_map_size, invite_queue_rating, match_reach, members_in_game,
         order_faction_names, parse_rfc3339_ms, party_channel_label, party_chat_channel,
         party_chat_width, placement_for_queue, players_in_games, players_in_rating_range,
-        queue_rating_graph, queue_title, rating_for_queue, recent_game_side, seconds_until,
-        sort_maps_by_size, state_for_queue, toggle_faction, with_party_chat_resized, InviteFilter,
-        InviteSort, InviteSortKey, OutcomeKind, QueueBoard, QueueDisplayState, RATING_GRAPH_DOMAIN,
+        queue_rating_graph, queue_title, rating_for_queue, recent_game_side, sort_maps_by_size,
+        state_for_queue, toggle_faction, with_party_chat_resized, InviteFilter, InviteSort,
+        InviteSortKey, OutcomeKind, PopTime, QueueBoard, QueueDisplayState, RATING_GRAPH_DOMAIN,
     };
 
     fn sample_queue() -> MatchmakerQueue {
@@ -1226,9 +1256,23 @@ mod tests {
         queue.queue_pop_time_seconds = 90;
         queue.queue_pops_at = "2026-11-25T12:01:30Z".into();
         let target = parse_rfc3339_ms("2026-11-25T12:01:30Z").unwrap();
-        assert_eq!(seconds_until(&queue, target - 45_000), 45);
-        assert_eq!(seconds_until(&queue, target - 120_000), 90);
-        assert_eq!(seconds_until(&queue, target + 5_000), 0);
+        assert_eq!(PopTime::from_queue(&queue).remaining(target - 45_000), 45);
+        assert_eq!(PopTime::from_queue(&queue).remaining(target - 120_000), 90);
+        assert_eq!(PopTime::from_queue(&queue).remaining(target + 5_000), 0);
+        let pop = PopTime::from_queue(&queue);
+        assert_eq!(pop.next_change(target - 1500), Some(500));
+        assert_eq!(pop.next_change(target - 120_000), Some(31_000));
+        assert_eq!(pop.next_change(target), None);
+        assert_eq!(
+            super::next_age_change(&queue.queue_pops_at, target + 59_000),
+            Some(1000)
+        );
+        assert_eq!(
+            super::next_age_change(&queue.queue_pops_at, target + 14 * 86_400_000),
+            None
+        );
+        queue.queue_pops_at.clear();
+        assert_eq!(PopTime::from_queue(&queue).next_change(target), None);
         assert_eq!(format_clock_duration(95), "1:35");
         assert_eq!(format_clock_duration(0), "0:00");
     }
@@ -1313,7 +1357,7 @@ mod tests {
         });
         let mut party = PartyState::default();
         assert_eq!(
-            super::party_profiles(&players, &party, Some(7)),
+            super::party_profiles(&Default::default(), &players, &party, Some(7)),
             players[1..2]
         );
         party.members.push(PartyMember {
@@ -1322,20 +1366,20 @@ mod tests {
             factions: vec![],
         });
         assert_eq!(
-            super::party_profiles(&players, &party, Some(7)),
+            super::party_profiles(&Default::default(), &players, &party, Some(7)),
             players[..2]
         );
         party.members[0].player_id = 9;
         assert_eq!(
-            super::party_profiles(&players, &party, Some(7)),
+            super::party_profiles(&Default::default(), &players, &party, Some(7)),
             players[1..]
         );
         party.members[0].player_id = 7;
         assert_eq!(
-            super::party_profiles(&players, &party, Some(7)),
+            super::party_profiles(&Default::default(), &players, &party, Some(7)),
             players[1..2]
         );
-        assert!(super::party_profiles(&[], &party, Some(7)).is_empty());
+        assert!(super::party_profiles(&Default::default(), &[], &party, Some(7)).is_empty());
     }
 
     #[test]
@@ -1410,8 +1454,7 @@ mod tests {
         assert!(players_in_games(&[mm_lobby], &[]).is_empty());
         assert_eq!(
             members_in_game(
-                &[],
-                &[],
+                &Default::default(),
                 &duo,
                 &social.players,
                 Some(me.id),

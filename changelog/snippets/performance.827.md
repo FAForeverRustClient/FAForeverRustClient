@@ -11,3 +11,8 @@
 - The native beta decodes local and generated map previews in the background while you browse.
 - Sorting maps and favorite mods and updating your party are faster in the native beta.
 - Release builds of the native beta are optimized across all of their parts, for smoother drawing.
+- The native beta keeps up to 128 MB of downloaded images between sessions, so they show without downloading again.
+- The native beta loads the images you can see first and prepares nearby ones while you browse.
+- Chat in the native beta prepares each message's formatting once instead of on every redraw.
+- Chat, Contacts, Play and Leaderboard in the native beta share one player lookup instead of each building their own.
+- Matchmaking timers in the native beta redraw only when their text changes.

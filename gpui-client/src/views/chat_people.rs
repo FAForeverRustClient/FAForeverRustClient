@@ -842,7 +842,7 @@ impl ChatView {
                     });
                     let (avatar_url, avatar_tooltip, country, note, rating, clan) =
                         person_info.unwrap_or_default();
-                    let presence = self.model.presence(&name).cloned();
+                    let presence = self.model.presence(&name);
                     let nick_color = nickname_color(&self.model, &name, &theme);
                     let view = cx.weak_entity();
                     let target = name.clone();
@@ -1070,7 +1070,7 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let hovered = self.hovered_game.clone()?;
-        let presence = self.model.presence(&hovered.login)?.clone();
+        let presence = self.model.presence(&hovered.login)?;
         let theme = tokens(cx).clone();
         let viewport_h = f32::from(window.viewport_size().height);
         let viewport_w = f32::from(window.viewport_size().width);

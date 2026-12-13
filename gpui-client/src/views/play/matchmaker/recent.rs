@@ -12,9 +12,7 @@ use crate::i18n::{t, t_args};
 use crate::theme::tokens;
 use crate::views::leaderboard::player_card;
 
-use super::model::{
-    format_age_or_date, format_signed_rating, now_millis, recent_game_side, OutcomeKind,
-};
+use super::model::{format_signed_rating, recent_game_side, OutcomeKind};
 use super::party::player_context_menu_for_game;
 use super::MatchmakerView;
 
@@ -72,7 +70,6 @@ impl MatchmakerView {
                 .children(self.results_button(30., cx));
         }
 
-        let now = now_millis();
         let failed_reason = match &self.recent_status {
             VaultStatus::Failed { reason } => Some(reason.clone()),
             _ => None,
@@ -99,7 +96,7 @@ impl MatchmakerView {
                 };
                 let uid = game.uid;
                 let available = game.replay_available;
-                let age = format_age_or_date(&game.start_time, now);
+                let age = super::ClockLabel::Age(game.start_time.clone());
 
                 div()
                     .id(("recent-mm-game", uid as usize))

@@ -247,6 +247,10 @@ impl ChatView {
                 },
             ),
             cx.observe_window_activation(window, |this, window, cx| {
+                this.model
+                    .prepared
+                    .iter_mut()
+                    .for_each(messages::Line::reset_time);
                 let next_today = today_key();
                 if this.today != next_today {
                     this.today = next_today;
@@ -260,6 +264,10 @@ impl ChatView {
                 }
             }),
             cx.observe_global_in::<ActiveLanguage>(window, |this, window, cx| {
+                this.model
+                    .prepared
+                    .iter_mut()
+                    .for_each(messages::Line::reset_time);
                 this.sync_localized_placeholders(window, cx);
                 cx.notify();
             }),
@@ -374,13 +382,18 @@ impl ChatView {
             .into_iter()
             .any(touched);
         if event.is_some() && lobby_only && self.model.showing {
-            let synced = self.core.read(cx).read(|state| {
-                state.nav.active_tab == faf_domain::state::Tab::Chat
-                    && self.model.sync_presences(state)
+            let core = self.core.read(cx);
+            let synced = core.read(|state| {
+                if state.nav.active_tab != faf_domain::state::Tab::Chat {
+                    return None;
+                }
+                self.model.sync_presences(state, &core.directory)
             });
-            if synced {
-                self.schedule_expiry(window, cx);
-                cx.notify();
+            if let Some(changed) = synced {
+                if changed {
+                    self.schedule_expiry(window, cx);
+                    cx.notify();
+                }
                 return;
             }
         }
@@ -417,12 +430,21 @@ impl ChatView {
         // Parts of the last model still current: it was kept up to date
         // (built while showing) and nothing they come from changed.
         let current = event.is_some() && self.model.showing;
-        let reuse = Reuse {
-            profiles: (current && !touched(Slice::Social) && !touched(Slice::Auth))
-                .then(|| self.model.profiles.clone()),
-            presences: (current && !touched(Slice::Lobby)).then(|| self.model.presences.clone()),
-        };
-        let next = self.core.read(cx).read(|state| {
+        let core = self.core.read(cx);
+        let mut next = core.read(|state| {
+            let reuse = Reuse {
+                profiles: Some(crate::directory::Profiles::snapshot(
+                    &core.directory,
+                    &state.social.players,
+                    &self.model.profiles,
+                )),
+                presences: Some(if current && !touched(Slice::Lobby) {
+                    self.model.presences.clone()
+                } else {
+                    core.directory
+                        .games(&state.lobby.games, &state.lobby.live_games)
+                }),
+            };
             if refresh_maps {
                 self.maps.refresh(&state.maps.vault);
             }
@@ -488,6 +510,7 @@ impl ChatView {
         let remeasure = day_changed
             || self.model.preferences != next.preferences
             || self.model.active.reactions != next.active.reactions;
+        next.reuse_lines(&mut self.model);
         self.sync_log(&next, switched);
         if remeasure {
             self.log.remeasure();
@@ -565,15 +588,12 @@ impl ChatView {
         if !self.model.showing || self.history_task.is_some() || self.today != today_key() {
             return false;
         }
-        let old_ids: Vec<String> = self
-            .rows
-            .iter()
-            .map(|&ix| self.model.active.messages[ix].id.clone())
-            .collect();
         let board = self.roster.board;
-        let synced = self.core.read(cx).read(|state| {
+        let core = self.core.read(cx);
+        let synced = core.read(|state| {
             if state.nav.active_tab == faf_domain::state::Tab::Chat {
-                self.model.sync_channel(state, board, lobby)
+                self.model
+                    .sync_channel(state, board, lobby.then_some(&core.directory))
             } else {
                 None
             }
@@ -593,15 +613,15 @@ impl ChatView {
                 .shown
                 .max(INITIAL_VISIBLE_MESSAGES.min(limit))
                 .min(limit);
-        } else if let Some(oldest) = old_ids.first() {
-            // Keep the visible anchor and the rows already revealed.
-            let model = &self.model;
-            if let Some(at) = model
-                .visible_messages
-                .iter()
-                .position(|&ix| model.active.messages[ix].id == *oldest)
-            {
-                self.shown = self.shown.max(model.visible_messages.len() - at);
+        } else if let Some(&oldest) = self.rows.first() {
+            // Evictions shift the anchor by the number of earlier rows removed.
+            let anchor = match &synced.retained {
+                Some(keep) => keep[oldest].then(|| keep[..oldest].iter().filter(|&&b| b).count()),
+                None => Some(oldest),
+            };
+            let visible = &self.model.visible_messages;
+            if let Some(at) = anchor.and_then(|ix| visible.binary_search(&ix).ok()) {
+                self.shown = self.shown.max(visible.len() - at);
             }
         }
         let rows = if self.is_filtered() {
@@ -609,12 +629,14 @@ impl ChatView {
         } else {
             recent_rows(&self.model, self.shown)
         };
-        let old: Vec<&str> = old_ids.iter().map(String::as_str).collect();
-        let new: Vec<&str> = rows
-            .iter()
-            .map(|&ix| self.model.active.messages[ix].id.as_str())
-            .collect();
-        splice_log(&self.log, &old, &new);
+        splice_appended(
+            &self.rows,
+            &rows,
+            synced.retained.as_deref(),
+            |range, count| {
+                self.log.splice(range, count);
+            },
+        );
         self.rows = rows;
         self.update_matches(false);
         self.mark_read(window, cx);
@@ -882,10 +904,7 @@ impl ChatView {
         self.matches
             .extend(self.model.visible_messages.iter().copied().filter(|ix| {
                 let message = &self.model.active.messages[*ix];
-                messages::body_text(message)
-                    .to_lowercase()
-                    .contains(&self.query)
-                    || message.sender.to_lowercase().contains(&self.query)
+                self.model.prepared[*ix].matches(message, &self.query)
             }));
         self.match_index = self.match_index.min(self.matches.len().saturating_sub(1));
         if reveal {
@@ -1078,34 +1097,94 @@ fn recent_rows(model: &ChatModel, shown: usize) -> Vec<usize> {
     model.visible_messages[model.visible_messages.len().saturating_sub(shown)..].to_vec()
 }
 
-fn splice_log(log: &ListState, old: &[&str], new: &[&str]) {
-    // Preserve unaffected measurements and the viewport anchor across both
-    // edges as well as insertions within retained history.
-    let old_positions: HashMap<_, _> = old.iter().enumerate().map(|(ix, id)| (*id, ix)).collect();
-    let (mut old_start, mut new_start) = (0, 0);
-    for (new_ix, id) in new.iter().enumerate() {
-        let Some(&old_ix) = old_positions.get(id).filter(|&&ix| ix >= old_start) else {
-            continue;
-        };
-        if old_ix != old_start || new_ix != new_start {
-            log.splice(
-                new_start..new_start + (old_ix - old_start),
-                new_ix - new_start,
-            );
+/// The append path already knows exactly which messages survived, in order.
+/// Walk the sorted rows once instead of cloning and hashing every message ID.
+fn splice_appended(
+    old: &[usize],
+    new: &[usize],
+    retained: Option<&[bool]>,
+    splice: impl FnMut(std::ops::Range<usize>, usize),
+) {
+    let (mut cursor, mut removed, mut next) = (0, 0, 0);
+    let matches = old.iter().enumerate().filter_map(|(i, &original)| {
+        if let Some(keep) = retained {
+            while cursor < original {
+                removed += usize::from(!keep[cursor]);
+                cursor += 1;
+            }
+            if !keep[original] {
+                return None;
+            }
         }
-        old_start = old_ix + 1;
-        new_start = new_ix + 1;
-    }
-    if old_start != old.len() || new_start != new.len() {
-        log.splice(
-            new_start..new_start + (old.len() - old_start),
-            new.len() - new_start,
-        );
+        let current = original - removed;
+        while next < new.len() && new[next] < current {
+            next += 1;
+        }
+        if new.get(next) != Some(&current) {
+            return None;
+        }
+        next += 1;
+        Some((i, next - 1))
+    });
+    splice_matches(old.len(), new.len(), matches, splice);
+}
+
+fn splice_log(log: &ListState, old: &[&str], new: &[&str]) {
+    let old_positions: HashMap<_, _> = old.iter().enumerate().map(|(ix, id)| (*id, ix)).collect();
+    let matches = new
+        .iter()
+        .enumerate()
+        .filter_map(|(ix, id)| Some((*old_positions.get(id)?, ix)));
+    splice_matches(old.len(), new.len(), matches, |range, n| {
+        log.splice(range, n);
+    });
+}
+
+// Keep measurements for retained rows and apply each gap in its new coordinates.
+fn splice_matches(
+    old: usize,
+    new: usize,
+    matches: impl Iterator<Item = (usize, usize)>,
+    mut splice: impl FnMut(std::ops::Range<usize>, usize),
+) {
+    let (mut old_start, mut new_start) = (0, 0);
+    for (i, j) in matches.chain(std::iter::once((old, new))) {
+        if i < old_start {
+            continue;
+        }
+        if i != old_start || j != new_start {
+            splice(new_start..new_start + (i - old_start), j - new_start);
+        }
+        old_start = i + 1;
+        new_start = j + 1;
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn chat_splices_preserve_measured_rows_across_filters_and_eviction() {
+        // Old messages [A, hidden, B, C, D], retaining [hidden, B, D].
+        let mut edits = Vec::new();
+        super::splice_appended(
+            &[0, 2, 3, 4],
+            &[1, 2, 3],
+            Some(&[false, true, true, false, true]),
+            |range, n| edits.push((range, n)),
+        );
+        assert_eq!(edits, vec![(0..1, 0), (1..2, 0), (2..2, 1)]);
+        edits.clear();
+        super::splice_appended(&[0, 2, 3], &[2, 3, 4], None, |range, n| {
+            edits.push((range, n))
+        });
+        assert_eq!(edits, vec![(0..1, 0), (2..2, 1)]);
+        edits.clear();
+        super::splice_appended(&[2, 3, 4], &[2, 3, 4], None, |range, n| {
+            edits.push((range, n))
+        });
+        assert!(edits.is_empty());
+    }
+
     /// Exercises Contacts dialog and Chat parity flows offline in a real GPUI window:
     /// sign-in, switching to Chat, opening/closing Contacts via `SocialCommand::SetContactsOpen`,
     /// sending a message in `#aeolus`, opening a private conversation, emoji picker search/pick,

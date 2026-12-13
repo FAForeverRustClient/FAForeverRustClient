@@ -555,6 +555,22 @@ impl ModsView {
                         list_id,
                         row_count,
                         cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                            if !this.offline {
+                                let rows = if installed {
+                                    &this.installed_rows
+                                } else {
+                                    &this.vault_rows
+                                };
+                                crate::http::pictures::ahead(
+                                    list_id,
+                                    range.clone(),
+                                    columns,
+                                    rows.len(),
+                                    window,
+                                    cx,
+                                    |index| rows.get(index)?.thumbnail_url.clone(),
+                                );
+                            }
                             range
                                 .map(|row_ix| {
                                     let rows = if installed {

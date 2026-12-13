@@ -464,6 +464,9 @@ fn section_search_keys(section: SettingsSection) -> &'static [&'static str] {
             "settings.game.cacheRollingBranches",
             "settings.game.cacheRollingBranchesHint",
             "settings.game.cacheStorage",
+            "settings.pictures.title",
+            "settings.pictures.hint",
+            "settings.pictures.clear",
             "settings.game.cachedVersions",
             "settings.game.openCacheFolder",
             "settings.game.refreshCache",
@@ -493,6 +496,8 @@ fn section_search_keys(section: SettingsSection) -> &'static [&'static str] {
             "settings.liveRelay.hint",
         ],
         SettingsSection::Diagnostics => &[
+            "settings.perf.title",
+            "settings.perf.hint",
             "settings.diagnostics.gameLogs",
             "settings.diagnostics.gameLogsHint",
             "settings.diagnostics.clientLogs",
@@ -581,6 +586,7 @@ mod tests {
         assert!(index.section_matches(SettingsSection::Chat, "auto join"));
         assert!(index.section_matches(SettingsSection::Cache, "beta"));
         assert!(index.section_matches(SettingsSection::Cache, "generated maps"));
+        assert!(index.section_matches(SettingsSection::Cache, "image cache"));
         assert!(index.section_matches(SettingsSection::General, "Deutsch"));
     }
 

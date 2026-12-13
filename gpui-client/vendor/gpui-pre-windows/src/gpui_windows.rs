@@ -40,8 +40,9 @@ pub(crate) use vsync::*;
 pub(crate) use window::*;
 pub(crate) use wrapper::*;
 
+pub use frame_demand::{frame_statistics, recent_frames, set_main_screen};
+pub(crate) use interface_zoom::zoom;
 pub use interface_zoom::{apply_interface_zoom, set_interface_zoom};
 pub use platform::WindowsPlatform;
-pub(crate) use interface_zoom::zoom;
 
 pub(crate) use windows::Win32::Foundation::HWND;

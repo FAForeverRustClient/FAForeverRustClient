@@ -883,6 +883,16 @@ pub(in crate::views) fn large_preview_copy(
     }))
 }
 
+/// Only predict the first remote source. Local art, official maps and
+/// generated maps have their own load paths and need no speculative GET.
+pub(in crate::views) fn predicted_url(folder: &str, thumbnail: &str) -> Option<String> {
+    let folder = normalized_folder(folder);
+    if folder.is_empty() || is_generated_map(&folder) || official_map(&folder).is_some() {
+        return None;
+    }
+    secure_url(thumbnail).or_else(|| preview_url(&folder, false))
+}
+
 fn preview_url(folder: &str, large: bool) -> Option<String> {
     if folder.is_empty() {
         return None;

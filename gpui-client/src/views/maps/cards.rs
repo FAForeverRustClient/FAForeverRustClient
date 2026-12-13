@@ -207,6 +207,27 @@ impl MapsView {
                         list_id,
                         row_count,
                         cx.processor(move |view, range: std::ops::Range<usize>, window, cx| {
+                            if online
+                                && !view.core.read(cx).read(|state| state.session.offline_auth)
+                            {
+                                crate::http::pictures::ahead(
+                                    list_id,
+                                    range.clone(),
+                                    columns,
+                                    view.results.len(),
+                                    window,
+                                    cx,
+                                    |index| match view.results.get(index)? {
+                                        MapItem::Vault(map) => {
+                                            crate::views::play::maps::predicted_url(
+                                                &map.folder_name,
+                                                &map.thumbnail_url,
+                                            )
+                                        }
+                                        MapItem::Installed(_) => None,
+                                    },
+                                );
+                            }
                             range
                                 .map(|row_ix| {
                                     let start = row_ix * columns;

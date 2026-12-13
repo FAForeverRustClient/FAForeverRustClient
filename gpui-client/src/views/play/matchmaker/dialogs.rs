@@ -2,7 +2,6 @@
 //! map pool with vetoes and large map preview, and the "How it works" explainer.
 
 use std::collections::HashMap;
-use std::time::Duration;
 
 use faf_domain::state::maps::{MapListStatus, MatchmakerMapPool, MatchmakerPoolMap};
 use faf_domain::state::{LobbyCommand, MapsCommand, MatchmakerQueue, PlayerVeto};
@@ -20,8 +19,8 @@ use crate::views::play::maps::{large_preview_copy, MapIndex, PreviewCache};
 use crate::views::play::PlayView;
 
 use super::model::{
-    bracket_title, find_matching_bracket, format_clock_duration, format_map_size, now_millis,
-    players_per_match, queue_title, seconds_until, sort_maps_by_size,
+    bracket_title, find_matching_bracket, format_map_size, players_per_match, queue_title,
+    sort_maps_by_size,
 };
 use super::MatchmakerView;
 use crate::i18n::t_count;
@@ -1001,7 +1000,6 @@ struct ExplainerDialog {
     core: Entity<Core>,
     queues: Vec<MatchmakerQueue>,
     _subscription: Subscription,
-    _tick: Task<()>,
 }
 
 impl ExplainerDialog {
@@ -1013,17 +1011,10 @@ impl ExplainerDialog {
                     cx.notify();
                 }
             });
-        let tick = cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(Duration::from_secs(1)).await;
-            if this.update(cx, |_, cx| cx.notify()).is_err() {
-                break;
-            }
-        });
         let mut dialog = Self {
             core,
             queues: Vec::new(),
             _subscription: subscription,
-            _tick: tick,
         };
         dialog.sync(cx);
         dialog
@@ -1045,7 +1036,6 @@ impl ExplainerDialog {
 impl Render for ExplainerDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let now = now_millis();
         let body_max_h = (f32::from(window.viewport_size().height) * 0.6).clamp(260., 540.);
 
         div()
@@ -1246,9 +1236,16 @@ impl Render for ExplainerDialog {
                                                         ],
                                                     )),
                                             )
-                                            .child(div().w(px(110.)).child(format_clock_duration(
-                                                seconds_until(queue, now),
-                                            )))
+                                            .child(
+                                                div()
+                                                    .id(SharedString::from(
+                                                        queue.queue_name.clone(),
+                                                    ))
+                                                    .w(px(110.))
+                                                    .child(super::ClockLabel::Pop(
+                                                        super::PopTime::from_queue(queue),
+                                                    )),
+                                            )
                                     }))
                                     .into_any_element()
                             }),

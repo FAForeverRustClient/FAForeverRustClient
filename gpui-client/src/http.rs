@@ -12,7 +12,12 @@
 //! open hundreds of connections at once. Requests marked [`Unqueued`], such as
 //! the news hub's feed, skip those slots and never wait behind pictures.
 
+pub(crate) mod disk;
 pub(crate) mod pictures;
+mod scheduler;
+pub(crate) use scheduler::Scheduler;
+
+use disk::{DiskCache, Lookup};
 
 use std::future::Future;
 use std::pin::Pin;
@@ -40,13 +45,14 @@ type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 pub struct ImageClient {
     client: reqwest::Client,
-    downloads: Arc<tokio::sync::Semaphore>,
+    cache: Option<DiskCache>,
+    pub(crate) scheduler: Scheduler,
     runtime: tokio::runtime::Runtime,
     user_agent: HeaderValue,
 }
 
 impl ImageClient {
-    pub fn new() -> anyhow::Result<Self> {
+    pub fn new(cache: Option<DiskCache>) -> anyhow::Result<Self> {
         let client = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .https_only(true)
@@ -60,7 +66,8 @@ impl ImageClient {
             .build()?;
         Ok(Self {
             client,
-            downloads: Arc::new(tokio::sync::Semaphore::new(PICTURE_SLOTS)),
+            cache,
+            scheduler: Scheduler::new(Arc::new(tokio::sync::Semaphore::new(PICTURE_SLOTS))),
             runtime,
             user_agent: HeaderValue::from_static(USER_AGENT),
         })
@@ -97,6 +104,26 @@ async fn read_capped(mut response: reqwest::Response) -> anyhow::Result<Vec<u8>>
     Ok(body)
 }
 
+// Do not persist signed URLs, credentials or per-user request variants.
+fn public_url(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+}
+
+fn picture_response(
+    status: u16,
+    content_type: Option<&str>,
+    body: Vec<u8>,
+) -> anyhow::Result<Response<AsyncBody>> {
+    let mut builder = Response::builder().status(status);
+    if let Some(value) = content_type {
+        builder = builder.header("content-type", value);
+    }
+    Ok(builder.body(AsyncBody::from(body))?)
+}
+
 impl HttpClient for ImageClient {
     fn user_agent(&self) -> Option<&HeaderValue> {
         Some(&self.user_agent)
@@ -116,14 +143,41 @@ impl HttpClient for ImageClient {
             .extensions()
             .get::<Unqueued>()
             .is_none()
-            .then(|| self.downloads.clone());
+            .then(|| self.scheduler.clone());
+        let cache = self
+            .cache
+            .as_ref()
+            .filter(|_| {
+                downloads.is_some()
+                    && request
+                        .headers()
+                        .keys()
+                        .all(|name| matches!(name.as_str(), "user-agent" | "accept-encoding"))
+                    && Url::parse(&url).is_ok_and(|url| public_url(&url))
+            })
+            .cloned();
         let (mut reply, answer) = tokio::sync::oneshot::channel();
         self.runtime.spawn(async move {
             let download = async {
+                let pending = if let (Some(cache), Some(queue)) = (&cache, &downloads) {
+                    match cache.lookup(&url).await {
+                        Some(Lookup::Hit(body, mime)) => {
+                            queue.disk_result(true);
+                            return picture_response(200, Some(mime), body);
+                        }
+                        Some(Lookup::Miss(miss)) => {
+                            queue.disk_result(false);
+                            Some((cache, miss))
+                        }
+                        None => None,
+                    }
+                } else {
+                    None
+                };
                 // Queue before the request timeout starts, which reqwest
                 // counts from `send`.
                 let _permit = match &downloads {
-                    Some(downloads) => Some(downloads.acquire().await?),
+                    Some(queue) => Some(queue.acquire(&url).await?),
                     None => None,
                 };
                 let response = client.get(&url).send().await?;
@@ -132,12 +186,22 @@ impl HttpClient for ImageClient {
                     .headers()
                     .get(reqwest::header::CONTENT_TYPE)
                     .cloned();
+                let save = pending.and_then(|(cache, miss)| {
+                    if status != 200 || !public_url(response.url()) {
+                        return None;
+                    }
+                    let expires = disk::expiry(response.headers(), disk::now())?;
+                    Some((cache, miss, expires))
+                });
                 let body = read_capped(response).await?;
-                let mut builder = Response::builder().status(status);
-                if let Some(value) = content_type.and_then(|v| v.to_str().ok().map(str::to_owned)) {
-                    builder = builder.header("content-type", value);
+                if let Some((cache, miss, expires)) = save {
+                    cache.save(miss, expires, &body);
                 }
-                Ok(builder.body(AsyncBody::from(body))?)
+                picture_response(
+                    status,
+                    content_type.as_ref().and_then(|v| v.to_str().ok()),
+                    body,
+                )
             };
             // Stop once nobody waits: a news reload or a closed view drops
             // its task. Pictures still loading stay in the picture cache, so
@@ -171,7 +235,7 @@ mod tests {
 
     #[test]
     fn unqueued_requests_skip_busy_picture_slots() {
-        let client = ImageClient::new().unwrap();
+        let client = ImageClient::new(None).unwrap();
         // A closed local port: both requests fail fast once they are sent.
         let request = |unqueued: bool| {
             let builder = Request::get("https://127.0.0.1:9/");
@@ -188,7 +252,8 @@ mod tests {
             .unwrap()
             .block_on(async {
                 let _busy = client
-                    .downloads
+                    .scheduler
+                    .slots
                     .clone()
                     .acquire_many_owned(PICTURE_SLOTS as u32)
                     .await
@@ -213,7 +278,7 @@ mod tests {
     #[test]
     #[ignore]
     fn fetches_a_public_picture() {
-        let client = ImageClient::new().unwrap();
+        let client = ImageClient::new(None).unwrap();
         let request =
             Request::get("https://content.faforever.com/maps/previews/small/scmp_009.png")
                 .body(AsyncBody::empty())

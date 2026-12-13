@@ -28,6 +28,53 @@ pub mod tournaments;
 pub mod training;
 pub mod units;
 
+/// Reuse only data the client already has. Hover never mounts a view,
+/// changes a selection, or runs a catalogue search.
+pub(crate) fn warm_tab(tab: Tab, core: &Entity<Core>, cx: &mut App) {
+    use faf_domain::state::{LeaderboardMode, MapsSection, ModsSection};
+    let urls: Vec<_> = core.read(cx).read(|state| {
+        if state.session.offline_auth {
+            return Vec::new();
+        }
+        match tab {
+            Tab::Maps if state.nav.maps_section == MapsSection::Vault => state
+                .maps
+                .browse
+                .iter()
+                .take(16)
+                .filter_map(|map| play::maps::predicted_url(&map.folder_name, &map.thumbnail_url))
+                .collect(),
+            Tab::Mods if state.nav.mods_section == ModsSection::Vault => state
+                .mods
+                .browse
+                .iter()
+                .take(16)
+                .filter_map(|item| crate::urls::upgraded_https(&item.thumbnail_url))
+                .collect(),
+            Tab::Leaderboard => {
+                let board = &state.leaderboard;
+                let rows = match board.mode {
+                    LeaderboardMode::Ratings => &board.rating_page.entries,
+                    LeaderboardMode::Leagues => &board.season_entries,
+                };
+                rows.iter()
+                    .take(28)
+                    .filter_map(|row| row.avatar_url.clone())
+                    .collect()
+            }
+            Tab::Play => state
+                .lobby
+                .games
+                .iter()
+                .take(16)
+                .filter_map(|game| play::maps::predicted_url(&game.map, ""))
+                .collect(),
+            _ => Vec::new(),
+        }
+    });
+    crate::http::pictures::warm(urls, cx);
+}
+
 /// The view for a tab, built once on its first visit. Exhaustive: a new
 /// `Tab` variant does not compile until it has a view here. The arms are
 /// kept apart by blank lines so changes to two tabs never touch adjacent lines.

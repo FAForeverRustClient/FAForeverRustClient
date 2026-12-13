@@ -1,5 +1,5 @@
 use crate::menu::AccessibleMenu;
-use std::{collections::HashMap, ops::Range, sync::LazyLock};
+use std::{cell::OnceCell, collections::HashMap, ops::Range, sync::LazyLock};
 
 use faf_domain::protocol::{deep_link::parse_deep_link, markup};
 use faf_domain::state::{ChatCommand, ChatMessage, ChatMessageKind, NavCommand};
@@ -91,11 +91,119 @@ pub(super) fn body_text(message: &ChatMessage) -> String {
     display
 }
 
-/// Local calendar date `(year, month, day)` of an RFC 3339 instant.
-pub(super) fn day_key(timestamp: &str) -> Option<(i64, u32, u32)> {
-    let seconds = datetime::parse_instant(timestamp)?;
-    let local = datetime::local(seconds);
-    Some((local.year, local.month, local.day))
+// Search only needs plain text. Defer the rest until a row enters the viewport.
+// The active channel bounds storage and evictions move the cells with the rows.
+#[derive(Default)]
+pub(super) struct Line {
+    body: OnceCell<SharedString>,
+    search: OnceCell<(String, String)>,
+    layout: OnceCell<Box<Layout>>,
+    time: OnceCell<Box<Time>>,
+}
+
+struct Layout {
+    links: Vec<(Range<usize>, Link)>,
+    candidates: Vec<Range<usize>>,
+    row_group: SharedString,
+    react: SharedString,
+    reply: SharedString,
+    actions: SharedString,
+}
+
+type Day = (i64, u32, u32);
+struct Time {
+    seconds: Option<i64>,
+    day: Option<Day>,
+    clock: SharedString,
+    tooltip: OnceCell<SharedString>,
+    label: OnceCell<SharedString>,
+    actions_label: OnceCell<SharedString>,
+}
+
+impl Line {
+    pub fn reset_time(&mut self) {
+        self.time.take();
+    }
+
+    fn body(&self, message: &ChatMessage) -> &SharedString {
+        self.body.get_or_init(|| body_text(message).into())
+    }
+
+    pub fn matches(&self, message: &ChatMessage, query: &str) -> bool {
+        let (body, sender) = self.search.get_or_init(|| {
+            (
+                self.body(message).to_lowercase(),
+                message.sender.to_lowercase(),
+            )
+        });
+        body.contains(query) || sender.contains(query)
+    }
+
+    fn layout(&self, message: &ChatMessage) -> &Layout {
+        self.layout.get_or_init(|| {
+            let text = self.body(message);
+            let mut actions: Vec<_> = links(text).collect();
+            if contains_anchor(&message.content) {
+                if let Some(link) = Link::parse(&markup::first_link_url(&message.content)) {
+                    actions.push((0..0, link));
+                }
+            }
+            Box::new(Layout {
+                links: actions,
+                candidates: mention_candidates(text),
+                row_group: format!("chat-row-{}", message.id).into(),
+                react: format!("chat-react-{}", message.id).into(),
+                reply: format!("chat-reply-{}", message.id).into(),
+                actions: format!("chat-actions-{}", message.id).into(),
+            })
+        })
+    }
+
+    fn time(&self, timestamp: &str, use_24_hours: bool) -> &Time {
+        self.time.get_or_init(|| {
+            let seconds = datetime::parse_instant(timestamp);
+            Box::new(Time {
+                seconds,
+                day: seconds.map(|s| {
+                    let local = datetime::local(s);
+                    (local.year, local.month, local.day)
+                }),
+                clock: seconds
+                    .map_or_else(
+                        || timestamp.to_owned(),
+                        |s| datetime::clock(s, use_24_hours),
+                    )
+                    .into(),
+                tooltip: OnceCell::new(),
+                label: OnceCell::new(),
+                actions_label: OnceCell::new(),
+            })
+        })
+    }
+}
+
+// Store only word boundaries. A join, part or change to the user's own nick
+// can change the meaning of an existing mention at any time.
+fn mention_candidates(text: &str) -> Vec<Range<usize>> {
+    let mut candidates = Vec::new();
+    let is_nick = |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '[' | ']');
+    let is_word = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '[' | ']');
+    let mut start = 0;
+    for token in text.split_inclusive(|ch| !is_nick(ch)) {
+        let nick = token.trim_end_matches(|ch| !is_nick(ch));
+        let end = start + nick.len();
+        if !nick.is_empty()
+            && text[..start]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !is_word(c))
+            && text[end..].chars().next().is_none_or(|c| !is_word(c))
+        {
+            candidates.push(start..end);
+        }
+        start += token.len();
+    }
+    candidates
 }
 
 /// Local calendar date of right now.
@@ -106,23 +214,18 @@ pub(super) fn today_key() -> (i64, u32, u32) {
 
 /// Whether `timestamp` opens a new calendar day in the log and gets a divider
 /// above it, matching `startsNewDay` in `chatFormat.tsx`.
-pub(super) fn starts_new_day(
-    timestamp: &str,
-    previous: Option<&str>,
-    today: (i64, u32, u32),
-) -> bool {
-    let Some(day) = day_key(timestamp) else {
-        return false;
-    };
-    match previous {
-        None => day != today,
-        Some(prev) => {
-            let Some(before) = day_key(prev) else {
-                return false;
-            };
-            before != day
-        }
-    }
+fn new_day(day: Option<Day>, previous: Option<Option<Day>>, today: Day) -> bool {
+    day.is_some_and(|day| {
+        previous
+            .unwrap_or(Some(today))
+            .is_some_and(|before| before != day)
+    })
+}
+
+#[cfg(test)]
+fn starts_new_day(timestamp: &str, previous: Option<&str>, today: Day) -> bool {
+    let day = |s: &str| Line::default().time(s, true).day;
+    new_day(day(timestamp), previous.map(day), today)
 }
 
 /// What a day divider says: Today, Yesterday, or the weekday and full date
@@ -146,7 +249,22 @@ pub(super) fn day_label(timestamp: &str, today: (i64, u32, u32)) -> String {
 
 /// Whether `message` continues the one immediately before it and omits its
 /// repeated sender name, matching `continuesPrevious` in `messageFilters.ts`.
-pub(super) fn continues_previous(message: &ChatMessage, previous: Option<&ChatMessage>) -> bool {
+#[cfg(test)]
+fn continues_previous(message: &ChatMessage, previous: Option<&ChatMessage>) -> bool {
+    continues(
+        message,
+        previous,
+        datetime::parse_instant(&message.timestamp),
+        previous.and_then(|m| datetime::parse_instant(&m.timestamp)),
+    )
+}
+
+fn continues(
+    message: &ChatMessage,
+    previous: Option<&ChatMessage>,
+    at: Option<i64>,
+    before: Option<i64>,
+) -> bool {
     let Some(previous) = previous else {
         return false;
     };
@@ -159,10 +277,7 @@ pub(super) fn continues_previous(message: &ChatMessage, previous: Option<&ChatMe
     if message.sender != previous.sender {
         return false;
     }
-    let (Some(at), Some(before)) = (
-        datetime::parse_instant(&message.timestamp),
-        datetime::parse_instant(&previous.timestamp),
-    ) else {
+    let (Some(at), Some(before)) = (at, before) else {
         return false;
     };
     let gap = at - before;
@@ -319,7 +434,7 @@ fn highlight(
     sender: &str,
     text: &str,
     query: &str,
-    links: impl IntoIterator<Item = Range<usize>>,
+    layout: &Layout,
     current: bool,
     theme: &Tokens,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
@@ -338,44 +453,29 @@ fn highlight(
             },
         ));
     }
-    for range in links {
-        push_highlight(&mut spans, range, theme.accent);
+    for (range, _) in &layout.links {
+        if !range.is_empty() {
+            push_highlight(&mut spans, range.clone(), theme.accent);
+        }
     }
     let color = configured_color(&model.preferences.name_colors.pings)
         .unwrap_or_else(|| theme.color("warn-text"));
     if !sender.is_empty() {
         let own = sender.eq_ignore_ascii_case(&model.username);
-        let is_nick = |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '[' | ']');
-        let is_word = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '[' | ']');
-        let mut start = 0;
-        for token in text.split_inclusive(|ch| !is_nick(ch)) {
-            let nick = token.trim_end_matches(|ch| !is_nick(ch));
-            if !nick.is_empty() {
-                let end = start + nick.len();
-                let bounded = text[..start]
-                    .chars()
-                    .next_back()
-                    .is_none_or(|c| !is_word(c))
-                    && text[end..].chars().next().is_none_or(|c| !is_word(c));
-                let ping = bounded
-                    && if own {
-                        !nick.eq_ignore_ascii_case(&model.username)
-                            && (model.user(nick).is_some()
-                                || (model.active.is_private()
-                                    && nick.eq_ignore_ascii_case(&model.active.name)))
-                    } else {
-                        nick.eq_ignore_ascii_case(&model.username)
-                    };
-                if ping {
-                    let begin = if text[..start].ends_with('@') {
-                        start - 1
-                    } else {
-                        start
-                    };
-                    push_highlight(&mut spans, begin..end, color);
-                }
+        for range in &layout.candidates {
+            let nick = &text[range.clone()];
+            let ping = if own {
+                !nick.eq_ignore_ascii_case(&model.username)
+                    && (model.user(nick).is_some()
+                        || (model.active.is_private()
+                            && nick.eq_ignore_ascii_case(&model.active.name)))
+            } else {
+                nick.eq_ignore_ascii_case(&model.username)
+            };
+            if ping {
+                let begin = range.start - usize::from(text[..range.start].ends_with('@'));
+                push_highlight(&mut spans, begin..range.end, color);
             }
-            start += token.len();
         }
     }
     spans.sort_by_key(|(range, _)| range.start);
@@ -401,14 +501,6 @@ fn push_highlight(
     }
 }
 
-/// The local time of day a message was sent, on the player's clock.
-fn timestamp(value: &str, use_24_hours: bool) -> String {
-    datetime::parse_instant(value).map_or_else(
-        || value.to_owned(),
-        |seconds| datetime::clock(seconds, use_24_hours),
-    )
-}
-
 impl ChatView {
     pub(super) fn start_reply(
         &mut self,
@@ -432,30 +524,33 @@ impl ChatView {
             return div().into_any_element();
         };
         let message = &self.model.active.messages[ix];
-        let previous = row
-            .checked_sub(1)
-            .and_then(|prev_row| self.rows.get(prev_row))
-            .map(|&prev_ix| &self.model.active.messages[prev_ix]);
-        let new_day = starts_new_day(
-            &message.timestamp,
-            previous.map(|prev| prev.timestamp.as_str()),
-            self.today,
-        );
-        let continued = !new_day && continues_previous(message, previous);
-
-        let theme = tokens(cx).clone();
-        let content = body_text(message);
-        let raw_time = timestamp(&message.timestamp, self.model.preferences.use_24_hour_time);
-        let prev_time = previous
-            .map(|prev| timestamp(&prev.timestamp, self.model.preferences.use_24_hour_time))
-            .unwrap_or_default();
-        let show_time = self.model.preferences.show_timestamps
-            && (row == 0 || new_day || (!raw_time.is_empty() && raw_time != prev_time));
-        let full_time = if show_time {
-            datetime::short_date_time_of(&message.timestamp, "")
-        } else {
-            String::new()
+        let line = &self.model.prepared[ix];
+        let clock = |i: usize| {
+            self.model.prepared[i].time(
+                &self.model.active.messages[i].timestamp,
+                self.model.preferences.use_24_hour_time,
+            )
         };
+        let time = clock(ix);
+        let previous_ix = row.checked_sub(1).and_then(|i| self.rows.get(i)).copied();
+        let previous = previous_ix.map(|i| &self.model.active.messages[i]);
+        let before = previous_ix.map(clock);
+        let new_day = new_day(time.day, before.map(|t| t.day), self.today);
+        let continued = !new_day
+            && continues(
+                message,
+                previous,
+                time.seconds,
+                before.and_then(|t| t.seconds),
+            );
+        let theme = tokens(cx).clone();
+        let content = line.body(message).clone();
+        let layout = line.layout(message);
+        let raw_time = &time.clock;
+        let show_time = self.model.preferences.show_timestamps
+            && (row == 0
+                || new_day
+                || (!raw_time.is_empty() && before.is_none_or(|t| t.clock != time.clock)));
 
         let is_info_or_error =
             matches!(message.kind, ChatMessageKind::Info | ChatMessageKind::Error);
@@ -472,29 +567,27 @@ impl ChatView {
             ChatMessageKind::Message => nick_color.unwrap_or(theme.text),
         };
         let current = self.matches.get(self.match_index) == Some(&ix);
-        let mut link_actions: Vec<_> = links(&content).collect();
-        if contains_anchor(&message.content) {
-            if let Some(link) = Link::parse(&markup::first_link_url(&message.content)) {
-                link_actions.push((0..0, link));
-            }
-        }
+        let link_actions = &layout.links;
         let styles = highlight(
             &self.model,
             &message.sender,
             &content,
             &self.query,
-            link_actions
-                .iter()
-                .filter(|(range, _)| !range.is_empty())
-                .map(|(range, _)| range.clone()),
+            layout,
             current,
             &theme,
         );
-        let label = [raw_time.as_str(), &message.sender, &content]
-            .into_iter()
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join(", ");
+        let label = time
+            .label
+            .get_or_init(|| {
+                [raw_time.as_ref(), &message.sender, &content]
+                    .into_iter()
+                    .filter(|text| !text.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+                    .into()
+            })
+            .clone();
 
         let name = message.sender.clone();
         let view = cx.weak_entity();
@@ -596,7 +689,8 @@ impl ChatView {
                 body.child(
                     div().flex().flex_wrap().gap(theme.space(1)).children(
                         link_actions
-                            .into_iter()
+                            .iter()
+                            .cloned()
                             .enumerate()
                             .map(|(index, (_, link))| {
                                 crate::controls::button(("chat-message-link", index))
@@ -613,7 +707,7 @@ impl ChatView {
             })
             .children(self.render_reactions(message, cx));
 
-        let row_group = SharedString::from(format!("chat-row-{}", message.id));
+        let row_group = layout.row_group.clone();
         let row_el = div()
             .id(SharedString::from(format!("chat-message-{}", message.id)))
             .w_full()
@@ -659,6 +753,12 @@ impl ChatView {
                     .text_color(theme.subtle);
                 if show_time {
                     cell = cell.child(raw_time.clone());
+                    let full_time = time.tooltip.get_or_init(|| {
+                        time.seconds
+                            .map(datetime::short_date_time)
+                            .unwrap_or_default()
+                            .into()
+                    });
                     if !full_time.is_empty() {
                         let tip = full_time.clone();
                         cell = cell.tooltip(move |window, cx| {
@@ -674,10 +774,15 @@ impl ChatView {
                 let msgid_reply = message.msgid.clone();
                 let sender_reply = message.sender.clone();
                 let view = cx.weak_entity();
-                let actions_label = t_args("chat.message.actions", &[("name", &message.sender)]);
+                let actions_label = time
+                    .actions_label
+                    .get_or_init(|| {
+                        t_args("chat.message.actions", &[("name", &message.sender)]).into()
+                    })
+                    .clone();
                 row.child(
                     div()
-                        .id(SharedString::from(format!("chat-actions-{}", message.id)))
+                        .id(layout.actions.clone())
                         .role(Role::Group)
                         .aria_label(actions_label)
                         .absolute()
@@ -695,51 +800,48 @@ impl ChatView {
                         .opacity(0.0)
                         .group_hover(row_group.clone(), |bar| bar.opacity(1.0))
                         .child(
-                            crate::controls::button(SharedString::from(format!(
-                                "chat-react-{}",
-                                message.id
-                            )))
-                            .ghost()
-                            .small()
-                            .size(px(22.0))
-                            .icon(icon("smile").size(px(13.0)))
-                            .accessibility_label(t("chat.reaction.add"))
-                            .tooltip(t("chat.reaction.add"))
-                            .accessible_menu(move |menu, _, _| {
-                                QUICK_REACTIONS.iter().fold(menu, |menu, &emoji| {
-                                    let view = view.clone();
-                                    let id = msgid_react.clone();
-                                    menu.item(PopupMenuItem::new(glyph(emoji)).on_click(
-                                        move |_, _, cx| {
-                                            let _ = view.update(cx, |chat, cx| {
-                                                chat.react(id.clone(), emoji.to_owned(), false, cx)
-                                            });
-                                        },
-                                    ))
-                                })
-                            }),
+                            crate::controls::button(layout.react.clone())
+                                .ghost()
+                                .small()
+                                .size(px(22.0))
+                                .icon(icon("smile").size(px(13.0)))
+                                .accessibility_label(crate::i18n::label("chat.reaction.add"))
+                                .tooltip(crate::i18n::label("chat.reaction.add"))
+                                .accessible_menu(move |menu, _, _| {
+                                    QUICK_REACTIONS.iter().fold(menu, |menu, &emoji| {
+                                        let view = view.clone();
+                                        let id = msgid_react.clone();
+                                        menu.item(PopupMenuItem::new(glyph(emoji)).on_click(
+                                            move |_, _, cx| {
+                                                let _ = view.update(cx, |chat, cx| {
+                                                    chat.react(
+                                                        id.clone(),
+                                                        emoji.to_owned(),
+                                                        false,
+                                                        cx,
+                                                    )
+                                                });
+                                            },
+                                        ))
+                                    })
+                                }),
                         )
                         .child(
-                            crate::controls::button(SharedString::from(format!(
-                                "chat-reply-{}",
-                                message.id
-                            )))
-                            .ghost()
-                            .small()
-                            .size(px(22.0))
-                            .icon(icon("reply").size(px(13.0)))
-                            .accessibility_label(t("chat.reply.start"))
-                            .tooltip(t("chat.reply.hint"))
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
+                            crate::controls::button(layout.reply.clone())
+                                .ghost()
+                                .small()
+                                .size(px(22.0))
+                                .icon(icon("reply").size(px(13.0)))
+                                .accessibility_label(crate::i18n::label("chat.reply.start"))
+                                .tooltip(crate::i18n::label("chat.reply.hint"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
                                     this.start_reply(
                                         msgid_reply.clone(),
                                         sender_reply.clone(),
                                         window,
                                         cx,
                                     );
-                                },
-                            )),
+                                })),
                         ),
                 )
             });
@@ -862,6 +964,29 @@ mod tests {
             msgid: String::new(),
             reply_to: String::new(),
         }
+    }
+
+    #[test]
+    fn search_is_lazy_and_layout_keeps_links_and_unicode_boundaries() {
+        let line = super::Line::default();
+        let mut msg = message("1", "Hawk", "2026-11-03T09:30:00Z");
+        msg.content = "@Guest, \u{00e9}Ann Bob\u{00e9} https://example.org/a.".into();
+        assert!(line.matches(&msg, "guest"));
+        assert!(line.matches(&msg, "hawk"));
+        assert!(line.layout.get().is_none());
+        let layout = line.layout(&msg);
+        assert!(std::ptr::eq(layout, line.layout(&msg)));
+        let body = line.body(&msg);
+        let tokens: Vec<_> = layout
+            .candidates
+            .iter()
+            .map(|range| &body[range.clone()])
+            .collect();
+        assert!(tokens.contains(&"Guest"));
+        assert!(!tokens.contains(&"Ann") && !tokens.contains(&"Bob"));
+        assert_eq!(&body[layout.links[0].0.clone()], "https://example.org/a");
+        assert_eq!(layout.links.len(), 1);
+        assert!(line.time.get().is_none());
     }
 
     #[test]
