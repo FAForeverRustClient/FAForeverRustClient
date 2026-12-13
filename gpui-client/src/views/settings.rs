@@ -493,18 +493,28 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match appearance::import_background_path(&self.core, path, cx) {
-            Ok(()) => {
-                self.appearance_ui.bg_failure = None;
-                self.appearance_ui
-                    .bg_path_input
-                    .update(cx, |i, cx| i.set_value(String::new(), window, cx));
-            }
-            Err(reason) => {
-                self.appearance_ui.bg_failure = Some((reason, path.to_string()));
-            }
-        }
-        cx.notify();
+        // The copy is up to 20 MB, so it runs off the UI thread.
+        let import = appearance::import_background_path(path, cx);
+        let path = path.to_string();
+        cx.spawn_in(window, async move |view, cx| {
+            let result = import.await;
+            let _ = view.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(stored) => {
+                        appearance::use_background(&this.core, stored, cx);
+                        this.appearance_ui.bg_failure = None;
+                        this.appearance_ui
+                            .bg_path_input
+                            .update(cx, |i, cx| i.set_value(String::new(), window, cx));
+                    }
+                    Err(reason) => {
+                        this.appearance_ui.bg_failure = Some((reason, path));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn assign_player_name_color(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -558,8 +568,11 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// Imports the sound whose path is in the field, off the UI thread (a
+    /// sound may be 5 MB), and plays it once added when `play` is set.
     pub(crate) fn import_notification_sound_from_input(
         &mut self,
+        play: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -569,22 +582,36 @@ impl SettingsView {
             .read(cx)
             .value()
             .to_string();
-        match notifications::import_custom_sound_path(&path) {
-            Ok(stored) => {
-                self.notifications_ui.sound_error.clear();
-                if !self.notifications_ui.custom_sounds.contains(&stored) {
-                    self.notifications_ui.custom_sounds.push(stored);
+        let import =
+            cx.background_spawn(async move { notifications::import_custom_sound_path(&path) });
+        cx.spawn_in(window, async move |view, cx| {
+            let result = import.await;
+            let _ = view.update_in(cx, |this, window, cx| {
+                match result {
+                    Ok(stored) => {
+                        this.notifications_ui.sound_error.clear();
+                        if !this.notifications_ui.custom_sounds.contains(&stored) {
+                            this.notifications_ui.custom_sounds.push(stored.clone());
+                        }
+                        this.notifications_ui.reload_custom_sounds();
+                        this.notifications_ui
+                            .sound_path_input
+                            .update(cx, |i, cx| i.set_value(String::new(), window, cx));
+                        if play {
+                            crate::notifications::sound::play_notification_sound(
+                                &faf_domain::state::NotificationSound::Custom(stored),
+                                this.settings.notifications.volume,
+                            );
+                        }
+                    }
+                    Err(reason) => {
+                        this.notifications_ui.sound_error = reason;
+                    }
                 }
-                self.notifications_ui.reload_custom_sounds();
-                self.notifications_ui
-                    .sound_path_input
-                    .update(cx, |i, cx| i.set_value(String::new(), window, cx));
-            }
-            Err(reason) => {
-                self.notifications_ui.sound_error = reason;
-            }
-        }
-        cx.notify();
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(crate) fn remove_notification_sound(&mut self, name: String, cx: &mut Context<Self>) {

@@ -9,3 +9,4 @@
 - In the native beta, a running map veto shows the other captain's bans and picks without reopening the tournament.
 - In the native beta, lobby ages in the custom games list keep counting up while nothing else changes.
 - In the native beta, a tournament's banner is shown whole in its header instead of cropped to a middle band.
+- Choosing a background picture or adding a notification sound no longer freezes the native beta while the file is copied.

@@ -297,7 +297,7 @@ impl NotificationsUiState {
                         state.marked_text_range(window, cx).is_none()
                     }) =>
                 {
-                    this.import_notification_sound_from_input(window, cx);
+                    this.import_notification_sound_from_input(false, window, cx);
                 }
                 _ => {}
             },
@@ -391,23 +391,7 @@ fn add_typed_sound(
     window: &mut Window,
     cx: &mut Context<super::SettingsView>,
 ) {
-    let before = this.notifications_ui.custom_sounds.clone();
-    this.import_notification_sound_from_input(window, cx);
-    if !this.notifications_ui.sound_error.is_empty() {
-        return;
-    }
-    if let Some(added) = this
-        .notifications_ui
-        .custom_sounds
-        .iter()
-        .find(|sound| !before.contains(sound))
-        .cloned()
-    {
-        play_notification_sound(
-            &NotificationSound::Custom(added),
-            this.settings.notifications.volume,
-        );
-    }
+    this.import_notification_sound_from_input(true, window, cx);
 }
 
 pub fn import_custom_sound_path(path: &str) -> Result<String, String> {

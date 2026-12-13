@@ -413,12 +413,21 @@ fn dispatch_chat(core: &Entity<Core>, patch: ChatPreferencesPatch, cx: &App) {
     });
 }
 
-pub fn import_background_path(core: &Entity<Core>, path: &str, cx: &App) -> Result<(), String> {
-    let trimmed = path.trim().trim_matches('"').trim();
+/// Copies the picture at `path` into the client's backgrounds folder on a
+/// background thread; the task yields the stored name for
+/// [`use_background`].
+pub fn import_background_path(path: &str, cx: &App) -> Task<Result<String, String>> {
+    let trimmed = path.trim().trim_matches('"').trim().to_string();
     if trimmed.is_empty() {
-        return Err("no file path entered".to_string());
+        return Task::ready(Err("no file path entered".to_string()));
     }
-    let stored = faf_app::infra::backgrounds::import_background(Path::new(trimmed))?;
+    cx.background_spawn(async move {
+        faf_app::infra::backgrounds::import_background(Path::new(&trimmed))
+    })
+}
+
+/// Shows the imported background `stored`.
+pub fn use_background(core: &Entity<Core>, stored: String, cx: &App) {
     dispatch_appearance(
         core,
         AppearancePreferencesPatch {
@@ -427,7 +436,6 @@ pub fn import_background_path(core: &Entity<Core>, path: &str, cx: &App) -> Resu
         },
         cx,
     );
-    Ok(())
 }
 
 pub fn render_appearance_panels(
