@@ -1966,6 +1966,9 @@ mod tests {
             .with_assets(gpui_kit::assets::Assets)
             .run(|cx| {
                 gpui_kit::init(cx);
+                // As in `main.rs`: the plugin that keeps the window rem at the
+                // web's 16 px in both densities, which step 2 checks.
+                crate::text_scale::install(cx);
                 Tokens::load("forgeDark").install(cx);
                 let (core, runtime) = core::start(cx);
                 let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
@@ -2023,6 +2026,27 @@ mod tests {
                     });
 
                     // 1. Comfortable defaults: 14 px body, 13 px mono, motion enabled.
+                    // The saved settings may hold either density and reduced
+                    // motion, so start from the defaults rather than assume
+                    // them; `previous` puts the saved values back at the end.
+                    cx.update(|cx| {
+                        core.read(cx).dispatch(SettingsCommand::PatchAppearance {
+                            patch: AppearancePreferencesPatch {
+                                density: Some(UiDensity::Comfortable),
+                                reduce_motion: Some(false),
+                                ..Default::default()
+                            },
+                        });
+                    });
+                    assert!(
+                        wait_for(cx, |cx| {
+                            tokens(cx).density == UiDensity::Comfortable
+                                && ComponentTheme::global(cx).font_size == px(14.0)
+                                && !cx.reduce_motion()
+                        })
+                        .await,
+                        "the comfortable defaults did not apply"
+                    );
                     cx.update(|cx| {
                         assert_eq!(tokens(cx).font_size, px(14.0));
                         assert_eq!(ComponentTheme::global(cx).font_size, px(14.0));
