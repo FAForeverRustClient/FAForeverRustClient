@@ -98,7 +98,7 @@ describe("Rating leaderboard re-runs", () => {
     render(<LeaderboardView />);
     expect(screen.getByText(/Showing cached data/)).toBeTruthy();
     expect(loads()).toHaveLength(1);
-    const query = loads()[0]!;
+    const query = loads()[0];
     expect(query.page).toBe(2);
     clearSentCommands();
     await user.click(screen.getByRole("button", { name: "Retry" }));
