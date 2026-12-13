@@ -66,7 +66,7 @@ impl EventsView {
             // The web `EmptyState`: at least 220 px tall, everything centred
             // and quiet but the title.
             return panel
-                .aria_label(t("events.detail.aria"))
+                .aria_label(crate::i18n::label("events.detail.aria"))
                 .p(px(8.))
                 .child(
                     div()
@@ -86,13 +86,13 @@ impl EventsView {
                                 .text_size(px(14.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(colors.text)
-                                .child(t("events.detail.emptyTitle")),
+                                .child(crate::i18n::label("events.detail.emptyTitle")),
                         )
                         .child(
                             div()
                                 .max_w(px(300.))
                                 .text_size(px(12.))
-                                .child(t("events.detail.emptyHint")),
+                                .child(crate::i18n::label("events.detail.emptyHint")),
                         ),
                 )
                 .into_any_element();
@@ -189,7 +189,7 @@ impl EventsView {
             .child(fact(
                 "clock",
                 if time.is_empty() {
-                    div().child(t("events.detail.allDay"))
+                    div().child(crate::i18n::label("events.detail.allDay"))
                 } else {
                     div().child(time.clone())
                 },
@@ -205,7 +205,7 @@ impl EventsView {
                         .child(
                             div()
                                 .text_color(colors.muted)
-                                .child(t("events.detail.host")),
+                                .child(crate::i18n::label("events.detail.host")),
                         )
                         .child(entry.host.clone()),
                 ))
@@ -227,7 +227,7 @@ impl EventsView {
                 .border_t_1()
                 .border_color(colors.border)
                 .text_color(colors.muted)
-                .child(t("events.detail.over"))
+                .child(crate::i18n::label("events.detail.over"))
                 .into_any_element()
         } else {
             let (core, switch_entry) = (self.core.clone(), entry.clone());
@@ -247,7 +247,7 @@ impl EventsView {
             div()
                 .id("events-reminder")
                 .role(Role::Group)
-                .aria_label(t("events.reminder.title"))
+                .aria_label(crate::i18n::label("events.reminder.title"))
                 .flex()
                 .flex_col()
                 .gap(colors.space(3))
@@ -276,19 +276,19 @@ impl EventsView {
                                 .child(
                                     div()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .child(t("events.reminder.title")),
+                                        .child(crate::i18n::label("events.reminder.title")),
                                 )
                                 .child(
                                     div()
                                         .text_size(px(12.))
                                         .text_color(colors.muted)
-                                        .child(t("events.reminder.hint")),
+                                        .child(crate::i18n::label("events.reminder.hint")),
                                 ),
                         )
                         .child(
                             Switch::new("events-reminder-switch")
                                 .checked(lead.is_some())
-                                .accessibility_label(t("events.reminder.title"))
+                                .accessibility_label(crate::i18n::label("events.reminder.title"))
                                 .on_click(move |on: &bool, _, cx| {
                                     if *on {
                                         remind(&core, &switch_entry, DEFAULT_LEAD, cx);

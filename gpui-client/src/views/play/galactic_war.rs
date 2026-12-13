@@ -307,7 +307,7 @@ impl GalacticWarView {
                             div()
                                 .id("gw-below-minimum")
                                 .role(Role::Alert)
-                                .aria_label(t("lobby.galacticWar.belowMinimum"))
+                                .aria_label(crate::i18n::label("lobby.galacticWar.belowMinimum"))
                                 .p(colors.space(2))
                                 .rounded(colors.radius("sm"))
                                 .bg(colors.warn.opacity(0.12))
@@ -315,7 +315,7 @@ impl GalacticWarView {
                                 .border_color(colors.warn.opacity(0.45))
                                 .text_size(px(12.))
                                 .text_color(colors.warn)
-                                .child(t("lobby.galacticWar.belowMinimum")),
+                                .child(crate::i18n::label("lobby.galacticWar.belowMinimum")),
                         )
                     })
                     .when_some(failure_reason, |node, reason| {
@@ -355,7 +355,7 @@ impl GalacticWarView {
                                     crate::controls::button("gw-retry")
                                         .small()
                                         .h(px(28.))
-                                        .label(t("common.retry"))
+                                        .label(crate::i18n::label("common.retry"))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.send(GalacticWarCommand::Refresh, cx)
                                         })),
@@ -385,7 +385,7 @@ impl GalacticWarView {
                                     .text_size(px(12.))
                                     .text_color(colors.subtle)
                                     .line_height(relative(1.45))
-                                    .child(t("lobby.galacticWar.news.empty")),
+                                    .child(crate::i18n::label("lobby.galacticWar.news.empty")),
                             ),
                     ),
             )
@@ -621,7 +621,7 @@ impl GalacticWarView {
                             .font_weight(FontWeight::BOLD)
                             .line_height(relative(1.0))
                             .text_color(if disabled { colors.subtle } else { colors.text })
-                            .child(t("lobby.galacticWar.short")),
+                            .child(crate::i18n::label("lobby.galacticWar.short")),
                     )
                     .into_any_element(),
             });
@@ -666,7 +666,7 @@ impl GalacticWarView {
                             div()
                                 .text_size(px(12.))
                                 .text_color(colors.subtle)
-                                .child(t("lobby.galacticWar.statsUnavailable")),
+                                .child(crate::i18n::label("lobby.galacticWar.statsUnavailable")),
                         )
                     } else {
                         cycle_age.map(|days| {
@@ -676,7 +676,7 @@ impl GalacticWarView {
                                 .gap(px(4.))
                                 .text_size(px(12.))
                                 .text_color(colors.muted)
-                                .child(t("lobby.galacticWar.cycle.age"))
+                                .child(crate::i18n::label("lobby.galacticWar.cycle.age"))
                                 .child(
                                     div()
                                         .font_weight(FontWeight::SEMIBOLD)
@@ -878,7 +878,7 @@ impl GalacticWarView {
                 }
                 None => div()
                     .text_color(colors.subtle)
-                    .child(t("lobby.galacticWar.noSeason"))
+                    .child(crate::i18n::label("lobby.galacticWar.noSeason"))
                     .into_any_element(),
             });
 
@@ -896,7 +896,7 @@ impl GalacticWarView {
             .child(if segments.is_empty() {
                 div()
                     .text_color(colors.subtle)
-                    .child(t("lobby.galacticWar.noFactions"))
+                    .child(crate::i18n::label("lobby.galacticWar.noFactions"))
                     .into_any_element()
             } else {
                 let per_row = if narrow_cards { 1 } else { 2 };
@@ -941,7 +941,7 @@ impl GalacticWarView {
                 div()
                     .id("gw-factions-list")
                     .role(Role::List)
-                    .aria_label(t("lobby.galacticWar.factions.title"))
+                    .aria_label(crate::i18n::label("lobby.galacticWar.factions.title"))
                     .flex()
                     .flex_col()
                     .gap(colors.space(3))

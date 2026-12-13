@@ -640,7 +640,7 @@ impl Form {
             second.push(
                 vault::submit("replays-local-submit")
                     .when(vault::narrow_search(cx), |button| button.flex_grow(1.))
-                    .label(t("replays.search.submit"))
+                    .label(crate::i18n::label("replays.search.submit"))
                     .on_click(cx.listener(|this, _, _, cx| this.apply_local_search(cx)))
                     .into_any_element(),
             );
@@ -820,7 +820,7 @@ impl Form {
                 .child(
                     div().pt(px(20.)).flex_none().child(
                         vault::submit("replays-submit")
-                            .label(t("replays.search.submit"))
+                            .label(crate::i18n::label("replays.search.submit"))
                             .on_click(cx.listener(|this, _, _, cx| this.run_search(cx))),
                     ),
                 )
@@ -955,13 +955,13 @@ impl Form {
                 .child(
                     div().w(px(150.)).child(
                         self.control(Field::After, cx)
-                            .aria_label(t("replays.filters.playedAfter")),
+                            .aria_label(crate::i18n::label("replays.filters.playedAfter")),
                     ),
                 )
                 .child(
                     div().w(px(150.)).child(
                         self.control(Field::Before, cx)
-                            .aria_label(t("replays.filters.playedBefore")),
+                            .aria_label(crate::i18n::label("replays.filters.playedBefore")),
                     ),
                 ),
             cx,
@@ -1007,7 +1007,7 @@ impl Form {
         vec![
             Checkbox::new("replays-recent-only")
                 .search_panel_label(cx, t("replays.search.recentOnly"))
-                .tooltip(t("replays.search.recentOnlyHint"))
+                .tooltip(crate::i18n::label("replays.search.recentOnlyHint"))
                 .checked(!after.is_empty() && after != ALL_TIME_AFTER)
                 .on_click(cx.listener(|view, checked: &bool, window, cx| {
                     let mut query = view.online_draft(cx);
@@ -1024,7 +1024,7 @@ impl Form {
             // the search already on screen. More filters keeps its copy.
             Checkbox::new("replays-online-exact-quick")
                 .search_panel_label(cx, t("replays.search.exactPlayer"))
-                .tooltip(t("replays.search.exactPlayerHint"))
+                .tooltip(crate::i18n::label("replays.search.exactPlayerHint"))
                 .checked(self.exact)
                 .on_click(cx.listener(|view, checked: &bool, _, cx| {
                     view.online_form.exact = *checked;

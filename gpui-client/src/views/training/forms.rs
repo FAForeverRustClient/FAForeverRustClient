@@ -113,7 +113,7 @@ fn field(label: String, required: bool, control: impl IntoElement, colors: &Toke
                         div()
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(colors.muted)
-                            .child(t("training.required")),
+                            .child(crate::i18n::label("training.required")),
                     )
                 }),
         )
@@ -238,7 +238,7 @@ fn post_preview<V: PostHost>(
                 div()
                     .text_size(px(12.))
                     .text_color(colors.muted)
-                    .child(t("training.post.noDestination"))
+                    .child(crate::i18n::label("training.post.noDestination"))
                     .into_any_element(),
             );
         } else {
@@ -344,7 +344,7 @@ fn post_preview<V: PostHost>(
             div()
                 .text_size(px(13.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(t("training.post.title")),
+                .child(crate::i18n::label("training.post.title")),
         )
         .child(
             div()
@@ -593,12 +593,12 @@ impl Render for ReviewForm {
                 div()
                     .text_size(px(12.))
                     .text_color(colors.muted)
-                    .child(t("training.review.lead")),
+                    .child(crate::i18n::label("training.review.lead")),
             )
             .child(field(
                 t("training.review.replay"),
                 false,
-                Input::new(&self.replay).aria_label(t("training.review.replay")),
+                Input::new(&self.replay).aria_label(crate::i18n::label("training.review.replay")),
                 &colors,
             ))
             .child(
@@ -619,13 +619,14 @@ impl Render for ReviewForm {
             .child(field(
                 t("training.review.goal"),
                 true,
-                Textarea::new(&self.goal).aria_label(t("training.review.goal")),
+                Textarea::new(&self.goal).aria_label(crate::i18n::label("training.review.goal")),
                 &colors,
             ))
             .child(field(
                 t("training.review.struggle"),
                 false,
-                Textarea::new(&self.struggle).aria_label(t("training.review.struggle")),
+                Textarea::new(&self.struggle)
+                    .aria_label(crate::i18n::label("training.review.struggle")),
                 &colors,
             ))
             .children(problem.map(|problem| {
@@ -763,7 +764,7 @@ impl Render for RejectForm {
                 div()
                     .id("training-reject-reasons")
                     .role(Role::RadioGroup)
-                    .aria_label(t("training.reject.reason"))
+                    .aria_label(crate::i18n::label("training.reject.reason"))
                     .flex()
                     .flex_col()
                     .gap(px(4.))
@@ -773,11 +774,11 @@ impl Render for RejectForm {
                             .gap(px(6.))
                             .text_size(px(12.))
                             .text_color(colors.muted)
-                            .child(t("training.reject.reason"))
+                            .child(crate::i18n::label("training.reject.reason"))
                             .child(
                                 div()
                                     .text_color(colors.subtle)
-                                    .child(t("training.required")),
+                                    .child(crate::i18n::label("training.required")),
                             ),
                     )
                     .children(
@@ -828,7 +829,7 @@ impl Render for RejectForm {
             .child(field(
                 t("training.reject.note"),
                 false,
-                Textarea::new(&self.note).aria_label(t("training.reject.note")),
+                Textarea::new(&self.note).aria_label(crate::i18n::label("training.reject.note")),
                 &colors,
             ))
             .child(
@@ -1502,7 +1503,7 @@ impl ContributeForm {
         let toolbar = div()
             .id("training-editor-toolbar")
             .role(Role::Toolbar)
-            .aria_label(t("training.contribute.body"))
+            .aria_label(crate::i18n::label("training.contribute.body"))
             .flex()
             .flex_wrap()
             .items_center()
@@ -1557,7 +1558,7 @@ impl ContributeForm {
 
         let form_weak = cx.weak_entity();
         let body_area = Textarea::new(&self.body)
-            .aria_label(t("training.contribute.body"))
+            .aria_label(crate::i18n::label("training.contribute.body"))
             .on_paste(move |clipboard, window, cx| {
                 let Some(image) = clipboard.entries().iter().find_map(|entry| match entry {
                     ClipboardEntry::Image(image) => Some(image.bytes.clone()),
@@ -1606,7 +1607,7 @@ impl ContributeForm {
                                 .small()
                                 .min_h(px(30.))
                                 .text_size(crate::text_scale::body())
-                                .aria_label(t("training.editor.caption")),
+                                .aria_label(crate::i18n::label("training.editor.caption")),
                         ),
                     )
                     .child(
@@ -1650,7 +1651,7 @@ impl ContributeForm {
             div()
                 .id("training-attachments")
                 .role(Role::List)
-                .aria_label(t("training.contribute.images"))
+                .aria_label(crate::i18n::label("training.contribute.images"))
                 .flex()
                 .flex_wrap()
                 .gap(colors.space(2))
@@ -1799,7 +1800,7 @@ impl ContributeForm {
                         div()
                             .text_size(px(12.))
                             .text_color(colors.muted)
-                            .child(t("training.contribute.urlHint")),
+                            .child(crate::i18n::label("training.contribute.urlHint")),
                     )
                     .child(
                         div()
@@ -1827,7 +1828,7 @@ impl ContributeForm {
                                         div()
                                             .text_size(px(12.))
                                             .text_color(colors.muted)
-                                            .child(t("training.contribute.body")),
+                                            .child(crate::i18n::label("training.contribute.body")),
                                     )
                                     .child(toolbar),
                             )
@@ -1837,14 +1838,14 @@ impl ContributeForm {
                                 div()
                                     .text_size(px(12.))
                                     .text_color(colors.muted)
-                                    .child(t("training.editor.hint")),
+                                    .child(crate::i18n::label("training.editor.hint")),
                             ),
                     )
                     .child(
                         div()
                             .text_size(px(12.))
                             .text_color(colors.muted)
-                            .child(t("training.contribute.imagesHint")),
+                            .child(crate::i18n::label("training.contribute.imagesHint")),
                     )
                     .children(self.attach_problem.map(|problem| {
                         problem_line("training-attach-problem", t(problem.key()), colors)
@@ -2060,7 +2061,7 @@ impl ContributeForm {
                 div()
                     .text_size(px(13.))
                     .text_color(colors.muted)
-                    .child(t("training.contribute.previewEmpty"))
+                    .child(crate::i18n::label("training.contribute.previewEmpty"))
                     .into_any_element()
             } else {
                 div()

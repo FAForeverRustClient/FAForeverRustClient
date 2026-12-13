@@ -71,13 +71,23 @@ impl Spec {
 }
 
 /// The trigger's label: "Saved searches", with the count once there are any.
-pub(in crate::views) fn label(core: &Entity<Core>, list: &str, cx: &App) -> String {
-    match presets(core, list, cx).len() {
-        0 => t("replays.search.presets"),
+fn label(core: &Entity<Core>, list: &str, cx: &App) -> SharedString {
+    let count = core.read(cx).read(|state| {
+        state
+            .settings
+            .browsing
+            .search_presets
+            .iter()
+            .filter(|preset| preset.list == list)
+            .count()
+    });
+    match count {
+        0 => crate::i18n::label("replays.search.presets"),
         count => t_args(
             "replays.search.presetsCount",
             &[("count", &count.to_string())],
-        ),
+        )
+        .into(),
     }
 }
 
@@ -91,7 +101,7 @@ pub(in crate::views) fn trigger(
     vault::button(id, "replays.search.presets")
         .label(label(core, list, cx))
         .icon(icon("star").size(px(15.)))
-        .tooltip(t("replays.search.presetsHint"))
+        .tooltip(crate::i18n::label("replays.search.presetsHint"))
 }
 
 pub(in crate::views) fn open(core: Entity<Core>, spec: Spec, window: &mut Window, cx: &mut App) {

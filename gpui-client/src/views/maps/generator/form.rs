@@ -96,7 +96,7 @@ impl GeneratorDialog {
                     .small()
                     .min_h(CONTROL_HEIGHT)
                     .text_size(px(13.))
-                    .aria_label(t("maps.generate.mapNameSeed")),
+                    .aria_label(crate::i18n::label("maps.generate.mapNameSeed")),
                 cx,
             ))
             .child(
@@ -115,8 +115,8 @@ impl GeneratorDialog {
                             .rounded(colors.radius("md"))
                             .disabled(!reproducing)
                             .icon(icon("close").size(px(13.)).text_color(colors.muted))
-                            .accessibility_label(t("maps.generate.reproduceClear"))
-                            .tooltip(t("maps.generate.reproduceClear"))
+                            .accessibility_label(crate::i18n::label("maps.generate.reproduceClear"))
+                            .tooltip(crate::i18n::label("maps.generate.reproduceClear"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.clear_reproduce_name(window, cx);
                             })),
@@ -158,7 +158,7 @@ impl GeneratorDialog {
                                 .text_size(px(12.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(colors.text)
-                                .child(t("maps.generate.rebuildingBanner")),
+                                .child(crate::i18n::label("maps.generate.rebuildingBanner")),
                         )
                         .child(
                             div()
@@ -322,7 +322,7 @@ impl GeneratorDialog {
                 .min_h(CONTROL_HEIGHT)
                 .text_size(px(13.))
                 .disabled(count_disabled)
-                .aria_label(t("maps.generate.count")),
+                .aria_label(crate::i18n::label("maps.generate.count")),
             cx,
         );
 
@@ -723,7 +723,7 @@ impl GeneratorDialog {
                     .min_h(CONTROL_HEIGHT)
                     .text_size(px(13.))
                     .disabled(reproducing)
-                    .aria_label(t("maps.generate.seed")),
+                    .aria_label(crate::i18n::label("maps.generate.seed")),
                 cx,
             ))
             .child(
@@ -742,8 +742,8 @@ impl GeneratorDialog {
                             .rounded(colors.radius("md"))
                             .disabled(reproducing)
                             .icon(icon("refresh").size(px(13.)).text_color(colors.muted))
-                            .accessibility_label(t("maps.generate.rerollSeed"))
-                            .tooltip(t("maps.generate.rerollSeed"))
+                            .accessibility_label(crate::i18n::label("maps.generate.rerollSeed"))
+                            .tooltip(crate::i18n::label("maps.generate.rerollSeed"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.reroll_seed(window, cx)),
                             ),
@@ -764,14 +764,14 @@ impl GeneratorDialog {
                     .min_h(CONTROL_HEIGHT)
                     .text_size(px(13.))
                     .disabled(reproducing)
-                    .aria_label(t("maps.generate.outputPath")),
+                    .aria_label(crate::i18n::label("maps.generate.outputPath")),
                 cx,
             ))
             .child(
                 crate::controls::button("generate-map-output-browse")
                     .h(CONTROL_HEIGHT)
                     .disabled(reproducing)
-                    .label(t("settings.paths.browse"))
+                    .label(crate::i18n::label("settings.paths.browse"))
                     .on_click(cx.listener(move |_, _, window, cx| {
                         let pick = crate::file_picker::Pick::folder(t("maps.generate.outputPath"))
                             .starting_at(&output_start);
@@ -788,8 +788,8 @@ impl GeneratorDialog {
                     crate::controls::button("generate-map-output-reset")
                         .h(CONTROL_HEIGHT)
                         .disabled(reproducing)
-                        .label(t("settings.paths.reset"))
-                        .tooltip(t("settings.paths.resetHint"))
+                        .label(crate::i18n::label("settings.paths.reset"))
+                        .tooltip(crate::i18n::label("settings.paths.resetHint"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.clear_output_path(window, cx);
                         })),
@@ -803,7 +803,7 @@ impl GeneratorDialog {
                 .min_h(CONTROL_HEIGHT)
                 .text_size(px(13.))
                 .disabled(reproducing)
-                .aria_label(t("maps.generate.rawArguments")),
+                .aria_label(crate::i18n::label("maps.generate.rawArguments")),
             cx,
         );
 
@@ -861,7 +861,7 @@ impl GeneratorDialog {
                     .text_label(cx, t("maps.generate.visualize"))
                     .checked(self.form.visualize)
                     .disabled(reproducing)
-                    .tooltip(t("maps.generate.visualizeHint"))
+                    .tooltip(crate::i18n::label("maps.generate.visualizeHint"))
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.form.visualize = *checked;
                         this.on_form_edited(cx);
@@ -872,7 +872,7 @@ impl GeneratorDialog {
                     .text_label(cx, t("maps.generate.debug"))
                     .checked(self.form.debug)
                     .disabled(reproducing)
-                    .tooltip(t("maps.generate.debugHint"))
+                    .tooltip(crate::i18n::label("maps.generate.debugHint"))
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.form.debug = *checked;
                         this.on_form_edited(cx);
@@ -894,7 +894,7 @@ impl GeneratorDialog {
                         crate::controls::button("generate-map-verify")
                             .h(CONTROL_HEIGHT)
                             .disabled(reproducing || busy)
-                            .label(t("maps.generate.checkOptions"))
+                            .label(crate::i18n::label("maps.generate.checkOptions"))
                             .on_click(cx.listener(|this, _, _, cx| this.run_preflight(cx))),
                     )
                     .child(
@@ -1070,7 +1070,7 @@ impl GeneratorDialog {
                                     .p(colors.space(2))
                                     .text_size(px(12.))
                                     .text_color(colors.muted)
-                                    .child(t("maps.generate.presetsEmpty")),
+                                    .child(crate::i18n::label("maps.generate.presetsEmpty")),
                             )
                         })
                         .when(!presets.is_empty(), |node| {
@@ -1126,7 +1126,7 @@ impl GeneratorDialog {
                                                             .primary()
                                                             .h(px(28.))
                                                             .disabled(!valid_rename)
-                                                            .label(t("maps.generate.presetSave"))
+                                                            .label(crate::i18n::label("maps.generate.presetSave"))
                                                             .on_click(move |_, _, cx| {
                                                                 let _ = confirm_owner.update(
                                                                     cx,
@@ -1143,7 +1143,7 @@ impl GeneratorDialog {
                                                         crate::controls::button(("preset-rename-cancel", ix))
                                                             .ghost()
                                                             .h(px(28.))
-                                                            .label(t("maps.generate.cancel"))
+                                                            .label(crate::i18n::label("maps.generate.cancel"))
                                                             .on_click(move |_, _, cx| {
                                                                 let _ = cancel_owner.update(
                                                                     cx,
@@ -1293,7 +1293,7 @@ impl GeneratorDialog {
                         .min_h(CONTROL_HEIGHT)
                         .text_size(px(13.))
                         .disabled(reproducing)
-                        .aria_label(t("maps.generate.presetNamePlaceholder")),
+                        .aria_label(crate::i18n::label("maps.generate.presetNamePlaceholder")),
                 ),
             )
             .child(
@@ -1385,7 +1385,7 @@ impl GeneratorDialog {
                             .border_1()
                             .border_color(colors.border_strong)
                             .rounded(colors.radius("md"))
-                            .label(t("maps.generate.close"))
+                            .label(crate::i18n::label("maps.generate.close"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     ),
             )
@@ -1393,7 +1393,7 @@ impl GeneratorDialog {
                 node.child(
                     crate::controls::button("generate-map-cancel")
                         .h(CONTROL_HEIGHT)
-                        .label(t("maps.generate.cancel"))
+                        .label(crate::i18n::label("maps.generate.cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             commands::cancel(&this.core, cx);
                         })),

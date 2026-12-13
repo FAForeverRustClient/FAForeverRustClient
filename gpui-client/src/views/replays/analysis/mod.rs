@@ -690,7 +690,7 @@ impl ReplayInsightsDialog {
                     .small()
                     .min_h(px(32.))
                     .text_size(crate::text_scale::body())
-                    .aria_label(t("replays.detail.filterOptions")),
+                    .aria_label(crate::i18n::label("replays.detail.filterOptions")),
             ),
         );
 
@@ -708,9 +708,13 @@ impl ReplayInsightsDialog {
             .child(
                 div()
                     .w(relative(0.36))
-                    .child(t("replays.detail.optionName")),
+                    .child(crate::i18n::label("replays.detail.optionName")),
             )
-            .child(div().flex_1().child(t("replays.detail.optionValue")));
+            .child(
+                div()
+                    .flex_1()
+                    .child(crate::i18n::label("replays.detail.optionValue")),
+            );
 
         let body = if filtered.is_empty() {
             div()
@@ -719,7 +723,7 @@ impl ReplayInsightsDialog {
                 .justify_center()
                 .text_size(px(12.))
                 .text_color(colors.muted)
-                .child(t("replays.detail.noOptionsMatch"))
+                .child(crate::i18n::label("replays.detail.noOptionsMatch"))
                 .into_any_element()
         } else {
             div()
@@ -874,7 +878,7 @@ impl ReplayInsightsDialog {
                         div()
                             .text_size(px(12.))
                             .text_color(colors.muted)
-                            .child(t("replays.insights.channel")),
+                            .child(crate::i18n::label("replays.insights.channel")),
                     )
                     .child(select_dropdown(
                         "replay-chat-channel",
@@ -924,7 +928,7 @@ impl ReplayInsightsDialog {
                         div()
                             .text_size(px(12.))
                             .text_color(colors.muted)
-                            .child(t("replays.insights.transfers")),
+                            .child(crate::i18n::label("replays.insights.transfers")),
                     )
                     .child(select_dropdown(
                         "replay-chat-transfers",
@@ -948,7 +952,7 @@ impl ReplayInsightsDialog {
                     .small()
                     .min_h(px(32.))
                     .text_size(crate::text_scale::body())
-                    .aria_label(t("replays.insights.searchChat")),
+                    .aria_label(crate::i18n::label("replays.insights.searchChat")),
             ),
         );
 
@@ -964,10 +968,26 @@ impl ReplayInsightsDialog {
             .text_size(px(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(colors.muted)
-            .child(div().w(px(72.)).child(t("replays.detail.chatTime")))
-            .child(div().w(px(140.)).child(t("replays.detail.chatSender")))
-            .child(div().w(px(72.)).child(t("replays.insights.channel")))
-            .child(div().flex_1().child(t("replays.detail.chatMessage")));
+            .child(
+                div()
+                    .w(px(72.))
+                    .child(crate::i18n::label("replays.detail.chatTime")),
+            )
+            .child(
+                div()
+                    .w(px(140.))
+                    .child(crate::i18n::label("replays.detail.chatSender")),
+            )
+            .child(
+                div()
+                    .w(px(72.))
+                    .child(crate::i18n::label("replays.insights.channel")),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .child(crate::i18n::label("replays.detail.chatMessage")),
+            );
 
         let body = if rows.is_empty() {
             div()
@@ -1059,7 +1079,7 @@ impl ReplayInsightsDialog {
             return div()
                 .py(colors.space(4))
                 .text_color(colors.muted)
-                .child(t("replays.insights.noActivity"))
+                .child(crate::i18n::label("replays.insights.noActivity"))
                 .into_any_element();
         }
         let busiest = players.iter().map(|p| p.commands).max().unwrap_or(0);
@@ -1080,13 +1100,33 @@ impl ReplayInsightsDialog {
                 div()
                     .flex_1()
                     .min_w(px(160.))
-                    .child(t("replays.insights.player")),
+                    .child(crate::i18n::label("replays.insights.player")),
             )
-            .child(div().w(px(88.)).child(t("replays.roster.team")))
-            .child(div().w(px(76.)).child(t("replays.detail.avgRating")))
-            .child(div().w(px(84.)).child(t("replays.insights.commands")))
-            .child(div().w(px(120.)).child(t("replays.insights.perMinute")))
-            .child(div().w(px(84.)).child(t("replays.insights.lastAction")));
+            .child(
+                div()
+                    .w(px(88.))
+                    .child(crate::i18n::label("replays.roster.team")),
+            )
+            .child(
+                div()
+                    .w(px(76.))
+                    .child(crate::i18n::label("replays.detail.avgRating")),
+            )
+            .child(
+                div()
+                    .w(px(84.))
+                    .child(crate::i18n::label("replays.insights.commands")),
+            )
+            .child(
+                div()
+                    .w(px(120.))
+                    .child(crate::i18n::label("replays.insights.perMinute")),
+            )
+            .child(
+                div()
+                    .w(px(84.))
+                    .child(crate::i18n::label("replays.insights.lastAction")),
+            );
 
         let rows = players.into_iter().enumerate().map(|(ix, player)| {
             let team_text = if player.team > 1 {
@@ -1197,7 +1237,7 @@ impl ReplayInsightsDialog {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(t("replays.insights.explainer")),
+                            .child(crate::i18n::label("replays.insights.explainer")),
                     ),
             )
             .child(
@@ -1231,7 +1271,7 @@ impl ReplayInsightsDialog {
             return div()
                 .py(colors.space(4))
                 .text_color(colors.muted)
-                .child(t("replays.insights.noActivity"))
+                .child(crate::i18n::label("replays.insights.noActivity"))
                 .into_any_element();
         }
         let busiest = rows.iter().map(|r| r.commands).max().unwrap_or(0);
@@ -1248,10 +1288,26 @@ impl ReplayInsightsDialog {
             .text_size(px(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(colors.muted)
-            .child(div().flex_1().child(t("replays.insights.player")))
-            .child(div().w(px(84.)).child(t("replays.detail.avgRating")))
-            .child(div().w(px(90.)).child(t("replays.insights.commands")))
-            .child(div().w(px(140.)).child(t("replays.insights.perMinute")));
+            .child(
+                div()
+                    .flex_1()
+                    .child(crate::i18n::label("replays.insights.player")),
+            )
+            .child(
+                div()
+                    .w(px(84.))
+                    .child(crate::i18n::label("replays.detail.avgRating")),
+            )
+            .child(
+                div()
+                    .w(px(90.))
+                    .child(crate::i18n::label("replays.insights.commands")),
+            )
+            .child(
+                div()
+                    .w(px(140.))
+                    .child(crate::i18n::label("replays.insights.perMinute")),
+            );
 
         let items = rows.into_iter().enumerate().map(|(ix, row)| {
             let show_faction = row.team.is_some_and(|team| !is_observer_team(team));
@@ -1343,7 +1399,7 @@ impl ReplayInsightsDialog {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(t("replays.insights.explainer")),
+                            .child(crate::i18n::label("replays.insights.explainer")),
                     ),
             )
             .child(
@@ -1398,7 +1454,7 @@ impl ReplayInsightsDialog {
             return div()
                 .py(colors.space(4))
                 .text_color(colors.muted)
-                .child(t("replays.insights.noEvents"))
+                .child(crate::i18n::label("replays.insights.noEvents"))
                 .into_any_element();
         }
         let filter = (self.event_players.clone(), self.event_kinds.clone());
@@ -1506,9 +1562,21 @@ impl ReplayInsightsDialog {
             .text_size(px(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(colors.muted)
-            .child(div().w(px(72.)).child(t("replays.detail.chatTime")))
-            .child(div().w(px(180.)).child(t("replays.insights.player")))
-            .child(div().flex_1().child(t("replays.insights.event")));
+            .child(
+                div()
+                    .w(px(72.))
+                    .child(crate::i18n::label("replays.detail.chatTime")),
+            )
+            .child(
+                div()
+                    .w(px(180.))
+                    .child(crate::i18n::label("replays.insights.player")),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .child(crate::i18n::label("replays.insights.event")),
+            );
 
         let body = if rows.is_empty() {
             div()
@@ -1517,7 +1585,7 @@ impl ReplayInsightsDialog {
                 .justify_center()
                 .text_size(px(12.))
                 .text_color(colors.muted)
-                .child(t("replays.events.empty"))
+                .child(crate::i18n::label("replays.events.empty"))
                 .into_any_element()
         } else {
             let colors = colors.clone();
@@ -1848,7 +1916,7 @@ impl Render for ReplayInsightsDialog {
         let tab_bar = div()
             .id("replay-insights-tabs")
             .role(Role::TabList)
-            .aria_label(t("replays.insights.tabsAria"))
+            .aria_label(crate::i18n::label("replays.insights.tabsAria"))
             .flex()
             .flex_none()
             .gap(px(4.))
@@ -2086,7 +2154,7 @@ impl Render for EnlargedChartView {
             let Some(analysis) = analysis else {
                 return div()
                     .text_color(tokens(cx).muted)
-                    .child(t("replays.insights.reading"))
+                    .child(crate::i18n::label("replays.insights.reading"))
                     .into_any_element();
             };
             match &chart {
@@ -2096,7 +2164,7 @@ impl Render for EnlargedChartView {
                     Some(spec) => dialog.render_bar_chart(&spec, true, cx),
                     None => div()
                         .text_color(tokens(cx).muted)
-                        .child(t("replays.insights.noGameStats"))
+                        .child(crate::i18n::label("replays.insights.noGameStats"))
                         .into_any_element(),
                 },
             }
@@ -2170,7 +2238,7 @@ pub(super) fn chart_frame(
             div()
                 .text_size(px(12.))
                 .text_color(colors.muted)
-                .child(t("replays.insights.chartEnlarged"))
+                .child(crate::i18n::label("replays.insights.chartEnlarged"))
                 .into_any_element()
         } else {
             body
@@ -2319,7 +2387,7 @@ fn multi_select_popover(
                                     .w_full()
                                     .ghost()
                                     .h(px(28.))
-                                    .label(t("designSystem.multiSelect.clear"))
+                                    .label(crate::i18n::label("designSystem.multiSelect.clear"))
                                     .on_click(move |_, window, cx| clear(Vec::new(), window, cx)),
                             ),
                     )

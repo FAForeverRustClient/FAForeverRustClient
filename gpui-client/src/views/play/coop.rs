@@ -555,7 +555,7 @@ impl CoopView {
                     .primary()
                     .h(px(34.))
                     .icon(icon("plus").size(px(16.)))
-                    .label(t("lobby.toolbar.hostGame"))
+                    .label(crate::i18n::label("lobby.toolbar.hostGame"))
                     .disabled(self.status != LobbyStatus::Connected)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_host(selected_mission, None, window, cx)
@@ -588,7 +588,7 @@ impl CoopView {
                 div()
                     .id("coop-view-switch")
                     .role(Role::Group)
-                    .aria_label(t("lobby.toolbar.viewAria"))
+                    .aria_label(crate::i18n::label("lobby.toolbar.viewAria"))
                     .flex()
                     .h(px(34.))
                     .overflow_hidden()
@@ -646,8 +646,8 @@ impl CoopView {
                     .w(px(34.))
                     .h(px(34.))
                     .icon(icon("refresh").size(px(15.)))
-                    .accessibility_label(t("lobby.coop.refresh"))
-                    .tooltip(t("lobby.coop.refresh"))
+                    .accessibility_label(crate::i18n::label("lobby.coop.refresh"))
+                    .tooltip(crate::i18n::label("lobby.coop.refresh"))
                     .on_click(
                         cx.listener(|this, _, _, cx| this.send(CoopCommand::RefreshCatalog, cx)),
                     ),
@@ -710,7 +710,7 @@ impl CoopView {
                 div()
                     .id("coop-game-browser")
                     .role(Role::List)
-                    .aria_label(t("lobby.coop.openGames"))
+                    .aria_label(crate::i18n::label("lobby.coop.openGames"))
                     .flex()
                     .flex_col()
                     .flex_1()
@@ -755,7 +755,8 @@ impl CoopView {
                                     &[("title", &title)],
                                 ))
                                 .when(join_busy && !joining_this, |button| {
-                                    button.tooltip(t("lobby.details.alreadyInGame"))
+                                    button
+                                        .tooltip(crate::i18n::label("lobby.details.alreadyInGame"))
                                 })
                                 .disabled(!connected || join_busy)
                                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -1158,7 +1159,7 @@ impl CoopView {
             Some(mission) => self.render_mission_detail(mission, cx).into_any_element(),
             None => div()
                 .text_color(colors.muted)
-                .child(t("lobby.coop.selectAbove"))
+                .child(crate::i18n::label("lobby.coop.selectAbove"))
                 .into_any_element(),
         })
     }
@@ -1182,7 +1183,7 @@ impl CoopView {
                 |section| {
                     section
                         .role(Role::Group)
-                        .aria_description(t("lobby.coop.leaderboardFailed"))
+                        .aria_description(crate::i18n::label("lobby.coop.leaderboardFailed"))
                 },
             )
             .flex()
@@ -1214,9 +1215,9 @@ impl CoopView {
                             .id("coop-fastest-heading")
                             .role(Role::Heading)
                             .aria_level(3)
-                            .aria_label(t("lobby.coop.fastest"))
+                            .aria_label(crate::i18n::label("lobby.coop.fastest"))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(t("lobby.coop.fastest")),
+                            .child(crate::i18n::label("lobby.coop.fastest")),
                     )
                     .child(
                         div()
@@ -1237,7 +1238,7 @@ impl CoopView {
                                 div()
                                     .id("coop-player-count-group")
                                     .role(Role::Group)
-                                    .aria_label(t("lobby.coop.teamSizeAria"))
+                                    .aria_label(crate::i18n::label("lobby.coop.teamSizeAria"))
                                     .flex()
                                     .items_center()
                                     .gap(px(2.))
@@ -1315,7 +1316,7 @@ impl CoopView {
                 CoopStatus::Loading => Some(
                     div()
                         .text_color(colors.muted)
-                        .child(t("lobby.coop.loadingRecords"))
+                        .child(crate::i18n::label("lobby.coop.loadingRecords"))
                         .into_any_element(),
                 ),
                 _ => None,
@@ -1326,7 +1327,7 @@ impl CoopView {
                     node.child(
                         div()
                             .text_color(colors.muted)
-                            .child(t("lobby.coop.noRecords")),
+                            .child(crate::i18n::label("lobby.coop.noRecords")),
                     )
                 },
             )
@@ -1475,7 +1476,7 @@ impl Render for CoopView {
             CoopStatus::Loading => Some(
                 div()
                     .text_color(colors.muted)
-                    .child(t("lobby.coop.loadingMissions"))
+                    .child(crate::i18n::label("lobby.coop.loadingMissions"))
                     .into_any_element(),
             ),
             _ => None,
@@ -1609,7 +1610,7 @@ fn board_row(result: &CoopResult, core: &Entity<Core>, cx: &App) -> impl IntoEle
             div()
                 .id(("coop-watch-replay", result.id as usize))
                 .role(Role::Button)
-                .aria_label(t("lobby.coop.watchRunTitle"))
+                .aria_label(crate::i18n::label("lobby.coop.watchRunTitle"))
                 .cursor_pointer()
                 .flex()
                 .items_center()
@@ -1628,14 +1629,14 @@ fn board_row(result: &CoopResult, core: &Entity<Core>, cx: &App) -> impl IntoEle
                     core.read(cx).dispatch(ReplayCommand::WatchVault { uid });
                 })
                 .child(icon("play").size(px(11.)).text_color(colors.accent))
-                .child(t("lobby.coop.watch"))
+                .child(crate::i18n::label("lobby.coop.watch"))
                 .into_any_element()
         }
         None => div()
             .text_size(px(11.))
             .text_color(colors.subtle)
             .truncate()
-            .child(t("lobby.coop.noReplay"))
+            .child(crate::i18n::label("lobby.coop.noReplay"))
             .into_any_element(),
     };
 

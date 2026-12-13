@@ -382,12 +382,20 @@ impl Filters {
                     && between(players, query.min_players, query.max_players)
                     && (query.width == 0 || query.width == width)
                     && (query.height == 0 || query.height == height))
-                    .then_some((map, meta, players, i64::from(width) * i64::from(height)))
+                    .then(|| {
+                        (
+                            map,
+                            meta,
+                            players,
+                            i64::from(width) * i64::from(height),
+                            map.display_name.to_lowercase(),
+                        )
+                    })
             })
             .collect();
         results.sort_by(
-            |(left, left_meta, left_players, left_size),
-             (right, right_meta, right_players, right_size)| {
+            |(left, left_meta, left_players, left_size, left_name),
+             (right, right_meta, right_players, right_size, right_name)| {
                 let order = match self.sort {
                     Sort::Size => right_size.cmp(left_size),
                     Sort::Players => right_players.cmp(left_players),
@@ -400,11 +408,7 @@ impl Filters {
                     Sort::Downloaded => right.installed_at.cmp(&left.installed_at),
                     _ => std::cmp::Ordering::Equal,
                 };
-                order.then_with(|| {
-                    left.display_name
-                        .to_lowercase()
-                        .cmp(&right.display_name.to_lowercase())
-                })
+                order.then_with(|| left_name.cmp(right_name))
             },
         );
         results.into_iter().map(|(map, ..)| map.clone()).collect()
@@ -441,7 +445,10 @@ impl Filters {
                     && (!downloaded || dates.contains_key(&map.version_id))
                     && (query.include_hidden || !map.hidden)
                     && (!query.recommended || downloaded || map.recommended)
-                    && map.display_name.to_lowercase().contains(&search)
+            })
+            .filter_map(|map| {
+                let name = map.display_name.to_lowercase();
+                (name.contains(&search)
                     && (query.author.is_empty()
                         || map
                             .author
@@ -459,30 +466,33 @@ impl Filters {
                     && between(map.max_players, query.min_players, query.max_players)
                     && (query.width == 0 || query.width == map.width)
                     && (query.height == 0 || query.height == map.height)
-                    && date_matches(&map.created_at, &query.after, &query.before)
-            })
-            .cloned()
-            .collect();
-        results.sort_by(|left, right| {
-            let order = match self.sort {
-                Sort::Rating => rating_lower_bound(right).total_cmp(&rating_lower_bound(left)),
-                Sort::Newest => right.created_at.cmp(&left.created_at),
-                Sort::Played => right.games_played.cmp(&left.games_played),
-                Sort::Size => right.width.cmp(&left.width),
-                Sort::Downloaded => dates[&right.version_id].cmp(dates[&left.version_id]),
-                _ => std::cmp::Ordering::Equal,
-            };
-            order
-                .then_with(|| {
-                    left.display_name
-                        .to_lowercase()
-                        .cmp(&right.display_name.to_lowercase())
+                    && date_matches(&map.created_at, &query.after, &query.before))
+                .then(|| {
+                    let rating = if self.sort == Sort::Rating {
+                        rating_lower_bound(map)
+                    } else {
+                        0.0
+                    };
+                    (map, name, rating)
                 })
-                .then_with(|| {
+            })
+            .collect();
+        results.sort_by(
+            |(left, left_name, left_rating), (right, right_name, right_rating)| {
+                let order = match self.sort {
+                    Sort::Rating => right_rating.total_cmp(left_rating),
+                    Sort::Newest => right.created_at.cmp(&left.created_at),
+                    Sort::Played => right.games_played.cmp(&left.games_played),
+                    Sort::Size => right.width.cmp(&left.width),
+                    Sort::Downloaded => dates[&right.version_id].cmp(dates[&left.version_id]),
+                    _ => std::cmp::Ordering::Equal,
+                };
+                order.then_with(|| left_name.cmp(right_name)).then_with(|| {
                     base_folder_name(&left.folder_name).cmp(&base_folder_name(&right.folder_name))
                 })
-        });
-        results
+            },
+        );
+        results.into_iter().map(|(map, ..)| map.clone()).collect()
     }
 }
 
@@ -1344,6 +1354,37 @@ mod tests {
         perfect.rating_tenths = 50;
         perfect.reviews = 200;
         assert!(rating_lower_bound(&perfect) > rating_lower_bound(&many));
+    }
+
+    #[test]
+    fn catalogue_sort_preserves_name_folder_and_input_ties() {
+        let mut first = vault_map(1, "ALPHA");
+        first.folder_name = "z.v0001".into();
+        let catalogue: Vec<CatalogueMap> = [
+            first,
+            vault_map(2, "Beta"),
+            vault_map(3, "Alpha"),
+            vault_map(4, "alpha"),
+        ]
+        .into_iter()
+        .map(CatalogueMap::from)
+        .collect();
+        let mut filters = Filters::vault(Preset::Played);
+        for sort in [Sort::Name, Sort::Rating, Sort::Played] {
+            filters.sort = sort;
+            let query = filters.query(None, 1, 30);
+            let results = filters.catalogue_results(
+                &catalogue,
+                &MapIndex::default(),
+                &[],
+                &HashSet::new(),
+                &query,
+            );
+            assert_eq!(
+                results.iter().map(|map| map.map_id).collect::<Vec<_>>(),
+                [3, 4, 1, 2]
+            );
+        }
     }
 
     #[test]

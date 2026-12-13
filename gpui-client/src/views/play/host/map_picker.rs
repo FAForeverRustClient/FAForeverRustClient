@@ -322,7 +322,7 @@ impl HostEditor {
                 div()
                     .id("host-map-tabs")
                     .role(Role::TabList)
-                    .aria_label(t("lobby.host.map"))
+                    .aria_label(crate::i18n::label("lobby.host.map"))
                     .flex()
                     // The web `.section-tabs` gap between tabs.
                     .gap(px(4.))
@@ -435,7 +435,7 @@ impl HostEditor {
                             div()
                                 .id("host-available-maps")
                                 .role(Role::ListBox)
-                                .aria_label(t("lobby.host.availableMaps"))
+                                .aria_label(crate::i18n::label("lobby.host.availableMaps"))
                                 .flex_1()
                                 .min_h_0()
                                 .flex()
@@ -570,7 +570,7 @@ impl HostEditor {
                     .child(
                         button("host-random-map", "lobby.host.randomMap")
                             .icon(crate::theme::icon("refresh").size(px(14.)))
-                            .tooltip(t("lobby.host.randomTitle"))
+                            .tooltip(crate::i18n::label("lobby.host.randomTitle"))
                             .disabled(shown == 0)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let Some(index) = random_entries.get(
@@ -588,7 +588,7 @@ impl HostEditor {
                     .child(
                         button("host-generate-map", "lobby.host.generateMap")
                             .icon(crate::theme::icon("plus").size(px(14.)))
-                            .tooltip(t("lobby.host.generateTitle"))
+                            .tooltip(crate::i18n::label("lobby.host.generateTitle"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.open_generator(window, cx)),
                             ),
@@ -732,7 +732,7 @@ impl HostEditor {
                                     .text_color(colors.muted),
                             ),
                     )
-                    .child(t("lobby.host.selectMap")),
+                    .child(crate::i18n::label("lobby.host.selectMap")),
             );
         };
         let art = self
@@ -929,7 +929,7 @@ impl HostEditor {
                                 .ghost()
                                 .h(px(32.))
                                 .icon(crate::theme::icon("trash").size(px(14.)))
-                                .tooltip(t("lobby.host.deleteMap"))
+                                .tooltip(crate::i18n::label("lobby.host.deleteMap"))
                                 .disabled(installing)
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.confirm_delete(&delete_map, window, cx)

@@ -108,7 +108,7 @@ pub(super) fn render(
             crate::controls::button("clan-website")
                 .small()
                 .icon(IconName::ExternalLink)
-                .label(t("playerCard.clan.visitWebsite"))
+                .label(crate::i18n::label("playerCard.clan.visitWebsite"))
                 .on_click(move |_, _, cx| cx.open_url(&url))
                 .into_any_element(),
         );
@@ -288,7 +288,7 @@ pub(super) fn render(
                     div()
                         .text_size(px(15.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(t("playerCard.clan.rosterTitle")),
+                        .child(crate::i18n::label("playerCard.clan.rosterTitle")),
                 ),
         )
         .child(
@@ -300,7 +300,7 @@ pub(super) fn render(
                 .max_w_full()
                 .text_size(px(11.))
                 .text_color(colors.muted)
-                .child(t("playerCard.clan.search"))
+                .child(crate::i18n::label("playerCard.clan.search"))
                 .child(
                     // `.player-card-search input`.
                     Input::new(&search)
@@ -312,7 +312,7 @@ pub(super) fn render(
                         .rounded(colors.radius("md"))
                         .text_size(px(13.))
                         .cleanable(true)
-                        .aria_label(t("playerCard.clan.search")),
+                        .aria_label(crate::i18n::label("playerCard.clan.search")),
                 ),
         );
     let roster = member_grid(&members, &leader, window, cx);
@@ -495,7 +495,7 @@ fn member_card(
                         div()
                             .id(("clan-member-leader", member.player_id as u64))
                             .role(Role::Image)
-                            .aria_label(t("playerCard.clan.leader"))
+                            .aria_label(crate::i18n::label("playerCard.clan.leader"))
                             .tooltip(parts::tip(t("playerCard.clan.leader")))
                             .child(crown_icon(cx)),
                     )

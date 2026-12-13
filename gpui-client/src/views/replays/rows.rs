@@ -589,7 +589,7 @@ impl ReplaysView {
             let mut action_row = div()
                 .id("replay-list-actions")
                 .role(Role::Group)
-                .aria_label(t("replays.list.actionsAria"))
+                .aria_label(crate::i18n::label("replays.list.actionsAria"))
                 .flex()
                 .items_center()
                 .child(mark);
@@ -606,7 +606,7 @@ impl ReplaysView {
                                 .small()
                                 .ghost()
                                 .icon(crate::theme::icon("download").size(px(15.)))
-                                .tooltip(t("replays.detail.download"))
+                                .tooltip(crate::i18n::label("replays.detail.download"))
                                 .accessibility_label(t_args(
                                     "replays.list.downloadAria",
                                     &[("name", &title)],
@@ -656,7 +656,7 @@ impl ReplaysView {
                             .small()
                             .ghost()
                             .icon(crate::theme::icon("trash").size(px(15.)))
-                            .tooltip(t("replays.local.delete"))
+                            .tooltip(crate::i18n::label("replays.local.delete"))
                             .accessibility_label(t_args(
                                 "replays.local.deleteAria",
                                 &[("name", &name)],
@@ -1262,7 +1262,7 @@ impl ReplaysView {
                 "replays.local.watchedOnly",
                 self.local_watched_count as i64,
             ))
-            .tooltip(t("replays.local.watchedOnlyHint"))
+            .tooltip(crate::i18n::label("replays.local.watchedOnlyHint"))
             .selected(self.local_watched_only)
             .on_click(cx.listener(|view, _, _, cx| {
                 view.local_watched_only = !view.local_watched_only;
@@ -1314,7 +1314,7 @@ impl ReplaysView {
                     .flex()
                     .items_center()
                     .gap(colors.space(2))
-                    .child(t("replays.status.connecting"))
+                    .child(crate::i18n::label("replays.status.connecting"))
                     .child(
                         vault::button("replays-cancel-start", "replays.starting.cancel").on_click(
                             cx.listener(|this, _, _, cx| this.send(ReplayCommand::CancelWatch, cx)),
@@ -1327,7 +1327,7 @@ impl ReplaysView {
             lines.push(
                 div()
                     .text_color(colors.error)
-                    .child(t("replays.starting.failedTitle"))
+                    .child(crate::i18n::label("replays.starting.failedTitle"))
                     .child(format!(" · {reason}"))
                     .into_any_element(),
             );
@@ -1423,7 +1423,7 @@ impl ReplaysView {
                             .child(
                                 div()
                                     .text_color(colors.muted)
-                                    .child(t("replays.filters.resultsPerPage")),
+                                    .child(crate::i18n::label("replays.filters.resultsPerPage")),
                             )
                             .child(self.page_size(cx))
                     })
@@ -1501,7 +1501,7 @@ impl ReplaysView {
                     let results = div()
                         .id("replay-results")
                         .role(Role::List)
-                        .aria_label(t("replays.list.aria"))
+                        .aria_label(crate::i18n::label("replays.list.aria"))
                         .size_full()
                         .flex()
                         .flex_col()
@@ -1673,7 +1673,7 @@ impl ReplaysView {
             .dropdown_caret(true)
             .font_weight(FontWeight::NORMAL)
             .label(size.to_string())
-            .accessibility_label(t("replays.filters.resultsPerPage"))
+            .accessibility_label(crate::i18n::label("replays.filters.resultsPerPage"))
             .accessible_menu(move |menu, _, _| {
                 [25, 50, 75, 100, 200]
                     .into_iter()
@@ -1766,7 +1766,7 @@ impl ReplaysView {
         div()
             .id("replays-view-switch")
             .role(Role::Group)
-            .aria_label(t("replays.view.aria"))
+            .aria_label(crate::i18n::label("replays.view.aria"))
             .flex()
             .flex_none()
             .h(px(34.))

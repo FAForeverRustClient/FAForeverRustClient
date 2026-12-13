@@ -268,7 +268,7 @@ impl LeaderboardView {
         div()
             .id("leaderboard-leagues")
             .role(Role::TabList)
-            .aria_label(t("leaderboard.leagues.leagueQueues"))
+            .aria_label(crate::i18n::label("leaderboard.leagues.leagueQueues"))
             .when(narrow, |tabs| tabs.w_full())
             .flex()
             .flex_wrap()
@@ -364,7 +364,7 @@ impl LeaderboardView {
             .min_w(px(160.))
             .when(narrow, |picker| picker.w(px(240.)).max_w_full())
             .label(names::season_label(season.season_number))
-            .tooltip(t("leaderboard.leagues.season"))
+            .tooltip(crate::i18n::label("leaderboard.leagues.season"))
             .dropdown_caret(true)
             .font_weight(FontWeight::NORMAL)
             .disabled(disabled)
@@ -464,7 +464,7 @@ impl LeaderboardView {
                             div()
                                 .text_size(px(18.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(t("leaderboard.leagues.notPlaced")),
+                                .child(crate::i18n::label("leaderboard.leagues.notPlaced")),
                         )
                         .child(
                             div()
@@ -482,7 +482,7 @@ impl LeaderboardView {
                                 .pt(colors.space(2))
                                 .text_size(px(11.))
                                 .text_color(colors.muted)
-                                .child(t("leaderboard.leagues.placementGames"))
+                                .child(crate::i18n::label("leaderboard.leagues.placementGames"))
                                 .child(
                                     div()
                                         .text_size(px(12.))
@@ -614,7 +614,7 @@ impl LeaderboardView {
         let chart = div()
             .id("leaderboard-distribution")
             .role(Role::Image)
-            .aria_label(t("leaderboard.leagues.population"))
+            .aria_label(crate::i18n::label("leaderboard.leagues.population"))
             .flex()
             .items_end()
             .gap(colors.space(3))
@@ -725,7 +725,7 @@ impl LeaderboardView {
                             div()
                                 .text_size(px(13.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(t("leaderboard.leagues.population")),
+                                .child(crate::i18n::label("leaderboard.leagues.population")),
                         )
                         .child(
                             div()
@@ -844,7 +844,7 @@ impl LeaderboardView {
                         .small()
                         .min_h(px(32.))
                         .text_size(crate::text_scale::body())
-                        .aria_label(t("leaderboard.leagues.findPlayer")),
+                        .aria_label(crate::i18n::label("leaderboard.leagues.findPlayer")),
                     cx,
                 )),
             )

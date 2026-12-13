@@ -481,6 +481,24 @@ pub(super) fn players_in_games(open_games: &[Game], live_games: &[Game]) -> Hash
         .collect()
 }
 
+pub(super) fn party_profiles(
+    players: &[PlayerProfile],
+    party: &PartyState,
+    own_id: Option<i32>,
+) -> Vec<PlayerProfile> {
+    players
+        .iter()
+        .filter(|player| {
+            Some(player.id) == own_id
+                || party
+                    .members
+                    .iter()
+                    .any(|member| member.player_id == player.id)
+        })
+        .cloned()
+        .collect()
+}
+
 pub(super) fn members_in_game(
     open_games: &[Game],
     live_games: &[Game],
@@ -1285,6 +1303,39 @@ mod tests {
             ]),
             vec!["UEF", "Cybran", "Aeon", "Seraphim"]
         );
+    }
+
+    #[test]
+    fn party_profiles_follow_roster_and_include_the_solo_player() {
+        let players = [1, 7, 9].map(|id| PlayerProfile {
+            id,
+            ..Default::default()
+        });
+        let mut party = PartyState::default();
+        assert_eq!(
+            super::party_profiles(&players, &party, Some(7)),
+            players[1..2]
+        );
+        party.members.push(PartyMember {
+            player_id: 1,
+            name: String::new(),
+            factions: vec![],
+        });
+        assert_eq!(
+            super::party_profiles(&players, &party, Some(7)),
+            players[..2]
+        );
+        party.members[0].player_id = 9;
+        assert_eq!(
+            super::party_profiles(&players, &party, Some(7)),
+            players[1..]
+        );
+        party.members[0].player_id = 7;
+        assert_eq!(
+            super::party_profiles(&players, &party, Some(7)),
+            players[1..2]
+        );
+        assert!(super::party_profiles(&[], &party, Some(7)).is_empty());
     }
 
     #[test]

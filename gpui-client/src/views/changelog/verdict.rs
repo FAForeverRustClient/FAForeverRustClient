@@ -448,10 +448,18 @@ fn direction_of(label: &str) -> Option<Option<i8>> {
     if NEUTRAL_LABELS.contains(&label) {
         return Some(None);
     }
-    LABELS
-        .iter()
-        .find(|(_, labels)| labels.contains(&label))
-        .map(|(direction, _)| Some(*direction))
+    use std::{collections::HashMap, sync::LazyLock};
+    static DIRECTIONS: LazyLock<HashMap<&'static str, i8>> = LazyLock::new(|| {
+        let mut index = HashMap::new();
+        for &(direction, labels) in LABELS {
+            for &label in labels {
+                // Preserve the first match when two groups share a label.
+                index.entry(label).or_insert(direction);
+            }
+        }
+        index
+    });
+    DIRECTIONS.get(label).copied().map(Some)
 }
 
 /// The label with the qualifiers that do not change its meaning taken off,

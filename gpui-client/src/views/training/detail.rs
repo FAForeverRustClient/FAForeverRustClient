@@ -165,7 +165,7 @@ impl TrainingView {
                 .text_size(px(13.))
                 .text_color(colors.muted)
                 .child(ui::icon("arrowLeft", 15.))
-                .child(t("training.detail.back")),
+                .child(crate::i18n::label("training.detail.back")),
             )
             .child(self.detail_card(
                 resource,
@@ -520,7 +520,7 @@ impl TrainingView {
                 .role(Role::Status)
                 .text_size(px(13.))
                 .text_color(colors.muted)
-                .child(t("training.detail.guideLoading"))
+                .child(crate::i18n::label("training.detail.guideLoading"))
                 .into_any_element();
         };
         let chunks = reading.chunks.clone();
@@ -538,7 +538,7 @@ impl TrainingView {
             div()
                 .id("training-guide-jump")
                 .role(Role::Navigation)
-                .aria_label(t("training.guide.contents"))
+                .aria_label(crate::i18n::label("training.guide.contents"))
                 .flex()
                 .flex_wrap()
                 .items_center()
@@ -635,7 +635,7 @@ impl TrainingView {
         let toc = div()
             .id("training-guide-toc")
             .role(Role::Navigation)
-            .aria_label(t("training.guide.contents"))
+            .aria_label(crate::i18n::label("training.guide.contents"))
             .flex_none()
             .w(px(220.))
             .flex()
@@ -1081,7 +1081,7 @@ pub(super) fn video_line(index: usize, href: &str, label: &str, colors: &Tokens)
             .gap(px(4.))
             .text_size(px(12.))
             .text_color(colors.muted)
-            .child(t("training.guide.videoOnYouTube"))
+            .child(crate::i18n::label("training.guide.videoOnYouTube"))
             .child(ui::icon("external", 13.)),
     )
 }

@@ -325,7 +325,7 @@ pub struct NoteReader {
     prefix: &'static str,
     pub list: ListState,
     toc: UniformListScrollHandle,
-    toc_focus: Vec<FocusHandle>,
+    toc_focus: Rc<[FocusHandle]>,
     blocks: Rc<Vec<ChangelogBlock>>,
     skip_first: bool,
     rows: Vec<Row>,
@@ -350,7 +350,7 @@ impl NoteReader {
             prefix,
             list,
             toc: UniformListScrollHandle::new(),
-            toc_focus: Vec::new(),
+            toc_focus: Rc::default(),
             blocks: Rc::new(Vec::new()),
             skip_first: false,
             rows: vec![Row::Lead],
@@ -426,7 +426,7 @@ impl NoteReader {
         self.row_of.clear();
         self.sections.clear();
         self.section_rows.clear();
-        self.toc_focus.clear();
+        self.toc_focus = Rc::default();
         self.blocks = Rc::new(Vec::new());
         self.selection = selection.to_string();
         self.pinned = None;
@@ -711,7 +711,11 @@ fn render_block<V: ReaderHost>(
                     evidence_url,
                 ))
             })
-            .child(div().w_full().child(t("changelog.provenance.editorial")))
+            .child(
+                div()
+                    .w_full()
+                    .child(crate::i18n::label("changelog.provenance.editorial")),
+            )
             .into_any_element(),
         // Drawn through its rows: `Row::HistoricalHead` and its blocks.
         ChangelogBlock::HistoricalBalance { .. } => div().into_any_element(),
@@ -961,7 +965,7 @@ fn code_block<V: ReaderHost>(
     div()
         .id(SharedString::from(format!("note-{ix}-code")))
         .role(Role::Group)
-        .aria_label(t("changelog.codeBlock"))
+        .aria_label(crate::i18n::label("changelog.codeBlock"))
         .mb(colors.space(4))
         .flex()
         .items_start()
@@ -1036,10 +1040,10 @@ fn historical_head(
                 div()
                     .id(SharedString::from(format!("note-{ix}-historical-status")))
                     .role(Role::Status)
-                    .aria_label(t("changelog.historicalBalanceUnavailable"))
+                    .aria_label(crate::i18n::label("changelog.historicalBalanceUnavailable"))
                     .text_size(px(14.))
                     .text_color(colors.muted)
-                    .child(t("changelog.historicalBalanceUnavailable")),
+                    .child(crate::i18n::label("changelog.historicalBalanceUnavailable")),
             )
             .child(
                 div().child(
@@ -1047,7 +1051,7 @@ fn historical_head(
                         "note-{ix}-historical-retry"
                     )))
                     .small()
-                    .label(t("changelog.retry"))
+                    .label(crate::i18n::label("changelog.retry"))
                     .on_click(move |_, _, cx| {
                         core.read(cx)
                             .dispatch(ChangelogCommand::Select { id: patch.clone() })
@@ -1069,7 +1073,7 @@ pub fn contents_column<V: ReaderHost>(this: &mut V, cx: &mut Context<V>) -> AnyE
     div()
         .id(SharedString::from(format!("{prefix}-contents")))
         .role(Role::Navigation)
-        .aria_label(t("changelog.contents"))
+        .aria_label(crate::i18n::label("changelog.contents"))
         .w(px(CONTENTS_WIDTH))
         .flex_none()
         .flex()
@@ -1086,7 +1090,7 @@ pub fn contents_column<V: ReaderHost>(this: &mut V, cx: &mut Context<V>) -> AnyE
                 .text_size(px(12.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.muted)
-                .child(t("changelog.contents")),
+                .child(crate::i18n::label("changelog.contents")),
         )
         .child(
             uniform_list(
@@ -1228,7 +1232,7 @@ pub fn jump_row<V: ReaderHost>(this: &V, cx: &mut Context<V>) -> Option<AnyEleme
         div()
             .id(SharedString::from(format!("{prefix}-jump")))
             .role(Role::Navigation)
-            .aria_label(t("changelog.contents"))
+            .aria_label(crate::i18n::label("changelog.contents"))
             .flex()
             .flex_wrap()
             .gap(px(6.))

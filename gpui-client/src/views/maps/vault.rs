@@ -323,7 +323,11 @@ pub(in crate::views) fn divider(cx: &App) -> Div {
 
 /// A search preset: the chosen one in the accent, as the web panel lights
 /// it (`.search-panel-secondary > .btn-ghost.active`).
-pub(in crate::views) fn preset(id: impl Into<ElementId>, key: &str, selected: bool) -> Button {
+pub(in crate::views) fn preset(
+    id: impl Into<ElementId>,
+    key: &'static str,
+    selected: bool,
+) -> Button {
     use gpui_kit::component::Selectable;
     button(id, key)
         .selected(selected)
@@ -419,8 +423,10 @@ pub(in crate::views) fn grow(node: Div, cx: &App) -> Div {
         .min_w_0()
 }
 
-pub(in crate::views) fn button(id: impl Into<ElementId>, key: &str) -> Button {
-    crate::controls::button(id).h(CONTROL_HEIGHT).label(t(key))
+pub(in crate::views) fn button(id: impl Into<ElementId>, key: &'static str) -> Button {
+    crate::controls::button(id)
+        .h(CONTROL_HEIGHT)
+        .label(crate::i18n::label(key))
 }
 
 /// A search panel's select (`.search-panel-control`): as tall as the inputs

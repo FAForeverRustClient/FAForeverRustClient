@@ -33,7 +33,7 @@ impl TrainingView {
                 .items_center()
                 .gap(colors.space(2))
                 .child(ui::icon("hourglass", 15.))
-                .child(t("training.lesson.preparing"))
+                .child(crate::i18n::label("training.lesson.preparing"))
                 .when(!detail.is_empty(), |line| {
                     line.child(
                         div()
@@ -187,7 +187,7 @@ impl TrainingView {
                 div()
                     .text_size(px(13.))
                     .text_color(colors.muted)
-                    .child(t("training.lessons.lead")),
+                    .child(crate::i18n::label("training.lessons.lead")),
             )
             .children(lessons.iter().map(|lesson| {
                 div()
@@ -454,7 +454,7 @@ impl TrainingView {
                             div()
                                 .text_size(px(12.))
                                 .text_color(colors.muted)
-                                .child(t("training.trainers.paused")),
+                                .child(crate::i18n::label("training.trainers.paused")),
                         )
                     })
                     .child(
@@ -498,7 +498,9 @@ impl TrainingView {
                                             .id(SharedString::from(format!(
                                                 "training-trainer-handle-{id}"
                                             )))
-                                            .aria_label(t("training.trainers.discordHandle"))
+                                            .aria_label(crate::i18n::label(
+                                                "training.trainers.discordHandle",
+                                            ))
                                             .text_size(px(12.))
                                             .text_color(colors.muted)
                                             .child(handle.clone()),
@@ -531,7 +533,9 @@ impl TrainingView {
                                                 .role(Role::Status)
                                                 .text_size(px(12.))
                                                 .text_color(colors.color("ok-text"))
-                                                .child(t("training.trainers.copied")),
+                                                .child(crate::i18n::label(
+                                                    "training.trainers.copied",
+                                                )),
                                         )
                                     })
                             }),

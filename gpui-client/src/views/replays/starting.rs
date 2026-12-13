@@ -280,13 +280,13 @@ impl ReplayStartDialog {
                     div()
                         .id("replay-starting-status")
                         .role(Role::Status)
-                        .aria_label(t("replays.starting.detail"))
+                        .aria_label(crate::i18n::label("replays.starting.detail"))
                         .flex()
                         .justify_between()
                         .gap(colors.space(2))
                         .text_size(px(12.))
                         .text_color(colors.muted)
-                        .child(t("replays.starting.detail"))
+                        .child(crate::i18n::label("replays.starting.detail"))
                         .when_some(percent, |row, percent| row.child(format!("{percent}%"))),
                 )
                 .child(
@@ -343,8 +343,8 @@ impl ReplayStartDialog {
                         .ghost()
                         .small()
                         .h(px(32.))
-                        .label(t("replays.starting.dontShowAgain"))
-                        .tooltip(t("replays.starting.dontShowAgainHint"))
+                        .label(crate::i18n::label("replays.starting.dontShowAgain"))
+                        .tooltip(crate::i18n::label("replays.starting.dontShowAgainHint"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.core.read(cx).dispatch(SettingsCommand::PatchGame {
                                 patch: Box::new(GamePreferencesPatch {
@@ -363,7 +363,7 @@ impl ReplayStartDialog {
                             .primary()
                             .small()
                             .h(px(32.))
-                            .label(t("replays.starting.close"))
+                            .label(crate::i18n::label("replays.starting.close"))
                             .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
                     )
                 } else {
@@ -372,7 +372,7 @@ impl ReplayStartDialog {
                             crate::controls::button("replay-starting-cancel")
                                 .small()
                                 .h(px(32.))
-                                .label(t("replays.starting.cancel"))
+                                .label(crate::i18n::label("replays.starting.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.core.read(cx).dispatch(ReplayCommand::CancelWatch);
                                     this.close(cx);
@@ -383,7 +383,7 @@ impl ReplayStartDialog {
                                 .primary()
                                 .small()
                                 .h(px(32.))
-                                .label(t("replays.starting.hide"))
+                                .label(crate::i18n::label("replays.starting.hide"))
                                 .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
                         )
                 }

@@ -212,7 +212,7 @@ impl PlayView {
         let current_sort = self.preferences.sort;
         let sort_menu = crate::controls::button("game-sort")
             .h(px(34.))
-            .accessibility_label(t("lobby.toolbar.sortAria"))
+            .accessibility_label(crate::i18n::label("lobby.toolbar.sortAria"))
             .label(t(SORTS
                 .iter()
                 .find(|(sort, _)| *sort == current_sort)
@@ -366,7 +366,7 @@ impl PlayView {
                     .primary()
                     .h(px(34.))
                     .icon(crate::theme::icon("plus").size(px(16.)))
-                    .label(t("lobby.toolbar.hostGame"))
+                    .label(crate::i18n::label("lobby.toolbar.hostGame"))
                     .disabled(self.status != LobbyStatus::Connected)
                     .on_click(cx.listener(|this, _, window, cx| this.open_host(None, window, cx))),
             )
@@ -394,7 +394,7 @@ impl PlayView {
                 div()
                     .id("game-view-switch")
                     .role(Role::Group)
-                    .aria_label(t("lobby.toolbar.viewAria"))
+                    .aria_label(crate::i18n::label("lobby.toolbar.viewAria"))
                     .flex()
                     .h(px(34.))
                     .overflow_hidden()
@@ -608,7 +608,7 @@ impl PlayView {
                         div()
                             .id("game-browser")
                             .role(Role::List)
-                            .aria_label(t("lobby.mode.custom"))
+                            .aria_label(crate::i18n::label("lobby.mode.custom"))
                             .relative()
                             .flex()
                             .flex_col()
@@ -780,7 +780,7 @@ impl PlayView {
                             div()
                                 .px(colors.space(3))
                                 .text_center()
-                                .child(t("lobby.details.selectGame")),
+                                .child(crate::i18n::label("lobby.details.selectGame")),
                         )
                 },
                 |panel| {
@@ -902,7 +902,7 @@ impl PlayView {
                     .rounded(colors.radius("sm"))
                     .text_color(colors.text)
                     .role(Role::Image)
-                    .aria_label(t("lobby.browser.privateGame"))
+                    .aria_label(crate::i18n::label("lobby.browser.privateGame"))
                     .tooltip(|window, cx| {
                         Tooltip::new(t("lobby.browser.privateGame")).build(window, cx)
                     })
@@ -1092,7 +1092,7 @@ impl PlayView {
                                         .flex_none()
                                         .mr(px(4.))
                                         .text_color(colors.muted)
-                                        .child(t("lobby.browser.host")),
+                                        .child(crate::i18n::label("lobby.browser.host")),
                                 )
                                 .child(
                                     div()
@@ -1239,7 +1239,7 @@ impl PlayView {
                                         .bg(colors.bg.opacity(0.8))
                                         .text_color(colors.text)
                                         .role(Role::Image)
-                                        .aria_label(t("lobby.browser.privateGame"))
+                                        .aria_label(crate::i18n::label("lobby.browser.privateGame"))
                                         .child(crate::theme::icon("lock").size(px(11.))),
                                 )
                             }),
@@ -1264,7 +1264,7 @@ impl PlayView {
                                             .flex_none()
                                             .mr(px(4.))
                                             .text_color(colors.muted)
-                                            .child(t("lobby.browser.host")),
+                                            .child(crate::i18n::label("lobby.browser.host")),
                                     )
                                     .child(
                                         div()
@@ -1720,11 +1720,7 @@ impl PlayView {
                     let players = players
                         .iter()
                         .map(|name| {
-                            let profile = state
-                                .social
-                                .players
-                                .iter()
-                                .find(|player| player.login.eq_ignore_ascii_case(name));
+                            let profile = state.social.player(name);
                             (
                                 name.clone(),
                                 profile
@@ -1863,7 +1859,7 @@ impl PlayView {
                 div()
                     .id(("game-detail-preview", id as usize))
                     .role(Role::Button)
-                    .aria_label(t("lobby.browser.previewMap"))
+                    .aria_label(crate::i18n::label("lobby.browser.previewMap"))
                     .size_full()
                     .overflow_hidden()
                     .bg(colors.sidebar)
@@ -1902,7 +1898,7 @@ impl PlayView {
                         .rounded(colors.radius("sm"))
                         .text_color(colors.text)
                         .role(Role::Image)
-                        .aria_label(t("lobby.details.privateGame"))
+                        .aria_label(crate::i18n::label("lobby.details.privateGame"))
                         .child(crate::theme::icon("lock").size(px(16.))),
                 )
             })
@@ -1936,7 +1932,7 @@ impl PlayView {
                     .gap(px(4.))
                     .text_size(px(11.))
                     .text_color(colors.muted)
-                    .child(t("lobby.details.hostLabel"))
+                    .child(crate::i18n::label("lobby.details.hostLabel"))
                     .child(div().text_color(host_color).child(game.host.clone())),
             )
             .child(

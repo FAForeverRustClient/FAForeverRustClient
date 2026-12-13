@@ -108,7 +108,7 @@ pub(in super::super) fn render(
             return div()
                 .text_size(px(12.))
                 .text_color(colors.muted)
-                .child(t("clan.loading"))
+                .child(crate::i18n::label("clan.loading"))
                 .into_any_element();
         }
     }
@@ -187,7 +187,7 @@ fn action_banner(
                     .child(
                         crate::controls::button("clan-action-dismiss")
                             .small()
-                            .label(t("common.dismiss"))
+                            .label(crate::i18n::label("common.dismiss"))
                             .on_click(cx.listener(move |card, _, _, cx| {
                                 card.clan.manage.dismissed = Some(failed.clone());
                                 cx.notify();
@@ -469,7 +469,7 @@ fn join_panel(
                     .primary()
                     .small()
                     .disabled(busy || typed.trim().is_empty())
-                    .label(t("clan.join.submit"))
+                    .label(crate::i18n::label("clan.join.submit"))
                     .on_click(cx.listener(move |card, _, _, cx| {
                         card.send(
                             ClanCommand::AcceptInvitation {
@@ -539,7 +539,7 @@ fn invite_panel(
                 crate::controls::button(("clan-invite", player_id as u64))
                     .small()
                     .disabled(busy)
-                    .label(t("clan.invite.generate"))
+                    .label(crate::i18n::label("clan.invite.generate"))
                     .on_click(cx.listener(move |card, _, _, cx| {
                         card.send(
                             ClanCommand::Invite {
@@ -613,7 +613,7 @@ fn invite_panel(
                     .child(
                         crate::controls::button("clan-invitation-done")
                             .small()
-                            .label(t("clan.invite.done"))
+                            .label(crate::i18n::label("clan.invite.done"))
                             .on_click(cx.listener(|card, _, _, cx| {
                                 card.send(ClanCommand::ClearInvitation, cx);
                             })),
@@ -660,7 +660,7 @@ fn roster_panel(clan: &ClanState, cx: &mut Context<PlayerCard>) -> AnyElement {
         div()
             .text_size(px(12.))
             .text_color(tokens(cx).muted)
-            .child(t("clan.roster.aloneHint"))
+            .child(crate::i18n::label("clan.roster.aloneHint"))
             .into_any_element()
     } else {
         div()
@@ -676,8 +676,8 @@ fn roster_panel(clan: &ClanState, cx: &mut Context<PlayerCard>) -> AnyElement {
                         crate::controls::button(("clan-hand-over", player_id as u64))
                             .small()
                             .disabled(busy)
-                            .tooltip(t("clan.roster.handOverHint"))
-                            .label(t("clan.roster.handOver"))
+                            .tooltip(crate::i18n::label("clan.roster.handOverHint"))
+                            .label(crate::i18n::label("clan.roster.handOver"))
                             .on_click(cx.listener(move |card, _, _, cx| {
                                 card.send(ClanCommand::HandOver { player_id }, cx);
                             })),
@@ -687,7 +687,7 @@ fn roster_panel(clan: &ClanState, cx: &mut Context<PlayerCard>) -> AnyElement {
                             .small()
                             .danger()
                             .disabled(busy)
-                            .label(t("clan.roster.remove"))
+                            .label(crate::i18n::label("clan.roster.remove"))
                             .on_click(cx.listener(move |card, _, _, cx| {
                                 card.send(ClanCommand::Remove { player_id }, cx);
                             })),
@@ -718,7 +718,7 @@ fn disband_panel(card: &PlayerCard, clan: &ClanState, cx: &mut Context<PlayerCar
             .child(
                 crate::controls::button("clan-disband-cancel")
                     .small()
-                    .label(t("clan.cancel"))
+                    .label(crate::i18n::label("clan.cancel"))
                     .on_click(cx.listener(|card, _, _, cx| {
                         card.clan.manage.confirm_disband = false;
                         cx.notify();
@@ -729,7 +729,7 @@ fn disband_panel(card: &PlayerCard, clan: &ClanState, cx: &mut Context<PlayerCar
                     .small()
                     .danger()
                     .disabled(busy)
-                    .label(t("clan.disband.submit"))
+                    .label(crate::i18n::label("clan.disband.submit"))
                     .on_click(cx.listener(|card, _, _, cx| {
                         card.clan.manage.confirm_disband = false;
                         card.send(ClanCommand::Disband, cx);
@@ -742,7 +742,7 @@ fn disband_panel(card: &PlayerCard, clan: &ClanState, cx: &mut Context<PlayerCar
                 .small()
                 .danger()
                 .disabled(busy)
-                .label(t("clan.disband.submit"))
+                .label(crate::i18n::label("clan.disband.submit"))
                 .on_click(cx.listener(|card, _, _, cx| {
                     card.clan.manage.confirm_disband = true;
                     cx.notify();
@@ -778,7 +778,7 @@ pub(in super::super) fn leave_action(
             .child(
                 crate::controls::button("clan-leave-cancel")
                     .small()
-                    .label(t("clan.cancel"))
+                    .label(crate::i18n::label("clan.cancel"))
                     .on_click(cx.listener(|card, _, _, cx| {
                         card.clan.manage.confirm_leave = false;
                         cx.notify();
@@ -789,7 +789,7 @@ pub(in super::super) fn leave_action(
                     .small()
                     .danger()
                     .disabled(unavailable)
-                    .label(t("clan.leave.submit"))
+                    .label(crate::i18n::label("clan.leave.submit"))
                     .on_click(cx.listener(|card, _, _, cx| {
                         card.clan.manage.confirm_leave = false;
                         card.send(ClanCommand::Leave, cx);
@@ -803,7 +803,7 @@ pub(in super::super) fn leave_action(
         .danger()
         .disabled(unavailable)
         .tooltip(t_args("clan.leave.hint", &[("name", clan_name)]))
-        .label(t("clan.leave.submit"))
+        .label(crate::i18n::label("clan.leave.submit"))
         .on_click(cx.listener(|card, _, _, cx| {
             card.clan.manage.confirm_leave = true;
             cx.notify();

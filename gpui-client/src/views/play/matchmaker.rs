@@ -66,7 +66,7 @@ pub(super) struct MatchmakerView {
     open_games: Vec<Game>,
     live_games: Vec<Game>,
     join: JoinState,
-    players: Vec<PlayerProfile>,
+    party_profiles: Vec<PlayerProfile>,
     friends: HashSet<String>,
     foes: HashSet<String>,
     unselected_queues: Vec<String>,
@@ -140,7 +140,7 @@ impl MatchmakerView {
             open_games: Vec::new(),
             live_games: Vec::new(),
             join: JoinState::Idle,
-            players: Vec::new(),
+            party_profiles: Vec::new(),
             friends: HashSet::new(),
             foes: HashSet::new(),
             unselected_queues: Vec::new(),
@@ -244,8 +244,25 @@ impl MatchmakerView {
                     .map(|p| p.name.clone())
                     .unwrap_or_default();
             }
+            // The party panel needs only these profiles. The invite dialog
+            // reads the full player directory separately when it opens.
+            let roster_changed = lobby
+                && !self
+                    .party
+                    .members
+                    .iter()
+                    .map(|member| member.player_id)
+                    .eq(state
+                        .lobby
+                        .party
+                        .members
+                        .iter()
+                        .map(|member| member.player_id));
+            if social || auth || roster_changed {
+                self.party_profiles =
+                    model::party_profiles(&state.social.players, &state.lobby.party, self.own_id);
+            }
             if social || auth {
-                self.players = state.social.players.clone();
                 self.friends = state
                     .social
                     .friends
@@ -260,7 +277,7 @@ impl MatchmakerView {
                     .collect();
                 let own_entry = self
                     .own_id
-                    .and_then(|id| state.social.players.iter().find(|entry| entry.id == id));
+                    .and_then(|id| self.party_profiles.iter().find(|entry| entry.id == id));
                 self.own_country = own_entry.map(|e| e.country.clone()).unwrap_or_default();
                 self.own_lobby_ratings = own_entry.map(|e| e.ratings.clone()).unwrap_or_default();
             }
@@ -807,10 +824,11 @@ impl MatchmakerView {
                                     .is_some_and(|p| !p.warnings.is_empty()),
                                 |el| {
                                     el.child(
-                                        div()
-                                            .text_size(px(11.))
-                                            .text_color(colors.warn)
-                                            .child(t("lobby.matchmaker.detailsUnavailable")),
+                                        div().text_size(px(11.)).text_color(colors.warn).child(
+                                            crate::i18n::label(
+                                                "lobby.matchmaker.detailsUnavailable",
+                                            ),
+                                        ),
                                     )
                                 },
                             ),
@@ -824,7 +842,7 @@ impl MatchmakerView {
         div()
             .id("matchmaker-factions")
             .role(Role::Group)
-            .aria_label(t("lobby.matchmaker.factions.aria"))
+            .aria_label(crate::i18n::label("lobby.matchmaker.factions.aria"))
             .flex()
             .flex_wrap()
             .items_center()
@@ -914,7 +932,7 @@ impl MatchmakerView {
             &self.open_games,
             &self.live_games,
             &self.party,
-            &self.players,
+            &self.party_profiles,
             self.own_id,
             &self.own_name,
             &self.join,
@@ -1005,14 +1023,14 @@ impl MatchmakerView {
                                     .aria_level(2)
                                     .text_size(px(18.))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(t("lobby.matchmaker.selectQueues")),
+                                    .child(crate::i18n::label("lobby.matchmaker.selectQueues")),
                             ),
                     )
                     .child(
                         crate::controls::button("matchmaker-explain-open")
                             .h(px(32.))
                             .icon(crate::theme::icon("info").size(px(15.)))
-                            .label(t("lobby.matchmaker.explain.open"))
+                            .label(crate::i18n::label("lobby.matchmaker.explain.open"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_explainer(window, cx);
                             })),
@@ -1121,7 +1139,9 @@ impl MatchmakerView {
                                                 div()
                                                     .text_size(px(12.))
                                                     .text_color(colors.muted)
-                                                    .child(t("lobby.matchmaker.hint.editable")),
+                                                    .child(crate::i18n::label(
+                                                        "lobby.matchmaker.hint.editable",
+                                                    )),
                                             )
                                         },
                                     )
@@ -1130,7 +1150,9 @@ impl MatchmakerView {
                                             div()
                                                 .text_size(px(12.))
                                                 .text_color(colors.muted)
-                                                .child(t("lobby.matchmaker.hint.preparing")),
+                                                .child(crate::i18n::label(
+                                                    "lobby.matchmaker.hint.preparing",
+                                                )),
                                         )
                                     })
                                     .when(!is_searching && !busy_members.is_empty(), |el| {
@@ -1264,7 +1286,7 @@ impl MatchmakerView {
                                 .text_size(px(11.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(colors.muted)
-                                .child(t("lobby.matchmaker.queueByRating")),
+                                .child(crate::i18n::label("lobby.matchmaker.queueByRating")),
                         )
                         .child(render_rating_sparkline(&graph, cx))
                 })
@@ -1460,10 +1482,9 @@ impl MatchmakerView {
                             )
                             .when(incompatible, |el| {
                                 el.child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .text_color(colors.muted)
-                                        .child(t("lobby.matchmaker.partyTooLarge")),
+                                    div().text_size(px(12.)).text_color(colors.muted).child(
+                                        crate::i18n::label("lobby.matchmaker.partyTooLarge"),
+                                    ),
                                 )
                             }),
                     ),
@@ -1476,7 +1497,7 @@ impl MatchmakerView {
                     )))
                     .h(px(32.))
                     .icon(crate::theme::icon("maps").size(px(15.)))
-                    .label(t("lobby.matchmaker.mapPool"))
+                    .label(crate::i18n::label("lobby.matchmaker.mapPool"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_map_pool(&queue_for_pool, rating_value, window, cx);
                     })),
@@ -1557,13 +1578,13 @@ impl Render for MatchmakerView {
                     div()
                         .text_size(px(15.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(t("lobby.matchmaker.loading")),
+                        .child(crate::i18n::label("lobby.matchmaker.loading")),
                 )
                 .child(
                     div()
                         .text_size(px(12.))
                         .text_color(colors.muted)
-                        .child(t("lobby.matchmaker.loadingHint")),
+                        .child(crate::i18n::label("lobby.matchmaker.loadingHint")),
                 )
                 .into_any_element();
         }

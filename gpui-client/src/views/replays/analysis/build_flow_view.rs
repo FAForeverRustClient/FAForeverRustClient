@@ -229,14 +229,14 @@ impl ReplayInsightsDialog {
             return div()
                 .py(colors.space(4))
                 .text_color(colors.muted)
-                .child(t("replays.buildOrder.noPlayers"))
+                .child(crate::i18n::label("replays.buildOrder.noPlayers"))
                 .into_any_element();
         };
         if self.build_order.players.is_empty() {
             return div()
                 .py(colors.space(4))
                 .text_color(colors.muted)
-                .child(t("replays.buildOrder.noPlayers"))
+                .child(crate::i18n::label("replays.buildOrder.noPlayers"))
                 .into_any_element();
         }
 
@@ -317,7 +317,7 @@ impl ReplayInsightsDialog {
         let window_controls = div()
             .id("bo-window-group")
             .role(Role::Group)
-            .aria_label(t("replays.buildOrder.windowAria"))
+            .aria_label(crate::i18n::label("replays.buildOrder.windowAria"))
             .flex()
             .gap(px(4.))
             .children(WindowChoice::ALL.into_iter().map(|choice| {
@@ -386,7 +386,7 @@ impl ReplayInsightsDialog {
                         div()
                             .text_size(px(12.))
                             .text_color(colors.muted)
-                            .child(t("replays.buildOrder.nothingBuilt"))
+                            .child(crate::i18n::label("replays.buildOrder.nothingBuilt"))
                             .into_any_element()
                     } else {
                         self.render_flow_diagram(
@@ -418,7 +418,7 @@ impl ReplayInsightsDialog {
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(13.))
-                    .child(t("replays.buildOrder.opening")),
+                    .child(crate::i18n::label("replays.buildOrder.opening")),
             )
             .child(info_note(
                 "info",
@@ -438,7 +438,7 @@ impl ReplayInsightsDialog {
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(13.))
-                            .child(t("replays.buildOrder.lanes")),
+                            .child(crate::i18n::label("replays.buildOrder.lanes")),
                     )
                     .child(window_controls),
             )
@@ -461,7 +461,11 @@ impl ReplayInsightsDialog {
             .text_size(px(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(colors.muted)
-            .child(div().flex_1().child(t("replays.buildOrder.milestone")))
+            .child(
+                div()
+                    .flex_1()
+                    .child(crate::i18n::label("replays.buildOrder.milestone")),
+            )
             .children(
                 sides
                     .iter()

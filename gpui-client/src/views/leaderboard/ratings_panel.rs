@@ -468,14 +468,16 @@ impl LeaderboardView {
                     .primary()
                     .h(px(34.))
                     .icon(crate::theme::icon("search").size(px(15.)))
-                    .label(t("designSystem.searchPanel.search"))
+                    .label(crate::i18n::label("designSystem.searchPanel.search"))
                     .disabled(loading)
                     .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx))),
             )
             .child(
                 Checkbox::new("leaderboard-former-names")
                     .text_label(cx, t("leaderboard.ratings.includeFormerNames"))
-                    .tooltip(t("leaderboard.ratings.includeFormerNamesHint"))
+                    .tooltip(crate::i18n::label(
+                        "leaderboard.ratings.includeFormerNamesHint",
+                    ))
                     .checked(ratings.include_former_names)
                     .on_click(cx.listener(|this, value: &bool, window, cx| {
                         this.toggle_former_names(*value, window, cx)
@@ -484,7 +486,7 @@ impl LeaderboardView {
         let activity = div()
             .id("leaderboard-activity")
             .role(Role::Group)
-            .aria_label(t("leaderboard.ratings.whichPlayers"))
+            .aria_label(crate::i18n::label("leaderboard.ratings.whichPlayers"))
             .flex()
             .children([true, false].into_iter().map(|only| {
                 crate::controls::button(("leaderboard-activity", usize::from(only)))
@@ -524,7 +526,7 @@ impl LeaderboardView {
                     .child(
                         crate::controls::button("leaderboard-clear")
                             .h(px(34.))
-                            .label(t("leaderboard.ratings.clear"))
+                            .label(crate::i18n::label("leaderboard.ratings.clear"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.clear_filters(window, cx)),
                             ),
@@ -589,7 +591,7 @@ impl LeaderboardView {
         let rows = crate::controls::button("leaderboard-rows")
             .h(px(32.))
             .label(page_size.to_string())
-            .tooltip(t("leaderboard.ratings.rows"))
+            .tooltip(crate::i18n::label("leaderboard.ratings.rows"))
             .dropdown_caret(true)
             .font_weight(FontWeight::NORMAL)
             .accessible_menu(move |menu, _, _| {
@@ -606,80 +608,84 @@ impl LeaderboardView {
             });
         let visible = self.columns.clone();
         let columns_view = cx.weak_entity();
-        let columns = gpui_kit::component::popover::Popover::new("leaderboard-columns-popover")
-            .open(self.ratings.columns_open)
-            .on_open_change(cx.listener(|view, open: &bool, _, cx| {
-                view.ratings.columns_open = *open;
-                cx.notify();
-            }))
-            .trigger(
-                crate::controls::button("leaderboard-columns")
-                    .track_focus(&self.ratings.columns_focus)
-                    .h(px(32.))
-                    // The web toolbar's ghost button: the filter icon and the
-                    // label, with no caret.
-                    .icon(crate::theme::icon("filter").size(px(15.)))
-                    .label(t("leaderboard.ratings.columns"))
-                    .tooltip(t("leaderboard.ratings.visibleLeaderboardColumns")),
-            )
-            .content(move |_, _, cx| {
-                use gpui_kit::component::checkbox::Checkbox;
-                let colors = tokens(cx).clone();
-                let close = columns_view.clone();
-                let close_label = t("leaderboard.ratings.closeColumnsMenu");
-                div()
-                    .id("leaderboard-columns-menu")
-                    .role(Role::Dialog)
-                    .aria_label(t("leaderboard.ratings.visibleLeaderboardColumns"))
-                    .flex()
-                    .flex_col()
-                    .gap(colors.space(2))
-                    .min_w(px(210.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(colors.space(2))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(t("leaderboard.ratings.visibleColumns")),
-                            )
-                            .child(
-                                crate::controls::button("leaderboard-columns-close")
-                                    .ghost()
-                                    .small()
-                                    .size(px(26.))
-                                    .icon(crate::theme::icon("close").size(px(14.)))
-                                    .accessibility_label(close_label.clone())
-                                    .tooltip(close_label)
-                                    .on_click(move |_, window, cx| {
-                                        let _ = close.update(cx, |view, cx| {
-                                            view.ratings.columns_open = false;
-                                            view.ratings.columns_focus.focus(window, cx);
-                                            cx.notify();
-                                        });
-                                    }),
-                            ),
-                    )
-                    .children(Field::OPTIONAL.into_iter().map(|(field, id, key)| {
-                        let view = columns_view.clone();
-                        let shown = visible.contains(&field);
-                        Checkbox::new(id)
-                            .checked(shown)
-                            .disabled(shown && visible.len() == 1)
-                            .text_label(cx, t(key))
-                            .on_click(move |_, _, cx| {
-                                let _ = view.update(cx, |view, cx| view.toggle_column(field, cx));
-                            })
-                    }))
-            });
+        let columns =
+            gpui_kit::component::popover::Popover::new("leaderboard-columns-popover")
+                .open(self.ratings.columns_open)
+                .on_open_change(cx.listener(|view, open: &bool, _, cx| {
+                    view.ratings.columns_open = *open;
+                    cx.notify();
+                }))
+                .trigger(
+                    crate::controls::button("leaderboard-columns")
+                        .track_focus(&self.ratings.columns_focus)
+                        .h(px(32.))
+                        // The web toolbar's ghost button: the filter icon and the
+                        // label, with no caret.
+                        .icon(crate::theme::icon("filter").size(px(15.)))
+                        .label(crate::i18n::label("leaderboard.ratings.columns"))
+                        .tooltip(crate::i18n::label(
+                            "leaderboard.ratings.visibleLeaderboardColumns",
+                        )),
+                )
+                .content(move |_, _, cx| {
+                    use gpui_kit::component::checkbox::Checkbox;
+                    let colors = tokens(cx).clone();
+                    let close = columns_view.clone();
+                    let close_label = t("leaderboard.ratings.closeColumnsMenu");
+                    div()
+                        .id("leaderboard-columns-menu")
+                        .role(Role::Dialog)
+                        .aria_label(crate::i18n::label(
+                            "leaderboard.ratings.visibleLeaderboardColumns",
+                        ))
+                        .flex()
+                        .flex_col()
+                        .gap(colors.space(2))
+                        .min_w(px(210.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(colors.space(2))
+                                .child(div().font_weight(FontWeight::SEMIBOLD).child(
+                                    crate::i18n::label("leaderboard.ratings.visibleColumns"),
+                                ))
+                                .child(
+                                    crate::controls::button("leaderboard-columns-close")
+                                        .ghost()
+                                        .small()
+                                        .size(px(26.))
+                                        .icon(crate::theme::icon("close").size(px(14.)))
+                                        .accessibility_label(close_label.clone())
+                                        .tooltip(close_label)
+                                        .on_click(move |_, window, cx| {
+                                            let _ = close.update(cx, |view, cx| {
+                                                view.ratings.columns_open = false;
+                                                view.ratings.columns_focus.focus(window, cx);
+                                                cx.notify();
+                                            });
+                                        }),
+                                ),
+                        )
+                        .children(Field::OPTIONAL.into_iter().map(|(field, id, key)| {
+                            let view = columns_view.clone();
+                            let shown = visible.contains(&field);
+                            Checkbox::new(id)
+                                .checked(shown)
+                                .disabled(shown && visible.len() == 1)
+                                .text_label(cx, t(key))
+                                .on_click(move |_, _, cx| {
+                                    let _ =
+                                        view.update(cx, |view, cx| view.toggle_column(field, cx));
+                                })
+                        }))
+                });
         let refresh = crate::controls::button("leaderboard-refresh")
             .size(px(32.))
             .icon(IconName::RefreshCw)
-            .accessibility_label(t("leaderboard.ratings.refreshRankings"))
-            .tooltip(t("leaderboard.ratings.refreshRankings"))
+            .accessibility_label(crate::i18n::label("leaderboard.ratings.refreshRankings"))
+            .tooltip(crate::i18n::label("leaderboard.ratings.refreshRankings"))
             .on_click(cx.listener(|this, _, _, cx| {
                 let query = this.state.rating_query.clone();
                 this.load_ratings(query, cx);
@@ -716,7 +722,7 @@ impl LeaderboardView {
                         div()
                             .text_size(px(12.))
                             .text_color(colors.muted)
-                            .child(t("leaderboard.ratings.rows")),
+                            .child(crate::i18n::label("leaderboard.ratings.rows")),
                     )
                     .child(rows)
                     .child(columns)

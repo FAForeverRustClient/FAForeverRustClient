@@ -325,7 +325,7 @@ impl Render for SubmitForm {
             .child(
                 div()
                     .text_color(colors.muted)
-                    .child(t("events.submit.intro")),
+                    .child(crate::i18n::label("events.submit.intro")),
             )
             .child(form)
             .child(
@@ -333,7 +333,7 @@ impl Render for SubmitForm {
                 div()
                     .id("event-submit-preview")
                     .role(Role::Button)
-                    .aria_label(t("events.submit.preview"))
+                    .aria_label(crate::i18n::label("events.submit.preview"))
                     .aria_expanded(preview)
                     .mt(px(4.))
                     .flex()
@@ -351,7 +351,7 @@ impl Render for SubmitForm {
                         })
                         .size(px(12.)),
                     )
-                    .child(t("events.submit.preview"))
+                    .child(crate::i18n::label("events.submit.preview"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.preview = !preview;
                         cx.notify();
@@ -362,7 +362,7 @@ impl Render for SubmitForm {
                 div()
                     .text_size(px(12.))
                     .text_color(colors.muted)
-                    .child(t("events.submit.explain")),
+                    .child(crate::i18n::label("events.submit.explain")),
             )
             .children(problem.map(|key| {
                 let message = t(key);
@@ -382,7 +382,7 @@ impl Render for SubmitForm {
                     .child(
                         crate::controls::button("event-submit-cancel")
                             .h(px(32.))
-                            .label(t("common.cancel"))
+                            .label(crate::i18n::label("common.cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
@@ -390,7 +390,7 @@ impl Render for SubmitForm {
                             .h(px(32.))
                             .primary()
                             .icon(IconName::ExternalLink)
-                            .label(t("events.submit.open"))
+                            .label(crate::i18n::label("events.submit.open"))
                             .disabled(url.is_none())
                             .on_click(move |_, window, cx| {
                                 if let Some(url) = &url {

@@ -108,7 +108,7 @@ impl Render for ModsView {
         )
         .id("mods-sections")
         .role(Role::Group)
-        .aria_label(t("mods.view.modLibraryViews"));
+        .aria_label(crate::i18n::label("mods.view.modLibraryViews"));
         let upload =
             vault::upload_from_disk_button(&self.core, faf_domain::state::UploadKind::Mod, cx);
         let source = source.child(div().flex_1()).child(upload);
@@ -196,10 +196,10 @@ impl ModsView {
                 let button = match category {
                     Category::Favorites => button
                         .icon(crate::theme::star(true).size(px(14.)))
-                        .tooltip(t("mods.view.preset.favoritesTitle")),
+                        .tooltip(crate::i18n::label("mods.view.preset.favoritesTitle")),
                     Category::Mine => button
                         .icon(crate::theme::icon("user").size(px(14.)))
-                        .tooltip(t("mods.view.preset.mineTitle")),
+                        .tooltip(crate::i18n::label("mods.view.preset.mineTitle")),
                     _ => button,
                 };
                 button
@@ -876,7 +876,7 @@ impl ModsView {
                             div()
                                 .text_size(px(12.))
                                 .text_color(colors.muted)
-                                .child(t("mods.view.sortBy")),
+                                .child(crate::i18n::label("mods.view.sortBy")),
                         )
                         .child(div().min_w(px(150.)).child(choice(
                             "installed-mod-sort",
@@ -915,8 +915,8 @@ impl ModsView {
                         .px_0()
                         .text_color(colors.muted)
                         .icon(crate::theme::icon("refresh").size(px(15.)))
-                        .accessibility_label(t("mods.installed.rescan"))
-                        .tooltip(t("mods.installed.rescan"))
+                        .accessibility_label(crate::i18n::label("mods.installed.rescan"))
+                        .tooltip(crate::i18n::label("mods.installed.rescan"))
                         .disabled(self.busy() || self.installed_status == ModListStatus::Loading)
                         .on_click(
                             cx.listener(|this, _, _, cx| this.send(ModsCommand::LoadInstalled, cx)),
@@ -933,7 +933,7 @@ impl ModsView {
                             div()
                                 .text_size(px(12.))
                                 .text_color(colors.muted)
-                                .child(t("mods.view.sortBy")),
+                                .child(crate::i18n::label("mods.view.sortBy")),
                         )
                         .child(div().min_w(px(150.)).child(choice(
                             "vault-mod-sort",
@@ -954,8 +954,8 @@ impl ModsView {
                             .px_0()
                             .text_color(colors.muted)
                             .icon(crate::theme::icon("refresh").size(px(15.)))
-                            .accessibility_label(t("mods.view.refresh"))
-                            .tooltip(t("mods.view.refresh"))
+                            .accessibility_label(crate::i18n::label("mods.view.refresh"))
+                            .tooltip(crate::i18n::label("mods.view.refresh"))
                             .disabled(self.browse_status == ModListStatus::Loading)
                             .on_click(cx.listener(|this, _, _, cx| this.request_page(cx))),
                     )
@@ -1458,7 +1458,7 @@ impl ModsView {
                 div()
                     .id(SharedString::from(format!("installed-mod-open-{folder}")))
                     .role(Role::Button)
-                    .aria_label(t("mods.installed.openDetails"))
+                    .aria_label(crate::i18n::label("mods.installed.openDetails"))
                     .tab_index(0)
                     .cursor_pointer()
                     .flex_1()
@@ -1564,7 +1564,7 @@ impl ModsView {
                                     "common.openFolderNamed",
                                     &[("name", &name)],
                                 ))
-                                .tooltip(t("common.openFolder"))
+                                .tooltip(crate::i18n::label("common.openFolder"))
                                 .on_click(cx.listener(
                                     move |this, _, window, cx| {
                                         this.open_folder(folder_open.clone(), window, cx);
@@ -1629,8 +1629,8 @@ impl ModsView {
             .flex_none()
             .text_color(colors.muted)
             .icon(crate::theme::icon("flag").size(px(13.)))
-            .accessibility_label(t("vault.report.action"))
-            .tooltip(t("vault.report.action"))
+            .accessibility_label(crate::i18n::label("vault.report.action"))
+            .tooltip(crate::i18n::label("vault.report.action"))
             .on_click(move |_, window, cx| {
                 vault::report::open(
                     "mods.vault.reportKind",
@@ -1753,7 +1753,7 @@ impl ModsView {
             )
             .disabled(self.busy() || local.is_none());
             let btn = if local.is_none() {
-                btn.tooltip(t("mods.rename.needsInstall"))
+                btn.tooltip(crate::i18n::label("mods.rename.needsInstall"))
             } else {
                 btn
             };

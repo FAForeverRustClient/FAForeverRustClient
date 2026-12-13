@@ -306,7 +306,7 @@ fn notices(
                         })
                         .size(px(13.)),
                     )
-                    .child(t("playerCard.overview.warnings")),
+                    .child(crate::i18n::label("playerCard.overview.warnings")),
             )
             .when(open, |this| {
                 // Each warning is "section: reason". The section stays as
@@ -395,7 +395,7 @@ fn queue_tiles(
                 .items_end()
                 .text_size(px(15.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(t("playerCard.queues.title")),
+                .child(crate::i18n::label("playerCard.queues.title")),
         )
         .child(grid)
         .when(unplayed_count > 0, |this| {
@@ -562,7 +562,11 @@ fn queue_tile(
                     .min_w_0()
                     .text_color(colors.muted)
                     .child(Icon::new(IconName::ChartPie).size(px(13.)))
-                    .child(div().truncate().child(t("playerCard.tab.ratings"))),
+                    .child(
+                        div()
+                            .truncate()
+                            .child(crate::i18n::label("playerCard.tab.ratings")),
+                    ),
             )
         });
     let tile = parts::panel(cx)
@@ -853,7 +857,7 @@ fn note_card(
             this.child(
                 crate::controls::button("overview-note-clear")
                     .small()
-                    .label(t("playerCard.note.clear"))
+                    .label(crate::i18n::label("playerCard.note.clear"))
                     .on_click(cx.listener(|card, _, window, cx| {
                         if let Some(editor) = &card.overview.note {
                             editor
@@ -867,7 +871,7 @@ fn note_card(
         .child(
             crate::controls::button("overview-note-cancel")
                 .small()
-                .label(t("playerCard.note.cancel"))
+                .label(crate::i18n::label("playerCard.note.cancel"))
                 .on_click(cx.listener(|card, _, _, cx| {
                     card.overview.note = None;
                     cx.notify();
@@ -1032,12 +1036,12 @@ fn clan_block(
                 .child(
                     div()
                         .text_color(colors.muted)
-                        .child(t("playerCard.overview.noClan")),
+                        .child(crate::i18n::label("playerCard.overview.noClan")),
                 )
                 .child(
                     crate::controls::button("overview-find-clan")
                         .small()
-                        .label(t("playerCard.clanSummary.findOne"))
+                        .label(crate::i18n::label("playerCard.clanSummary.findOne"))
                         .on_click(cx.listener(|card, _, _, cx| card.select_tab(CardTab::Clan, cx))),
                 )
                 .into_any_element(),
@@ -1149,7 +1153,7 @@ fn time_played(card: &PlayerCard, player_id: i32, cx: &mut Context<PlayerCard>) 
     if whole && status == PlayerCardStatus::Loading {
         return div()
             .text_color(colors.muted)
-            .child(t("playerCard.overview.counting"))
+            .child(crate::i18n::label("playerCard.overview.counting"))
             .into_any_element();
     }
     link("overview-count-time", t("playerCard.overview.countTime"))

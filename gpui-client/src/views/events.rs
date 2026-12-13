@@ -420,7 +420,7 @@ impl EventsView {
                     crate::controls::button("events-suggest")
                         .h(px(32.))
                         .icon(IconName::Plus)
-                        .label(t("events.suggest"))
+                        .label(crate::i18n::label("events.suggest"))
                         .on_click(cx.listener(|this, _, window, cx| this.open_submit(window, cx))),
                 )
             })
@@ -431,7 +431,7 @@ impl EventsView {
         div()
             .id("events-views")
             .role(Role::TabList)
-            .aria_label(t("events.view.aria"))
+            .aria_label(crate::i18n::label("events.view.aria"))
             .flex()
             // The web `.section-tabs` gap between tabs.
             .gap(px(4.))
@@ -494,14 +494,14 @@ impl EventsView {
         div()
             .id("events-period")
             .role(Role::Group)
-            .aria_label(t("events.period.aria"))
+            .aria_label(crate::i18n::label("events.period.aria"))
             .flex()
             .items_center()
             .gap(colors.space(2))
             .child(
                 crate::controls::button("events-today")
                     .h(px(32.))
-                    .label(t("events.period.today"))
+                    .label(crate::i18n::label("events.period.today"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.send(EventsCommand::SetAnchor { day: String::new() }, cx)
                     })),
@@ -603,7 +603,7 @@ impl EventsView {
                                 .size(px(14.))
                                 .text_color(colors.muted),
                         )
-                        .aria_label(t("events.filter.search")),
+                        .aria_label(crate::i18n::label("events.filter.search")),
                 ),
             )
             .child(div().w(px(172.)).child(category))
@@ -653,7 +653,7 @@ impl EventsView {
                 .child(
                     crate::controls::button("events-retry")
                         .h(px(32.))
-                        .label(t("common.retry"))
+                        .label(crate::i18n::label("common.retry"))
                         .on_click(cx.listener(|this, _, _, cx| this.send(EventsCommand::Load, cx))),
                 ),
         )
@@ -685,7 +685,7 @@ impl EventsView {
                     node.child(
                         div()
                             .text_color(colors.muted)
-                            .child(t("events.emptyFiltered")),
+                            .child(crate::i18n::label("events.emptyFiltered")),
                     )
                     .child(clear_button(cx))
                 })
@@ -698,9 +698,13 @@ impl EventsView {
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(t("events.emptyTitle")),
+                                    .child(crate::i18n::label("events.emptyTitle")),
                             )
-                            .child(div().text_color(colors.muted).child(t("events.emptyHint"))),
+                            .child(
+                                div()
+                                    .text_color(colors.muted)
+                                    .child(crate::i18n::label("events.emptyHint")),
+                            ),
                     )
                 }),
         )
@@ -886,7 +890,7 @@ fn filter_chip(
 fn clear_button(cx: &mut Context<EventsView>) -> impl IntoElement {
     crate::controls::button("events-clear-filters")
         .h(px(32.))
-        .label(t("events.filter.clear"))
+        .label(crate::i18n::label("events.filter.clear"))
         .on_click(cx.listener(|this, _, window, cx| this.clear_filters(window, cx)))
 }
 

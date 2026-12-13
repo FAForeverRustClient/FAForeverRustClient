@@ -137,7 +137,7 @@ fn match_table(
             cell(5)
                 .id((key, 2usize))
                 .role(Role::ColumnHeader)
-                .aria_label(t("tournaments.matches.actions")),
+                .aria_label(crate::i18n::label("tournaments.matches.actions")),
         );
     let rows = matches
         .into_iter()
@@ -402,14 +402,26 @@ fn match_list(
             .items_center()
             .gap(colors.space(2))
             .text_color(colors.muted)
-            .child(div().w(px(108.)).child(t("tournaments.matches.round")))
-            .child(div().flex_1().child(t("tournaments.matches.result")))
-            .child(div().w(px(132.)).child(t("tournaments.matches.status")))
+            .child(
+                div()
+                    .w(px(108.))
+                    .child(crate::i18n::label("tournaments.matches.round")),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .child(crate::i18n::label("tournaments.matches.result")),
+            )
+            .child(
+                div()
+                    .w(px(132.))
+                    .child(crate::i18n::label("tournaments.matches.status")),
+            )
             .child(
                 div()
                     .id((key, 2usize))
                     .role(Role::ColumnHeader)
-                    .aria_label(t("tournaments.matches.actions"))
+                    .aria_label(crate::i18n::label("tournaments.matches.actions"))
                     .w(px(112.)),
             ),
     );
@@ -614,7 +626,7 @@ fn detail(
                     busy,
                     d.core,
                 )
-                .tooltip(t("tournaments.matches.setBestOfHint")),
+                .tooltip(crate::i18n::label("tournaments.matches.setBestOfHint")),
             ),
         );
     }
@@ -719,7 +731,9 @@ fn detail(
                     let core = d.core.clone();
                     Some(
                         button(("watch-replay", i), uid.to_string())
-                            .accessibility_label(t("tournaments.matches.watchReplay"))
+                            .accessibility_label(crate::i18n::label(
+                                "tournaments.matches.watchReplay",
+                            ))
                             .on_click(move |_, _, cx| {
                                 core.read(cx).dispatch(ReplayCommand::WatchVault { uid })
                             }),
@@ -809,7 +823,7 @@ fn detail(
         body = body.child(
             actions(colors).child(
                 button("host-match", t("tournaments.match.host"))
-                    .tooltip(t("tournaments.match.hostHint"))
+                    .tooltip(crate::i18n::label("tournaments.match.hostHint"))
                     .on_click(move |_, window, cx| {
                         window.close_dialog(cx);
                         host_match(&core, title.clone(), cx);
@@ -1556,7 +1570,7 @@ fn veto_panel(
                 p.child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(t("tournaments.veto.remaining")),
+                        .child(crate::i18n::label("tournaments.veto.remaining")),
                 )
                 .child(actions(colors).children(
                     run.remaining.iter().enumerate().map(|(i, map_id)| {
@@ -1685,7 +1699,7 @@ fn veto_panel(
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(t("tournaments.faction.yourTurn")),
+                                    .child(crate::i18n::label("tournaments.faction.yourTurn")),
                             )
                             .child(muted(
                                 format!(
@@ -1887,7 +1901,7 @@ fn veto_games(event: &Tourney, m: &TourneyMatch, run: &MatchVeto, colors: &Token
             p.child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(t("tournaments.veto.picked")),
+                    .child(crate::i18n::label("tournaments.veto.picked")),
             )
         })
         .children(games.into_iter().map(|game| {
@@ -1946,7 +1960,7 @@ fn veto_log(event: &Tourney, run: &MatchVeto, colors: &Tokens) -> Option<Div> {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(t("tournaments.veto.log")),
+                    .child(crate::i18n::label("tournaments.veto.log")),
             )
             .children(log.into_iter().enumerate().map(|(i, (action, choice))| {
                 let mut map = maps::map_name(event, &choice.map);
@@ -2437,7 +2451,7 @@ impl Render for ReportEditor {
             } else {
                 body.child(
                     stack(&colors)
-                        .child(div().child(t("tournaments.report.replayIds")))
+                        .child(div().child(crate::i18n::label("tournaments.report.replayIds")))
                         .children(self.games.iter().take(fresh).enumerate().map(|(i, field)| {
                             let game = self.floors[0] + self.floors[1] + i as i32 + 1;
                             Input::new(field)

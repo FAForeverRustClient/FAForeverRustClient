@@ -247,14 +247,95 @@ struct PendingPreviews {
     resolve: Vec<String>,
 }
 
-struct CachedPng {
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PngStamp {
     ptr: usize,
     len: usize,
-    /// Hash of a slice from the middle of the data, so new data that lands
-    /// at the address of the old (same length) is not taken for it.
     sample: u64,
-    image: Arc<Image>,
+}
+
+impl PngStamp {
+    fn new(data: &str) -> Self {
+        Self {
+            ptr: data.as_ptr() as usize,
+            len: data.len(),
+            sample: data_sample(data),
+        }
+    }
+}
+
+struct CachedPng {
+    stamp: PngStamp,
+    image: Rc<LocalImage>,
     last_used: u64,
+}
+
+struct LocalImage {
+    state: Rc<RefCell<DecodeState>>,
+    // The cache and rendered sources share ownership. Dropping the last
+    // reference cancels an outstanding decode.
+    _task: Task<()>,
+}
+
+enum DecodeState {
+    Loading(HashSet<EntityId>),
+    InvalidData,
+    Ready(Result<Arc<RenderImage>, ImageCacheError>),
+}
+
+impl LocalImage {
+    fn start(data: String, cx: &mut App) -> Rc<Self> {
+        let renderer = cx.svg_renderer();
+        let decode = cx.background_executor().spawn(async move {
+            let bytes = png_data_bytes(&data)?;
+            Some(
+                Image::from_bytes(ImageFormat::Png, bytes)
+                    .to_image_data(renderer)
+                    .map_err(ImageCacheError::from),
+            )
+        });
+        let state = Rc::new(RefCell::new(DecodeState::Loading(HashSet::new())));
+        let pending = state.clone();
+        let task = cx.spawn(async move |cx| {
+            let result = decode
+                .await
+                .map_or(DecodeState::InvalidData, DecodeState::Ready);
+            if let DecodeState::Loading(views) = pending.replace(result) {
+                cx.update(|cx| {
+                    for view in views {
+                        cx.notify(view);
+                    }
+                });
+            }
+        });
+        Rc::new(Self { state, _task: task })
+    }
+
+    fn source(self: Rc<Self>) -> ImageSource {
+        ImageSource::from(move |window: &mut Window, _: &mut App| {
+            match &mut *self.state.borrow_mut() {
+                DecodeState::Loading(views) => {
+                    views.insert(window.current_view());
+                    None
+                }
+                DecodeState::Ready(result) => Some(result.clone()),
+                DecodeState::InvalidData => {
+                    Some(Err(ImageCacheError::Asset("invalid map preview".into())))
+                }
+            }
+        })
+    }
+
+    fn release(&self, cx: &mut App) {
+        if let DecodeState::Ready(Ok(image)) = &*self.state.borrow() {
+            cx.drop_image(image.clone(), None);
+        }
+    }
+}
+
+enum LocalPreview {
+    Hit(Rc<LocalImage>),
+    Miss((String, bool), PngStamp, String),
 }
 
 const MAX_CACHED_PNGS: usize = 256;
@@ -271,16 +352,40 @@ fn data_sample(data: &str) -> u64 {
     hasher.finish()
 }
 
+// Keep two generations of recently requested folders. The core also records
+// local misses. Returning to a very old folder can recheck the core once.
+#[derive(Default)]
+struct PreviewRequests {
+    recent: HashSet<String>,
+    previous: HashSet<String>,
+}
+
+impl PreviewRequests {
+    const GENERATION: usize = 2048;
+
+    fn first_request(&mut self, folder: &str) -> bool {
+        if self.recent.contains(folder) {
+            return false;
+        }
+        let previous = self.previous.take(folder);
+        if self.recent.len() == Self::GENERATION {
+            std::mem::swap(&mut self.recent, &mut self.previous);
+            self.recent.clear();
+        }
+        let first = previous.is_none();
+        self.recent
+            .insert(previous.unwrap_or_else(|| folder.to_owned()));
+        first
+    }
+}
+
 #[derive(Default)]
 pub(in crate::views) struct PreviewCache {
-    requests: HashSet<(bool, String)>,
+    requests: PreviewRequests,
     images: HashMap<(String, bool), CachedPng>,
     url_cache: HashMap<(String, bool), Option<String>>,
     pending: Rc<RefCell<PendingPreviews>>,
     clock: u64,
-    /// Pictures replaced by new data for the same map, released from the
-    /// window's image cache once `cx` is at hand again.
-    stale: Vec<Arc<Image>>,
 }
 
 impl PreviewCache {
@@ -419,21 +524,16 @@ impl PreviewCache {
                     .then(|| paths.original_game_dir.clone())
             });
             (
-                data.and_then(|data| self.decode_png(&folder, large, data)),
+                data.map(|data| self.lookup_png((folder.clone(), large), data)),
                 state.session.offline_auth,
                 stock,
             )
         });
-        for image in self.stale.drain(..) {
-            image.remove_asset(cx);
-        }
-        if self.images.len() > MAX_CACHED_PNGS {
-            self.evict_oldest(cx);
-        }
-        if !offline
-            && !folder.is_empty()
-            && local.is_none()
-            && self.requests.insert((generated, folder.clone()))
+        let local = local
+            .map(|preview| self.load_png(preview, cx))
+            // A malformed data URL still follows the missing-preview path.
+            .filter(|art| !matches!(*art.state.borrow(), DecodeState::InvalidData));
+        if !offline && !folder.is_empty() && local.is_none() && self.requests.first_request(&folder)
         {
             self.queue_preview_request(
                 core,
@@ -446,7 +546,7 @@ impl PreviewCache {
 
         let mut sources = Vec::new();
         if let Some(art) = local {
-            sources.push(ImageSource::from(art));
+            sources.push(art.source());
         }
         if official.is_some() {
             let stock = (stock_dir, folder.clone());
@@ -659,45 +759,44 @@ impl PreviewCache {
         url
     }
 
-    fn decode_png(&mut self, folder: &str, large: bool, data: &str) -> Option<Arc<Image>> {
+    // Under the core read lock, copy encoded data only on a cache miss.
+    fn lookup_png(&mut self, key: (String, bool), data: &str) -> LocalPreview {
         self.clock = self.clock.wrapping_add(1);
-        let tick = self.clock;
-        let ptr = data.as_ptr() as usize;
-        let len = data.len();
-        let sample = data_sample(data);
-        let key = (folder.to_owned(), large);
+        let stamp = PngStamp::new(data);
         if let Some(cached) = self.images.get_mut(&key) {
-            if cached.ptr == ptr && cached.len == len && cached.sample == sample {
-                cached.last_used = tick;
-                return Some(cached.image.clone());
+            if cached.stamp == stamp {
+                cached.last_used = self.clock;
+                return LocalPreview::Hit(cached.image.clone());
             }
         }
-        let image = Arc::new(Image::from_bytes(ImageFormat::Png, png_data_bytes(data)?));
-        let replaced = self.images.insert(
-            key,
-            CachedPng {
-                ptr,
-                len,
-                sample,
-                image: image.clone(),
-                last_used: tick,
-            },
-        );
-        // New data for the same map: the picture it replaces has to leave the
-        // window's image cache too, as an evicted one does.
-        if let Some(old) = replaced {
-            self.stale.push(old.image);
-        }
-        Some(image)
+        LocalPreview::Miss(key, stamp, data.to_owned())
     }
 
-    /// Release every decoded PNG held in this cache from GPUI's image cache.
-    pub fn clear(&mut self, cx: &mut App) {
-        for image in self.stale.drain(..) {
-            image.remove_asset(cx);
+    fn load_png(&mut self, preview: LocalPreview, cx: &mut App) -> Rc<LocalImage> {
+        let (key, stamp, data) = match preview {
+            LocalPreview::Hit(image) => return image,
+            LocalPreview::Miss(key, stamp, data) => (key, stamp, data),
+        };
+        let image = LocalImage::start(data, cx);
+        if let Some(old) = self.images.insert(
+            key,
+            CachedPng {
+                stamp,
+                image: image.clone(),
+                last_used: self.clock,
+            },
+        ) {
+            old.image.release(cx);
         }
+        if self.images.len() > MAX_CACHED_PNGS {
+            self.evict_oldest(cx);
+        }
+        image
+    }
+
+    pub fn clear(&mut self, cx: &mut App) {
         for (_, entry) in self.images.drain() {
-            entry.image.remove_asset(cx);
+            entry.image.release(cx);
         }
     }
 
@@ -709,7 +808,7 @@ impl PreviewCache {
             .map(|(key, _)| key.clone())
         {
             if let Some(evicted) = self.images.remove(&oldest_key) {
-                evicted.image.remove_asset(cx);
+                evicted.image.release(cx);
             }
         }
     }
@@ -773,9 +872,9 @@ pub(in crate::views) fn large_preview_copy(
                     .get(&base_folder_name(&folder))
                     .and_then(|preview| preview.large.as_ref().or(preview.small.as_ref()))
             };
-            image.and_then(|data| png_data_bytes(data))
+            image.cloned()
         });
-        if let Some(bytes) = local {
+        if let Some(bytes) = local.as_deref().and_then(png_data_bytes) {
             return CopySource::Image(Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
         }
         fallback_link
@@ -870,6 +969,57 @@ pub(in crate::views) fn png_data_bytes(data: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::{folder_version, official_metadata, OFFICIAL_MAPS};
     use super::{normalized_folder, official_map, png_data_bytes, preview_url};
+
+    #[test]
+    fn preview_requests_keep_hot_folders_across_rotations() {
+        use super::PreviewRequests;
+        let mut requests = PreviewRequests::default();
+        assert!(requests.first_request("hot"));
+        assert!(requests.first_request("cold"));
+        for i in 0..3 * PreviewRequests::GENERATION {
+            assert!(requests.first_request(&i.to_string()));
+            assert!(!requests.first_request("hot"));
+        }
+        assert!(requests.first_request("cold"));
+        assert!(requests.recent.len() + requests.previous.len() <= 2 * PreviewRequests::GENERATION);
+    }
+
+    #[test]
+    fn local_preview_reuses_pending_loads_and_detects_replaced_data() {
+        use super::{
+            CachedPng, DecodeState, LocalImage, LocalPreview, PngStamp, PreviewCache, Rc, RefCell,
+            Task,
+        };
+        let mut cache = PreviewCache::default();
+        let mut data = String::from("data:image/png;base64,AAAA");
+        let key = ("test".to_owned(), false);
+        let image = Rc::new(LocalImage {
+            state: Rc::new(RefCell::new(DecodeState::Loading(Default::default()))),
+            _task: Task::ready(()),
+        });
+        cache.images.insert(
+            key.clone(),
+            CachedPng {
+                stamp: PngStamp::new(&data),
+                image: image.clone(),
+                last_used: 0,
+            },
+        );
+        assert!(
+            matches!(cache.lookup_png(key.clone(), &data), LocalPreview::Hit(hit) if Rc::ptr_eq(&hit, &image))
+        );
+        assert_eq!(cache.images[&key].last_used, 1);
+        assert!(matches!(
+            cache.lookup_png((key.0.clone(), true), &data),
+            LocalPreview::Miss(..)
+        ));
+        // Same address and length, different contents.
+        data.pop();
+        data.push('B');
+        assert!(
+            matches!(cache.lookup_png(key, &data), LocalPreview::Miss(_, _, bytes) if bytes == data)
+        );
+    }
 
     #[test]
     fn shared_map_index_detects_replacements_at_equal_length() {

@@ -260,7 +260,7 @@ pub(super) fn favorite_page<'a>(
         .collect();
     let author = clean_search(&query.author);
     let mut records: Vec<_> = source
-        .filter(|record| {
+        .filter_map(|record| {
             let name = record.display_name.to_lowercase();
             let search_matches = if query.exact_name {
                 exact.is_empty() || name == exact
@@ -286,7 +286,7 @@ pub(super) fn favorite_page<'a>(
                 ModType::Ui => "ui",
                 ModType::Sim => "sim",
             };
-            search_matches
+            (search_matches
                 && date_matches
                 && (!query.recommended || record.recommended)
                 && (query.mod_type.is_empty() || query.mod_type == record_type)
@@ -297,15 +297,12 @@ pub(super) fn favorite_page<'a>(
                 && (author.is_empty()
                     || record.author.to_lowercase().contains(&author)
                     || record.uploader.to_lowercase().contains(&author))
-                && in_rating_range(record, query.min_rating_tenths, query.max_rating_tenths)
+                && in_rating_range(record, query.min_rating_tenths, query.max_rating_tenths))
+            .then_some((record, name))
         })
         .collect();
-    records.sort_by(|left, right| {
-        let name = || {
-            left.display_name
-                .to_lowercase()
-                .cmp(&right.display_name.to_lowercase())
-        };
+    records.sort_by(|(left, left_name), (right, right_name)| {
+        let name = || left_name.cmp(right_name);
         let order = match query.sort_by {
             ModSortField::Name => name(),
             ModSortField::Rating => rating_lower_bound(left).total_cmp(&rating_lower_bound(right)),
@@ -319,7 +316,7 @@ pub(super) fn favorite_page<'a>(
         })
         .then_with(name)
     });
-    records
+    records.into_iter().map(|(record, _)| record).collect()
 }
 
 fn clean_search(value: &str) -> String {
@@ -441,6 +438,44 @@ pub(super) fn read_remembered(value: &str) -> Option<(ModVaultQuery, Installatio
 mod tests {
     use super::*;
     use std::prelude::rust_2021::test;
+
+    #[test]
+    fn favorite_sort_preserves_ties_and_only_reverses_the_primary_key() {
+        let records = ["alpha", "Beta", "ALPHA"].map(|name| VaultMod {
+            mod_id: 1,
+            version_id: 1,
+            display_name: name.into(),
+            author: String::new(),
+            uploader: String::new(),
+            uploader_id: None,
+            uid: name.into(),
+            version: String::new(),
+            description: String::new(),
+            filename: String::new(),
+            mod_type: ModType::Ui,
+            ranked: false,
+            recommended: false,
+            rating_tenths: 40,
+            reviews: 10,
+            created_at: String::new(),
+            updated_at: String::new(),
+            download_url: String::new(),
+            thumbnail_url: String::new(),
+        });
+        let names = |sort_by| {
+            let query = ModVaultQuery {
+                sort_by,
+                sort_descending: true,
+                ..Default::default()
+            };
+            favorite_page(records.iter(), &query)
+                .into_iter()
+                .map(|record| record.display_name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(ModSortField::Rating), ["alpha", "ALPHA", "Beta"]);
+        assert_eq!(names(ModSortField::Name), ["Beta", "alpha", "ALPHA"]);
+    }
 
     #[test]
     fn type_ticks_narrow_to_one_type_and_untick_to_every_mod() {

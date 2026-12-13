@@ -454,7 +454,7 @@ impl EventsView {
                                                 .px(px(2.))
                                                 .text_size(px(11.))
                                                 .text_color(colors.subtle)
-                                                .child(t("events.week.nothing")),
+                                                .child(crate::i18n::label("events.week.nothing")),
                                         )
                                     })
                                     .children(
@@ -495,26 +495,26 @@ impl EventsView {
                         .child(Icon::new(IconName::Calendar).with_size(px(20.))),
                 )
                 .when(filtered, |node| {
-                    node.aria_label(t("events.emptyFiltered"))
+                    node.aria_label(crate::i18n::label("events.emptyFiltered"))
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(t("events.emptyFiltered")),
+                                .child(crate::i18n::label("events.emptyFiltered")),
                         )
                         .child(clear_button(cx))
                 })
                 .when(!filtered, |node| {
-                    node.aria_label(t("events.upcoming.emptyTitle"))
+                    node.aria_label(crate::i18n::label("events.upcoming.emptyTitle"))
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(t("events.upcoming.emptyTitle")),
+                                .child(crate::i18n::label("events.upcoming.emptyTitle")),
                         )
                         .child(
                             div()
                                 .max_w(px(420.))
                                 .text_color(colors.muted)
-                                .child(t("events.upcoming.emptyHint")),
+                                .child(crate::i18n::label("events.upcoming.emptyHint")),
                         )
                 })
                 .into_any_element();

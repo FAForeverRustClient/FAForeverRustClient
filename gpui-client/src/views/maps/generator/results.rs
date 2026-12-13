@@ -38,7 +38,7 @@ impl GeneratorDialog {
         let failure_el = failure.map(|reason| {
             let retry_btn = self.last_run.is_some().then(|| {
                 crate::controls::button("generate-map-retry")
-                    .label(t("common.retry"))
+                    .label(crate::i18n::label("common.retry"))
                     .on_click(cx.listener(|this, _, _, cx| this.retry(cx)))
             });
             failure_notice("generate-map-failure", &reason, retry_btn, None, cx)
@@ -135,7 +135,7 @@ impl GeneratorDialog {
                         .text_size(px(12.))
                         .line_height(px(17.))
                         .text_color(colors.muted)
-                        .child(t("maps.generate.rebuildingHint")),
+                        .child(crate::i18n::label("maps.generate.rebuildingHint")),
                 )
             })
     }
@@ -222,7 +222,7 @@ impl GeneratorDialog {
         let preview_box = div()
             .id("generate-map-preview-zoom")
             .role(Role::Button)
-            .aria_label(t("maps.generate.enlargePreview"))
+            .aria_label(crate::i18n::label("maps.generate.enlargePreview"))
             .w(px(360.))
             .h(px(360.))
             .max_w_full()
@@ -296,7 +296,7 @@ impl GeneratorDialog {
                             .h(px(26.))
                             .p_0()
                             .icon(icon(if self.copied { "check" } else { "copy" }).size(px(14.)))
-                            .accessibility_label(t("maps.generate.copyName"))
+                            .accessibility_label(crate::i18n::label("maps.generate.copyName"))
                             .tooltip(copy_label)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.copy_map_name(copy_name.clone(), cx);
@@ -335,8 +335,8 @@ impl GeneratorDialog {
                                     .size(px(14.))
                                     .text_color(colors.color("error-text")),
                             )
-                            .label(t("maps.generate.presetDelete"))
-                            .tooltip(t("maps.vault.uninstall"))
+                            .label(crate::i18n::label("maps.generate.presetDelete"))
+                            .tooltip(crate::i18n::label("maps.vault.uninstall"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.delete_generated_map(&delete_name, cx);
                             })),

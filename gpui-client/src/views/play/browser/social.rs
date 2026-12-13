@@ -53,11 +53,7 @@ impl Render for SocialCard {
             self.people
                 .iter()
                 .map(|(name, team)| {
-                    let profile = state
-                        .social
-                        .players
-                        .iter()
-                        .find(|p| p.login.eq_ignore_ascii_case(name));
+                    let profile = state.social.player(name);
                     (
                         name.clone(),
                         team.clone(),

@@ -100,10 +100,9 @@ impl MatchmakerView {
                             .gap(colors.space(2))
                             .when(searching && is_party, |node| {
                                 node.child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .text_color(colors.muted)
-                                        .child(t("lobby.party.lockedWhileSearching")),
+                                    div().text_size(px(12.)).text_color(colors.muted).child(
+                                        crate::i18n::label("lobby.party.lockedWhileSearching"),
+                                    ),
                                 )
                             })
                             .when(is_party && !can_manage_party, |node| {
@@ -111,14 +110,14 @@ impl MatchmakerView {
                                     div()
                                         .text_size(px(12.))
                                         .text_color(colors.muted)
-                                        .child(t("lobby.party.leaderOnly")),
+                                        .child(crate::i18n::label("lobby.party.leaderOnly")),
                                 )
                             })
                             .when(is_party, |node| {
                                 node.child(
                                     crate::controls::button("party-leave")
                                         .h(px(32.))
-                                        .label(t("lobby.party.leave"))
+                                        .label(crate::i18n::label("lobby.party.leave"))
                                         .disabled(searching)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.send(LobbyCommand::LeaveParty, cx);
@@ -143,7 +142,7 @@ impl MatchmakerView {
                             div()
                                 .id("party-invite-slot")
                                 .role(Role::Button)
-                                .aria_label(t("lobby.party.invitePlayer"))
+                                .aria_label(crate::i18n::label("lobby.party.invitePlayer"))
                                 .w(px(240.))
                                 .min_h(px(48.))
                                 .px(px(10.))
@@ -182,7 +181,7 @@ impl MatchmakerView {
                                     div()
                                         .text_size(px(12.))
                                         .text_color(colors.muted)
-                                        .child(t("lobby.party.invitePlayer")),
+                                        .child(crate::i18n::label("lobby.party.invitePlayer")),
                                 ),
                         )
                     }),
@@ -198,7 +197,7 @@ impl MatchmakerView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let name = party_member_name(&member, &self.players, self.own_id, &self.own_name);
+        let name = party_member_name(&member, &self.party_profiles, self.own_id, &self.own_name);
         let leader = Some(member.player_id) == self.party.owner_id
             || (!is_party && Some(member.player_id) == self.own_id);
         let kickable = can_manage_party && Some(member.player_id) != self.own_id;
@@ -207,7 +206,10 @@ impl MatchmakerView {
         } else {
             member.factions.clone()
         };
-        let profile = self.players.iter().find(|p| p.id == member.player_id);
+        let profile = self
+            .party_profiles
+            .iter()
+            .find(|p| p.id == member.player_id);
         let placements = self.party_placements.get(&member.player_id);
         let top_placement = placements.and_then(|list| list.first());
         let placement_text =
@@ -946,7 +948,7 @@ impl Render for InvitePlayerDialog {
                                 .small()
                                 .min_h(px(32.))
                                 .text_size(crate::text_scale::body())
-                                .aria_label(t("lobby.party.invite.placeholder")),
+                                .aria_label(crate::i18n::label("lobby.party.invite.placeholder")),
                         ),
                     )
                     .child(country_menu)
@@ -1042,7 +1044,7 @@ impl Render for InvitePlayerDialog {
                                     .w(px(120.))
                                     .flex_none()
                                     .text_color(colors.muted)
-                                    .child(t("lobby.party.invite.clan")),
+                                    .child(crate::i18n::label("lobby.party.invite.clan")),
                             )
                             .child(
                                 div()
@@ -1088,7 +1090,7 @@ impl Render for InvitePlayerDialog {
                             .items_center()
                             .justify_center()
                             .text_color(colors.muted)
-                            .child(t("lobby.party.invite.empty"))
+                            .child(crate::i18n::label("lobby.party.invite.empty"))
                             .into_any_element()
                     } else {
                         uniform_list(
@@ -1254,7 +1256,7 @@ impl Render for InvitePlayerDialog {
                 div().flex().justify_end().child(
                     crate::controls::button("close-invite-dialog")
                         .h(px(32.))
-                        .label(t("common.close"))
+                        .label(crate::i18n::label("common.close"))
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                 ),
             )

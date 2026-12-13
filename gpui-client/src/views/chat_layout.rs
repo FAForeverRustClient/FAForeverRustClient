@@ -31,7 +31,7 @@ impl ChatView {
         div()
             .id("chat-channel-tabs")
             .role(Role::TabList)
-            .aria_label(t("chat.channels.aria"))
+            .aria_label(crate::i18n::label("chat.channels.aria"))
             .flex()
             .items_center()
             .flex_wrap()
@@ -229,7 +229,7 @@ impl ChatView {
                             .small()
                             .min_h(px(28.0))
                             .bg(theme.surface)
-                            .aria_label(t("chat.channels.inputAria")),
+                            .aria_label(crate::i18n::label("chat.channels.inputAria")),
                     ),
                 )
             })
@@ -307,7 +307,7 @@ impl ChatView {
                     .h(px(30.0))
                     .px(px(10.0))
                     .icon(icon("users").size(px(14.0)))
-                    .label(t("contacts.title"))
+                    .label(crate::i18n::label("contacts.title"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.dispatch(cx, SocialCommand::SetContactsOpen { open: true });
                     })),
@@ -319,8 +319,8 @@ impl ChatView {
                     .h(px(30.0))
                     .px(px(10.0))
                     .icon(icon("search").size(px(14.0)))
-                    .label(t("chat.search.open"))
-                    .tooltip(t("chat.search.shortcut"))
+                    .label(crate::i18n::label("chat.search.open"))
+                    .tooltip(crate::i18n::label("chat.search.shortcut"))
                     .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx))),
             )
             .child(
@@ -363,7 +363,7 @@ impl ChatView {
                         .small()
                         .bg(theme.bg)
                         .prefix(icon("search").size(px(14.0)).text_color(theme.muted))
-                        .aria_label(t("chat.search.placeholder")),
+                        .aria_label(crate::i18n::label("chat.search.placeholder")),
                 ),
             )
             .child(
@@ -390,7 +390,7 @@ impl ChatView {
                 crate::controls::button("chat-search-close")
                     .ghost()
                     .small()
-                    .label(t("chat.search.close"))
+                    .label(crate::i18n::label("chat.search.close"))
                     .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx))),
             )
     }
@@ -417,8 +417,8 @@ impl ChatView {
         let emoji_btn = crate::controls::button("chat-emoji")
             .size(px(38.0))
             .icon(icon("smile").size(px(16.0)))
-            .accessibility_label(t("chat.emoji.open"))
-            .tooltip(t("chat.emoji.open"))
+            .accessibility_label(crate::i18n::label("chat.emoji.open"))
+            .tooltip(crate::i18n::label("chat.emoji.open"))
             .disabled(!self.model.can_send())
             .on_click(cx.listener(|this, _, window, cx| {
                 this.toggle_emoji_picker(window, cx);
@@ -469,7 +469,7 @@ impl ChatView {
                             crate::controls::button("chat-reply-cancel")
                                 .ghost()
                                 .small()
-                                .label(t("chat.reply.cancel"))
+                                .label(crate::i18n::label("chat.reply.cancel"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.reply = None;
                                     this.focus_composer(window, cx);
@@ -500,7 +500,7 @@ impl ChatView {
                         crate::controls::button("chat-send")
                             .primary()
                             .h(px(38.0))
-                            .label(t("chat.send"))
+                            .label(crate::i18n::label("chat.send"))
                             .primary_disabled(
                                 !self.model.can_send()
                                     || self.composer.read(cx).value().trim().is_empty(),
@@ -532,7 +532,7 @@ impl ChatView {
                 .text_center()
                 .text_size(px(12.0))
                 .text_color(theme.muted)
-                .child(t("chat.emoji.noResults"))
+                .child(crate::i18n::label("chat.emoji.noResults"))
                 .into_any_element()
         } else if searching {
             self.render_emoji_grid(&results, selected, 0, &theme, cx)
@@ -575,7 +575,7 @@ impl ChatView {
             div()
                 .id("chat-emoji-popover")
                 .role(Role::Dialog)
-                .aria_label(t("chat.emoji.title"))
+                .aria_label(crate::i18n::label("chat.emoji.title"))
                 .absolute()
                 .bottom(px(56.0))
                 .right(px(right_offset))
@@ -627,7 +627,7 @@ impl ChatView {
                         .rounded(theme.radius("md"))
                         .prefix(icon("search").size(px(14.0)).text_color(theme.muted))
                         .cleanable(true)
-                        .aria_label(t("chat.emoji.search")),
+                        .aria_label(crate::i18n::label("chat.emoji.search")),
                 )
                 .child(
                     div()
@@ -732,7 +732,7 @@ impl ChatView {
                 div()
                     .id("chat-loading-earlier")
                     .role(Role::Status)
-                    .aria_label(t("chat.loadingEarlier"))
+                    .aria_label(crate::i18n::label("chat.loadingEarlier"))
                     .px(theme.space(3))
                     .py(theme.space(1))
                     .rounded(theme.radius("md"))
@@ -741,7 +741,7 @@ impl ChatView {
                     .border_color(theme.border)
                     .text_size(px(12.0))
                     .text_color(theme.muted)
-                    .child(t("chat.loadingEarlier"))
+                    .child(crate::i18n::label("chat.loadingEarlier"))
                     .into_any_element(),
             )
         } else if can_load_server {
@@ -811,7 +811,7 @@ impl ChatView {
                             .child(
                                 crate::controls::button("chat-jump")
                                     .small()
-                                    .label(t("chat.jumpToLatest"))
+                                    .label(crate::i18n::label("chat.jumpToLatest"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.log.set_follow_mode(FollowMode::Tail);
                                         cx.notify();
@@ -938,9 +938,9 @@ impl Render for ChatView {
                                         .role(Role::Status)
                                         .px(theme.space(3))
                                         .py(theme.space(1))
-                                        .aria_label(t("chat.gameLink.unavailable"))
+                                        .aria_label(crate::i18n::label("chat.gameLink.unavailable"))
                                         .text_color(theme.color("warn-text"))
-                                        .child(t("chat.gameLink.unavailable")),
+                                        .child(crate::i18n::label("chat.gameLink.unavailable")),
                                 )
                             })
                             .child(self.render_log(cx))

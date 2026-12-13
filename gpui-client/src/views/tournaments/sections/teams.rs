@@ -289,7 +289,7 @@ pub(super) fn render(
                 div()
                     .id("tourney-agent-sort")
                     .role(Role::Group)
-                    .aria_label(t("tournaments.teams.sortBy"))
+                    .aria_label(crate::i18n::label("tournaments.teams.sortBy"))
                     .flex()
                     .items_center()
                     .border_1()
@@ -633,9 +633,9 @@ fn places_panel(event: &Tourney, colors: &Tokens) -> Div {
             "tourney-team-places",
             t("tournaments.teams.howPlaces"),
         ))
-        .child(div().child(t("tournaments.teams.firstCome")))
+        .child(div().child(crate::i18n::label("tournaments.teams.firstCome")))
         .when(event.max_teams > 0, |p| {
-            p.child(div().child(t("tournaments.teams.signUpAnyway")))
+            p.child(div().child(crate::i18n::label("tournaments.teams.signUpAnyway")))
         })
         .children(minimum.map(|line| div().child(line)))
 }
@@ -790,7 +790,7 @@ pub(super) fn team_card(
                 .gap(colors.space(1))
                 .text_color(colors.muted)
                 .child(crate::theme::icon("plus").size(px(12.)))
-                .child(t("tournaments.teams.openSlot"))
+                .child(crate::i18n::label("tournaments.teams.openSlot"))
         }));
     }
     if mine && open && !team.checked_in && event.team_is_full(team) {
@@ -1062,7 +1062,7 @@ fn premade(event: &Tourney, d: &DetailContext<'_>, organiser: bool, busy: bool) 
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(t("tournaments.premade.yours")),
+                        .child(crate::i18n::label("tournaments.premade.yours")),
                 )
                 .child(div().child(if name.is_empty() {
                     t("tournaments.premade.none")
@@ -1078,7 +1078,7 @@ fn premade(event: &Tourney, d: &DetailContext<'_>, organiser: bool, busy: bool) 
         .child(
             div()
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(t("tournaments.premade.forming")),
+                .child(crate::i18n::label("tournaments.premade.forming")),
         )
         .child(muted(
             t_args(

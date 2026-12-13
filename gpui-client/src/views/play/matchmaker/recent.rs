@@ -48,7 +48,7 @@ impl MatchmakerView {
                         .role(Role::Heading)
                         .aria_level(2)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(t("lobby.matchmaker.recent.title")),
+                        .child(crate::i18n::label("lobby.matchmaker.recent.title")),
                 )
                 .child(
                     div()
@@ -63,7 +63,7 @@ impl MatchmakerView {
                     el.child(
                         crate::controls::button("recent-games-retry")
                             .h(px(30.))
-                            .label(t("common.retry"))
+                            .label(crate::i18n::label("common.retry"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.send(ReplayCommand::LoadRecentMatchmaker, cx);
                             })),
@@ -219,7 +219,7 @@ impl MatchmakerView {
                             .child(
                                 crate::controls::button(("recent-watch", uid as usize))
                                     .h(px(28.))
-                                    .label(t("lobby.matchmaker.recent.watch"))
+                                    .label(crate::i18n::label("lobby.matchmaker.recent.watch"))
                                     .tooltip(t(if available {
                                         "lobby.matchmaker.recent.watchHint"
                                     } else {
@@ -286,7 +286,7 @@ impl MatchmakerView {
                                 div()
                                     .text_size(px(11.))
                                     .text_color(colors.muted)
-                                    .child(t("lobby.matchmaker.recent.kicker")),
+                                    .child(crate::i18n::label("lobby.matchmaker.recent.kicker")),
                             )
                             .child(
                                 div()
@@ -295,7 +295,7 @@ impl MatchmakerView {
                                     .aria_level(2)
                                     .text_size(px(17.))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(t("lobby.matchmaker.recent.title")),
+                                    .child(crate::i18n::label("lobby.matchmaker.recent.title")),
                             ),
                     )
                     .children(self.results_button(32., cx)),
@@ -319,7 +319,7 @@ impl MatchmakerView {
                         .child(
                             crate::controls::button("recent-games-retry-list")
                                 .h(px(28.))
-                                .label(t("common.retry"))
+                                .label(crate::i18n::label("common.retry"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.send(ReplayCommand::LoadRecentMatchmaker, cx);
                                 })),
@@ -351,53 +351,43 @@ impl MatchmakerView {
                                 div()
                                     .id("recent-mm-preview-header")
                                     .role(Role::ColumnHeader)
-                                    .aria_label(t("lobby.matchmaker.recent.column.preview"))
+                                    .aria_label(crate::i18n::label(
+                                        "lobby.matchmaker.recent.column.preview",
+                                    ))
                                     .w(px(40.))
                                     .flex_none(),
                             )
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(90.))
-                                    .child(t("lobby.matchmaker.recent.column.map")),
+                                div().flex_1().min_w(px(90.)).child(crate::i18n::label(
+                                    "lobby.matchmaker.recent.column.map",
+                                )),
                             )
                             .child(
-                                div()
-                                    .w(px(46.))
-                                    .flex_none()
-                                    .child(t("lobby.matchmaker.recent.column.mode")),
+                                div().w(px(46.)).flex_none().child(crate::i18n::label(
+                                    "lobby.matchmaker.recent.column.mode",
+                                )),
+                            )
+                            .child(div().flex_1().min_w(px(90.)).child(crate::i18n::label(
+                                "lobby.matchmaker.recent.column.opponents",
+                            )))
+                            .child(
+                                div().w(px(64.)).flex_none().child(crate::i18n::label(
+                                    "lobby.matchmaker.recent.column.when",
+                                )),
                             )
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(90.))
-                                    .child(t("lobby.matchmaker.recent.column.opponents")),
+                                div().w(px(66.)).flex_none().child(crate::i18n::label(
+                                    "lobby.matchmaker.recent.column.result",
+                                )),
                             )
                             .child(
-                                div()
-                                    .w(px(64.))
-                                    .flex_none()
-                                    .child(t("lobby.matchmaker.recent.column.when")),
+                                div().w(px(52.)).flex_none().child(crate::i18n::label(
+                                    "lobby.matchmaker.recent.ratingChange",
+                                )),
                             )
-                            .child(
-                                div()
-                                    .w(px(66.))
-                                    .flex_none()
-                                    .child(t("lobby.matchmaker.recent.column.result")),
-                            )
-                            .child(
-                                div()
-                                    .w(px(52.))
-                                    .flex_none()
-                                    .child(t("lobby.matchmaker.recent.ratingChange")),
-                            )
-                            .child(
-                                div()
-                                    .w(px(116.))
-                                    .flex_none()
-                                    .text_right()
-                                    .child(t("lobby.matchmaker.recent.column.replay")),
-                            ),
+                            .child(div().w(px(116.)).flex_none().text_right().child(
+                                crate::i18n::label("lobby.matchmaker.recent.column.replay"),
+                            )),
                     )
                     .child(
                         div()
@@ -421,8 +411,10 @@ impl MatchmakerView {
         Some(
             crate::controls::button("recent-games-open-results")
                 .h(px(height))
-                .label(t("lobby.matchmaker.recent.openResults"))
-                .tooltip(t("lobby.matchmaker.recent.openResultsHint"))
+                .label(crate::i18n::label("lobby.matchmaker.recent.openResults"))
+                .tooltip(crate::i18n::label(
+                    "lobby.matchmaker.recent.openResultsHint",
+                ))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_own_profile(Some(player_card::CardTab::Results), window, cx);
                 })),

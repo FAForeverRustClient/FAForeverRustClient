@@ -246,7 +246,7 @@ impl Reviews {
                         div()
                             .id("review-score-picker")
                             .role(Role::Group)
-                            .aria_label(t("reviews.yourScore"))
+                            .aria_label(crate::i18n::label("reviews.yourScore"))
                             .flex()
                             .gap(theme.space(1))
                             .children((MIN_SCORE..=MAX_SCORE).map(|score| {
@@ -289,7 +289,7 @@ impl Reviews {
             .child(
                 Textarea::new(&self.text)
                     .h(px(92.))
-                    .aria_label(t("reviews.placeholder"))
+                    .aria_label(crate::i18n::label("reviews.placeholder"))
                     .readonly(saving),
             )
             .child(
@@ -300,7 +300,11 @@ impl Reviews {
                     .justify_end()
                     .gap(theme.space(2))
                     .when(self.submit == ReviewSubmitStatus::Saved, |row| {
-                        row.child(div().text_color(theme.ok).child(t("reviews.saved")))
+                        row.child(
+                            div()
+                                .text_color(theme.ok)
+                                .child(crate::i18n::label("reviews.saved")),
+                        )
                     })
                     .when(self.own.is_some(), |row| {
                         row.child(
@@ -334,7 +338,13 @@ impl Reviews {
             })
             .when(
                 matches!(self.submit, ReviewSubmitStatus::Failed { .. }),
-                |form| form.child(div().text_color(theme.error).child(t("reviews.saveFailed"))),
+                |form| {
+                    form.child(
+                        div()
+                            .text_color(theme.error)
+                            .child(crate::i18n::label("reviews.saveFailed")),
+                    )
+                },
             )
     }
 
@@ -396,15 +406,19 @@ impl Render for Reviews {
             t_count("reviews.otherReviews", self.others.len() as i64)
         };
         let body = match self.status {
-            ReviewsStatus::Idle | ReviewsStatus::Loading => {
-                div().text_color(theme.muted).child(t("reviews.loading"))
-            }
+            ReviewsStatus::Idle | ReviewsStatus::Loading => div()
+                .text_color(theme.muted)
+                .child(crate::i18n::label("reviews.loading")),
             ReviewsStatus::Failed { .. } => div()
                 .flex()
                 .flex_wrap()
                 .items_center()
                 .gap(theme.space(2))
-                .child(div().text_color(theme.error).child(t("reviews.loadFailed")))
+                .child(
+                    div()
+                        .text_color(theme.error)
+                        .child(crate::i18n::label("reviews.loadFailed")),
+                )
                 .child(
                     button("reviews-retry", "common.retry").on_click(cx.listener(
                         |this, _, _, cx| {
@@ -425,7 +439,9 @@ impl Render for Reviews {
                 .child(if self.can_write {
                     self.editor(cx)
                 } else {
-                    div().text_color(theme.muted).child(t("reviews.signIn"))
+                    div()
+                        .text_color(theme.muted)
+                        .child(crate::i18n::label("reviews.signIn"))
                 })
                 .child(
                     div()

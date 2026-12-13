@@ -223,11 +223,7 @@ impl Render for Preview {
                 .player
                 .as_ref()
                 .map_or("", |player| player.name.as_str());
-            let profile = state
-                .social
-                .players
-                .iter()
-                .find(|player| player.login.eq_ignore_ascii_case(name));
+            let profile = state.social.player(name);
             (
                 live.cloned(),
                 live.and_then(|game| join_block(game, &state.lobby.join, name, profile)),

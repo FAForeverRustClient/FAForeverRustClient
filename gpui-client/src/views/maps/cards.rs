@@ -33,7 +33,7 @@ impl Render for MapsView {
         )
         .id("map-sections")
         .role(Role::Group)
-        .aria_label(t("maps.view.mapLibraryViews"));
+        .aria_label(crate::i18n::label("maps.view.mapLibraryViews"));
         let upload = vault::upload_from_disk_button(&self.core, UploadKind::Map, cx);
         let source = source.child(div().flex_1()).child(upload);
         let search = self.filter_panel(cx);
@@ -198,7 +198,7 @@ impl MapsView {
             div()
                 .id("maps-results")
                 .role(Role::List)
-                .aria_label(t("nav.tab.maps.label"))
+                .aria_label(crate::i18n::label("nav.tab.maps.label"))
                 .min_h_0()
                 .flex_1()
                 .when(stale, |node| node.opacity(0.5))
@@ -308,8 +308,8 @@ impl MapsView {
                     .px_0()
                     .text_color(colors.muted)
                     .icon(crate::theme::icon("refresh").size(px(15.)))
-                    .accessibility_label(t("maps.view.refresh"))
-                    .tooltip(t("maps.view.refresh"))
+                    .accessibility_label(crate::i18n::label("maps.view.refresh"))
+                    .tooltip(crate::i18n::label("maps.view.refresh"))
                     .disabled(busy)
                     .on_click(cx.listener(|view, _, _, cx| view.search(cx)))
             })
@@ -322,8 +322,8 @@ impl MapsView {
                     .px_0()
                     .text_color(colors.muted)
                     .icon(crate::theme::icon("refresh").size(px(15.)))
-                    .accessibility_label(t("maps.view.rescan"))
-                    .tooltip(t("maps.view.rescan"))
+                    .accessibility_label(crate::i18n::label("maps.view.rescan"))
+                    .tooltip(crate::i18n::label("maps.view.rescan"))
                     .disabled(matches!(self.installed_status, MapListStatus::Loading))
                     .on_click(cx.listener(|view, _, _, cx| view.rescan(cx))),
             )
@@ -822,7 +822,7 @@ impl MapsView {
                                     "maps.analysis.openNamed",
                                     &[("name", &name)],
                                 ))
-                                .tooltip(t("maps.analysis.open"))
+                                .tooltip(crate::i18n::label("maps.analysis.open"))
                                 .on_click(cx.listener(
                                     move |view, _, window, cx| {
                                         view.show_analysis(&analysis_item, window, cx)
@@ -842,7 +842,7 @@ impl MapsView {
                                         "common.openFolderNamed",
                                         &[("name", &name)],
                                     ))
-                                    .tooltip(t("common.openFolder"))
+                                    .tooltip(crate::i18n::label("common.openFolder"))
                                     .on_click(cx.listener(
                                         move |view, _, _, cx| {
                                             view.open_folder(folder_for_open.clone(), cx)
@@ -939,8 +939,8 @@ impl MapsView {
                     .flex_none()
                     .text_color(colors.muted)
                     .icon(crate::theme::icon("flag").size(px(13.)))
-                    .accessibility_label(t("vault.report.action"))
-                    .tooltip(t("vault.report.action"))
+                    .accessibility_label(crate::i18n::label("vault.report.action"))
+                    .tooltip(crate::i18n::label("vault.report.action"))
                     .on_click(move |_, window, cx| {
                         vault::report::open(
                             "maps.vault.reportKind",
@@ -1212,7 +1212,7 @@ impl MapsView {
                             .text_size(px(12.))
                             .text_color(colors.text)
                             .child(crate::theme::icon("search").size(px(13.)))
-                            .child(t("maps.vault.openPreview")),
+                            .child(crate::i18n::label("maps.vault.openPreview")),
                     ),
             )
             .child(
@@ -1405,7 +1405,7 @@ impl MapsView {
                 .text_size(px(12.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.muted)
-                .child(t("maps.vault.builtIn"))
+                .child(crate::i18n::label("maps.vault.builtIn"))
                 .into_any_element();
         }
         if self.has_map(&folder) {
@@ -1422,7 +1422,7 @@ impl MapsView {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(colors.color("ok-text"))
                         .child(crate::theme::icon("check").size(px(13.)))
-                        .child(t("maps.vault.installed")),
+                        .child(crate::i18n::label("maps.vault.installed")),
                 )
                 .child(
                     vault::square_icon_button("map-uninstall-action", "trash", px(28.), true, cx)
@@ -1803,7 +1803,7 @@ impl Render for MapInspector {
                                 crate::controls::button("map-preview-analyse")
                                     .ghost()
                                     .icon(crate::theme::icon("grid").size(px(15.)))
-                                    .label(t("maps.analysis.open"))
+                                    .label(crate::i18n::label("maps.analysis.open"))
                                     .on_click(cx.listener(move |view, _, window, cx| {
                                         window.close_dialog(cx);
                                         view.show_analysis(&analysis_item, window, cx);

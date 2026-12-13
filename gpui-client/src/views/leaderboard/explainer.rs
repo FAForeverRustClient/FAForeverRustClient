@@ -152,7 +152,8 @@ impl Explainer {
         blocks.push(Self::figure(
             bell_curves(
                 "new-player",
-                vec![Curve::new(1500., 500.).label(t("leaderboard.rating.figure.newAccount"))],
+                vec![Curve::new(1500., 500.)
+                    .label(crate::i18n::label("leaderboard.rating.figure.newAccount"))],
                 (0., 3000.),
                 500.,
                 Vec::new(),
@@ -169,7 +170,7 @@ impl Explainer {
                 "settled",
                 vec![
                     Curve::new(1500., 500.)
-                        .label(t("leaderboard.rating.figure.newAccount"))
+                        .label(crate::i18n::label("leaderboard.rating.figure.newAccount"))
                         .label_at(2700.)
                         .context(),
                     Curve::new(1188., 91.).label(games(30)),
@@ -206,7 +207,7 @@ impl Explainer {
                 .bg(colors.surface_raised)
                 .font_family(colors.mono_font_family.clone())
                 .text_size(px(14.))
-                .child(t("leaderboard.rating.formula"))
+                .child(crate::i18n::label("leaderboard.rating.formula"))
                 .into_any_element(),
         );
         blocks.push(p("leaderboard.rating.formulaWhy"));
@@ -314,7 +315,7 @@ impl Explainer {
                 .text_size(px(13.))
                 .line_height(relative(1.6))
                 .text_color(colors.muted)
-                .child(t("leaderboard.rating.balanceCaveat"))
+                .child(crate::i18n::label("leaderboard.rating.balanceCaveat"))
                 .into_any_element(),
         );
 
@@ -367,13 +368,13 @@ impl Explainer {
                     div()
                         .flex_1()
                         .min_w(px(220.))
-                        .child(t("leaderboard.rating.moreOnTheWiki")),
+                        .child(crate::i18n::label("leaderboard.rating.moreOnTheWiki")),
                 )
                 .child(
                     crate::controls::button("rating-open-wiki")
                         .primary()
                         .icon(IconName::ExternalLink)
-                        .label(t("leaderboard.rating.openWiki"))
+                        .label(crate::i18n::label("leaderboard.rating.openWiki"))
                         .on_click(|_, _, cx| cx.open_url(RATING_SYSTEM_WIKI)),
                 )
                 .into_any_element(),
@@ -395,7 +396,7 @@ impl Render for Explainer {
         let contents = div()
             .id("rating-contents")
             .role(Role::Navigation)
-            .aria_label(t("common.contents"))
+            .aria_label(crate::i18n::label("common.contents"))
             .w(px(240.))
             .flex_none()
             .flex()
@@ -408,7 +409,7 @@ impl Render for Explainer {
                     .text_size(px(12.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(colors.muted)
-                    .child(t("common.contents")),
+                    .child(crate::i18n::label("common.contents")),
             )
             .children(SECTIONS.iter().enumerate().map(|(index, key)| {
                 let anchor = anchors[index];
@@ -465,7 +466,7 @@ impl Render for Explainer {
                             .aria_level(2)
                             .text_size(px(22.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(t("leaderboard.rating.explainTitle")),
+                            .child(crate::i18n::label("leaderboard.rating.explainTitle")),
                     )
                     .child(
                         div()
@@ -473,7 +474,7 @@ impl Render for Explainer {
                             .text_size(px(15.))
                             .line_height(relative(1.55))
                             .text_color(colors.muted)
-                            .child(t("leaderboard.rating.lede")),
+                            .child(crate::i18n::label("leaderboard.rating.lede")),
                     ),
             )
             .child(

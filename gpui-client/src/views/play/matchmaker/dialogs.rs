@@ -103,7 +103,7 @@ impl MatchmakerView {
                         .child(
                             div()
                                 .text_color(colors.text)
-                                .child(t("lobby.matchmaker.factions.confirmBody")),
+                                .child(crate::i18n::label("lobby.matchmaker.factions.confirmBody")),
                         )
                         .child(
                             div()
@@ -113,7 +113,7 @@ impl MatchmakerView {
                                 .child(
                                     crate::controls::button("cancel-faction-change")
                                         .h(px(32.))
-                                        .label(t("common.cancel"))
+                                        .label(crate::i18n::label("common.cancel"))
                                         .on_click(move |_, window, cx| {
                                             window.close_dialog(cx);
                                             let _ = cancel_parent.update(cx, |this, cx| {
@@ -127,7 +127,9 @@ impl MatchmakerView {
                                     crate::controls::button("confirm-faction-change")
                                         .primary()
                                         .h(px(32.))
-                                        .label(t("lobby.matchmaker.factions.confirmAction"))
+                                        .label(crate::i18n::label(
+                                            "lobby.matchmaker.factions.confirmAction",
+                                        ))
                                         .on_click(move |_, window, cx| {
                                             window.close_dialog(cx);
                                             let _ = confirm_parent.update(cx, |this, cx| {
@@ -483,7 +485,7 @@ impl MapPoolDialog {
                         div().flex().justify_end().pt(colors.space(2)).child(
                             crate::controls::button("map-pool-host-map")
                                 .primary()
-                                .label(t("lobby.mapPool.hostOnMap"))
+                                .label(crate::i18n::label("lobby.mapPool.hostOnMap"))
                                 .on_click(move |_, window, cx| {
                                     window.close_dialog(cx);
                                     window.close_dialog(cx);
@@ -570,7 +572,7 @@ impl Render for MapPoolDialog {
                 .items_center()
                 .justify_center()
                 .text_color(colors.muted)
-                .child(t("lobby.mapPool.loading"))
+                .child(crate::i18n::label("lobby.mapPool.loading"))
                 .into_any_element(),
             MapListStatus::Failed { reason } => div()
                 .py(px(18.))
@@ -590,7 +592,7 @@ impl Render for MapPoolDialog {
                         .items_center()
                         .justify_center()
                         .text_color(colors.muted)
-                        .child(t("lobby.mapPool.empty"))
+                        .child(crate::i18n::label("lobby.mapPool.empty"))
                         .into_any_element(),
                     Some(pool) if pool.maps.is_empty() => div()
                         .py(px(18.))
@@ -599,7 +601,7 @@ impl Render for MapPoolDialog {
                         .items_center()
                         .justify_center()
                         .text_color(colors.muted)
-                        .child(t("lobby.mapPool.empty"))
+                        .child(crate::i18n::label("lobby.mapPool.empty"))
                         .into_any_element(),
                     Some(pool) => {
                         let pool_id = pool.id;
@@ -792,14 +794,14 @@ impl Render for MapPoolDialog {
                 div()
                     .text_size(px(12.))
                     .text_color(colors.muted)
-                    .child(t("lobby.mapPool.subtitle")),
+                    .child(crate::i18n::label("lobby.mapPool.subtitle")),
             )
             .when(self.pools.len() > 1, |el| {
                 el.child(
                     div()
                         .id("map-pool-brackets")
                         .role(Role::TabList)
-                        .aria_label(t("lobby.mapPool.brackets"))
+                        .aria_label(crate::i18n::label("lobby.mapPool.brackets"))
                         .flex()
                         .flex_wrap()
                         .gap(colors.space(1))
@@ -880,7 +882,7 @@ impl Render for MapPoolDialog {
                         div()
                             .text_size(px(12.))
                             .text_color(colors.muted)
-                            .child(t("lobby.mapPool.noVetoesAvailable"))
+                            .child(crate::i18n::label("lobby.mapPool.noVetoesAvailable"))
                             .into_any_element()
                     } else {
                         div()
@@ -974,7 +976,7 @@ impl Render for MapPoolDialog {
                                     el.child(
                                         crate::controls::button("map-pool-reset-vetoes")
                                             .h(px(32.))
-                                            .label(t("lobby.mapPool.reset"))
+                                            .label(crate::i18n::label("lobby.mapPool.reset"))
                                             .disabled(tokens_used == 0)
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.reset_vetoes(pool_id, cx);
@@ -986,7 +988,7 @@ impl Render for MapPoolDialog {
                                 crate::controls::button("map-pool-close")
                                     .primary()
                                     .h(px(32.))
-                                    .label(t("common.close"))
+                                    .label(crate::i18n::label("common.close"))
                                     .on_click(|_, window, cx| window.close_dialog(cx)),
                             ),
                     ),
@@ -1054,7 +1056,7 @@ impl Render for ExplainerDialog {
                 div()
                     .text_size(px(12.))
                     .text_color(colors.muted)
-                    .child(t("lobby.matchmaker.explain.lede")),
+                    .child(crate::i18n::label("lobby.matchmaker.explain.lede")),
             )
             .child(
                 div()
@@ -1073,7 +1075,7 @@ impl Render for ExplainerDialog {
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(t("lobby.matchmaker.explain.howTitle")),
+                                    .child(crate::i18n::label("lobby.matchmaker.explain.howTitle")),
                             )
                             .child(div().flex().flex_wrap().gap(colors.space(2)).children(
                                 EXPLAINER_STEPS.iter().enumerate().map(
@@ -1110,10 +1112,9 @@ impl Render for ExplainerDialog {
                                 ),
                             ))
                             .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(colors.muted)
-                                    .child(t("lobby.matchmaker.explain.ratingNote")),
+                                div().text_size(px(12.)).text_color(colors.muted).child(
+                                    crate::i18n::label("lobby.matchmaker.explain.ratingNote"),
+                                ),
                             ),
                     )
                     // 2. Why nothing starts yet
@@ -1125,7 +1126,9 @@ impl Render for ExplainerDialog {
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(t("lobby.matchmaker.explain.stuckTitle")),
+                                    .child(crate::i18n::label(
+                                        "lobby.matchmaker.explain.stuckTitle",
+                                    )),
                             )
                             .child(div().flex().flex_wrap().gap(colors.space(2)).children(
                                 EXPLAINER_BLOCKERS.iter().map(|&(title_key, body_key)| {
@@ -1154,10 +1157,9 @@ impl Render for ExplainerDialog {
                                 }),
                             ))
                             .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(colors.muted)
-                                    .child(t("lobby.matchmaker.explain.stuckWait")),
+                                div().text_size(px(12.)).text_color(colors.muted).child(
+                                    crate::i18n::label("lobby.matchmaker.explain.stuckWait"),
+                                ),
                             ),
                     )
                     // 3. The queues right now
@@ -1169,13 +1171,15 @@ impl Render for ExplainerDialog {
                             .child(
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(t("lobby.matchmaker.explain.queuesTitle")),
+                                    .child(crate::i18n::label(
+                                        "lobby.matchmaker.explain.queuesTitle",
+                                    )),
                             )
                             .child(if self.queues.is_empty() {
                                 div()
                                     .text_size(px(12.))
                                     .text_color(colors.muted)
-                                    .child(t("lobby.matchmaker.explain.noQueues"))
+                                    .child(crate::i18n::label("lobby.matchmaker.explain.noQueues"))
                                     .into_any_element()
                             } else {
                                 div()
@@ -1195,21 +1199,17 @@ impl Render for ExplainerDialog {
                                             .flex()
                                             .text_size(px(12.))
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .child(t("lobby.matchmaker.explain.colQueue")),
-                                            )
+                                            .child(div().flex_1().child(crate::i18n::label(
+                                                "lobby.matchmaker.explain.colQueue",
+                                            )))
                                             .child(
                                                 div().flex_1().child(t(
                                                     "lobby.matchmaker.explain.colWaiting",
                                                 )),
                                             )
-                                            .child(
-                                                div()
-                                                    .w(px(110.))
-                                                    .child(t("lobby.matchmaker.explain.colNext")),
-                                            ),
+                                            .child(div().w(px(110.)).child(crate::i18n::label(
+                                                "lobby.matchmaker.explain.colNext",
+                                            ))),
                                     )
                                     .children(self.queues.iter().map(|queue| {
                                         let needed = players_per_match(queue);
@@ -1259,11 +1259,9 @@ impl Render for ExplainerDialog {
                             .flex()
                             .flex_col()
                             .gap(colors.space(2))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(t("lobby.matchmaker.explain.settingsTitle")),
-                            )
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(
+                                crate::i18n::label("lobby.matchmaker.explain.settingsTitle"),
+                            ))
                             .child(div().flex().flex_wrap().gap(colors.space(1)).children(
                                 EXPLAINER_SETTINGS.iter().map(|&key| {
                                     div()
@@ -1287,14 +1285,14 @@ impl Render for ExplainerDialog {
                     .child(
                         crate::controls::button("explainer-wiki")
                             .h(px(32.))
-                            .label(t("lobby.matchmaker.explain.wiki"))
+                            .label(crate::i18n::label("lobby.matchmaker.explain.wiki"))
                             .on_click(|_, _, cx| cx.open_url(MATCHMAKER_WIKI)),
                     )
                     .child(
                         crate::controls::button("explainer-close")
                             .primary()
                             .h(px(32.))
-                            .label(t("lobby.matchmaker.explain.close"))
+                            .label(crate::i18n::label("lobby.matchmaker.explain.close"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     ),
             )

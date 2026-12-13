@@ -420,14 +420,14 @@ impl ContactsDialog {
                         .line_height(relative(1.45))
                         .font_weight(FontWeight::BOLD)
                         .text_color(colors.text)
-                        .child(t("contacts.title")),
+                        .child(crate::i18n::label("contacts.title")),
                 )
                 .child(
                     div()
                         .text_size(px(13.0))
                         .line_height(relative(1.45))
                         .text_color(colors.muted)
-                        .child(t("contacts.description")),
+                        .child(crate::i18n::label("contacts.description")),
                 ),
         );
 
@@ -445,7 +445,7 @@ impl ContactsDialog {
                 .rounded(colors.radius("md"))
                 .prefix(icon("search").size(px(16.)).text_color(colors.muted))
                 .cleanable(true)
-                .aria_label(t("contacts.search")),
+                .aria_label(crate::i18n::label("contacts.search")),
         );
 
         let query_active = !self.query.trim().is_empty();
@@ -484,7 +484,7 @@ impl ContactsDialog {
                         div()
                             .id("contacts-list")
                             .role(Role::List)
-                            .aria_label(t("contacts.title"))
+                            .aria_label(crate::i18n::label("contacts.title"))
                             .flex_1()
                             .min_h_0()
                             .flex()
@@ -505,7 +505,7 @@ impl ContactsDialog {
         let panel = div()
             .id("contacts-modal")
             .role(Role::Dialog)
-            .aria_label(t("contacts.title"))
+            .aria_label(crate::i18n::label("contacts.title"))
             .relative()
             .w(panel_w)
             .h(panel_h)
@@ -528,10 +528,10 @@ impl ContactsDialog {
                     div()
                         .id("contacts-disconnected")
                         .role(Role::Status)
-                        .aria_label(t("contacts.disconnected"))
+                        .aria_label(crate::i18n::label("contacts.disconnected"))
                         .text_size(px(13.0))
                         .text_color(colors.muted)
-                        .child(t("contacts.disconnected")),
+                        .child(crate::i18n::label("contacts.disconnected")),
                 )
             })
             .when(self.snapshot.unresolved, |dialog| {
@@ -545,7 +545,7 @@ impl ContactsDialog {
                     div()
                         .id("contacts-unresolved")
                         .role(Role::Status)
-                        .aria_label(t("contacts.unresolved"))
+                        .aria_label(crate::i18n::label("contacts.unresolved"))
                         .flex_none()
                         .flex()
                         .flex_wrap()
@@ -556,7 +556,7 @@ impl ContactsDialog {
                                 .min_w_0()
                                 .text_size(px(13.0))
                                 .text_color(colors.text)
-                                .child(t("contacts.unresolved")),
+                                .child(crate::i18n::label("contacts.unresolved")),
                         )
                         .child(
                             crate::controls::button("contacts-retry-names")
@@ -584,8 +584,8 @@ impl ContactsDialog {
                             .size(px(28.))
                             .text_color(colors.muted)
                             .icon(icon("close").size(px(18.)))
-                            .accessibility_label(t("common.close"))
-                            .tooltip(t("common.close"))
+                            .accessibility_label(crate::i18n::label("common.close"))
+                            .tooltip(crate::i18n::label("common.close"))
                             .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
                     ),
             );
@@ -625,7 +625,7 @@ impl ContactsDialog {
         div()
             .id("contacts-tabs")
             .role(Role::TabList)
-            .aria_label(t("contacts.title"))
+            .aria_label(crate::i18n::label("contacts.title"))
             .flex_none()
             .flex()
             .items_center()

@@ -296,7 +296,7 @@ impl ReplayDetail {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(t("replays.notes.title")),
+                    .child(crate::i18n::label("replays.notes.title")),
             )
             .child(vault::field(
                 "replays.notes.comment",
@@ -304,7 +304,7 @@ impl ReplayDetail {
                     .small()
                     .min_h(px(32.))
                     .text_size(crate::text_scale::body())
-                    .aria_label(t("replays.notes.comment")),
+                    .aria_label(crate::i18n::label("replays.notes.comment")),
                 cx,
             ))
             .child(vault::field(
@@ -313,7 +313,7 @@ impl ReplayDetail {
                     .small()
                     .min_h(px(32.))
                     .text_size(crate::text_scale::body())
-                    .aria_label(t("replays.notes.tags")),
+                    .aria_label(crate::i18n::label("replays.notes.tags")),
                 cx,
             ))
             .child(
@@ -367,7 +367,7 @@ impl ReplayDetail {
                             .text_color(colors.muted)
                             .text_size(px(11.))
                             .self_center()
-                            .child(t("replays.notes.private")),
+                            .child(crate::i18n::label("replays.notes.private")),
                     ),
             )
     }
@@ -570,7 +570,7 @@ impl ReplayDetail {
                 div()
                     .text_size(px(12.))
                     .text_color(colors.muted)
-                    .child(t("replays.detail.resolvingMap")),
+                    .child(crate::i18n::label("replays.detail.resolvingMap")),
             );
         } else if generated && !installed {
             let folder = preview.map.clone();
@@ -685,8 +685,8 @@ impl ReplayDetail {
                 }
                 _ => buttons.push(
                     vault::button("download-replay", "replays.detail.downloadShort")
-                        .tooltip(t("replays.detail.downloadReplay"))
-                        .accessibility_label(t("replays.detail.downloadReplay"))
+                        .tooltip(crate::i18n::label("replays.detail.downloadReplay"))
+                        .accessibility_label(crate::i18n::label("replays.detail.downloadReplay"))
                         .disabled(!replay.replay_available)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.send(ReplayCommand::DownloadVault { uid }, cx)
@@ -728,7 +728,7 @@ impl ReplayDetail {
         // can answer: Training reads the replay back out of state.
         buttons.push(
             vault::button("replay-request-review", "replays.detail.requestReviewShort")
-                .tooltip(t("replays.detail.requestReview"))
+                .tooltip(crate::i18n::label("replays.detail.requestReview"))
                 .on_click(cx.listener(|this, _, window, cx| {
                     let replay_uid = this.item.uid().filter(|uid| *uid > 0);
                     let local_path = this.item.path().map(str::to_owned);
@@ -786,7 +786,7 @@ impl ReplayDetail {
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(t("replays.local.confirmDelete")),
+                    .child(crate::i18n::label("replays.local.confirmDelete")),
             )
             .child(if body == key {
                 self.item.title().to_owned()
@@ -1086,7 +1086,7 @@ impl Render for ReplayDetail {
                             .truncate()
                             .when(label == "maps.vault.communityRating"
                                 && matches!(&self.item, ReplayItem::Online(replay) if replay.reviews_average.is_none()), |cell| {
-                                cell.role(Role::Label).aria_value(t("replays.detail.noRatingYet"))
+                                cell.role(Role::Label).aria_value(crate::i18n::label("replays.detail.noRatingYet"))
                                     .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(t("replays.detail.noRatingYet")).build(window, cx))
                             })
                             .child(value.unwrap_or_else(|| t("common.notAvailable"))),
@@ -1140,7 +1140,7 @@ impl Render for ReplayDetail {
                     .child(self.identity_bar(uid, offline, cx))
                     .child(self.map_bar(&preview, &generator, cx))
                     .when(matches!(&self.item, ReplayItem::Online(replay) if !replay.replay_available), |node| {
-                        node.child(div().text_size(px(12.)).text_color(colors.warn).child(t("replays.detail.processing")))
+                        node.child(div().text_size(px(12.)).text_color(colors.warn).child(crate::i18n::label("replays.detail.processing")))
                     })
                     .child(metadata),
             );
@@ -1197,7 +1197,7 @@ impl Render for ReplayDetail {
                 node.child(
                     div()
                         .text_color(colors.muted)
-                        .child(t("replays.live.delayHint")),
+                        .child(crate::i18n::label("replays.live.delayHint")),
                 )
             })
             .when_some(result_note, |node, note| {
@@ -1231,7 +1231,7 @@ impl Render for ReplayDetail {
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(t("replays.detail.simMods")),
+                                .child(crate::i18n::label("replays.detail.simMods")),
                         )
                         .child(div().flex().flex_wrap().gap(colors.space(1)).children(
                             sim_mods.iter().enumerate().map(|(ix, name)| {
@@ -1283,7 +1283,7 @@ impl Render for ReplayDetail {
                                 "replay-details-toggle",
                                 "replays.detail.loadDetailsShort",
                             )
-                            .tooltip(t("replays.insights.openHint"))
+                            .tooltip(crate::i18n::label("replays.insights.openHint"))
                             .on_click(cx.listener(
                                 move |this, _, window, cx| {
                                     this.open_insights(online_for_insights.as_ref(), window, cx);

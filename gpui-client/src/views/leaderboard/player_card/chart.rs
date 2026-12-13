@@ -23,7 +23,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use super::{parts, PlayerCard};
-use crate::i18n::{t, t_args};
+use crate::i18n::t_args;
 use crate::theme::tokens;
 use crate::views::leaderboard::format;
 
@@ -425,7 +425,7 @@ pub(super) fn render(
             .justify_center()
             .min_h(px(HEIGHT))
             .text_color(colors.muted)
-            .child(t("playerCard.chart.empty"))
+            .child(crate::i18n::label("playerCard.chart.empty"))
             .into_any_element();
     };
     let width = state
@@ -536,14 +536,14 @@ pub(super) fn render(
                 div()
                     .flex()
                     .gap(px(4.))
-                    .child(t("playerCard.chart.low"))
+                    .child(crate::i18n::label("playerCard.chart.low"))
                     .child(strong(format!("{:.0}", selection.min))),
             )
             .child(
                 div()
                     .flex()
                     .gap(px(4.))
-                    .child(t("playerCard.chart.high"))
+                    .child(crate::i18n::label("playerCard.chart.high"))
                     .child(strong(format!("{:.0}", selection.max))),
             )
             .child(
@@ -561,7 +561,7 @@ pub(super) fn render(
                 crate::controls::button("rating-chart-zoom")
                     .ghost()
                     .xsmall()
-                    .label(t("playerCard.chart.zoomIn"))
+                    .label(crate::i18n::label("playerCard.chart.zoomIn"))
                     .on_click(cx.listener(move |card, _, _, cx| {
                         let state = access(card);
                         state.zoom = Some((start, end));
@@ -575,7 +575,7 @@ pub(super) fn render(
                 crate::controls::button("rating-chart-clear")
                     .ghost()
                     .xsmall()
-                    .label(t("playerCard.chart.clear"))
+                    .label(crate::i18n::label("playerCard.chart.clear"))
                     .on_click(cx.listener(move |card, _, _, cx| {
                         access(card).drag = None;
                         cx.notify();
@@ -597,7 +597,7 @@ pub(super) fn render(
                     crate::controls::button("rating-chart-zoom-reset")
                         .ghost()
                         .xsmall()
-                        .label(t("playerCard.chart.zoomReset"))
+                        .label(crate::i18n::label("playerCard.chart.zoomReset"))
                         .on_click(cx.listener(move |card, _, _, cx| {
                             access(card).zoom = None;
                             cx.notify();

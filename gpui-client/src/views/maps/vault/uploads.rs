@@ -105,7 +105,7 @@ impl Publish {
         let summary = div()
             .id("upload-failure-summary")
             .role(Role::Button)
-            .aria_label(t("uploads.errorDetails"))
+            .aria_label(crate::i18n::label("uploads.errorDetails"))
             .aria_expanded(open)
             .tab_index(0)
             .w_auto()
@@ -118,7 +118,7 @@ impl Publish {
             .child(
                 crate::theme::icon(if open { "chevronDown" } else { "chevronRight" }).size(px(12.)),
             )
-            .child(t("uploads.errorDetails"))
+            .child(crate::i18n::label("uploads.errorDetails"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.details_open = !this.details_open;
                 cx.notify();
@@ -139,7 +139,7 @@ impl Publish {
                         .child(
                             div()
                                 .text_color(theme.muted)
-                                .child(t("uploads.errorDetailsHint")),
+                                .child(crate::i18n::label("uploads.errorDetailsHint")),
                         )
                         .child(
                             button(
@@ -267,7 +267,11 @@ impl Render for Publish {
             .gap(theme.space(3))
             .text_size(px(13.));
         let Some(request) = request else {
-            return panel.child(div().text_color(theme.muted).child(t("embed.loading")));
+            return panel.child(
+                div()
+                    .text_color(theme.muted)
+                    .child(crate::i18n::label("embed.loading")),
+            );
         };
         let busy = status.is_busy();
         let done = status == UploadStatus::Succeeded;
@@ -453,7 +457,7 @@ impl Render for Publish {
                 div()
                     .id("upload-progress")
                     .role(Role::ProgressIndicator)
-                    .aria_label(t("uploads.progress"))
+                    .aria_label(crate::i18n::label("uploads.progress"))
                     .aria_value(label)
                     .w_full()
                     .h(theme.space(1))
@@ -488,7 +492,7 @@ impl Render for Publish {
                         )
                         .on_click(|_, window, cx| window.close_dialog(cx));
                         if busy {
-                            close.tooltip(t("uploads.hideHint"))
+                            close.tooltip(crate::i18n::label("uploads.hideHint"))
                         } else {
                             close
                         }
@@ -510,7 +514,7 @@ impl Render for Publish {
                             )
                             .primary()
                             .when(!self.accepted, |button| {
-                                button.tooltip(t("uploads.acceptFirst"))
+                                button.tooltip(crate::i18n::label("uploads.acceptFirst"))
                             })
                             .disabled(busy || !self.accepted)
                             .on_click(cx.listener(|this, _, _, cx| {

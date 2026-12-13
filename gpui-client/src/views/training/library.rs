@@ -270,7 +270,7 @@ impl TrainingView {
         let sort_menu = ui::button("training-sort", t(sort.key()))
             .dropdown_caret(true)
             .font_weight(FontWeight::NORMAL)
-            .tooltip(t("training.library.sort"))
+            .tooltip(crate::i18n::label("training.library.sort"))
             .accessible_menu(move |menu, _, _| {
                 LibrarySort::ALL.iter().fold(menu, |menu, &option| {
                     let view = view.clone();
@@ -306,7 +306,7 @@ impl TrainingView {
                             .text_size(crate::text_scale::body())
                             .prefix(ui::icon("search", 15.))
                             .cleanable(true)
-                            .aria_label(t("training.filter.search")),
+                            .aria_label(crate::i18n::label("training.filter.search")),
                     ),
                 )
                 .child(sort_menu)
@@ -344,7 +344,7 @@ impl TrainingView {
         div()
             .id("training-kinds")
             .role(Role::TabList)
-            .aria_label(t("training.filter.kind"))
+            .aria_label(crate::i18n::label("training.filter.kind"))
             .flex()
             // The web `.section-tabs` gap between tabs.
             .gap(px(4.))
@@ -568,7 +568,7 @@ impl TrainingView {
                             .w(px(112.))
                             .text_size(px(12.))
                             .text_color(colors.muted)
-                            .child(t("training.filter.map")),
+                            .child(crate::i18n::label("training.filter.map")),
                     )
                     .child(
                         div().w(px(240.)).child(
@@ -577,7 +577,7 @@ impl TrainingView {
                                 .min_h(px(32.))
                                 .text_size(crate::text_scale::body())
                                 .cleanable(true)
-                                .aria_label(t("training.filter.map")),
+                                .aria_label(crate::i18n::label("training.filter.map")),
                         ),
                     )
                     // Only offered when a rating is known: a switch that did
@@ -662,7 +662,7 @@ impl TrainingView {
                 div()
                     .text_size(px(12.))
                     .text_color(colors.muted)
-                    .child(t("training.filter.narrowedBy")),
+                    .child(crate::i18n::label("training.filter.narrowedBy")),
             )
             .children(chips.into_iter().map(|(key, label, press)| {
                 ui::pressable(

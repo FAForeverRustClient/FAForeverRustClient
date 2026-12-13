@@ -52,11 +52,7 @@ impl Render for Lineup {
                     let roster = players
                         .iter()
                         .map(|name| {
-                            let profile = state
-                                .social
-                                .players
-                                .iter()
-                                .find(|p| p.login.eq_ignore_ascii_case(name));
+                            let profile = state.social.player(name);
                             Player {
                                 name,
                                 id: profile.map(|p| p.id),

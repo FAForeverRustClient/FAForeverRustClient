@@ -518,7 +518,7 @@ impl HostCoopEditor {
                 node.child(
                     div()
                         .text_color(colors.muted)
-                        .child(t("lobby.coop.loadingMissions")),
+                        .child(crate::i18n::label("lobby.coop.loadingMissions")),
                 )
             })
             .when(!campaigns.is_empty(), |node| {
@@ -526,7 +526,7 @@ impl HostCoopEditor {
                     div()
                         .id("host-coop-campaigns")
                         .role(Role::List)
-                        .aria_label(t("lobby.coop.campaigns"))
+                        .aria_label(crate::i18n::label("lobby.coop.campaigns"))
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
@@ -662,7 +662,7 @@ impl HostCoopEditor {
                                 .flex_1()
                                 .min_h_0()
                                 .text_color(colors.muted)
-                                .child(t("lobby.coop.noMissions")),
+                                .child(crate::i18n::label("lobby.coop.noMissions")),
                         )
                     })
                     .when(!entries.is_empty(), |node| {
@@ -674,7 +674,7 @@ impl HostCoopEditor {
                                 .flex_1()
                                 .min_h_0()
                                 .role(Role::ListBox)
-                                .aria_label(t("lobby.coop.missionListAria"))
+                                .aria_label(crate::i18n::label("lobby.coop.missionListAria"))
                                 .track_focus(&self.mission_list_focus)
                                 .tab_index(0)
                                 .focus_visible(|style| style.border_1().border_color(colors.accent))
@@ -895,7 +895,7 @@ impl HostCoopEditor {
                         .rounded(colors.radius("md"))
                         .child(icon("maps").size(px(32.))),
                 )
-                .child(t("lobby.coop.selectMission"))
+                .child(crate::i18n::label("lobby.coop.selectMission"))
                 .into_any_element()
         };
 
@@ -990,7 +990,7 @@ impl HostCoopEditor {
                             .w(px(22.))
                             .h(px(22.))
                             .icon(icon("refresh").size(px(12.)))
-                            .tooltip(t("lobby.host.reloadMods"))
+                            .tooltip(crate::i18n::label("lobby.host.reloadMods"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.core.read(cx).dispatch(ModsCommand::LoadInstalled);
                             })),
@@ -1000,7 +1000,7 @@ impl HostCoopEditor {
                 div()
                     .id("host-coop-mod-tabs")
                     .role(Role::TabList)
-                    .aria_label(t("lobby.host.mods"))
+                    .aria_label(crate::i18n::label("lobby.host.mods"))
                     .flex()
                     // The web `.section-tabs` gap between tabs.
                     .gap(px(4.))
@@ -1204,7 +1204,7 @@ impl Render for HostCoopEditor {
                         div()
                             .text_color(colors.muted)
                             .text_size(px(12.))
-                            .child(t("lobby.coop.hostSubtitle")),
+                            .child(crate::i18n::label("lobby.coop.hostSubtitle")),
                     )
                     .child(
                         div()

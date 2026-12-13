@@ -388,7 +388,7 @@ impl ChatView {
         div()
             .id("chat-roster-resizer")
             .role(Role::Region)
-            .aria_label(t("chat.roster.resize"))
+            .aria_label(crate::i18n::label("chat.roster.resize"))
             .track_focus(&focus)
             .flex_none()
             .w(theme.space(3))
@@ -459,8 +459,8 @@ impl ChatView {
         let filter_btn = crate::controls::button("chat-roster-options")
             .size(px(30.0))
             .icon(icon("filter").size(px(14.0)))
-            .accessibility_label(t("chat.roster.view.button"))
-            .tooltip(t("chat.roster.view.button"))
+            .accessibility_label(crate::i18n::label("chat.roster.view.button"))
+            .tooltip(crate::i18n::label("chat.roster.view.button"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.roster.options_open = !this.roster.options_open;
                 cx.notify();
@@ -578,7 +578,7 @@ impl ChatView {
         div()
             .id("chat-roster-view-panel")
             .role(Role::Dialog)
-            .aria_label(t("chat.roster.view.button"))
+            .aria_label(crate::i18n::label("chat.roster.view.button"))
             .occlude()
             .flex()
             .flex_col()
@@ -675,7 +675,7 @@ impl ChatView {
                     div()
                         .id("chat-roster-reset")
                         .role(Role::Button)
-                        .aria_label(t("chat.roster.view.reset"))
+                        .aria_label(crate::i18n::label("chat.roster.view.reset"))
                         .min_h(px(26.0))
                         .px(theme.space(2))
                         .flex()
@@ -710,7 +710,7 @@ impl ChatView {
                                     });
                                 })
                         })
-                        .child(t("chat.roster.view.reset")),
+                        .child(crate::i18n::label("chat.roster.view.reset")),
                 ),
             )
     }
@@ -1381,21 +1381,21 @@ impl ChatView {
                 div().flex_1().min_w(theme.space(4) * 7.).child(
                     Input::new(&self.password_input)
                         .small()
-                        .aria_label(t("lobby.private.placeholder")),
+                        .aria_label(crate::i18n::label("lobby.private.placeholder")),
                 ),
             )
             .child(
                 crate::controls::button("chat-password-join")
                     .small()
                     .primary()
-                    .label(t("lobby.private.join"))
+                    .label(crate::i18n::label("lobby.private.join"))
                     .on_click(cx.listener(|this, _, window, cx| this.submit_password(window, cx))),
             )
             .child(
                 crate::controls::button("chat-password-cancel")
                     .small()
                     .ghost()
-                    .label(t("lobby.private.cancel"))
+                    .label(crate::i18n::label("lobby.private.cancel"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.close_password(window, cx);
                         this.focus_composer(window, cx);

@@ -372,7 +372,7 @@ impl UnitsPanel {
                 div()
                     .id("unit-faction-filter")
                     .role(Role::Group)
-                    .aria_label(t("changelog.units.faction"))
+                    .aria_label(crate::i18n::label("changelog.units.faction"))
                     .flex()
                     .flex_wrap()
                     .gap(px(2.))
@@ -382,7 +382,7 @@ impl UnitsPanel {
                 div()
                     .id("unit-tech-filter")
                     .role(Role::Group)
-                    .aria_label(t("changelog.units.tech"))
+                    .aria_label(crate::i18n::label("changelog.units.tech"))
                     .flex()
                     .flex_wrap()
                     .gap(px(2.))
@@ -525,7 +525,7 @@ impl UnitsPanel {
                 div()
                     .id("unit-grid")
                     .role(Role::Group)
-                    .aria_label(t("changelog.units.list"))
+                    .aria_label(crate::i18n::label("changelog.units.list"))
                     .flex()
                     .flex_col()
                     .flex_1()
@@ -909,7 +909,7 @@ impl UnitsPanel {
                 div()
                     .id("unit-cards")
                     .role(Role::List)
-                    .aria_label(t("changelog.units.selected"))
+                    .aria_label(crate::i18n::label("changelog.units.selected"))
                     .flex()
                     .flex_wrap()
                     .gap(colors.space(2))
@@ -978,7 +978,7 @@ impl UnitsPanel {
                     .child(
                         crate::controls::button("unit-clear")
                             .small()
-                            .label(t("changelog.units.clear"))
+                            .label(crate::i18n::label("changelog.units.clear"))
                             .on_click(
                                 cx.listener(|this, _, _, cx| this.set_selection(Vec::new(), cx)),
                             ),
@@ -1146,7 +1146,7 @@ impl UnitsPanel {
         div()
             .id("unit-chart-card")
             .role(Role::Group)
-            .aria_label(t("changelog.units.chart.title"))
+            .aria_label(crate::i18n::label("changelog.units.chart.title"))
             .flex()
             .flex_col()
             .gap(colors.space(3))
@@ -1179,7 +1179,7 @@ impl UnitsPanel {
                 div()
                     .id("unit-chart-values")
                     .role(Role::Group)
-                    .aria_label(t("changelog.units.chart.values"))
+                    .aria_label(crate::i18n::label("changelog.units.chart.values"))
                     .flex()
                     .flex_col()
                     .gap(colors.space(2))
@@ -1188,7 +1188,7 @@ impl UnitsPanel {
                             .text_size(px(12.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(colors.muted)
-                            .child(t("changelog.units.chart.values")),
+                            .child(crate::i18n::label("changelog.units.chart.values")),
                     )
                     .child(
                         div().flex().flex_wrap().gap(colors.space(4)).children(
@@ -1334,7 +1334,7 @@ impl UnitsPanel {
                     .child(
                         div()
                             .text_color(colors.muted)
-                            .child(t("changelog.units.chart.openNote")),
+                            .child(crate::i18n::label("changelog.units.chart.openNote")),
                     ),
             )
         });
@@ -1423,7 +1423,7 @@ impl UnitsPanel {
         let mut card = div()
             .id("unit-changes")
             .role(Role::Group)
-            .aria_label(t("changelog.units.changes"))
+            .aria_label(crate::i18n::label("changelog.units.changes"))
             .flex()
             .flex_col()
             .gap(colors.space(3))
@@ -1768,7 +1768,7 @@ fn compare_table(
         div()
             .text_size(px(12.))
             .text_color(colors.muted)
-            .child(t("changelog.units.value"))
+            .child(crate::i18n::label("changelog.units.value"))
             .into_any_element(),
     )
     .chain(histories.iter().map(|history| {
@@ -1818,7 +1818,7 @@ fn compare_table(
                     .into_any_element(),
                 _ => div()
                     .text_color(colors.muted)
-                    .child(t("common.notAvailable"))
+                    .child(crate::i18n::label("common.notAvailable"))
                     .into_any_element(),
             }
         }))
@@ -1827,7 +1827,7 @@ fn compare_table(
     div()
         .id("unit-compare")
         .role(Role::Table)
-        .aria_label(t("changelog.units.compare"))
+        .aria_label(crate::i18n::label("changelog.units.compare"))
         .flex()
         .flex_col()
         .gap(colors.space(3))
@@ -1860,12 +1860,12 @@ fn change_line(change: &UnitChange, history: &UnitHistory, colors: &Tokens) -> A
     match change {
         UnitChange::Added => div()
             .text_color(ok)
-            .child(t("changelog.units.added"))
+            .child(crate::i18n::label("changelog.units.added"))
             .into_any_element(),
         UnitChange::Removed => div()
             .text_color(error)
             .line_through()
-            .child(t("changelog.units.removed"))
+            .child(crate::i18n::label("changelog.units.removed"))
             .into_any_element(),
         UnitChange::Categories { added, removed } => div()
             .flex()
@@ -1874,7 +1874,7 @@ fn change_line(change: &UnitChange, history: &UnitHistory, colors: &Tokens) -> A
             .child(
                 div()
                     .text_color(colors.muted)
-                    .child(t("changelog.units.categories")),
+                    .child(crate::i18n::label("changelog.units.categories")),
             )
             .children(removed.iter().map(|category| {
                 div()
@@ -2028,7 +2028,7 @@ impl Render for UnitsPanel {
                 widgets::panel(&colors)
                     .id("unit-detail")
                     .role(Role::Article)
-                    .aria_label(t("changelog.section.units"))
+                    .aria_label(crate::i18n::label("changelog.section.units"))
                     .aria_description(if busy {
                         t("changelog.units.loadingHint")
                     } else {

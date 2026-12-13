@@ -255,13 +255,10 @@ impl PlayerCard {
         if own {
             let was_open = self.card.open;
             self.card = self.core.read(cx).read(|state| state.player_card.clone());
-            let changed = match (&self.profile, &self.card.profile) {
-                (Some(held), Some(new)) => **held != *new,
-                (None, None) => false,
-                _ => true,
-            };
-            if changed {
-                self.profile = self.card.profile.clone().map(Rc::new);
+            // Keep the large histories in one place. Child tabs share this Rc.
+            let profile = self.card.profile.take();
+            if self.profile.as_deref() != profile.as_ref() {
+                self.profile = profile.map(Rc::new);
                 self.profile_changed();
             }
             if was_open && !self.card.open && !self.closed {
@@ -729,7 +726,7 @@ impl PlayerCard {
                     div()
                         .text_color(colors.text)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(t("playerCard.hero.you"))
+                        .child(crate::i18n::label("playerCard.hero.you"))
                         .into_any_element(),
                 );
             }
@@ -762,7 +759,7 @@ impl PlayerCard {
             let mut row = div().flex().items_center().gap(colors.space(2)).child(
                 crate::controls::button("player-card-replays")
                     .icon(IconName::Play)
-                    .label(t("playerCard.action.replays"))
+                    .label(crate::i18n::label("playerCard.action.replays"))
                     .on_click(cx.listener(|card, _, window, cx| card.browse_replays(window, cx))),
             );
             if !is_me {
@@ -798,7 +795,7 @@ impl PlayerCard {
                         crate::controls::button("player-card-message")
                             .primary()
                             .icon(IconName::Inbox)
-                            .label(t("playerCard.action.message"))
+                            .label(crate::i18n::label("playerCard.action.message"))
                             .on_click(cx.listener(move |card, _, window, cx| {
                                 card.message_player(login.clone(), window, cx);
                             })),
@@ -856,7 +853,7 @@ impl PlayerCard {
         let core = self.core.clone();
         crate::controls::button("player-card-more")
             .small()
-            .label(t("playerCard.action.more"))
+            .label(crate::i18n::label("playerCard.action.more"))
             .icon(IconName::ChevronDown)
             .accessible_menu(move |menu, _, _| {
                 let foe_core = core.clone();
@@ -907,7 +904,7 @@ impl PlayerCard {
         div()
             .id("player-card-tabs")
             .role(Role::TabList)
-            .aria_label(t("playerCard.sections.aria"))
+            .aria_label(crate::i18n::label("playerCard.sections.aria"))
             .flex()
             // The web `.section-tabs` gap between tabs.
             .gap(px(4.))
@@ -1016,7 +1013,7 @@ impl PlayerCard {
                                 })),
                         )
                     })
-                    .aria_label(t("playerCard.lookup.label")),
+                    .aria_label(crate::i18n::label("playerCard.lookup.label")),
             )
             .when(!suggestions.is_empty(), |this| {
                 this.child(deferred(
@@ -1206,7 +1203,7 @@ impl Render for PlayerCard {
             None if loading => div()
                 .p(colors.space(4))
                 .text_color(colors.muted)
-                .child(t("playerCard.profileLoading"))
+                .child(crate::i18n::label("playerCard.profileLoading"))
                 .into_any_element(),
             None => div().into_any_element(),
         };
@@ -1232,7 +1229,7 @@ impl Render for PlayerCard {
                         .pt(colors.space(2))
                         .text_size(px(12.))
                         .text_color(colors.muted)
-                        .child(t("playerCard.profileLoading")),
+                        .child(crate::i18n::label("playerCard.profileLoading")),
                 )
             })
             .when(failed, |this| {

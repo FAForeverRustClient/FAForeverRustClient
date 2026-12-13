@@ -8,3 +8,5 @@
 - The News tab of the native beta loads faster.
 - The native beta starts and switches languages faster.
 - The native beta on Windows uses almost no processor time while it is minimized, hidden or idle.
+- The native beta decodes local and generated map previews in the background while you browse.
+- Sorting maps and favorite mods and updating your party are faster in the native beta.
