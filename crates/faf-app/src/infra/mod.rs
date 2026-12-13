@@ -128,6 +128,7 @@ pub(crate) mod replay_recorder;
 pub(crate) mod replay_relay;
 mod replay_spool;
 pub mod reporting;
+mod response_cache;
 pub(crate) mod review_totals;
 pub mod reviews;
 pub mod scmap;

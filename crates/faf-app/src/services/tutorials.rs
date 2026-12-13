@@ -26,12 +26,36 @@ pub async fn handle(cmd: TutorialsCommand, ctx: &ServiceCtx, out: &EventSink) {
     match cmd {
         TutorialsCommand::CancelLaunch => ctx.tutorials.launch.cancel(),
         TutorialsCommand::Load => {
-            out.emit(TutorialsEvent::Loading);
+            // The lessons from an earlier run first, so the list is there at
+            // once; the network answer replaces them below. A failed refresh
+            // leaves the stored list on screen instead of an error.
+            let shown = match ctx.ports.tutorials.cached_tutorials().await {
+                Some((categories, tutorials)) => {
+                    out.emit(TutorialsEvent::Loaded {
+                        categories,
+                        tutorials,
+                    });
+                    true
+                }
+                None => {
+                    out.emit(TutorialsEvent::Loading);
+                    false
+                }
+            };
             match ctx.ports.tutorials.list_tutorials().await {
-                Ok((categories, tutorials)) => out.emit(TutorialsEvent::Loaded {
-                    categories,
-                    tutorials,
-                }),
+                Ok((categories, tutorials)) => {
+                    ctx.ports
+                        .tutorials
+                        .store_tutorials(&categories, &tutorials)
+                        .await;
+                    out.emit(TutorialsEvent::Loaded {
+                        categories,
+                        tutorials,
+                    });
+                }
+                Err(reason) if shown => {
+                    tracing::debug!(%reason, "tutorial list refresh failed; the stored list stays");
+                }
                 Err(reason) => out.emit(TutorialsEvent::LoadFailed { reason }),
             }
         }

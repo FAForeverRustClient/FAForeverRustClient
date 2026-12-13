@@ -6,6 +6,7 @@
 //! core's `to_plain_text` before anything is drawn, and only `https://`
 //! addresses are kept for links and pictures.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use faf_domain::protocol::markup::{first_link_url, to_plain_text};
@@ -53,10 +54,23 @@ pub struct Feed {
 /// Fetch both files. The stories are the tab; the boxes under them are a
 /// bonus, so a failure there leaves them out rather than failing the tab.
 pub async fn fetch(client: Arc<dyn HttpClient>) -> anyhow::Result<Feed> {
-    let stories = async { parse_posts(&get(&client, POSTS_URL).await?) };
+    let dir = stored_dir();
+    let stories = async {
+        let body = get(&client, POSTS_URL).await?;
+        let posts = parse_posts(&body)?;
+        if let Some(dir) = &dir {
+            store_in(dir, POSTS_FILE, &body);
+        }
+        Ok::<_, anyhow::Error>(posts)
+    };
     let community = async {
         Ok::<_, anyhow::Error>(match get(&client, COMMUNITY_URL).await {
-            Ok(body) => parse_invitations(&body),
+            Ok(body) => {
+                if let Some(dir) = &dir {
+                    store_in(dir, COMMUNITY_FILE, &body);
+                }
+                parse_invitations(&body)
+            }
             Err(_) => Vec::new(),
         })
     };
@@ -64,6 +78,55 @@ pub async fn fetch(client: Arc<dyn HttpClient>) -> anyhow::Result<Feed> {
     // fail the tab or make a failed story request wait for its timeout.
     let (posts, invitations) = tokio::try_join!(stories, community)?;
     Ok(Feed { posts, invitations })
+}
+
+/// The files as last fetched, kept under the client cache so the tab opens
+/// with the stories it showed last time while it asks for new ones. They are
+/// the website's public files, stored as they came and parsed again on read,
+/// so dates follow the language chosen now.
+const POSTS_FILE: &str = "newshub.json";
+const COMMUNITY_FILE: &str = "tournament-news.json";
+/// Far above the real files (tens of kilobytes); a larger answer is not kept.
+const MAX_STORED_BYTES: usize = 4 * 1024 * 1024;
+
+fn stored_dir() -> Option<PathBuf> {
+    faf_app::infra::cache_dir()
+        .ok()
+        .map(|root| root.join("gpui-news"))
+}
+
+/// The feed from the last fetch, or `None` when there is none to show.
+/// Reads files: call it off the UI thread.
+pub fn stored() -> Option<Feed> {
+    stored_in(&stored_dir()?)
+}
+
+fn stored_in(dir: &Path) -> Option<Feed> {
+    let posts = parse_posts(&std::fs::read(dir.join(POSTS_FILE)).ok()?).ok()?;
+    if posts.is_empty() {
+        return None;
+    }
+    let invitations = std::fs::read(dir.join(COMMUNITY_FILE))
+        .map(|body| parse_invitations(&body))
+        .unwrap_or_default();
+    Some(Feed { posts, invitations })
+}
+
+/// Best effort: a file that cannot be written is fetched again next time.
+/// Written beside and then moved over the old one, so a reader never sees
+/// half a file.
+fn store_in(dir: &Path, name: &str, body: &[u8]) {
+    if body.len() > MAX_STORED_BYTES {
+        return;
+    }
+    let temporary = dir.join(format!("{name}.part"));
+    let written = std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(&temporary, body))
+        .and_then(|()| std::fs::rename(&temporary, dir.join(name)));
+    if let Err(error) = written {
+        tracing::debug!(kind = ?error.kind(), "news hub file not kept");
+        let _ = std::fs::remove_file(&temporary);
+    }
 }
 
 /// The body of an `https` GET, through the client GPUI loads pictures with
@@ -200,6 +263,41 @@ mod tests {
         assert_eq!(posts[1].date, "");
         assert_eq!(posts[1].link, None, "only https links are opened");
         assert_eq!(posts[1].picture, None);
+    }
+
+    #[test]
+    fn the_last_fetched_files_come_back_as_the_feed() {
+        let dir = tempfile::tempdir().expect("test folder");
+        let dir = dir.path().join("gpui-news");
+        assert_eq!(stored_in(&dir), None, "nothing stored yet");
+
+        store_in(
+            &dir,
+            POSTS_FILE,
+            br#"[{"title":"Cup","content":"<p>Sign up</p>","date":"2026-11-16T09:53:41"}]"#,
+        );
+        let feed = stored_in(&dir).expect("stored stories");
+        assert_eq!(feed.posts.len(), 1);
+        assert_eq!(feed.posts[0].title, "Cup");
+        assert!(feed.invitations.is_empty(), "the boxes are optional");
+
+        store_in(
+            &dir,
+            COMMUNITY_FILE,
+            br#"[{"content":"<a href=\"https://chat.example/requests\"><p>Planning an event?</p></a>"}]"#,
+        );
+        assert_eq!(stored_in(&dir).expect("stored feed").invitations.len(), 1);
+
+        // A newer fetch replaces the file; no partial file is left beside it.
+        store_in(&dir, POSTS_FILE, br#"[{"title":"Night","content":""}]"#);
+        assert_eq!(stored_in(&dir).expect("replaced").posts[0].title, "Night");
+        assert!(!dir.join(format!("{POSTS_FILE}.part")).exists());
+
+        // A broken or empty file shows nothing rather than an empty tab.
+        store_in(&dir, POSTS_FILE, b"[]");
+        assert_eq!(stored_in(&dir), None);
+        store_in(&dir, POSTS_FILE, b"<html>");
+        assert_eq!(stored_in(&dir), None);
     }
 
     #[test]

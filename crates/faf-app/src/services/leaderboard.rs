@@ -1,5 +1,7 @@
 //! Leaderboard orchestration.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use faf_domain::state::{LeaderboardCommand, LeaderboardEvent, LeaderboardStatus};
 
 use crate::runtime::{EventSink, LatestRequest, ServiceCtx};
@@ -21,6 +23,10 @@ pub struct LeaderboardContext {
     seasons_generation: LatestRequest,
     /// One season's board.
     season_generation: LatestRequest,
+    /// The board list on screen came from the network, not only from the
+    /// copy stored on an earlier run. A refresh that failed behind a stored
+    /// copy leaves this off, so the next mount asks again.
+    catalog_fresh: AtomicBool,
 }
 
 async fn load_season(season_id: i32, ctx: &ServiceCtx, out: &EventSink) {
@@ -51,17 +57,39 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
         LeaderboardCommand::LoadCatalog => {
             // Asked for on every mount of the leaderboard and the replay
             // vault, so the check that it is needed lives here. A failure is
-            // retried; "loaded" and "in flight" are the reasons to do nothing.
-            if out.with_state(|state| {
-                matches!(
-                    state.leaderboard.catalog_status,
-                    LeaderboardStatus::Loading | LeaderboardStatus::Ready
-                )
+            // retried; "in flight" and "loaded from the network" are the
+            // reasons to do nothing. A list shown only from the stored copy
+            // is asked for again.
+            let fresh = ctx.leaderboard.catalog_fresh.load(Ordering::Acquire);
+            if out.with_state(|state| match state.leaderboard.catalog_status {
+                LeaderboardStatus::Loading => true,
+                LeaderboardStatus::Ready => fresh,
+                _ => false,
             }) {
                 return;
             }
             let generation = ctx.leaderboard.catalog_generation.begin();
-            out.emit(LeaderboardEvent::CatalogLoading);
+            let shown = out.with_state(|state| {
+                matches!(state.leaderboard.catalog_status, LeaderboardStatus::Ready)
+            });
+            // The copy from an earlier run first, so the board list is there
+            // at once; the network answer replaces it below.
+            let shown = shown
+                || match ctx.ports.leaderboard.cached_catalog().await {
+                    Some((rating_leaderboards, leagues))
+                        if ctx.leaderboard.catalog_generation.is_current(generation) =>
+                    {
+                        out.emit(LeaderboardEvent::CatalogLoaded {
+                            rating_leaderboards,
+                            leagues,
+                        });
+                        true
+                    }
+                    _ => false,
+                };
+            if !shown {
+                out.emit(LeaderboardEvent::CatalogLoading);
+            }
             let (rating_leaderboards, leagues) = tokio::join!(
                 ctx.ports.leaderboard.list_rating_leaderboards(),
                 ctx.ports.leaderboard.list_leagues(),
@@ -71,10 +99,20 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
             }
             match (rating_leaderboards, leagues) {
                 (Ok(rating_leaderboards), Ok(leagues)) => {
+                    ctx.leaderboard.catalog_fresh.store(true, Ordering::Release);
+                    ctx.ports
+                        .leaderboard
+                        .store_catalog(&rating_leaderboards, &leagues)
+                        .await;
                     out.emit(LeaderboardEvent::CatalogLoaded {
                         rating_leaderboards,
                         leagues,
                     });
+                }
+                // The stored list stays on screen; an error banner over a
+                // working list would cost more than it tells.
+                (Err(reason), _) | (_, Err(reason)) if shown => {
+                    tracing::debug!(%reason, "leaderboard list refresh failed; the stored list stays");
                 }
                 (Err(reason), _) | (_, Err(reason)) => {
                     out.emit(LeaderboardEvent::CatalogLoadFailed { reason });
@@ -88,17 +126,33 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
             out.emit(LeaderboardEvent::RatingsLoading {
                 query: query.clone(),
             });
+            // A page browsed on an earlier run, shown while this one loads.
+            let shown = match ctx.ports.leaderboard.cached_ratings(&query).await {
+                Some(page) if ctx.leaderboard.ratings_generation.is_current(generation) => {
+                    out.emit(LeaderboardEvent::RatingsLoaded {
+                        query: query.clone(),
+                        page,
+                    });
+                    true
+                }
+                _ => false,
+            };
             let result = ctx.ports.leaderboard.list_ratings(&query).await;
             if !ctx.leaderboard.ratings_generation.is_current(generation) {
                 return;
             }
             let page = match result {
                 Ok(page) => page,
+                Err(reason) if shown => {
+                    tracing::debug!(%reason, "rating page refresh failed; the stored page stays");
+                    return;
+                }
                 Err(reason) => {
                     out.emit(LeaderboardEvent::RatingsLoadFailed { reason });
                     return;
                 }
             };
+            ctx.ports.leaderboard.store_ratings(&query, &page).await;
             let player_ids: Vec<i32> = page.entries.iter().map(|entry| entry.player_id).collect();
             out.emit(LeaderboardEvent::RatingsLoaded {
                 query: query.clone(),

@@ -16,3 +16,6 @@
 - Chat in the native beta prepares each message's formatting once instead of on every redraw.
 - Chat, Contacts, Play and Leaderboard in the native beta share one player lookup instead of each building their own.
 - Matchmaking timers in the native beta redraw only when their text changes.
+- The leaderboard and the tutorial list show what they showed last time at once and update when the new data arrives.
+- Player cards reuse the list of achievements for a day instead of downloading it every time.
+- The native beta's News tab shows the stories from your last visit at once and keeps them when it cannot reach the website.

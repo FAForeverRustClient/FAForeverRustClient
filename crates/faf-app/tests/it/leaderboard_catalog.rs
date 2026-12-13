@@ -6,7 +6,7 @@
 //! the service, where a new caller cannot forget it, and this pins it there.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use faf_app::infra::fake_ports;
@@ -24,6 +24,9 @@ use crate::support;
 struct CountingLeaderboard {
     fetches: Arc<AtomicUsize>,
     fail: bool,
+    /// A board list stored on an earlier run, and what the service stored.
+    stored: Option<Vec<RatingLeaderboard>>,
+    saved: Arc<Mutex<Vec<Vec<RatingLeaderboard>>>>,
 }
 
 #[async_trait]
@@ -54,19 +57,38 @@ impl LeaderboardPort for CountingLeaderboard {
     async fn list_season_leaderboard(&self, _season_id: i32) -> Result<SeasonLeaderboard, String> {
         Err("not under test".into())
     }
+    async fn cached_catalog(&self) -> Option<(Vec<RatingLeaderboard>, Vec<League>)> {
+        self.stored.clone().map(|boards| (boards, Vec::new()))
+    }
+    async fn store_catalog(&self, boards: &[RatingLeaderboard], _leagues: &[League]) {
+        self.saved.lock().unwrap().push(boards.to_vec());
+    }
 }
 
 fn app_with(fail: bool) -> (App, Arc<AtomicUsize>) {
+    let (app, fetches, _) = app_with_stored(fail, None);
+    (app, fetches)
+}
+
+type Saved = Arc<Mutex<Vec<Vec<RatingLeaderboard>>>>;
+
+fn app_with_stored(
+    fail: bool,
+    stored: Option<Vec<RatingLeaderboard>>,
+) -> (App, Arc<AtomicUsize>, Saved) {
     let fetches = Arc::new(AtomicUsize::new(0));
+    let saved = Saved::default();
     let ports = Ports {
         leaderboard: Arc::new(CountingLeaderboard {
             fetches: fetches.clone(),
             fail,
+            stored,
+            saved: saved.clone(),
         }),
         ..fake_ports()
     };
     let app = support::start(ports);
-    (app, fetches)
+    (app, fetches, saved)
 }
 
 #[tokio::test]
@@ -119,4 +141,56 @@ async fn a_failed_catalogue_is_retried() {
         2,
         "a failure must be retryable"
     );
+}
+
+fn board(id: i32, name: &str) -> RatingLeaderboard {
+    RatingLeaderboard {
+        id,
+        technical_name: name.into(),
+        description: String::new(),
+    }
+}
+
+/// The list stored on an earlier run is shown at once. A refresh that fails
+/// behind it leaves it on screen without an error, and the next mount asks
+/// the network again instead of trusting the old copy for the session.
+#[tokio::test]
+async fn a_stored_catalogue_shows_at_once_and_survives_a_failed_refresh() {
+    let (app, fetches, saved) = app_with_stored(true, Some(vec![board(9, "stored")]));
+
+    app.dispatch_and_wait(LeaderboardCommand::LoadCatalog.into())
+        .await
+        .unwrap();
+    let state = app.snapshot().leaderboard;
+    assert_eq!(state.catalog_status, LeaderboardStatus::Ready);
+    assert_eq!(state.rating_leaderboards, vec![board(9, "stored")]);
+    assert!(saved.lock().unwrap().is_empty(), "a failure stores nothing");
+
+    app.dispatch_and_wait(LeaderboardCommand::LoadCatalog.into())
+        .await
+        .unwrap();
+    assert_eq!(
+        fetches.load(Ordering::SeqCst),
+        2,
+        "a list known only from the stored copy is asked for again"
+    );
+}
+
+/// The network answer replaces the stored list and is stored for next time;
+/// after that the usual once-per-session rule holds.
+#[tokio::test]
+async fn a_fresh_catalogue_replaces_and_updates_the_stored_one() {
+    let (app, fetches, saved) = app_with_stored(false, Some(vec![board(9, "stored")]));
+
+    for _ in 0..3 {
+        app.dispatch_and_wait(LeaderboardCommand::LoadCatalog.into())
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        app.snapshot().leaderboard.rating_leaderboards,
+        vec![board(1, "global")]
+    );
+    assert_eq!(*saved.lock().unwrap(), vec![vec![board(1, "global")]]);
+    assert_eq!(fetches.load(Ordering::SeqCst), 1);
 }

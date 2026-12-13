@@ -61,15 +61,42 @@ impl NewsView {
             State::Loading { previous } => previous,
             State::Idle | State::Failed => None,
         };
+        // Nothing on screen yet: the stories from the last fetch stand in
+        // while the new ones load.
+        let stored = previous
+            .is_none()
+            .then(|| cx.background_spawn(async { feed::stored() }));
         self.state = State::Loading { previous };
         let client = cx.http_client();
         let feed = cx.background_spawn(feed::fetch(client));
         self._load = Some(cx.spawn(async move |this, cx| {
+            if let Some(stored) = stored {
+                if let Some(stored) = stored.await {
+                    let _ = this.update(cx, |view, cx| {
+                        if let State::Loading { previous: None } = view.state {
+                            view.state = State::Loading {
+                                previous: Some(stored),
+                            };
+                            cx.notify();
+                        }
+                    });
+                }
+            }
             let result = feed.await;
             this.update(cx, |view, cx| {
-                view.state = match result {
-                    Ok(feed) => State::Ready(feed),
-                    Err(error) => {
+                let shown = match std::mem::replace(&mut view.state, State::Idle) {
+                    State::Loading { previous } => previous,
+                    _ => None,
+                };
+                view.state = match (result, shown) {
+                    (Ok(feed), _) => State::Ready(feed),
+                    // Older stories beat an error over an empty tab; the
+                    // reload button stays to try again.
+                    (Err(error), Some(shown)) => {
+                        tracing::warn!(%error, "news hub could not be refreshed");
+                        State::Ready(shown)
+                    }
+                    (Err(error), None) => {
                         tracing::warn!(%error, "news hub could not be loaded");
                         State::Failed
                     }
