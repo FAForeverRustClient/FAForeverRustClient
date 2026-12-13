@@ -20,3 +20,4 @@
 - Player cards reuse the list of achievements for a day instead of downloading it every time.
 - The native beta's News tab shows the stories from your last visit at once and keeps them when it cannot reach the website.
 - The native beta keeps News and Training pictures only as large as they are shown, using about 100 MB less memory.
+- Hovering the navigation, new notifications and status bar updates no longer redraw the whole open tab in the native beta.

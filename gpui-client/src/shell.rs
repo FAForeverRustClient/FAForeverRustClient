@@ -298,8 +298,9 @@ pub struct Shell {
     background_name: String,
     background_path: Option<std::path::PathBuf>,
     background_dim: u8,
-    /// Each tab's view, built on its first visit by `views::build`, keyed by tab id.
-    views: HashMap<&'static str, AnyView>,
+    /// Each tab's view, built on its first visit by `views::build` and held
+    /// in its cached frame, keyed by tab id.
+    views: HashMap<&'static str, Entity<TabFrame>>,
     login: Entity<LoginView>,
     /// The status bar along the bottom (`status_bar.rs`), shown once signed in.
     status_bar: Entity<crate::status_bar::StatusBar>,
@@ -1390,6 +1391,30 @@ impl Shell {
     }
 }
 
+/// The active tab, drawn as a cached view. GPUI builds a view again when it,
+/// or a view inside it, was notified; otherwise it copies what the view drew
+/// in the last frame. Without this frame, the tab was built again whenever
+/// anything else in the window changed: a hover in the rail, a toast, the
+/// status bar. Tabs subscribe to the core and notify themselves; changes to
+/// what every view reads (theme, language, clock format) refresh the window.
+pub(crate) struct TabFrame {
+    view: AnyView,
+    /// How often the tab was built, for `live_tab_is_reused_while_the_shell_changes`.
+    #[cfg(test)]
+    builds: usize,
+}
+
+impl Render for TabFrame {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::http::pictures::cached_part_built(window, cx);
+        #[cfg(test)]
+        {
+            self.builds += 1;
+        }
+        div().size_full().child(self.view.clone())
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::http::pictures::begin_frame(window, cx);
@@ -1445,10 +1470,21 @@ impl Render for Shell {
         } else {
             let active = self.active;
             let core = self.core.clone();
-            self.views
+            let frame = self
+                .views
                 .entry(tab_key(active))
-                .or_insert_with(|| crate::views::build(active, &core, window, cx))
-                .clone()
+                .or_insert_with(|| {
+                    let view = crate::views::build(active, &core, window, cx);
+                    cx.new(|_| TabFrame {
+                        view,
+                        #[cfg(test)]
+                        builds: 0,
+                    })
+                })
+                .clone();
+            crate::http::pictures::expect_cached_part(window, cx);
+            frame
+                .cached(StyleRefinement::default().size_full())
                 .into_any_element()
         };
         let mut replay_start_overlay = None;
@@ -2211,6 +2247,141 @@ mod tests {
                     cx.background_executor()
                         .timer(Duration::from_millis(800))
                         .await;
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+            });
+    }
+
+    /// The active tab is a cached view: a change that only concerns the
+    /// shell (a hover in the rail, a toast, the status bar) draws the window
+    /// again without building the tab. Prints the draw time of such frames
+    /// next to frames that build everything, as every frame did before.
+    ///
+    /// Run manually with
+    /// `FAF_FAKE_AUTH=1 cargo test -j 1 -- --ignored live_tab_is_reused_while_the_shell_changes --nocapture`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "opens a desktop window to verify that the active tab is reused"]
+    fn live_tab_is_reused_while_the_shell_changes() {
+        use std::time::Duration;
+
+        use faf_domain::state::{AuthCommand, AuthStatus, NavCommand};
+        use gpui_kit::*;
+
+        use crate::core;
+        use crate::theme::Tokens;
+
+        std::env::set_var("FAF_FAKE_AUTH", "1");
+
+        gpui_kit::application()
+            .with_assets(gpui_kit::assets::Assets)
+            .run(|cx| {
+                gpui_kit::init(cx);
+                crate::text_scale::install(cx);
+                Tokens::load("forgeDark").install(cx);
+                let (core, runtime) = core::start(cx);
+                let bounds = Bounds::centered(None, size(px(1280.0), px(800.0)), cx);
+                let (_window, shell) = gpui_kit::open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(bounds)),
+                        ..Default::default()
+                    },
+                    cx,
+                    |window, cx| cx.new(|cx| Shell::new(core.clone(), window, cx)),
+                )
+                .expect("open verification window");
+
+                cx.spawn(async move |cx| {
+                    let _keep_runtime = runtime;
+
+                    async fn wait_for(
+                        cx: &mut AsyncApp,
+                        mut predicate: impl FnMut(&mut App) -> bool,
+                    ) -> bool {
+                        for _ in 0..250 {
+                            if cx.update(&mut predicate) {
+                                return true;
+                            }
+                            cx.background_executor()
+                                .timer(Duration::from_millis(20))
+                                .await;
+                        }
+                        cx.update(&mut predicate)
+                    }
+
+                    assert!(
+                        wait_for(cx, |cx| {
+                            core.read(cx).read(|state| {
+                                state.session.status
+                                    == faf_domain::state::ConnectionStatus::Connected
+                            })
+                        })
+                        .await,
+                        "core startup did not complete in time"
+                    );
+                    cx.update(|cx| {
+                        core.read(cx)
+                            .dispatch(AuthCommand::Login { remember: true });
+                    });
+                    assert!(
+                        wait_for(cx, |cx| {
+                            core.read(cx)
+                                .read(|state| state.auth.status == AuthStatus::LoggedIn)
+                        })
+                        .await,
+                        "offline sign-in did not complete in time"
+                    );
+
+                    for tab in [Tab::Chat, Tab::Play, Tab::Changelog] {
+                        cx.update(|cx| core.read(cx).dispatch(NavCommand::Select { tab }));
+                        assert!(
+                            wait_for(cx, |cx| {
+                                shell.read(cx).active == tab
+                                    && shell.read(cx).views.contains_key(super::tab_key(tab))
+                            })
+                            .await
+                        );
+                        // Let the tab settle: first pictures, scroll positions.
+                        cx.background_executor()
+                            .timer(Duration::from_millis(1500))
+                            .await;
+                        let frame = cx.update(|cx| shell.read(cx).views[super::tab_key(tab)].clone());
+
+                        let mut runs = Vec::new();
+                        for everything in [false, true] {
+                            let builds = cx.update(|cx| frame.read(cx).builds);
+                            let (draws, time, _) = gpui_windows::frame_statistics();
+                            for _ in 0..120 {
+                                cx.update(|cx| {
+                                    if everything {
+                                        cx.refresh_windows();
+                                    } else {
+                                        shell.update(cx, |_, cx| cx.notify());
+                                    }
+                                });
+                                cx.background_executor()
+                                    .timer(Duration::from_millis(17))
+                                    .await;
+                            }
+                            let built = cx.update(|cx| frame.read(cx).builds) - builds;
+                            let (after_draws, after_time, _) = gpui_windows::frame_statistics();
+                            let drawn = after_draws - draws;
+                            assert!(drawn >= 60, "{tab:?}: only {drawn} frames drawn");
+                            let average = (after_time - time).as_secs_f64() * 1000.0 / drawn as f64;
+                            runs.push((built, drawn, average));
+                        }
+                        let ((reused_built, reused_drawn, reused), (all_built, all_drawn, all)) =
+                            (runs[0], runs[1]);
+                        eprintln!(
+                            "{tab:?}: shell changes {reused_drawn} frames, tab built {reused_built} times, {reused:.2} ms a frame; full redraws {all_drawn} frames, tab built {all_built} times, {all:.2} ms a frame"
+                        );
+                        assert!(
+                            reused_built <= 3,
+                            "{tab:?}: the tab was built {reused_built} times while only the shell changed"
+                        );
+                        assert!(all_built as u64 >= all_drawn / 2, "{tab:?}: a refresh must build the tab");
+                    }
                     cx.update(|cx| cx.quit());
                 })
                 .detach();

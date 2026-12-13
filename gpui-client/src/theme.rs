@@ -585,6 +585,10 @@ impl Tokens {
         let tokens = cx.global_mut::<Tokens>();
         tokens.font_family = resolved_sans;
         tokens.mono_font_family = resolved_mono;
+        // Views read the tokens while they render, and a cached view (the
+        // active tab, `shell::TabFrame`) is only drawn again when notified:
+        // a new theme, density or motion setting redraws every view.
+        cx.refresh_windows();
     }
 }
 

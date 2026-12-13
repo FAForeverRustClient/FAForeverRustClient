@@ -35,17 +35,34 @@ struct FramePictures {
     collecting: bool,
     sources: HashSet<Resource>,
     previous: HashSet<Resource>,
+    /// A cached view is on screen this frame ([`expect_cached_part`]).
+    cached_part: bool,
+    /// That view was built this frame rather than copied from the last one
+    /// ([`cached_part_built`]).
+    cached_part_built: bool,
+    /// What the window showed in the last frame that built the cached view.
+    /// A copied view loads none of its pictures, yet still shows them.
+    held: HashSet<Resource>,
 }
 
 impl FramePictures {
     fn start(&mut self) {
         self.collecting = true;
+        self.cached_part = false;
+        self.cached_part_built = false;
         std::mem::swap(&mut self.sources, &mut self.previous);
         self.sources.clear();
     }
 
     fn finish(&mut self) -> (bool, bool) {
         self.collecting = false;
+        if !self.cached_part {
+            self.held.clear();
+        } else if self.cached_part_built {
+            self.held.clone_from(&self.sources);
+        } else {
+            self.sources.extend(self.held.iter().cloned());
+        }
         let unpinned = !self.previous.is_subset(&self.sources);
         let changed = unpinned || self.previous.len() != self.sources.len();
         self.previous.clear();
@@ -256,6 +273,25 @@ pub(crate) fn begin_frame(window: &Window, cx: &mut App) {
             schedule_trim(cx);
         }
     });
+}
+
+/// The window shows a cached view this frame (the active tab). Called while
+/// the view around it renders, after [`begin_frame`].
+pub(crate) fn expect_cached_part(window: &Window, cx: &mut App) {
+    let id = window.window_handle().window_id();
+    if let Some(frame) = cx.default_global::<Pictures>().frames.get_mut(&id) {
+        frame.cached_part = true;
+    }
+}
+
+/// The cached view is being built this frame, so the pictures it shows are
+/// loaded and counted again. Without this call it was copied from the last
+/// frame, and the pictures it showed then still count as on screen.
+pub(crate) fn cached_part_built(window: &Window, cx: &mut App) {
+    let id = window.window_handle().window_id();
+    if let Some(frame) = cx.default_global::<Pictures>().frames.get_mut(&id) {
+        frame.cached_part_built = true;
+    }
 }
 
 pub(crate) fn load(
@@ -775,6 +811,37 @@ mod tests {
         assert_eq!(frame.finish(), (true, true));
         frame.start();
         assert_eq!(frame.finish(), (false, false));
+    }
+
+    #[test]
+    fn a_copied_tab_keeps_its_pictures_on_screen() {
+        let mut frame = FramePictures::default();
+        let tab = Resource::Uri("https://example.invalid/map.png".into());
+        let rail = Resource::Uri("https://example.invalid/avatar.png".into());
+        // The tab is built and loads its picture.
+        frame.start();
+        frame.cached_part = true;
+        frame.cached_part_built = true;
+        frame.sources.insert(tab.clone());
+        frame.sources.insert(rail.clone());
+        frame.finish();
+        // Copied from that frame: only the rail loads, the tab's picture
+        // still counts as on screen and nothing leaves.
+        frame.start();
+        frame.cached_part = true;
+        frame.sources.insert(rail.clone());
+        assert_eq!(frame.finish(), (false, false));
+        assert!(frame.sources.contains(&tab));
+        // Built again without the picture: it leaves.
+        frame.start();
+        frame.cached_part = true;
+        frame.cached_part_built = true;
+        frame.sources.insert(rail.clone());
+        assert_eq!(frame.finish(), (true, true));
+        // Signed out, no cached tab: nothing is held over.
+        frame.start();
+        frame.finish();
+        assert!(frame.held.is_empty());
     }
 
     #[test]
