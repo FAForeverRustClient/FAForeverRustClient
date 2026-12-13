@@ -29,7 +29,9 @@ import { Button } from "../../design-system/Button";
 import { Icon } from "../../design-system/Icon";
 import type { Tutorial } from "../../ipc/bindings";
 import { ipc } from "../../ipc/client";
+import { StatusNotice } from "../../design-system/StatusNotice";
 import { LoadStatusNotice } from "../../shared/components/LoadNotices";
+import { formatDateTime } from "../../shared/format/dates";
 import { plainError } from "../../shared/plainError";
 import { useAppStore } from "../../store/store";
 import "./tutorials.css";
@@ -46,7 +48,8 @@ export function TutorialsView() {
   const state = useAppStore((store) => store.state.tutorials);
 
   useEffect(() => {
-    if (useAppStore.getState().state.tutorials.status.type === "idle") void load();
+    const current = useAppStore.getState().state.tutorials;
+    if (current.status.type === "idle" || current.cachedAt != null) void load();
   }, []);
 
   // Everything below reads from this rather than from the slice, so the count,
@@ -102,6 +105,11 @@ export function TutorialsView() {
       {/* Retry lives here rather than as a permanent toolbar button: the list
           is a near-static catalogue loaded once, so a refresh control only has
           a job when the load actually failed. */}
+      {state.cachedAt != null && (
+        <StatusNotice tone="info" action={{ label: t("common.retry"), onClick: () => void load() }}>
+          {t("cache.stored", { date: formatDateTime(state.cachedAt * 1000) })}
+        </StatusNotice>
+      )}
       <LoadStatusNotice status={state.status} failed={t("tutorials.loadFailed")} onRetry={() => void load()} />
 
       {state.status.type === "ready" && total === 0 && (

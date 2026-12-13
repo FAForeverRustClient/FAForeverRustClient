@@ -78,6 +78,15 @@ impl DiskCache {
         rx.await.ok()
     }
 
+    // Ordered with saves and lookups. A retry queued after this cannot read
+    // the same corrupt file, even if its original save was still pending.
+    pub(super) fn invalidate(&self, url: &str) {
+        let key = format!("{:x}.pic", Sha256::digest(url.as_bytes()));
+        let _ = self.jobs.send(Box::new(move |store| {
+            let _ = store.remove(&key);
+        }));
+    }
+
     pub(super) fn save(&self, miss: Miss, expires: u64, body: &[u8]) {
         let Ok(permit) = self
             .writes
@@ -293,7 +302,11 @@ impl Store {
             || expires <= now()
             || self.files.contains_key(&key)
             || body.len() > MAX_BYTES
-            || image::guess_format(body).is_err()
+            || image::ImageReader::new(std::io::Cursor::new(body))
+                .with_guessed_format()
+                .ok()
+                .and_then(|reader| reader.into_dimensions().ok())
+                .is_none()
         {
             return Ok(());
         }
@@ -441,11 +454,26 @@ mod tests {
     }
 
     #[test]
+    fn failed_decode_evicts_even_a_pending_save_before_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        runtime().block_on(async {
+            let cache = DiskCache::new(dir.path().into()).unwrap();
+            let pending = miss(&cache, URL).await;
+            cache.save(pending, now() + DAY, PNG);
+            cache.invalidate(URL);
+            miss(&cache, URL).await;
+            assert_eq!(cache.inspect(false).await.unwrap().files, 0);
+        });
+    }
+
+    #[test]
     fn expired_corrupt_and_invalid_pictures_miss() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::new(dir.path().into());
         let key = format!("{:x}.pic", Sha256::digest(URL));
         store.scan(false).unwrap();
+        store.write(key.clone(), now() + DAY, &PNG[..8]).unwrap();
+        assert!(!dir.path().join(&key).exists());
         store.write(key.clone(), now() - 1, PNG).unwrap();
         store
             .write(key.clone(), now() + DAY, b"not an image")

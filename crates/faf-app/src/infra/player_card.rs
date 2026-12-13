@@ -329,8 +329,7 @@ impl PlayerCardClient {
                         &self.config.api_base,
                         doc.clone(),
                         1,
-                    )
-                    .await;
+                    );
                 }
                 Ok(doc)
             }

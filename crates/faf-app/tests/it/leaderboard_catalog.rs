@@ -19,10 +19,10 @@ use faf_domain::state::{
 
 use crate::support;
 
-/// Counts catalogue fetches. The two catalogue methods are the ones under
-/// test; the rest are never reached.
+/// Counts network requests for the catalogue or a rating page.
 struct CountingLeaderboard {
     fetches: Arc<AtomicUsize>,
+    gate: Option<Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
     fail: bool,
     /// A board list stored on an earlier run, and what the service stored.
     stored: Option<Vec<RatingLeaderboard>>,
@@ -45,8 +45,28 @@ impl LeaderboardPort for CountingLeaderboard {
     async fn list_leagues(&self) -> Result<Vec<League>, String> {
         Ok(Vec::new())
     }
-    async fn list_ratings(&self, _query: &RatingQuery) -> Result<RatingPage, String> {
-        Err("not under test".into())
+    async fn cached_ratings(&self, query: &RatingQuery) -> Option<(u32, RatingPage)> {
+        (query.page == 1 && self.fetches.load(Ordering::SeqCst) == 0).then(|| {
+            (
+                456,
+                RatingPage {
+                    page: 1,
+                    total_pages: 77,
+                    ..Default::default()
+                },
+            )
+        })
+    }
+    async fn list_ratings(&self, query: &RatingQuery) -> Result<RatingPage, String> {
+        self.fetches.fetch_add(1, Ordering::SeqCst);
+        if self.fail {
+            return Err("offline".into());
+        }
+        Ok(RatingPage {
+            page: query.page,
+            total_pages: 100,
+            ..Default::default()
+        })
     }
     async fn list_player_ratings(&self, _ids: &[i32]) -> Result<Vec<PlayerRatings>, String> {
         Ok(Vec::new())
@@ -57,8 +77,14 @@ impl LeaderboardPort for CountingLeaderboard {
     async fn list_season_leaderboard(&self, _season_id: i32) -> Result<SeasonLeaderboard, String> {
         Err("not under test".into())
     }
-    async fn cached_catalog(&self) -> Option<(Vec<RatingLeaderboard>, Vec<League>)> {
-        self.stored.clone().map(|boards| (boards, Vec::new()))
+    async fn cached_catalog(&self) -> Option<(u32, (Vec<RatingLeaderboard>, Vec<League>))> {
+        if let Some(gate) = &self.gate {
+            gate.0.notify_one();
+            gate.1.notified().await;
+        }
+        self.stored
+            .clone()
+            .map(|boards| (123, (boards, Vec::new())))
     }
     async fn store_catalog(&self, boards: &[RatingLeaderboard], _leagues: &[League]) {
         self.saved.lock().unwrap().push(boards.to_vec());
@@ -81,6 +107,7 @@ fn app_with_stored(
     let ports = Ports {
         leaderboard: Arc::new(CountingLeaderboard {
             fetches: fetches.clone(),
+            gate: None,
             fail,
             stored,
             saved: saved.clone(),
@@ -163,6 +190,7 @@ async fn a_stored_catalogue_shows_at_once_and_survives_a_failed_refresh() {
         .unwrap();
     let state = app.snapshot().leaderboard;
     assert_eq!(state.catalog_status, LeaderboardStatus::Ready);
+    assert_eq!(state.catalog_cached_at, Some(123));
     assert_eq!(state.rating_leaderboards, vec![board(9, "stored")]);
     assert!(saved.lock().unwrap().is_empty(), "a failure stores nothing");
 
@@ -191,6 +219,83 @@ async fn a_fresh_catalogue_replaces_and_updates_the_stored_one() {
         app.snapshot().leaderboard.rating_leaderboards,
         vec![board(1, "global")]
     );
+    assert_eq!(app.snapshot().leaderboard.catalog_cached_at, None);
     assert_eq!(*saved.lock().unwrap(), vec![vec![board(1, "global")]]);
     assert_eq!(fetches.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn concurrent_mounts_share_the_pending_disk_read() {
+    let gate = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+    let fetches = Arc::new(AtomicUsize::new(0));
+    let app = support::start(Ports {
+        leaderboard: Arc::new(CountingLeaderboard {
+            gate: Some(gate.clone()),
+            fail: false,
+            stored: Some(vec![board(9, "stored")]),
+            fetches: fetches.clone(),
+            saved: Saved::default(),
+        }),
+        ..fake_ports()
+    });
+    let load = || app.dispatch_and_wait(LeaderboardCommand::LoadCatalog.into());
+    let overlap = async {
+        gate.0.notified().await;
+        load().await.unwrap();
+        assert_eq!(fetches.load(Ordering::SeqCst), 0);
+        gate.1.notify_one();
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(load(), overlap).0.unwrap();
+        load().await.unwrap();
+    })
+    .await
+    .unwrap();
+    assert_eq!(fetches.load(Ordering::SeqCst), 1);
+    let state = app.snapshot().leaderboard;
+    assert_eq!(state.catalog_status, LeaderboardStatus::Ready);
+    assert_eq!(state.catalog_cached_at, None);
+}
+
+#[tokio::test]
+async fn cached_page_survives_offline_retry_but_does_not_follow_the_next_query() {
+    let (app, fetches) = app_with(true);
+    for page in [1, 1, 2] {
+        let query = RatingQuery {
+            page,
+            ..Default::default()
+        };
+        app.dispatch_and_wait(LeaderboardCommand::LoadRatings { query }.into())
+            .await
+            .unwrap();
+        let state = app.snapshot().leaderboard;
+        if page == 1 {
+            assert_eq!(state.ratings_cached_at, Some(456));
+            assert_eq!(state.ratings_status, LeaderboardStatus::Ready);
+            assert_eq!(state.rating_page.total_pages, 77);
+        } else {
+            assert_eq!(state.ratings_cached_at, None);
+            assert!(matches!(
+                state.ratings_status,
+                LeaderboardStatus::Failed { .. }
+            ));
+        }
+    }
+    assert_eq!(fetches.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn fresh_page_clears_the_cached_timestamp() {
+    let (app, _) = app_with(false);
+    app.dispatch_and_wait(
+        LeaderboardCommand::LoadRatings {
+            query: RatingQuery::default(),
+        }
+        .into(),
+    )
+    .await
+    .unwrap();
+    let state = app.snapshot().leaderboard;
+    assert_eq!(state.ratings_cached_at, None);
+    assert_eq!(state.rating_page.total_pages, 100);
 }

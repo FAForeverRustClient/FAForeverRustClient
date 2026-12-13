@@ -19,13 +19,13 @@ pub trait LeaderboardPort: Send + Sync {
 
     /// The board list stored by [`Self::store_catalog`] on an earlier run,
     /// shown while a fresh one loads. Adapters without a cache have none.
-    async fn cached_catalog(&self) -> Option<(Vec<RatingLeaderboard>, Vec<League>)> {
+    async fn cached_catalog(&self) -> Option<(u32, (Vec<RatingLeaderboard>, Vec<League>))> {
         None
     }
     async fn store_catalog(&self, _boards: &[RatingLeaderboard], _leagues: &[League]) {}
     /// A stored page for `query`. Only plain browsing is kept: an adapter
     /// answers `None` for a player search or a date range.
-    async fn cached_ratings(&self, _query: &RatingQuery) -> Option<RatingPage> {
+    async fn cached_ratings(&self, _query: &RatingQuery) -> Option<(u32, RatingPage)> {
         None
     }
     async fn store_ratings(&self, _query: &RatingQuery, _page: &RatingPage) {}

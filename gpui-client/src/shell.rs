@@ -2348,6 +2348,22 @@ mod tests {
                             .await;
                         let frame = cx.update(|cx| shell.read(cx).views[super::tab_key(tab)].clone());
 
+                        // A change from inside the tab (including async image completion)
+                        // must invalidate the cached frame, even after shell-only draws.
+                        let before = cx.update(|cx| {
+                            let frame = frame.read(cx);
+                            let builds = frame.builds;
+                            let child = frame.view.entity_id();
+                            cx.notify(child);
+                            builds
+                        });
+                        assert!(wait_for(cx, |cx| frame.read(cx).builds > before).await,
+                            "{tab:?} did not redraw after its child changed");
+                        // Let what that redraw started settle before measuring.
+                        cx.background_executor()
+                            .timer(Duration::from_millis(1000))
+                            .await;
+
                         let mut runs = Vec::new();
                         for everything in [false, true] {
                             let builds = cx.update(|cx| frame.read(cx).builds);

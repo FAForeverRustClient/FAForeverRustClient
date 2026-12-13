@@ -204,6 +204,9 @@ impl LeaderboardView {
                     .map(|player| (player.id, player.name.clone()));
             }
         });
+        if became_active {
+            self.retry_cached(cx);
+        }
         if former_names_changed {
             self.ratings.include_former_names = self.saved_former_names;
             self.update_player_placeholder(window, cx);
@@ -215,6 +218,26 @@ impl LeaderboardView {
             self.league_changed(cx);
         }
         cx.notify();
+    }
+
+    fn cached_ratings(&self) -> Option<u32> {
+        self.state
+            .ratings_cached_at
+            .filter(|_| self.state.mode == LeaderboardMode::Ratings)
+    }
+
+    fn retry_cached(&self, cx: &App) {
+        if self.state.catalog_cached_at.is_some() {
+            self.send(LeaderboardCommand::LoadCatalog, cx);
+        }
+        if self.cached_ratings().is_some() {
+            self.send(
+                LeaderboardCommand::LoadRatings {
+                    query: self.state.rating_query.clone(),
+                },
+                cx,
+            );
+        }
     }
 
     fn send(&self, command: impl Into<faf_domain::AppCommand>, cx: &App) {
@@ -424,6 +447,32 @@ impl Render for LeaderboardView {
                             .mb(px(4.))
                             .on_click(|_, window, cx| explainer::open(window, cx)),
                     ),
+            )
+            .when_some(
+                self.state
+                    .catalog_cached_at
+                    .into_iter()
+                    .chain(self.cached_ratings())
+                    .min(),
+                |view, at| {
+                    view.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(colors.space(2))
+                            .text_color(colors.muted)
+                            .child(t_args(
+                                "cache.stored",
+                                &[("date", &crate::datetime::short_date_time(i64::from(at)))],
+                            ))
+                            .child(
+                                crate::controls::button("leaderboard-refresh-cached")
+                                    .small()
+                                    .label(t("leaderboard.view.retry"))
+                                    .on_click(cx.listener(|this, _, _, cx| this.retry_cached(cx))),
+                            ),
+                    )
+                },
             )
             .children(body.map(|body| {
                 div()

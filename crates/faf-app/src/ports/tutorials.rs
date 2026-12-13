@@ -13,7 +13,7 @@ pub trait TutorialsPort: Send + Sync {
 
     /// The lessons stored by [`Self::store_tutorials`] on an earlier run,
     /// shown while a fresh list loads. Adapters without a cache have none.
-    async fn cached_tutorials(&self) -> Option<(Vec<TutorialCategory>, Vec<Tutorial>)> {
+    async fn cached_tutorials(&self) -> Option<(u32, (Vec<TutorialCategory>, Vec<Tutorial>))> {
         None
     }
     async fn store_tutorials(&self, _categories: &[TutorialCategory], _tutorials: &[Tutorial]) {}

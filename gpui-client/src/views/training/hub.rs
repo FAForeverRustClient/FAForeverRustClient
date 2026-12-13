@@ -367,11 +367,6 @@ impl TrainingView {
             3..=5 => 2,
             _ => 4,
         };
-        // A hint of h columns means the workspace is under (h + 1) * 212 px
-        // wide (`TrainingView::columns`), so no tile is wider than this;
-        // in steps of 320 px, so resizing rarely decodes the pictures again.
-        let widest = ((self.columns_hint + 1) as f32 * 212. / columns as f32 / 320.).ceil() * 320.;
-        let bound = size(px(widest.max(640.)), px(widest.max(640.) * 9. / 16.));
         let tiles = TrainingTopic::BASICS
             .iter()
             .enumerate()
@@ -417,7 +412,7 @@ impl TrainingView {
                 .bg(colors.color("picture-backdrop"))
                 .when_some(art, |tile, art| {
                     tile.child(
-                        crate::http::pictures::bundled_within(art, ImageFormat::Webp, bound)
+                        crate::http::pictures::bundled_tile(art, ImageFormat::Webp, columns)
                             .size_full()
                             .object_fit(ObjectFit::Cover),
                     )

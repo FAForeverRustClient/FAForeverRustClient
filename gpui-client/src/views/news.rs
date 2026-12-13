@@ -10,6 +10,7 @@
 //! its page. Keep the constructor's signature: `views::build` calls it.
 
 mod feed;
+pub(crate) use feed::inspect_cache;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Sizable};
@@ -17,7 +18,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use self::feed::{Feed, Invitation, Post, NEWS_HUB_URL};
-use crate::core::Core;
+use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::t;
 use crate::theme::{icon, tokens, Tokens};
 
@@ -49,15 +50,34 @@ enum State {
 }
 
 pub struct NewsView {
-    _core: Entity<Core>,
+    _navigation: Subscription,
+    active: bool,
     state: State,
     _load: Option<Task<()>>,
 }
 
 impl NewsView {
-    pub fn new(core: Entity<Core>, _window: &mut Window, _cx: &mut Context<Self>) -> Self {
+    pub fn new(core: Entity<Core>, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let active = |core: &Entity<Core>, cx: &App| {
+            core.read(cx)
+                .read(|state| state.nav.active_tab == faf_domain::state::Tab::News)
+        };
+        let navigation = cx.subscribe(&core, move |this, core, event: &StateChanged, cx| {
+            if !event.touches(Slice::Nav) {
+                return;
+            }
+            let was_active = this.active;
+            this.active = active(&core, cx);
+            if this.active
+                && !was_active
+                && matches!(&this.state, State::Ready(feed) if feed.cached)
+            {
+                this.load(cx);
+            }
+        });
         Self {
-            _core: core,
+            _navigation: navigation,
+            active: active(&core, cx),
             state: State::Idle,
             _load: None,
         }
@@ -100,7 +120,8 @@ impl NewsView {
                     (Ok(feed), _) => State::Ready(feed),
                     // Older stories beat an error over an empty tab; the
                     // reload button stays to try again.
-                    (Err(error), Some(shown)) => {
+                    (Err(error), Some(mut shown)) => {
+                        shown.cached = true;
                         tracing::warn!(%error, "news hub could not be refreshed");
                         State::Ready(shown)
                     }
@@ -145,6 +166,18 @@ impl NewsView {
             .flex()
             .flex_col()
             .gap(page_gap(&colors))
+            .when(feed.cached, |body| {
+                let seconds = feed
+                    .updated
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs();
+                let text = crate::i18n::t_args(
+                    "cache.stored",
+                    &[("date", &crate::datetime::short_date_time(seconds as i64))],
+                );
+                body.child(quiet_line("news-cached", text, &colors))
+            })
             .child(featured_story(featured, inner, &colors))
             .when(!others.is_empty(), |body| {
                 body.child(

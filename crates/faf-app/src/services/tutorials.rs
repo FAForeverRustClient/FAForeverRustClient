@@ -19,6 +19,7 @@ use crate::runtime::{CancellationSlot, EventSink, ServiceCtx};
 
 #[derive(Default)]
 pub struct TutorialsContext {
+    load: tokio::sync::Mutex<()>,
     launch: CancellationSlot,
 }
 
@@ -26,12 +27,16 @@ pub async fn handle(cmd: TutorialsCommand, ctx: &ServiceCtx, out: &EventSink) {
     match cmd {
         TutorialsCommand::CancelLaunch => ctx.tutorials.launch.cancel(),
         TutorialsCommand::Load => {
+            let Ok(_flight) = ctx.tutorials.load.try_lock() else {
+                return;
+            };
             // The lessons from an earlier run first, so the list is there at
             // once; the network answer replaces them below. A failed refresh
             // leaves the stored list on screen instead of an error.
             let shown = match ctx.ports.tutorials.cached_tutorials().await {
-                Some((categories, tutorials)) => {
+                Some((at, (categories, tutorials))) => {
                     out.emit(TutorialsEvent::Loaded {
+                        cached_at: Some(at),
                         categories,
                         tutorials,
                     });
@@ -49,6 +54,7 @@ pub async fn handle(cmd: TutorialsCommand, ctx: &ServiceCtx, out: &EventSink) {
                         .store_tutorials(&categories, &tutorials)
                         .await;
                     out.emit(TutorialsEvent::Loaded {
+                        cached_at: None,
                         categories,
                         tutorials,
                     });

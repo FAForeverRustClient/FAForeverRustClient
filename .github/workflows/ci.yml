@@ -210,6 +210,23 @@ jobs:
           makensis /V2 /DVERSION=0.0.0 /DFILE_VERSION=0.0.0.0 "/DSTAGE=$stage" "/DICON=$env:GITHUB_WORKSPACE\src-tauri\icons\icon.ico" "/DOUTFILE=$env:RUNNER_TEMP\installer.exe" packaging\windows\installer.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          # Run only the folder guard, with a simulated registration.
+          $root = Join-Path $env:RUNNER_TEMP "beta folder checks"
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $guard = Join-Path $root "guard.exe"
+          makensis /V2 "/DOUTFILE=$guard" packaging\windows\check-folder-test.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($case in 'new', 'empty', 'foreign', 'unrelated', 'unregistered', 'registered') {
+            $dir = Join-Path $root $case
+            if ($case -ne 'new') { New-Item -ItemType Directory -Path $dir | Out-Null }
+            if ($case -eq 'unrelated') { Set-Content "$dir\notes.txt" "keep" }
+            if ($case -in 'foreign', 'unregistered', 'registered') { Set-Content "$dir\uninstall.exe" "keep" }
+            if ($case -in 'unregistered', 'registered') { Set-Content "$dir\faforever-client-beta.exe" "beta" }
+            $result = Start-Process -FilePath $guard -ArgumentList "/D=$dir" -WindowStyle Hidden -Wait -PassThru
+            $expected = if ($case -in 'new', 'empty', 'registered') { 0 } else { 2 }
+            if ($result.ExitCode -ne $expected) { throw "$case returned $($result.ExitCode), expected $expected" }
+          }
+
   # Advisories and licences. Its own job because it needs no system libraries
   # and no build of the workspace: both tools read Cargo.lock. Kept out of the
   # Rust job so a new advisory does not look like a broken test.

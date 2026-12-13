@@ -99,18 +99,28 @@ pub(crate) fn img_within(url: impl Into<SharedString>, bound: Size<Pixels>) -> I
     })
 }
 
-/// A picture bundled with the client, drawn no larger than `bound` (logical
-/// pixels, as `ObjectFit::Cover` fills it): decoded in the background and
-/// kept at the size the window's scale needs, like [`img_within`].
-pub(crate) fn bundled_within(
-    bytes: &'static [u8],
-    format: ImageFormat,
-    bound: Size<Pixels>,
-) -> Img {
+// The four Training basics have 1280x720 originals. Use the viewport as
+// an upper bound on the grid, even when the column hint has hit its cap.
+// Only three possible asset keys per picture across all resizes and DPIs.
+fn tile_width(viewport: f32, columns: usize, scale: f32) -> u32 {
+    let width = viewport * scale / columns.max(1) as f32;
+    if width <= 640. {
+        640
+    } else if width <= 960. {
+        960
+    } else {
+        1280
+    }
+}
+
+pub(crate) fn bundled_tile(bytes: &'static [u8], format: ImageFormat, columns: usize) -> Img {
     gpui_kit::img(move |window: &mut Window, cx: &mut App| {
-        let scale = window.scale_factor();
-        let side = |length: Pixels| (f32::from(length) * scale).ceil().max(1.) as u32;
-        let source = (Bundle(bytes), format, side(bound.width), side(bound.height));
+        let width = tile_width(
+            window.viewport_size().width.into(),
+            columns,
+            window.scale_factor(),
+        );
+        let source = (Bundle(bytes), format, width, width * 9 / 16);
         window.use_asset::<Bundled>(&source, cx)
     })
 }
@@ -359,6 +369,16 @@ impl Pictures {
     }
 }
 
+// GPUI wraps raster decoder errors in anyhow (including orientation and
+// pixel reads). HTTP failures also use Other, so inspect its source chain.
+fn bad_pixels(error: &ImageCacheError) -> bool {
+    match error {
+        ImageCacheError::Image(_) => true,
+        ImageCacheError::Other(error) => error.is::<image::ImageError>(),
+        _ => false,
+    }
+}
+
 // Use GPUI's asset subscriptions and decoder for both demand and speculation.
 // Time only active polls, excluding the time asleep waiting for disk or HTTP.
 struct Picture;
@@ -368,9 +388,31 @@ impl Asset for Picture {
     fn load(source: Resource, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
         let queue = cx.try_global::<Scheduler>().cloned();
         let (fetch, fit) = unfitted(&source);
-        let load = ImageAssetLoader::load(fetch, cx);
+        let disk = cx.try_global::<super::DiskCache>().cloned();
+        // Both GPUI futures are lazy. Only poll the second after a bad decode.
+        let load: std::pin::Pin<Box<dyn Future<Output = Self::Output> + Send + 'static>> =
+            Box::pin(ImageAssetLoader::load(fetch.clone(), cx));
+        let retry = ImageAssetLoader::load(fetch.clone(), cx);
         async move {
             let mut work = Duration::ZERO;
+            let load = async move {
+                let mut result = load.await;
+                if let (Some(disk), Resource::Uri(url)) = (disk, fetch) {
+                    if result.as_ref().is_err_and(bad_pixels) {
+                        let key = url
+                            .as_ref()
+                            .parse::<gpui_kit::http_client::http::Uri>()
+                            .map(|uri| uri.to_string())
+                            .unwrap_or_else(|_| url.to_string());
+                        disk.invalidate(&key);
+                        result = retry.await;
+                        if result.as_ref().is_err_and(bad_pixels) {
+                            disk.invalidate(&key);
+                        }
+                    }
+                }
+                result
+            };
             let mut load = std::pin::pin!(load);
             let result = poll_fn(|cx| {
                 let start = Instant::now();
@@ -635,7 +677,8 @@ impl Budget {
 #[cfg(test)]
 mod tests {
     use super::{
-        covering, fitted, shrink, unfitted, Budget, FramePictures, Resource, MAX_BYTES, MAX_ENTRIES,
+        covering, fitted, shrink, tile_width, unfitted, Budget, FramePictures, Resource, MAX_BYTES,
+        MAX_ENTRIES,
     };
     use std::time::{Duration, Instant};
 
@@ -667,6 +710,7 @@ mod tests {
         use gpui_kit::WindowingRequest;
         use std::sync::Arc;
         const URL: &str = "https://content.faforever.com/warm-test.png";
+        const BAD: &str = "https://content.faforever.com/broken-test.png";
         let dir = tempfile::tempdir().unwrap();
         let disk = DiskCache::new(dir.path().into()).unwrap();
         tokio::runtime::Builder::new_current_thread()
@@ -681,9 +725,17 @@ mod tests {
                     crate::http::disk::now() + 60,
                     include_bytes!("../../../ui/public/flags/de.png"),
                 );
-                assert_eq!(disk.inspect(false).await.unwrap().files, 1);
+                // Keep a valid PNG header and break the compressed pixel data.
+                let Some(Lookup::Miss(ticket)) = disk.lookup(BAD).await else {
+                    panic!("empty directory")
+                };
+                let mut broken = include_bytes!("../../../ui/public/flags/de.png").to_vec();
+                let data = broken.windows(4).position(|w| w == b"IDAT").unwrap();
+                broken[data + 4] ^= 0xff;
+                disk.save(ticket, crate::http::disk::now() + 60, &broken);
+                assert_eq!(disk.inspect(false).await.unwrap().files, 2);
             });
-        let client = ImageClient::new(Some(disk)).unwrap();
+        let client = ImageClient::new(Some(disk.clone())).unwrap();
         let _busy = client
             .scheduler
             .slots
@@ -698,13 +750,20 @@ mod tests {
             .with_http_client(Arc::new(client) as Arc<dyn HttpClient>)
             .run(move |cx| {
                 cx.set_global(queue);
-                super::warm([URL.to_owned(), URL.to_owned()], cx);
+                cx.set_global(disk);
+                super::warm([URL.to_owned(), URL.to_owned(), BAD.to_owned()], cx);
                 cx.spawn(async move |cx| {
                     for _ in 0..200 {
                         cx.background_executor()
                             .timer(Duration::from_millis(10))
                             .await;
-                        if cx.update(|cx| !super::trim(cx)) {
+                        // Network slots are held. One miss proves the bad file was
+                        // evicted and the retry made it to the network queue.
+                        if cx.update(|cx| {
+                            super::trim(cx);
+                            let stats = cx.global::<Scheduler>().snapshot();
+                            stats.disk_misses == 1 && stats.decoded == 1
+                        }) {
                             break;
                         }
                     }
@@ -713,8 +772,9 @@ mod tests {
                         let totals = cx.global::<Scheduler>().snapshot();
                         done.store(
                             stats.bytes > 0
-                                && stats.warmed == 1
-                                && totals.disk_hits == 1
+                                && stats.warmed == 2
+                                && totals.disk_hits == 2
+                                && totals.disk_misses == 1
                                 && totals.decoded == 1
                                 && totals.downloads == 0,
                             std::sync::atomic::Ordering::Release,
@@ -741,6 +801,18 @@ mod tests {
         let own = "https://example.org/a.jpg#top";
         assert_eq!(fitted(own, size(px(10.), px(10.)), 1.), own);
         assert_eq!(unfitted(&Resource::Uri(url.into())).1, None);
+    }
+
+    #[test]
+    fn training_tiles_cover_wide_and_scaled_windows_with_bounded_keys() {
+        assert_eq!(tile_width(3840., 4, 1.), 960);
+        assert_eq!(tile_width(1920., 4, 1.5), 960);
+        assert_eq!(tile_width(3840., 4, 2.), 1280);
+        for width in 400..5000 {
+            let size = tile_width(width as f32, 2, 1.25);
+            assert!(matches!(size, 640 | 960 | 1280));
+            assert!(size as f32 >= (width as f32 * 1.25 / 2.).min(1280.));
+        }
     }
 
     #[test]

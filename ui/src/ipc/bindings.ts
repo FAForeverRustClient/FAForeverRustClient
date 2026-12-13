@@ -4682,6 +4682,7 @@ export type LeaderboardEntry = {
 export type LeaderboardEvent = { type: "modeChanged"; payload: {
 	mode: LeaderboardMode,
 } } | { type: "catalogLoading" } | { type: "catalogLoaded"; payload: {
+	cachedAt?: number | null,
 	ratingLeaderboards: RatingLeaderboard[],
 	leagues: League[],
 } } | { type: "catalogLoadFailed"; payload: {
@@ -4689,6 +4690,7 @@ export type LeaderboardEvent = { type: "modeChanged"; payload: {
 } } | { type: "ratingsLoading"; payload: {
 	query: RatingQuery,
 } } | { type: "ratingsLoaded"; payload: {
+	cachedAt?: number | null,
 	query: RatingQuery,
 	page: RatingPage,
 } } | { type: "ratingsLoadFailed"; payload: {
@@ -4725,9 +4727,13 @@ export type LeaderboardState = {
 	ratingLeaderboards: RatingLeaderboard[],
 	leagues: League[],
 	catalogStatus: LeaderboardStatus,
+	/**  Unix seconds of the disk snapshot while it is displayed. */
+	catalogCachedAt?: number | null,
 	ratingQuery: RatingQuery,
 	ratingPage: RatingPage,
 	ratingsStatus: LeaderboardStatus,
+	/**  Unix seconds of the disk snapshot while it is displayed. */
+	ratingsCachedAt?: number | null,
 	/**
 	 *  What the players on the current page are rated on every other board.
 	 *
@@ -14591,6 +14597,7 @@ export type TutorialsCommand = { type: "cancelLaunch" } | { type: "load" } | { t
 } };
 
 export type TutorialsEvent = { type: "launchCancelled" } | { type: "loading" } | { type: "loaded"; payload: {
+	cachedAt?: number | null,
 	categories: TutorialCategory[],
 	tutorials: Tutorial[],
 } } | { type: "loadFailed"; payload: {
@@ -14611,6 +14618,8 @@ export type TutorialsState = {
 	categories: TutorialCategory[],
 	tutorials: Tutorial[],
 	status: TutorialsStatus,
+	/**  Unix seconds of the disk snapshot while it is displayed. */
+	cachedAt?: number | null,
 	selectedId: number | null,
 	launch: TutorialLaunchStatus,
 };

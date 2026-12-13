@@ -1,7 +1,5 @@
 //! Leaderboard orchestration.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use faf_domain::state::{LeaderboardCommand, LeaderboardEvent, LeaderboardStatus};
 
 use crate::runtime::{EventSink, LatestRequest, ServiceCtx};
@@ -14,7 +12,7 @@ use crate::runtime::{EventSink, LatestRequest, ServiceCtx};
 #[derive(Default)]
 pub struct LeaderboardContext {
     /// The catalogue of rating leaderboards and leagues.
-    catalog_generation: LatestRequest,
+    catalog: tokio::sync::Mutex<()>,
     /// One page of a rating leaderboard, and the other boards' ratings loaded
     /// after it.
     ratings_generation: LatestRequest,
@@ -23,10 +21,6 @@ pub struct LeaderboardContext {
     seasons_generation: LatestRequest,
     /// One season's board.
     season_generation: LatestRequest,
-    /// The board list on screen came from the network, not only from the
-    /// copy stored on an earlier run. A refresh that failed behind a stored
-    /// copy leaves this off, so the next mount asks again.
-    catalog_fresh: AtomicBool,
 }
 
 async fn load_season(season_id: i32, ctx: &ServiceCtx, out: &EventSink) {
@@ -55,31 +49,27 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
             out.emit(LeaderboardEvent::ModeChanged { mode });
         }
         LeaderboardCommand::LoadCatalog => {
-            // Asked for on every mount of the leaderboard and the replay
-            // vault, so the check that it is needed lives here. A failure is
-            // retried; "in flight" and "loaded from the network" are the
-            // reasons to do nothing. A list shown only from the stored copy
-            // is asked for again.
-            let fresh = ctx.leaderboard.catalog_fresh.load(Ordering::Acquire);
-            if out.with_state(|state| match state.leaderboard.catalog_status {
-                LeaderboardStatus::Loading => true,
-                LeaderboardStatus::Ready => fresh,
-                _ => false,
-            }) {
+            // Both the replay vault and leaderboard request this. Claim the
+            // whole operation before the first await, including the disk read.
+            let Ok(_flight) = ctx.leaderboard.catalog.try_lock() else {
+                return;
+            };
+            let (shown, stored) = out.with_state(|state| {
+                (
+                    matches!(state.leaderboard.catalog_status, LeaderboardStatus::Ready),
+                    state.leaderboard.catalog_cached_at.is_some(),
+                )
+            });
+            if shown && !stored {
                 return;
             }
-            let generation = ctx.leaderboard.catalog_generation.begin();
-            let shown = out.with_state(|state| {
-                matches!(state.leaderboard.catalog_status, LeaderboardStatus::Ready)
-            });
             // The copy from an earlier run first, so the board list is there
             // at once; the network answer replaces it below.
             let shown = shown
                 || match ctx.ports.leaderboard.cached_catalog().await {
-                    Some((rating_leaderboards, leagues))
-                        if ctx.leaderboard.catalog_generation.is_current(generation) =>
-                    {
+                    Some((at, (rating_leaderboards, leagues))) => {
                         out.emit(LeaderboardEvent::CatalogLoaded {
+                            cached_at: Some(at),
                             rating_leaderboards,
                             leagues,
                         });
@@ -94,17 +84,14 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
                 ctx.ports.leaderboard.list_rating_leaderboards(),
                 ctx.ports.leaderboard.list_leagues(),
             );
-            if !ctx.leaderboard.catalog_generation.is_current(generation) {
-                return;
-            }
             match (rating_leaderboards, leagues) {
                 (Ok(rating_leaderboards), Ok(leagues)) => {
-                    ctx.leaderboard.catalog_fresh.store(true, Ordering::Release);
                     ctx.ports
                         .leaderboard
                         .store_catalog(&rating_leaderboards, &leagues)
                         .await;
                     out.emit(LeaderboardEvent::CatalogLoaded {
+                        cached_at: None,
                         rating_leaderboards,
                         leagues,
                     });
@@ -123,20 +110,29 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
             let generation = ctx.leaderboard.ratings_generation.begin();
             query.page = query.page.max(1);
             query.page_size = query.page_size.clamp(25, 1_000);
-            out.emit(LeaderboardEvent::RatingsLoading {
-                query: query.clone(),
+            // A retry can reuse the visible copy, even if Settings has since
+            // cleared its disk file. A different query must never inherit it.
+            let mut shown = out.with_state(|state| {
+                state.leaderboard.ratings_cached_at.is_some()
+                    && state.leaderboard.rating_query == query
             });
-            // A page browsed on an earlier run, shown while this one loads.
-            let shown = match ctx.ports.leaderboard.cached_ratings(&query).await {
-                Some(page) if ctx.leaderboard.ratings_generation.is_current(generation) => {
+            if !shown {
+                out.emit(LeaderboardEvent::RatingsLoading {
+                    query: query.clone(),
+                });
+                let cached = ctx.ports.leaderboard.cached_ratings(&query).await;
+                if !ctx.leaderboard.ratings_generation.is_current(generation) {
+                    return;
+                }
+                if let Some((at, page)) = cached {
                     out.emit(LeaderboardEvent::RatingsLoaded {
+                        cached_at: Some(at),
                         query: query.clone(),
                         page,
                     });
-                    true
+                    shown = true;
                 }
-                _ => false,
-            };
+            }
             let result = ctx.ports.leaderboard.list_ratings(&query).await;
             if !ctx.leaderboard.ratings_generation.is_current(generation) {
                 return;
@@ -155,6 +151,7 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
             ctx.ports.leaderboard.store_ratings(&query, &page).await;
             let player_ids: Vec<i32> = page.entries.iter().map(|entry| entry.player_id).collect();
             out.emit(LeaderboardEvent::RatingsLoaded {
+                cached_at: None,
                 query: query.clone(),
                 page,
             });

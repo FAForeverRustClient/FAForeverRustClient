@@ -45,8 +45,10 @@ pub struct Invitation {
 }
 
 /// What the news hub holds right now.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Feed {
+    pub updated: std::time::SystemTime,
+    pub cached: bool,
     pub posts: Vec<Post>,
     pub invitations: Vec<Invitation>,
 }
@@ -77,7 +79,12 @@ pub async fn fetch(client: Arc<dyn HttpClient>) -> anyhow::Result<Feed> {
     // A story failure still returns immediately. The optional file cannot
     // fail the tab or make a failed story request wait for its timeout.
     let (posts, invitations) = tokio::try_join!(stories, community)?;
-    Ok(Feed { posts, invitations })
+    Ok(Feed {
+        posts,
+        invitations,
+        updated: std::time::SystemTime::now(),
+        cached: false,
+    })
 }
 
 /// The files as last fetched, kept under the client cache so the tab opens
@@ -95,6 +102,31 @@ fn stored_dir() -> Option<PathBuf> {
         .map(|root| root.join("gpui-news"))
 }
 
+pub(crate) fn inspect_cache(clear: bool) -> Option<(u64, usize)> {
+    inspect_in(&stored_dir()?, clear).ok()
+}
+
+fn inspect_in(dir: &Path, clear: bool) -> std::io::Result<(u64, usize)> {
+    let mut usage = (0, 0);
+    for name in [POSTS_FILE, COMMUNITY_FILE] {
+        let path = dir.join(name);
+        let meta = match path.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            result => result?,
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        if clear {
+            std::fs::remove_file(path)?;
+        } else {
+            usage.0 += meta.len();
+            usage.1 += 1;
+        }
+    }
+    Ok(usage)
+}
+
 /// The feed from the last fetch, or `None` when there is none to show.
 /// Reads files: call it off the UI thread.
 pub fn stored() -> Option<Feed> {
@@ -109,7 +141,13 @@ fn stored_in(dir: &Path) -> Option<Feed> {
     let invitations = std::fs::read(dir.join(COMMUNITY_FILE))
         .map(|body| parse_invitations(&body))
         .unwrap_or_default();
-    Some(Feed { posts, invitations })
+    let updated = dir.join(POSTS_FILE).metadata().ok()?.modified().ok()?;
+    Some(Feed {
+        posts,
+        invitations,
+        updated,
+        cached: true,
+    })
 }
 
 /// Best effort: a file that cannot be written is fetched again next time.
@@ -263,6 +301,19 @@ mod tests {
         assert_eq!(posts[1].date, "");
         assert_eq!(posts[1].link, None, "only https links are opened");
         assert_eq!(posts[1].picture, None);
+    }
+
+    #[test]
+    fn news_clear_keeps_unrelated_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        store_in(dir, POSTS_FILE, b"[]");
+        store_in(dir, COMMUNITY_FILE, b"[]");
+        std::fs::write(dir.join("notes"), b"keep").unwrap();
+        assert_eq!(inspect_in(dir, false).unwrap(), (4, 2));
+        inspect_in(dir, true).unwrap();
+        assert_eq!(inspect_in(dir, false).unwrap(), (0, 0));
+        assert!(dir.join("notes").exists());
     }
 
     #[test]

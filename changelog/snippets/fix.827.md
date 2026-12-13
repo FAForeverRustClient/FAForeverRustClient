@@ -10,3 +10,5 @@
 - In the native beta, lobby ages in the custom games list keep counting up while nothing else changes.
 - In the native beta, a tournament's banner is shown whole in its header instead of cropped to a middle band.
 - Choosing a background picture or adding a notification sound no longer freezes the native beta while the file is copied.
+- The native beta retries broken cached images and discards unreadable copies.
+- The Windows beta installer refuses to overwrite an unrelated program's folder.

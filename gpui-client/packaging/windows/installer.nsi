@@ -64,15 +64,11 @@ VIAddVersionKey "LegalCopyright" "FAForever"
 Var Update
 Var Relaunch
 
-; A folder with a `natives` folder but not this executable belongs to another
-; program, most likely the web client, which keeps its helpers there too.
-; Installing would replace them, and uninstalling would delete them.
+!include "check-folder.nsh"
+
 Function CheckInstallFolder
-  ${If} ${FileExists} "$INSTDIR\natives\*.*"
-  ${AndIfNot} ${FileExists} "$INSTDIR\${EXE}"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "This folder holds another program's files. Choose an empty folder for ${PRODUCT}." /SD IDOK
-    Abort
-  ${EndIf}
+  ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+  Call ValidateFolder
 FunctionEnd
 
 Function .onInit

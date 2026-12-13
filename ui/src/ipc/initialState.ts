@@ -456,6 +456,7 @@ export const INITIAL_STATE: AppState = {
     "catalogStatus": {
       "type": "idle"
     },
+    "catalogCachedAt": null,
     "ratingQuery": {
       "leaderboard": "global",
       "page": 1,
@@ -476,6 +477,7 @@ export const INITIAL_STATE: AppState = {
     "ratingsStatus": {
       "type": "idle"
     },
+    "ratingsCachedAt": null,
     "crossRatings": [],
     "selectedLeagueId": null,
     "seasons": [],
@@ -746,6 +748,7 @@ export const INITIAL_STATE: AppState = {
     "status": {
       "type": "idle"
     },
+    "cachedAt": null,
     "selectedId": null,
     "launch": {
       "type": "idle"

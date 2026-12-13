@@ -6513,6 +6513,7 @@ fn cases() -> Vec<Case> {
             vec![
                 TutorialsEvent::Loading.into(),
                 TutorialsEvent::Loaded {
+                    cached_at: None,
                     categories: vec![TutorialCategory {
                         id: 1,
                         name: "Basics".into(),
@@ -8706,6 +8707,7 @@ fn transition_cases() -> Vec<Case> {
                 .into(),
                 LeaderboardEvent::CatalogLoading.into(),
                 LeaderboardEvent::CatalogLoaded {
+                    cached_at: None,
                     rating_leaderboards: vec![RatingLeaderboard {
                         id: 1,
                         technical_name: "global".into(),
@@ -8733,6 +8735,7 @@ fn transition_cases() -> Vec<Case> {
                 }
                 .into(),
                 LeaderboardEvent::RatingsLoaded {
+                    cached_at: None,
                     query: RatingQuery::default(),
                     page: RatingPage {
                         entries: vec![leaderboard_entry(11, 1), leaderboard_entry(12, 2)],
@@ -8770,6 +8773,7 @@ fn transition_cases() -> Vec<Case> {
                 }
                 .into(),
                 LeaderboardEvent::RatingsLoaded {
+                    cached_at: None,
                     query: RatingQuery {
                         page: 2,
                         ..RatingQuery::default()
@@ -9843,6 +9847,7 @@ fn transition_cases() -> Vec<Case> {
             "a tutorial launch fails, and a refresh without the open lesson moves the selection",
             vec![
                 TutorialsEvent::Loaded {
+                    cached_at: None,
                     categories: vec![],
                     tutorials: vec![tutorial(7), tutorial(8)],
                 }
@@ -9864,6 +9869,7 @@ fn transition_cases() -> Vec<Case> {
                 }
                 .into(),
                 TutorialsEvent::Loaded {
+                    cached_at: None,
                     categories: vec![],
                     tutorials: vec![tutorial(7)],
                 }

@@ -74,13 +74,11 @@ impl MatchmakerView {
             VaultStatus::Failed { reason } => Some(reason.clone()),
             _ => None,
         };
-        let games = self.recent_games.clone();
-        let player_name = self.own_name.clone();
-
-        let rows: Vec<AnyElement> = games
-            .into_iter()
+        let rows: Vec<AnyElement> = self
+            .recent_games
+            .iter()
             .map(|game| {
-                let side = recent_game_side(&game, &player_name);
+                let side = recent_game_side(game, &self.own_name);
                 let map_name = self.maps.display_name(&game.map).to_owned();
                 let art = self.art.image(&self.core, &self.maps, &game.map, false, cx);
                 let change = side.me.as_ref().and_then(|me| me.rating_change);

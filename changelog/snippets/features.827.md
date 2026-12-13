@@ -13,3 +13,5 @@
 - In the native beta, saved searches in Maps, Mods and Replays offer Undo after a delete, a filter for long lists, a summary per search and a mark on the search on screen.
 - In the native beta, Settings, Cache, "Image cache" shows the space downloaded images use and clears them apart from game files.
 - In the native beta, Settings, Diagnostics, "Performance" shows startup, tab switch and drawing times, slow frames by screen, image cache use, and client CPU and memory.
+- Settings, Cache in the native beta shows the space saved news and public data take and clears each on its own.
+- Leaderboard and native News show when saved data was last updated and let you refresh it.

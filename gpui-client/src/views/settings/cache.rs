@@ -150,97 +150,134 @@ fn open_version_folder(name: &str) {
 
 // The panel lives only while the Cache page is mounted. A fresh visit
 // measures the directory again, while ordinary redraws reuse the result.
-#[derive(IntoElement)]
-struct PicturePanel;
+#[derive(IntoElement, Clone, Copy, PartialEq)]
+enum CachePanel {
+    Pictures,
+    Responses,
+    News,
+}
 
-impl RenderOnce for PicturePanel {
+impl RenderOnce for CachePanel {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        window.use_keyed_state("settings-picture-cache", cx, |_, cx| {
-            PictureUsage::request(false, cx)
+        window.use_keyed_state(("settings-cache", self as usize), cx, move |_, cx| {
+            CacheUsage::request(self, false, cx)
         })
     }
 }
 
-enum PictureUsage {
+struct CacheUsage {
+    kind: CachePanel,
+    result: UsageState,
+}
+
+enum UsageState {
     Pending,
     Ready(crate::http::disk::Usage),
     Failed,
 }
 
-impl PictureUsage {
-    fn request(clear: bool, cx: &mut Context<Self>) -> Self {
-        let Some(cache) = cx.try_global::<crate::http::disk::DiskCache>().cloned() else {
-            return Self::Failed;
-        };
+impl CacheUsage {
+    fn request(kind: CachePanel, clear: bool, cx: &mut Context<Self>) -> Self {
+        let cache = cx.try_global::<crate::http::disk::DiskCache>().cloned();
+        let task = cx.background_spawn(async move {
+            let (bytes, files) = match kind {
+                CachePanel::Pictures => return cache?.inspect(clear).await,
+                CachePanel::Responses => faf_app::infra::inspect_response_cache(clear)?,
+                CachePanel::News => crate::views::news::inspect_cache(clear)?,
+            };
+            Some(crate::http::disk::Usage { bytes, files })
+        });
         cx.spawn(async move |view, cx| {
-            let usage = cache.inspect(clear).await;
+            let usage = task.await;
             let _ = view.update(cx, |this, cx| {
-                *this = usage.map_or(Self::Failed, Self::Ready);
+                this.result = usage.map_or(UsageState::Failed, UsageState::Ready);
                 cx.notify();
             });
         })
         .detach();
-        Self::Pending
+        Self {
+            kind,
+            result: UsageState::Pending,
+        }
     }
 }
 
-impl Render for PictureUsage {
+impl Render for CacheUsage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui_kit::component::Disableable;
 
         let colors = crate::theme::tokens(cx).clone();
-        let limit = format_bytes(crate::http::disk::LIMIT as f64);
-        let label = match self {
-            Self::Ready(usage) => t_args(
-                "settings.pictures.usage",
+        let (title, hint, clear) = match self.kind {
+            CachePanel::Pictures => (
+                "settings.pictures.title",
+                "settings.pictures.hint",
+                "settings.pictures.clear",
+            ),
+            CachePanel::Responses => (
+                "settings.responses.title",
+                "settings.responses.hint",
+                "settings.responses.clear",
+            ),
+            CachePanel::News => (
+                "settings.newsCache.title",
+                "settings.newsCache.hint",
+                "settings.newsCache.clear",
+            ),
+        };
+        let pictures = self.kind == CachePanel::Pictures;
+        let label = match self.result {
+            UsageState::Ready(usage) => t_args(
+                if pictures {
+                    "settings.pictures.usage"
+                } else {
+                    "settings.dataCache.usage"
+                },
                 &[
                     ("count", &usage.files.to_string()),
                     ("size", &format_bytes(usage.bytes as f64)),
-                    ("limit", &limit),
+                    ("limit", &format_bytes(crate::http::disk::LIMIT as f64)),
                 ],
             ),
-            Self::Pending => t("embed.loading"),
-            Self::Failed => t("settings.pictures.failed"),
+            UsageState::Pending => t("embed.loading"),
+            UsageState::Failed => t(if pictures {
+                "settings.pictures.failed"
+            } else {
+                "settings.dataCache.failed"
+            }),
         };
-        let busy = matches!(self, Self::Pending);
-        let empty = matches!(self, Self::Ready(usage) if usage.files == 0);
+        let busy = matches!(self.result, UsageState::Pending);
+        let empty = matches!(self.result, UsageState::Ready(usage) if usage.files == 0);
         let actions = div()
             .flex()
             .items_center()
             .flex_wrap()
             .gap(colors.space(2))
             .child(
-                crate::controls::button("settings-pictures-refresh")
+                crate::controls::button(("settings-cache-refresh", self.kind as usize))
                     .h(px(32.))
                     .label(crate::i18n::label("settings.game.refreshCache"))
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, _, cx| {
-                        *this = Self::request(false, cx);
+                        *this = Self::request(this.kind, false, cx);
                         cx.notify();
                     })),
             )
             .child(
-                crate::controls::button("settings-pictures-clear")
+                crate::controls::button(("settings-cache-clear", self.kind as usize))
                     .h(px(32.))
-                    .label(crate::i18n::label("settings.pictures.clear"))
+                    .label(crate::i18n::label(clear))
                     .disabled(busy || empty)
                     .on_click(cx.listener(|this, _, _, cx| {
-                        *this = Self::request(true, cx);
+                        *this = Self::request(this.kind, true, cx);
                         cx.notify();
                     })),
             );
         settings_group(
-            "settings-group-pictures",
-            Some(t("settings.pictures.title")),
-            vec![setting_row(
-                label,
-                Some(t("settings.pictures.hint")),
-                None,
-                None,
-                actions,
-                &colors,
-            )
-            .into_any_element()],
+            ("settings-cache-group", self.kind as usize),
+            Some(t(title)),
+            vec![
+                setting_row(label, Some(t(hint)), None, None, actions, &colors).into_any_element(),
+            ],
             &colors,
         )
     }
@@ -582,7 +619,9 @@ pub fn render_cache_panels(
             colors,
         )
         .into_any_element(),
-        PicturePanel.into_any_element(),
+        CachePanel::Pictures.into_any_element(),
+        CachePanel::Responses.into_any_element(),
+        CachePanel::News.into_any_element(),
     ]
 }
 

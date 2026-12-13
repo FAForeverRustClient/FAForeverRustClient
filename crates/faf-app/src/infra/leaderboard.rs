@@ -476,10 +476,10 @@ impl LeaderboardPort for LeaderboardClient {
         })
     }
 
-    async fn cached_catalog(&self) -> Option<(Vec<RatingLeaderboard>, Vec<League>)> {
+    async fn cached_catalog(&self) -> Option<(u32, (Vec<RatingLeaderboard>, Vec<League>))> {
         super::response_cache::read(CACHE_KIND, CATALOG_KEY.into(), &self.config.api_base)
             .await
-            .map(|cached| cached.value)
+            .map(|cached| (cached.timestamp(), cached.value))
     }
 
     async fn store_catalog(&self, boards: &[RatingLeaderboard], leagues: &[League]) {
@@ -490,15 +490,14 @@ impl LeaderboardPort for LeaderboardClient {
             &self.config.api_base,
             value,
             CACHE_LIMIT,
-        )
-        .await;
+        );
     }
 
-    async fn cached_ratings(&self, query: &RatingQuery) -> Option<RatingPage> {
+    async fn cached_ratings(&self, query: &RatingQuery) -> Option<(u32, RatingPage)> {
         let key = ratings_cache_key(query)?;
         super::response_cache::read(CACHE_KIND, key, &self.config.api_base)
             .await
-            .map(|cached| cached.value)
+            .map(|cached| (cached.timestamp(), cached.value))
     }
 
     async fn store_ratings(&self, query: &RatingQuery, page: &RatingPage) {
@@ -511,8 +510,7 @@ impl LeaderboardPort for LeaderboardClient {
             &self.config.api_base,
             page.clone(),
             CACHE_LIMIT,
-        )
-        .await;
+        );
     }
 }
 

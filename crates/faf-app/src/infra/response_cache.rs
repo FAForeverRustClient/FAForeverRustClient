@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use std::{
     io::Read,
     path::{Path, PathBuf},
+    sync::{mpsc, OnceLock},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -43,6 +44,10 @@ pub(crate) struct Cached<T> {
 }
 
 impl<T> Cached<T> {
+    pub fn timestamp(&self) -> u32 {
+        self.saved_at.clamp(0, i64::from(u32::MAX)) as u32
+    }
+
     /// Seconds since it was written; a clock set back counts as just now.
     pub fn age_seconds(&self) -> i64 {
         (now() - self.saved_at).max(0)
@@ -160,7 +165,7 @@ fn prune(dir: &Path, kept: &Path, limit: usize) {
     };
     let mut files: Vec<(SystemTime, PathBuf)> = entries
         .filter_map(Result::ok)
-        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".json.zst"))
+        .filter(|entry| owned(&entry.file_name().to_string_lossy()))
         .filter_map(|entry| {
             let metadata = entry.metadata().ok()?;
             metadata
@@ -199,9 +204,29 @@ pub(crate) async fn read<T: DeserializeOwned + Send + 'static>(
         .flatten()
 }
 
-/// Store the answer for `key`. A failure is logged and otherwise ignored:
-/// the next run simply asks the network again.
-pub(crate) async fn write<T: Serialize + Send + 'static>(
+// One bounded FIFO keeps writes ordered and lets Clear run after queued
+// saves. Never hold up a network result for compression, fsync or pruning.
+type Job = Box<dyn FnOnce() + Send>;
+
+fn worker() -> Option<&'static mpsc::SyncSender<Job>> {
+    static QUEUE: OnceLock<Option<mpsc::SyncSender<Job>>> = OnceLock::new();
+    QUEUE
+        .get_or_init(|| {
+            let (tx, rx) = mpsc::sync_channel::<Job>(8);
+            std::thread::Builder::new()
+                .name("faf-response-cache".into())
+                .spawn(move || {
+                    for job in rx {
+                        job();
+                    }
+                })
+                .ok()?;
+            Some(tx)
+        })
+        .as_ref()
+}
+
+pub(crate) fn write<T: Serialize + Send + 'static>(
     kind: &'static str,
     key: String,
     api_base: &str,
@@ -212,17 +237,79 @@ pub(crate) async fn write<T: Serialize + Send + 'static>(
         return;
     };
     let api_base = api_base.to_owned();
-    let written =
-        tokio::task::spawn_blocking(move || write_at(&dir, &key, &api_base, &value, now(), limit))
-            .await;
-    if let Ok(Err(error)) = written {
-        tracing::warn!(%error, kind, "could not store a response cache");
+    let saved_at = now();
+    if let Some(tx) = worker() {
+        // Dropping a snapshot under pressure only costs a cache miss next run.
+        let _ = tx.try_send(Box::new(move || {
+            if let Err(error) = write_at(&dir, &key, &api_base, &value, saved_at, limit) {
+                tracing::warn!(%error, kind, "could not store a response cache");
+            }
+        }));
     }
+}
+
+fn owned(name: &str) -> bool {
+    name.strip_suffix(".json.zst")
+        .is_some_and(|key| key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn inspect_at(root: &Path, clear: bool) -> std::io::Result<(u64, usize)> {
+    let mut usage = (0, 0);
+    for kind in ["leaderboard", "tutorials", "achievements"] {
+        let dir = root.join(kind);
+        match dir.symlink_metadata() {
+            Ok(meta) if !meta.is_dir() => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            result => {
+                result?;
+            }
+        }
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            if !owned(&entry.file_name().to_string_lossy()) || !entry.file_type()?.is_file() {
+                continue;
+            }
+            if clear {
+                std::fs::remove_file(entry.path())?;
+            } else {
+                usage.0 += entry.metadata()?.len();
+                usage.1 += 1;
+            }
+        }
+    }
+    Ok(usage)
+}
+
+/// Disk bytes and file count after optional removal. Call off the UI thread.
+pub fn inspect_response_cache(clear: bool) -> Option<(u64, usize)> {
+    let root = super::cache_dir().ok()?.join("responses");
+    let (tx, rx) = mpsc::channel();
+    worker()?
+        .send(Box::new(move || {
+            let _ = tx.send(inspect_at(&root, clear).ok());
+        }))
+        .ok()?;
+    rx.recv().ok().flatten()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn response_clear_only_touches_owned_files() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("leaderboard");
+        write_at(&dir, "page", API, &42, 100, 8).unwrap();
+        let unrelated = dir.join("other.json.zst");
+        std::fs::write(&unrelated, b"keep").unwrap();
+        let (size, count) = inspect_at(root.path(), false).unwrap();
+        assert_eq!(count, 1);
+        assert!(size > 0);
+        assert_eq!(inspect_at(root.path(), true).unwrap(), (0, 0));
+        assert!(unrelated.exists());
+        assert!(!dir.join(file_name("page")).exists());
+    }
 
     const API: &str = "https://api.example.invalid";
 
