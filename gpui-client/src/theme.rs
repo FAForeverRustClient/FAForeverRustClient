@@ -42,6 +42,7 @@ const PLATFORM_MONO_FALLBACKS: &[&str] = if cfg!(target_os = "macos") {
         "Liberation Mono",
         "Noto Sans Mono",
         "Ubuntu Mono",
+        "Courier New",
     ]
 };
 
