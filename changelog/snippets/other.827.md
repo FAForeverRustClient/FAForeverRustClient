@@ -1,2 +1,3 @@
 - No visible changes: CI now builds, tests and checks the dependencies of the native client.
 - No visible changes: views in the native beta share their error wording, link checks, tab keys and hidden-tab update code.
+- Opening Settings, Diagnostics, "Performance" in the native beta also writes its frame times to the client log.

@@ -88,6 +88,31 @@ impl Frames {
             screens,
         }
     }
+
+    /// The same figures in the client log, so a report or a measurement
+    /// keeps them without reading the panel.
+    #[cfg(windows)]
+    fn log(&self) {
+        let (count, time, slow) = gpui_windows::frame_statistics();
+        let screens = self
+            .screens
+            .iter()
+            .map(|&(key, n, total, max)| {
+                format!("{key} {} / {} (n={n})", average(total, n), average(max, 1))
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        tracing::info!(
+            draws = count,
+            average = %average(time, count),
+            over_16ms = slow,
+            recent = self.count,
+            p95 = %average(self.p95, 1),
+            p99 = %average(self.p99, 1),
+            %screens,
+            "frame draw times"
+        );
+    }
 }
 
 #[cfg(windows)]
@@ -137,6 +162,7 @@ impl Panel {
         #[cfg(windows)]
         {
             self.frames = Frames::summarize(gpui_windows::recent_frames());
+            self.frames.log();
             self.sampling = true;
             self.process = None;
             let (before, _) = process_sample();
