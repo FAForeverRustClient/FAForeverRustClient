@@ -60,8 +60,6 @@ jiff = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 # Remote pictures (`src/http.rs`): the same reqwest the core already uses.
 reqwest = "0.12"
-# Opaque disk keys and integrity checks for remote pictures.
-sha2 = "0.10"
 anyhow = "1"
 # Frames for avatars enlarged pixel-sharp (`src/avatar.rs`): the version
 # GPUI decodes pictures with.
