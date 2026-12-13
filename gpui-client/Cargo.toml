@@ -27,6 +27,13 @@ debug = 1
 debug = 0
 opt-level = 2
 
+# Thin LTO optimizes across the crate boundaries that layout and painting
+# cross on every frame (GPUI, the kit, the core, the client) at a fraction
+# of full LTO's build time. Panics still unwind, so the panic hook in
+# `src/diagnostics.rs` can log them.
+[profile.release]
+lto = "thin"
+
 [[bin]]
 name = "faf-gpui"
 path = "src/main.rs"
@@ -53,6 +60,8 @@ jiff = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 # Remote pictures (`src/http.rs`): the same reqwest the core already uses.
 reqwest = "0.12"
+# Opaque disk keys and integrity checks for remote pictures.
+sha2 = "0.10"
 anyhow = "1"
 # Frames for avatars enlarged pixel-sharp (`src/avatar.rs`): the version
 # GPUI decodes pictures with.
