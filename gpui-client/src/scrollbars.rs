@@ -175,33 +175,41 @@ impl<E: Styled + IntoElement + 'static, H: ScrollbarHandle + Clone> Framed<E, H>
     }
 }
 
+/// Extract layout, positioning and shadow styles from a wrapped scrolling
+/// element onto its outer frame, keeping `Relative` as the default positioning
+/// so the overlay scrollbar anchors to the frame without clobbering `Absolute`.
+fn lift_frame_style(style: &mut StyleRefinement) -> StyleRefinement {
+    let outer = StyleRefinement {
+        size: style.size.clone(),
+        min_size: style.min_size.clone(),
+        max_size: style.max_size.clone(),
+        flex_grow: style.flex_grow,
+        flex_shrink: style.flex_shrink,
+        flex_basis: style.flex_basis,
+        align_self: style.align_self,
+        position: style.position,
+        inset: style.inset.clone(),
+        margin: style.margin.clone(),
+        box_shadow: style.box_shadow.take(),
+        corner_radii: style.corner_radii.clone(),
+        ..Default::default()
+    };
+    // The element fills the frame, which now holds its size and place.
+    style.max_size = Default::default();
+    style.flex_basis = None;
+    style.position = None;
+    style.inset = Default::default();
+    style.margin = Default::default();
+    outer
+}
+
 impl<E: Styled + IntoElement + 'static, H: ScrollbarHandle + Clone> RenderOnce for Framed<E, H> {
     fn render(mut self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let style = self.element.style();
-        let outer = StyleRefinement {
-            size: style.size.clone(),
-            min_size: style.min_size.clone(),
-            max_size: style.max_size.clone(),
-            flex_grow: style.flex_grow,
-            flex_shrink: style.flex_shrink,
-            flex_basis: style.flex_basis,
-            align_self: style.align_self,
-            position: style.position,
-            inset: style.inset.clone(),
-            margin: style.margin.clone(),
-            ..Default::default()
-        };
-        // The element fills the frame, which now holds its size and place.
-        style.max_size = Default::default();
-        style.flex_basis = None;
-        style.position = None;
-        style.inset = Default::default();
-        style.margin = Default::default();
+        let outer = lift_frame_style(self.element.style());
         let element = self.element.flex_1().min_h_0().w_full();
-        let mut frame = div().id(self.id);
+        let mut frame = div().id(self.id).relative();
         frame.style().refine(&outer);
         frame
-            .relative()
             .flex()
             .flex_col()
             .min_h_0()
@@ -318,5 +326,52 @@ impl ScrollbarHandle for ListScrollbar {
 
     fn end_drag(&self) {
         self.dragging.set(false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{div, hsla, point, px, BoxShadow, Position, Refineable, Styled};
+
+    use super::lift_frame_style;
+
+    #[test]
+    fn framed_panel_preserves_absolute_position_and_lifts_shadow() {
+        let mut inner = div()
+            .absolute()
+            .top(px(24.))
+            .right(px(40.))
+            .w(px(460.))
+            .max_h(px(320.))
+            .shadow(vec![BoxShadow {
+                color: hsla(0., 0., 0., 0.3),
+                offset: point(px(0.), px(4.)),
+                blur_radius: px(12.),
+                spread_radius: px(0.),
+                inset: false,
+            }]);
+        let outer = lift_frame_style(inner.style());
+
+        let mut frame = div().relative();
+        frame.style().refine(&outer);
+
+        assert_eq!(frame.style().position, Some(Position::Absolute));
+        assert_eq!(frame.style().inset.top, Some(px(24.).into()));
+        assert_eq!(frame.style().inset.right, Some(px(40.).into()));
+        assert!(frame.style().box_shadow.is_some());
+        assert_eq!(inner.style().position, None);
+        assert_eq!(inner.style().inset.top, None);
+        assert!(inner.style().box_shadow.is_none());
+    }
+
+    #[test]
+    fn framed_panel_defaults_to_relative_when_unpositioned() {
+        let mut inner = div().w(px(300.)).max_h(px(200.));
+        let outer = lift_frame_style(inner.style());
+
+        let mut frame = div().relative();
+        frame.style().refine(&outer);
+
+        assert_eq!(frame.style().position, Some(Position::Relative));
     }
 }

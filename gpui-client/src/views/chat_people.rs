@@ -1089,11 +1089,6 @@ impl ChatView {
         let viewport_h = f32::from(window.viewport_size().height);
         let viewport_w = f32::from(window.viewport_size().width);
         let top = hovered.anchor_y.clamp(8.0, (viewport_h - 280.0).max(8.0));
-        let right = hovered
-            .anchor_x
-            .map_or(f32::from(self.roster_width) + 12.0, |left| {
-                (viewport_w - left + 8.0).max(8.0)
-            });
         let card = self.render_game_summary_card(&presence, CardPlace::Popover, cx);
         // `.chat-game-popover`: 460 px holds two teams side by side; one team,
         // or none yet, is not a matchup and gets 340 px.
@@ -1108,6 +1103,13 @@ impl ChatView {
         } else {
             460.0
         };
+        let max_right = (viewport_w - crate::shell::rail_width(window, cx) - width - 8.0).max(8.0);
+        let right = hovered
+            .anchor_x
+            .map_or(f32::from(self.roster_width) + 12.0, |left| {
+                (viewport_w - left + 8.0).max(8.0)
+            })
+            .min(max_right);
 
         Some(
             crate::scrollbars::panel(
@@ -1118,7 +1120,7 @@ impl ChatView {
                     .top(px(top))
                     .right(px(right))
                     .w(px(width))
-                    .max_h(px((viewport_h - top - 16.0).max(160.0)))
+                    .max_h(px((viewport_h - top - 48.0).max(160.0)))
                     .overflow_y_scroll()
                     .p(theme.space(3))
                     .bg(theme.surface_raised)

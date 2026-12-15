@@ -23,3 +23,5 @@
 - Map and mod sorting in the native beta sits beside the search fields, with Refresh next to the result count.
 - Patch notes in the native beta show branch icons and full descriptions beside highlighted game patches.
 - The patch notes scrollbar thumb in the native beta stays the same size while scrolling.
+- Hovering a player's map icon in the native beta chat roster no longer shifts chat or stretches the game card.
+- Replay detail windows in the native beta match the standard client's team headings, result switch, toolbar dividers and player menu.
