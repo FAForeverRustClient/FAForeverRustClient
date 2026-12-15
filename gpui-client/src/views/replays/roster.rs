@@ -1,7 +1,12 @@
-use crate::menu::AccessibleMenu;
-use faf_domain::state::replays::{LocalReplayPlayer, ReplayPlayer};
+use faf_domain::state::replays::{LiveReplayTarget, LocalReplayPlayer, ReplayPlayer};
+use faf_domain::state::settings::{PreferenceList, PLAYER_NOTE_CHARACTER_LIMIT};
+use gpui_kit::base::actions::Confirm;
+use gpui_kit::base::Popover;
+use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 
-use crate::theme::Tokens;
+use crate::theme::{hex_color, Tokens};
+use crate::views::leaderboard::player_card;
 
 use super::{rows::ReplayItem, *};
 
@@ -15,6 +20,8 @@ pub(super) struct Member {
     avatar_tooltip: Option<String>,
     /// Whether the row keeps an avatar slot, set per side when it renders.
     avatar_slot: bool,
+    /// Resolved nickname colour matching `PlayerName` (`nameColors.tsx`).
+    name_color: Option<Hsla>,
     rating: Option<i32>,
     rating_change: Option<i32>,
     outcome: String,
@@ -355,25 +362,6 @@ fn winner_of(teams: Vec<Team>) -> Option<String> {
         .then(|| t("replays.roster.draw"))
 }
 
-/// Who won, when results are shown: the winning players by name, as
-/// `ReplayRoster.tsx`'s summary.
-fn winner_line(teams: &[Team]) -> Option<String> {
-    let winners: Vec<&str> = teams
-        .iter()
-        .filter(|team| team.id >= 0)
-        .flat_map(|team| &team.members)
-        .filter(|member| {
-            matches!(
-                member.outcome.to_ascii_uppercase().as_str(),
-                "WIN" | "VICTORY"
-            )
-        })
-        .map(|member| member.name.as_str())
-        .collect();
-    (!winners.is_empty())
-        .then(|| t_args("replays.vault.winner", &[("winner", &winners.join(", "))]))
-}
-
 /// A short muted value with its meaning on hover.
 fn labelled(id: SharedString, value: String, label: String, colors: &Tokens) -> Stateful<Div> {
     div()
@@ -395,6 +383,53 @@ pub(super) fn counts(teams: &[Team]) -> (usize, usize) {
         })
 }
 
+/// Exactly two competing teams and no observers: laid out as a symmetric
+/// matchup (`ReplayDetailRoster`'s `data-layout="versus"`).
+pub(super) fn is_versus(teams: &[Team]) -> bool {
+    teams.len() == 2 && teams.iter().all(|team| team.id >= 0)
+}
+
+/// Exactly one competing team (with or without observers):
+/// `ReplayDetailRoster`'s `data-sole-team="true"`.
+pub(super) fn is_sole_team(teams: &[Team]) -> bool {
+    teams.iter().filter(|team| team.id >= 0).count() == 1
+}
+
+/// Resolve a player's nickname colour matching `usePlayerStyle` in
+/// `ui/src/shared/components/nameColors.tsx`.
+fn player_name_color(state: &AppState, name: &str, colors: &Tokens) -> Hsla {
+    if name.is_empty() {
+        return colors.text;
+    }
+    let chat = &state.settings.chat;
+    if let Some(color) = chat
+        .name_colors
+        .players
+        .iter()
+        .find(|(login, _)| login.eq_ignore_ascii_case(name))
+        .and_then(|(_, value)| hex_color(value))
+    {
+        return color;
+    }
+    if let Some(self_name) = state.auth.player.as_ref().map(|p| p.name.as_str()) {
+        if name.eq_ignore_ascii_case(self_name) {
+            if let Some(color) = hex_color(&chat.name_colors.self_color) {
+                return color;
+            }
+        }
+    }
+    if state.social.is_friend(name) {
+        return hex_color(&chat.name_colors.friends).unwrap_or_else(|| colors.color("friend"));
+    }
+    if state.social.is_foe(name) {
+        return hex_color(&chat.name_colors.foes).unwrap_or_else(|| colors.color("foe"));
+    }
+    if chat.colored_names {
+        return colors.nick_color(name);
+    }
+    colors.text
+}
+
 #[derive(Clone)]
 pub(super) struct PlayerActions {
     pub core: Entity<Core>,
@@ -402,62 +437,729 @@ pub(super) struct PlayerActions {
     pub close_replay: bool,
 }
 
-impl PlayerActions {
-    fn menu(&self, key: &str, name: String, alias: Option<&str>, detail: bool) -> impl IntoElement {
-        use gpui_kit::component::menu::PopupMenuItem;
-        let profile_core = self.core.clone();
-        let report_core = self.core.clone();
-        let replay_id = self.replay_id;
-        let close_replay = self.close_replay;
-        let mut label = t_args("replays.roster.playerActions", &[("name", &name)]);
-        if let Some(alias) = alias.filter(|alias| !alias.eq_ignore_ascii_case(&name)) {
-            label.push_str(" · ");
-            label.push_str(&t_args("replays.roster.playedAs", &[("name", alias)]));
+#[derive(Clone)]
+struct PlayerTarget {
+    name: String,
+    actions: PlayerActions,
+}
+
+impl PlayerTarget {
+    fn is_lookup_pending(&self, cx: &App) -> bool {
+        self.actions.core.read(cx).read(|state| {
+            let online = state.social.player(&self.name).is_some();
+            if online {
+                return false;
+            }
+            let in_contacts = state.social.contacts.entries.iter().any(|entry| {
+                entry
+                    .login
+                    .as_deref()
+                    .is_some_and(|login| login.eq_ignore_ascii_case(&self.name))
+            });
+            if in_contacts {
+                return false;
+            }
+            !state
+                .social
+                .login_lookups
+                .iter()
+                .any(|item| item.login.eq_ignore_ascii_case(&self.name))
+        })
+    }
+
+    /// Build the full shared player context menu (`UserMenu.tsx` / `usePlayerMenu.tsx`).
+    fn build_menu(&self, mut menu: PopupMenu, cx: &App) -> PopupMenu {
+        let core = &self.actions.core;
+        let name = self.name.as_str();
+        let close_replay = self.actions.close_replay;
+        let replay_id = self.actions.replay_id;
+
+        let (
+            id,
+            online_id,
+            lookup_needed,
+            lookup_not_found,
+            is_self,
+            chat_connected,
+            friend,
+            foe,
+            muted,
+            in_party,
+            may_invite,
+            owns_party,
+            game,
+        ) = core.read(cx).read(|state| {
+            let self_name = if state.chat.username.is_empty() {
+                state
+                    .auth
+                    .player
+                    .as_ref()
+                    .map_or("", |player| player.name.as_str())
+            } else {
+                &state.chat.username
+            };
+            let online_id = state.social.player(name).map(|player| player.id);
+            let lookup = state
+                .social
+                .login_lookups
+                .iter()
+                .rev()
+                .find(|item| item.login.eq_ignore_ascii_case(name));
+            let contact_id = state
+                .social
+                .contacts
+                .entries
+                .iter()
+                .find(|entry| {
+                    entry
+                        .login
+                        .as_deref()
+                        .is_some_and(|login| login.eq_ignore_ascii_case(name))
+                })
+                .map(|entry| entry.player_id);
+            let id = online_id
+                .or(contact_id)
+                .or_else(|| lookup.and_then(|item| item.id));
+            let lookup_not_found = id.is_none() && lookup.is_some_and(|item| item.id.is_none());
+            let owner = state.lobby.party.owner_id;
+            let own_id = state.auth.player.as_ref().map(|player| player.id);
+            let game =
+                crate::directory::game_for(&state.lobby.games, &state.lobby.live_games, name)
+                    .map(|(game, live)| (game.clone(), live));
+            (
+                id,
+                online_id,
+                id.is_none() && lookup.is_none(),
+                lookup_not_found,
+                !self_name.is_empty() && name.eq_ignore_ascii_case(self_name),
+                state.chat.status == ChatStatus::Connected,
+                state.social.is_friend(name),
+                state.social.is_foe(name),
+                state
+                    .settings
+                    .chat
+                    .muted_players
+                    .iter()
+                    .any(|login| login.eq_ignore_ascii_case(name)),
+                online_id.is_some_and(|pid| {
+                    state
+                        .lobby
+                        .party
+                        .members
+                        .iter()
+                        .any(|member| member.player_id == pid)
+                }),
+                owner.is_none() || owner == own_id,
+                own_id.is_some() && owner == own_id,
+                game,
+            )
+        });
+
+        if lookup_needed {
+            core.read(cx).dispatch(SocialCommand::LookUpLogin {
+                login: name.to_owned(),
+            });
         }
-        crate::controls::button(SharedString::from(format!("replay-player-actions-{key}")))
-            .small()
-            .ghost()
-            .min_w_0()
-            .max_w_full()
-            .overflow_hidden()
-            .when(detail, |button| button.dropdown_caret(true))
-            .when(!detail, |button| button.px_0().h(px(20.)))
-            .child(div().min_w_0().truncate().child(name.clone()))
-            .font_weight(FontWeight::NORMAL)
-            .accessibility_label(label.clone())
-            .tooltip(label)
-            .accessible_menu(move |menu, _, _| {
-                let profile_core = profile_core.clone();
-                let report_core = report_core.clone();
-                let profile_name = name.clone();
-                let report_name = name.clone();
-                menu.item(PopupMenuItem::new(t("lobby.browser.openProfile")).on_click(
-                    move |_, window, cx| {
-                        crate::views::leaderboard::player_card::open(
-                            &profile_core,
-                            None,
-                            profile_name.clone(),
-                            None,
-                            window,
-                            cx,
-                        );
+
+        // View profile
+        {
+            let core = core.clone();
+            let login = name.to_owned();
+            menu = menu.item(PopupMenuItem::new(t("chat.menu.viewProfile")).on_click(
+                move |_, window, cx| {
+                    if close_replay {
+                        window.close_dialog(cx);
+                    }
+                    player_card::open(&core, id, login.clone(), None, window, cx);
+                },
+            ));
+        }
+
+        // Private message
+        if !is_self {
+            let core = core.clone();
+            let login = name.to_owned();
+            menu = menu.item(
+                PopupMenuItem::new(t("chat.menu.privateMessage"))
+                    .disabled(!chat_connected)
+                    .on_click(move |_, window, cx| {
+                        if close_replay {
+                            window.close_dialog(cx);
+                        }
+                        let core = core.read(cx);
+                        core.dispatch(ChatCommand::JoinChannel {
+                            channel: login.clone(),
+                        });
+                        core.dispatch(ChatCommand::SelectChannel {
+                            channel: login.clone(),
+                        });
+                        core.dispatch(NavCommand::Select { tab: Tab::Chat });
+                    }),
+            );
+        }
+
+        // Copy username
+        {
+            let login = name.to_owned();
+            menu = menu.item(PopupMenuItem::new(t("chat.menu.copyUsername")).on_click(
+                move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(login.clone()));
+                },
+            ));
+        }
+
+        // Activity & account utilities: Join/Watch, View replays, Edit note
+        let has_account = !lookup_not_found;
+        let has_middle = (online_id.is_some() && game.is_some()) || has_account;
+        if has_middle {
+            menu = menu.separator();
+        }
+        if online_id.is_some() {
+            if let Some((game, live)) = game {
+                let core = core.clone();
+                let key = if live {
+                    "chat.menu.watchLive"
+                } else {
+                    "chat.menu.joinGame"
+                };
+                menu = menu.item(PopupMenuItem::new(t(key)).on_click(move |_, window, cx| {
+                    if close_replay {
+                        window.close_dialog(cx);
+                    }
+                    if live {
+                        core.read(cx)
+                            .dispatch(ReplayCommand::WatchLive(LiveReplayTarget {
+                                uid: game.id,
+                                mod_name: game.mod_name.clone(),
+                                map: game.map.clone(),
+                            }));
+                    } else {
+                        crate::views::play::join_progress::remember_join_request(game.id);
+                        core.read(cx).dispatch(LobbyCommand::Join {
+                            id: game.id,
+                            password: None,
+                            replace_mods: false,
+                        });
+                    }
+                }));
+            }
+        }
+        if has_account {
+            let replays_core = core.clone();
+            let login = name.to_owned();
+            menu = menu.item(PopupMenuItem::new(t("chat.menu.viewReplays")).on_click(
+                move |_, window, cx| {
+                    if close_replay {
+                        window.close_dialog(cx);
+                    }
+                    let core = replays_core.read(cx);
+                    core.dispatch(NavCommand::SelectReplaysSection {
+                        section: ReplaysSection::Online,
+                    });
+                    core.dispatch(NavCommand::Select { tab: Tab::Replays });
+                    core.dispatch(ReplayCommand::SearchVault {
+                        query: Box::new(ReplayQuery {
+                            player: login.clone(),
+                            exact_player: true,
+                            ..ReplayQuery::default()
+                        }),
+                    });
+                },
+            ));
+            let note_core = core.clone();
+            let note_login = name.to_owned();
+            menu = menu.item(
+                PopupMenuItem::new(t("chat.menu.editNote"))
+                    .disabled(id.is_none())
+                    .on_click(move |_, window, cx| {
+                        if let Some(pid) = id {
+                            open_player_note_dialog(
+                                &note_core,
+                                pid,
+                                note_login.clone(),
+                                window,
+                                cx,
+                            );
+                        }
+                    }),
+            );
+        }
+
+        // Social & party actions
+        if !is_self {
+            let can_invite = online_id.is_some() && !in_party && may_invite;
+            let can_kick = online_id.is_some() && in_party && owns_party;
+            if can_invite || can_kick || has_account || muted {
+                menu = menu.separator();
+            }
+            if let Some(pid) = online_id.filter(|_| can_invite) {
+                let core = core.clone();
+                menu = menu.item(PopupMenuItem::new(t("chat.menu.inviteToParty")).on_click(
+                    move |_, _, cx| {
+                        core.read(cx)
+                            .dispatch(LobbyCommand::InviteToParty { player_id: pid });
                     },
-                ))
-                .separator()
-                .item(PopupMenuItem::new(t("chat.menu.reportPlayer")).on_click(
+                ));
+            }
+            if has_account {
+                for (relation, current, add, remove) in [
+                    (
+                        Relation::Friend,
+                        friend,
+                        "chat.menu.addFriend",
+                        "chat.menu.removeFriend",
+                    ),
+                    (
+                        Relation::Foe,
+                        foe,
+                        "chat.menu.addFoe",
+                        "chat.menu.removeFoe",
+                    ),
+                ] {
+                    let core = core.clone();
+                    let login = name.to_owned();
+                    menu = menu.item(
+                        PopupMenuItem::new(t(if current { remove } else { add }))
+                            .disabled(id.is_none())
+                            .on_click(move |_, _, cx| {
+                                if let Some(pid) = id {
+                                    core.read(cx).dispatch(SocialCommand::SetRelation {
+                                        player_id: pid,
+                                        login: login.clone(),
+                                        relation,
+                                        member: !current,
+                                    });
+                                }
+                            }),
+                    );
+                }
+            }
+            if muted {
+                let core = core.clone();
+                let login = name.to_owned();
+                menu = menu.item(PopupMenuItem::new(t("chat.menu.unmute")).on_click(
+                    move |_, _, cx| {
+                        core.read(cx).dispatch(SettingsCommand::SetListMember {
+                            list: PreferenceList::MutedPlayers,
+                            value: login.clone(),
+                            member: false,
+                        });
+                    },
+                ));
+            }
+            if let Some(pid) = online_id.filter(|_| can_kick) {
+                let core = core.clone();
+                menu = menu.item(PopupMenuItem::new(t("chat.menu.kickFromParty")).on_click(
+                    move |_, _, cx| {
+                        core.read(cx)
+                            .dispatch(LobbyCommand::KickPartyMember { player_id: pid });
+                    },
+                ));
+            }
+            if has_account {
+                menu = menu.separator();
+                let core = core.clone();
+                let login = name.to_owned();
+                menu = menu.item(PopupMenuItem::new(t("chat.menu.reportPlayer")).on_click(
                     move |_, window, cx| {
                         if close_replay {
                             window.close_dialog(cx);
                         }
-                        crate::reporting::open_report_by_login(
-                            &report_core,
-                            report_name.clone(),
-                            replay_id,
-                            cx,
-                        );
+                        if let Some(pid) = id {
+                            crate::reporting::open_report(&core, pid, login.clone(), replay_id, cx);
+                        } else {
+                            crate::reporting::open_report_by_login(
+                                &core,
+                                login.clone(),
+                                replay_id,
+                                cx,
+                            );
+                        }
                     },
-                ))
+                ));
+            }
+        }
+
+        menu
+    }
+}
+
+struct PlayerMenuState {
+    trigger: FocusHandle,
+    menu: Option<Entity<PopupMenu>>,
+    _dismiss: Option<Subscription>,
+    _social: Option<Subscription>,
+}
+
+impl PlayerMenuState {
+    fn show(&mut self, target: &PlayerTarget, window: &mut Window, cx: &mut Context<Self>) {
+        let trigger = self.trigger.clone();
+        let pending_before = target.is_lookup_pending(cx);
+        let menu = PopupMenu::build(window, cx, |menu, _, cx| {
+            target.build_menu(menu.action_context(trigger), cx)
+        });
+        menu.focus_handle(cx).focus(window, cx);
+        self._dismiss =
+            Some(
+                cx.subscribe_in(&menu, window, |state, _, _: &DismissEvent, _, cx| {
+                    state.close();
+                    cx.notify();
+                }),
+            );
+        self._social = pending_before.then(|| {
+            let sub_core = target.actions.core.clone();
+            let target = target.clone();
+            cx.subscribe_in(
+                &sub_core,
+                window,
+                move |state, _, event: &StateChanged, window, cx| {
+                    if event.touches(Slice::Social) && state.menu.is_some() {
+                        state.show(&target, window, cx);
+                    }
+                },
+            )
+        });
+        self.menu = Some(menu);
+        cx.notify();
+    }
+
+    fn toggle(&mut self, target: &PlayerTarget, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu.is_some() {
+            self.close();
+            cx.notify();
+        } else {
+            self.show(target, window, cx);
+        }
+    }
+
+    fn close(&mut self) {
+        self.menu = None;
+        self._dismiss = None;
+        self._social = None;
+    }
+}
+
+/// Interactive player trigger that opens the full shared player menu on left-click,
+/// right-click, keyboard activation, or screen-reader invoke without button chrome
+/// or a dropdown caret. Matches `.replay-player-identity.replay-player-link`.
+#[derive(IntoElement)]
+struct PlayerMenuTrigger {
+    id: SharedString,
+    target: PlayerTarget,
+    tooltip: String,
+    aria_label: String,
+    detail: bool,
+    /// Leading elements before the name (avatar, faction/observer marker, flag).
+    leading: Vec<AnyElement>,
+    /// Player login text and its resolved nickname colour.
+    name: String,
+    name_color: Hsla,
+    /// Optional inline suffix inside `.replay-player-name-group` (alias, rating).
+    trailing: Vec<AnyElement>,
+}
+
+impl RenderOnce for PlayerMenuTrigger {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let state = window.use_keyed_state(self.id.clone(), cx, |_, cx| PlayerMenuState {
+            trigger: cx.focus_handle(),
+            menu: None,
+            _dismiss: None,
+            _social: None,
+        });
+        let menu = state.read(cx).menu.clone();
+        let trigger = state.read(cx).trigger.clone();
+        let colors = tokens(cx);
+        let ring = colors.accent;
+        let radius = colors.radius("sm");
+        let hover_bg = colors.surface_hover;
+        let group_name = SharedString::from(format!("{}-group", self.id));
+        let trigger_id = SharedString::from(format!("{}-btn", self.id));
+
+        let open_target = self.target.clone();
+        let click_state = state.clone();
+        let click_target = self.target.clone();
+        let confirm_state = state.clone();
+        let confirm_target = self.target.clone();
+        let key_state = state.clone();
+        let key_target = self.target.clone();
+        let a11y_state = state.clone();
+        let a11y_target = self.target.clone();
+        let tooltip = self.tooltip;
+        let aria_label = self.aria_label;
+        let detail = self.detail;
+        let leading = self.leading;
+        let name = self.name;
+        let name_color = self.name_color;
+        let trailing = self.trailing;
+
+        let popup = Popover::new(self.id)
+            .anchor(Anchor::BottomLeft)
+            .mouse_button(MouseButton::Right)
+            .open(menu.is_some())
+            .min_w_0()
+            .when(detail, |popover| popover.flex_1())
+            .on_open_change(move |open, window, cx| {
+                state.update(cx, |state, cx| {
+                    if *open {
+                        state.show(&open_target, window, cx);
+                    } else {
+                        state.close();
+                        cx.notify();
+                    }
+                });
             })
+            .trigger_with(move |menu_open, _, _| {
+                let mut name_el = div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(name_color)
+                    .group_hover(group_name.clone(), |style| style.underline())
+                    .when(menu_open, |style| style.underline())
+                    .child(name);
+                if !detail {
+                    name_el = name_el.text_size(px(12.));
+                }
+                let name_group = if detail {
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_baseline()
+                        .gap(px(6.))
+                        .overflow_hidden()
+                        .child(name_el)
+                        .children(trailing)
+                } else {
+                    div().flex().min_w_0().overflow_hidden().child(name_el)
+                };
+                let tip = tooltip.clone();
+                div()
+                    .id(trigger_id)
+                    .group(group_name)
+                    .role(Role::Button)
+                    .aria_label(aria_label)
+                    .track_focus(&trigger)
+                    .tab_index(0)
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .min_w_0()
+                    .when(detail, |el| el.w_full().h(px(24.)).gap(px(8.)))
+                    .when(!detail, |el| el.max_w_full().h(px(20.)))
+                    .rounded(radius)
+                    .when(menu_open && !detail, |el| el.bg(hover_bg))
+                    .focus_visible(move |style| style.border_1().border_color(ring))
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .on_click(move |_, window, cx| {
+                        click_state.update(cx, |state, cx| state.toggle(&click_target, window, cx));
+                        cx.stop_propagation();
+                    })
+                    .on_action(move |_: &Confirm, window, cx| {
+                        confirm_state
+                            .update(cx, |state, cx| state.show(&confirm_target, window, cx));
+                        cx.stop_propagation();
+                    })
+                    .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                        let key = &event.keystroke;
+                        if (!key.modifiers.modified()
+                            && matches!(
+                                key.key.as_str(),
+                                "enter" | "space" | "context-menu" | "menu"
+                            ))
+                            || (key.key == "f10" && key.modifiers.shift)
+                        {
+                            key_state.update(cx, |state, cx| state.show(&key_target, window, cx));
+                            cx.stop_propagation();
+                        }
+                    })
+                    .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+                        a11y_state.update(cx, |state, cx| state.show(&a11y_target, window, cx));
+                    })
+                    .children(leading)
+                    .child(name_group)
+                    .into_any_element()
+            });
+        if let Some(menu) = menu {
+            popup
+                .track_focus(&menu.focus_handle(cx))
+                .content(move |_, _, _| menu)
+        } else {
+            popup
+        }
+    }
+}
+
+/// Modal dialog for editing a player's private note from the player menu
+/// (`PlayerNoteModal` in `ui/src/shared/components/PlayerNoteEditor.tsx`).
+struct PlayerNoteDialog {
+    core: Entity<Core>,
+    player_id: i32,
+    login: String,
+    input: Entity<TextareaState>,
+    _subscription: Subscription,
+}
+
+fn open_player_note_dialog(
+    core: &Entity<Core>,
+    player_id: i32,
+    login: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let initial = core.read(cx).read(|state| {
+        state
+            .settings
+            .social
+            .note_for(player_id)
+            .map(|entry| entry.note.clone())
+            .unwrap_or_default()
+    });
+    let view = cx.new(|cx| {
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .rows(4)
+                .placeholder(t("playerCard.note.placeholder"))
+                .default_value(initial)
+        });
+        let subscription = cx.subscribe_in(&input, window, |_, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
+        input.update(cx, |input, cx| input.focus(window, cx));
+        PlayerNoteDialog {
+            core: core.clone(),
+            player_id,
+            login,
+            input,
+            _subscription: subscription,
+        }
+    });
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let colors = tokens(cx);
+        dialog
+            .centered()
+            .width(px(440.))
+            .p(colors.space(4))
+            .bg(colors.surface)
+            .border_color(colors.border)
+            .rounded(colors.radius("lg"))
+            .child(view.clone())
+    });
+}
+
+impl Render for PlayerNoteDialog {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = tokens(cx).clone();
+        let value = self.input.read(cx).value().to_string();
+        let length = value.trim().chars().count();
+        let over = length > PLAYER_NOTE_CHARACTER_LIMIT;
+        let title = t_args("playerCard.note.label", &[("login", &self.login)]);
+        let save_label = t(if value.trim().is_empty() {
+            "playerCard.note.remove"
+        } else {
+            "playerCard.note.save"
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(colors.space(3))
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.text)
+                    .child(title.clone()),
+            )
+            .child(Textarea::new(&self.input).aria_label(title))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(colors.space(2))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(if over {
+                                colors.color("error-text")
+                            } else {
+                                colors.muted
+                            })
+                            .child(format!("{length} / {PLAYER_NOTE_CHARACTER_LIMIT}")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(colors.space(2))
+                            .child(
+                                crate::controls::button("player-note-clear")
+                                    .small()
+                                    .ghost()
+                                    .disabled(value.is_empty())
+                                    .label(crate::i18n::label("playerCard.note.clear"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.input.update(cx, |state, cx| {
+                                            state.set_value("", window, cx);
+                                        });
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                crate::controls::button("player-note-cancel")
+                                    .small()
+                                    .label(crate::i18n::label("playerCard.note.cancel"))
+                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                            )
+                            .child(
+                                crate::controls::button("player-note-save")
+                                    .small()
+                                    .primary()
+                                    .disabled(over)
+                                    .label(save_label)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let note = this.input.read(cx).value().to_string();
+                                        if note.trim().chars().count()
+                                            <= PLAYER_NOTE_CHARACTER_LIMIT
+                                        {
+                                            this.core.read(cx).dispatch(
+                                                SettingsCommand::SetPlayerNote {
+                                                    player_id: this.player_id,
+                                                    login: this.login.clone(),
+                                                    note,
+                                                },
+                                            );
+                                            window.close_dialog(cx);
+                                        }
+                                    })),
+                            ),
+                    ),
+            )
+    }
+}
+
+fn player_action_title(name: &str, alias: Option<&str>) -> String {
+    let base = t_args("replays.roster.playerActions", &[("name", name)]);
+    if let Some(alias) = alias.filter(|alias| !alias.eq_ignore_ascii_case(name)) {
+        format!(
+            "{base} ({})",
+            t_args("replays.roster.playedAs", &[("name", alias)])
+        )
+    } else {
+        base
+    }
+}
+
+fn format_signed(value: i32) -> String {
+    if value > 0 {
+        format!("+{value}")
+    } else if value < 0 {
+        value.to_string()
+    } else {
+        "0".into()
     }
 }
 
@@ -469,13 +1171,19 @@ pub(super) fn render(
     core: &Core,
     cx: &App,
 ) -> Div {
+    let colors = tokens(cx).clone();
     core.read(|state| {
         let show_flags = state.settings.appearance.replay_flags;
         for player in teams.iter_mut().flat_map(|team| &mut team.members) {
             if !show_flags {
                 player.country = None;
             }
-            if player.ai || (!show_flags && !detail) {
+            if player.ai {
+                player.name_color = Some(colors.muted);
+                continue;
+            }
+            player.name_color = Some(player_name_color(state, &player.name, &colors));
+            if !show_flags && !detail {
                 continue;
             }
             let needs_country = show_flags && player.country.as_deref().is_none_or(str::is_empty);
@@ -498,47 +1206,52 @@ pub(super) fn render(
             }
         }
     });
-    let colors = tokens(cx).clone();
+    if detail {
+        render_detail(teams, results, actions, &colors, cx)
+    } else {
+        render_card(teams, results, actions, &colors, cx)
+    }
+}
+
+/// Detail modal lineup: `ReplayDetailRoster` with `titlesAbove` (`online-replays.css`).
+fn render_detail(
+    teams: Vec<Team>,
+    results: bool,
+    actions: Option<PlayerActions>,
+    colors: &Tokens,
+    cx: &App,
+) -> Div {
     let playing = teams.iter().filter(|team| team.id >= 0).count();
-    let winner = (results && detail).then(|| winner_line(&teams)).flatten();
+    let sole = playing == 1;
+    let is_single_team = teams.len() == 1;
+    let versus = is_versus(&teams);
     let outcomes = if results {
         team_outcomes(&teams)
     } else {
         vec![Outcome::Unknown; teams.len()]
     };
-    let grid = div()
-        .flex()
-        .flex_wrap()
-        .items_start()
-        .gap(colors.space(2))
-        .children(teams.into_iter().zip(outcomes).map(|(team, outcome)| {
+    let shows_avatar = |member: &Member| {
+        member
+            .avatar_url
+            .as_deref()
+            .is_some_and(|url| !url.is_empty())
+    };
+    let any_versus_avatar = versus && teams.iter().flat_map(|t| &t.members).any(shows_avatar);
+
+    let columns: Vec<Div> = teams
+        .into_iter()
+        .zip(outcomes)
+        .enumerate()
+        .map(|(ix, (team, outcome))| {
             let observer = team.id < 0;
+            let ffa = sole && team.id == 1;
             let label = team_label(team.id, playing);
-            // With results shown each side is a panel tinted by its outcome
-            // (`.replay-card-teams[data-results]`, `.replay-detail-team`);
-            // a draw or an unrecorded result stays neutral. A game with one
-            // side tints each winner's row instead, since the panel would
-            // take the winner's colour.
-            let sole = playing == 1;
-            let tint = (results && !observer && !sole)
-                .then_some(outcome)
-                .and_then(|outcome| match outcome {
-                    Outcome::Victory => Some(colors.ok),
-                    Outcome::Defeat => Some(colors.error),
-                    _ => None,
-                });
-            let per_player = results && !observer && sole;
-            // A side where anyone shows an avatar keeps the slot on every
-            // row, so the names line up; a side without any drops it
-            // (`.replay-detail-team:not(:has(.replay-player-avatar > img))`).
-            let shows_avatar = |member: &Member| {
-                member
-                    .avatar_url
-                    .as_deref()
-                    .is_some_and(|url| !url.is_empty())
+            let avatar_slot = if versus {
+                any_versus_avatar
+            } else {
+                team.members.iter().any(shows_avatar)
             };
-            let avatar_slot = detail && team.members.iter().any(shows_avatar);
-            let combined = (detail && !observer && playing > 1)
+            let combined = (!observer && !is_single_team)
                 .then(|| {
                     team.members
                         .iter()
@@ -552,7 +1265,491 @@ pub(super) fn render(
                         &[("rating", &rating.to_string())],
                     )
                 });
-            let count = (detail || playing > 1).then(|| {
+            let team_id = team.id;
+
+            // `.replay-team-outcome`: team-level badge beside the heading.
+            let outcome_badge = (results && !observer && !ffa).then(|| {
+                let (key, fg, bg, border) = match outcome {
+                    Outcome::Victory => (
+                        "replays.roster.victory",
+                        colors.color("ok-text"),
+                        colors.ok.opacity(0.12),
+                        colors.ok.opacity(0.25),
+                    ),
+                    Outcome::Defeat => (
+                        "replays.roster.defeat",
+                        colors.color("error-text"),
+                        colors.error.opacity(0.12),
+                        colors.error.opacity(0.25),
+                    ),
+                    Outcome::Draw => (
+                        "replays.roster.draw",
+                        colors.muted,
+                        colors.surface,
+                        colors.border,
+                    ),
+                    Outcome::Unknown => (
+                        "replays.roster.unknownResult",
+                        colors.muted,
+                        colors.surface,
+                        colors.border,
+                    ),
+                };
+                div()
+                    .flex_none()
+                    .h(px(22.))
+                    .px(px(8.))
+                    .flex()
+                    .items_center()
+                    .rounded(colors.radius("sm"))
+                    .border_1()
+                    .border_color(border)
+                    .bg(bg)
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(fg)
+                    .child(t(key).to_uppercase())
+            });
+
+            let right_aligned = versus && ix == 0;
+            // `.replay-detail-team-heading`: sits above the team card.
+            let heading = div()
+                .flex()
+                .items_center()
+                .justify_start()
+                .when(right_aligned, |row| row.flex_row_reverse())
+                .gap(colors.space(3))
+                .min_h(px(38.))
+                .px(px(2.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .min_w_0()
+                        .when(right_aligned, |col| col.items_end())
+                        .child(
+                            div()
+                                .text_size(px(15.))
+                                .font_weight(FontWeight(650.))
+                                .line_height(relative(1.2))
+                                .text_color(colors.text)
+                                .child(label),
+                        )
+                        .children(combined.map(|rating| {
+                            labelled(
+                                SharedString::from(format!("team-rating-{team_id}")),
+                                rating,
+                                t("replays.roster.combinedRating"),
+                                colors,
+                            )
+                            .text_size(px(12.))
+                        })),
+                )
+                .children(outcome_badge);
+
+            let tint = (results && !observer && !ffa)
+                .then_some(outcome)
+                .and_then(|outcome| match outcome {
+                    Outcome::Victory => Some(colors.ok),
+                    Outcome::Defeat => Some(colors.error),
+                    _ => None,
+                });
+            let per_player = results && !observer && ffa;
+            let is_split = (is_single_team || sole) && team.members.len() > 4;
+            let rows: Vec<Stateful<Div>> = team
+                .members
+                .into_iter()
+                .enumerate()
+                .map(|(player_ix, mut member)| {
+                    let key = format!("{team_id}-{player_ix}");
+                    let won = per_player && parse_outcome(&member.outcome) == Outcome::Victory;
+                    member.avatar_slot = avatar_slot;
+                    render_detail_member(
+                        member,
+                        &key,
+                        observer,
+                        results,
+                        won,
+                        actions.as_ref(),
+                        colors,
+                        cx,
+                    )
+                })
+                .collect();
+
+            let roster = if is_split {
+                let half = rows.len().div_ceil(2);
+                let mut iter = rows.into_iter();
+                let left: Vec<_> = iter.by_ref().take(half).collect();
+                let right: Vec<_> = iter.collect();
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(colors.space(3))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .max_w(px(420.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .children(left),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .max_w(px(420.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .children(right),
+                    )
+            } else {
+                div().flex().flex_col().gap(px(2.)).children(rows)
+            };
+
+            let card = div()
+                .min_w_0()
+                .p(colors.space(3))
+                .rounded(colors.radius("md"))
+                .border_1()
+                .border_color(colors.border)
+                .bg(colors.surface_raised)
+                .when_some(tint, |panel, tint| {
+                    panel
+                        .border_color(tint.opacity(0.4))
+                        .bg(colors.surface_raised.blend(tint.opacity(0.04)))
+                })
+                .child(roster);
+
+            div()
+                .flex_1()
+                .min_w(px(if sole { 0. } else { 230. }))
+                .flex()
+                .flex_col()
+                .gap(colors.space(3))
+                .child(heading)
+                .child(card)
+        })
+        .collect();
+
+    if versus {
+        let mut iter = columns.into_iter();
+        let left = iter.next();
+        let right = iter.next();
+        // `.replay-detail-teams[data-titles-above="true"][data-layout="versus"]`:
+        // a 30 px gap carrying a thin vertical rule from headings to cards.
+        let divider = div()
+            .flex_none()
+            .w(px(30.))
+            .self_stretch()
+            .flex()
+            .justify_center()
+            .child(div().w(px(1.)).h_full().bg(colors.border));
+        div()
+            .flex()
+            .items_stretch()
+            .children(left)
+            .child(divider)
+            .children(right)
+    } else if sole {
+        div()
+            .flex()
+            .flex_col()
+            .gap(colors.space(4))
+            .children(columns)
+    } else {
+        div()
+            .flex()
+            .flex_wrap()
+            .items_start()
+            .gap_x(colors.space(3))
+            .gap_y(colors.space(4))
+            .children(columns)
+    }
+}
+
+/// One row inside `.replay-detail-team`: `.replay-detail-player`.
+#[allow(clippy::too_many_arguments)]
+fn render_detail_member(
+    member: Member,
+    key: &str,
+    observer: bool,
+    results: bool,
+    won: bool,
+    actions: Option<&PlayerActions>,
+    colors: &Tokens,
+    cx: &App,
+) -> Stateful<Div> {
+    let name_color = member.name_color.unwrap_or(colors.text);
+    let mut leading: Vec<AnyElement> = Vec::new();
+    if member.avatar_slot {
+        let url = member.avatar_url.filter(|url| !url.is_empty());
+        let tooltip = member.avatar_tooltip.filter(|tooltip| !tooltip.is_empty());
+        leading.push(
+            div()
+                .id(SharedString::from(format!("replay-avatar-{key}")))
+                .flex_none()
+                .w(px(36.))
+                .h(px(18.))
+                .rounded(colors.radius("sm"))
+                .overflow_hidden()
+                .when_some(url.as_ref().and(tooltip), |slot, tooltip| {
+                    slot.tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tooltip.clone())
+                            .build(window, cx)
+                    })
+                })
+                .children(url.map(|url| crate::avatar::avatar(url, 36., 18.)))
+                .into_any_element(),
+        );
+    }
+    if observer {
+        let label = t("replays.roster.observer");
+        leading.push(
+            div()
+                .id(SharedString::from(format!("player-observer-{key}")))
+                .role(Role::Image)
+                .aria_label(label.clone())
+                .flex_none()
+                .size(px(18.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(colors.muted)
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
+                })
+                .child(crate::theme::icon("eye").size(px(18.)))
+                .into_any_element(),
+        );
+    } else if let Some(icon) = member
+        .faction
+        .and_then(|id| super::analysis::icons::faction_icon(id, px(18.), cx))
+    {
+        leading.push(div().flex_none().child(icon).into_any_element());
+    } else {
+        // `.replay-player-faction-empty`: keeps names aligned when faction is missing.
+        leading.push(div().size(px(18.)).flex_none().into_any_element());
+    }
+    if let Some(country) = member.country {
+        if let Some(flag) = crate::flags::flag(&country) {
+            let label = crate::countries::country_label(&country);
+            leading.push(
+                div()
+                    .id(SharedString::from(format!("replay-country-{key}")))
+                    .role(Role::Image)
+                    .aria_label(label.clone())
+                    .flex_none()
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
+                    })
+                    .child(img(flag).size(px(16.)).object_fit(ObjectFit::Contain))
+                    .into_any_element(),
+            );
+        }
+    }
+
+    let alias = member
+        .alias
+        .as_deref()
+        .filter(|alias| !alias.eq_ignore_ascii_case(&member.name));
+    let mut trailing: Vec<AnyElement> = Vec::new();
+    if let Some(alias) = alias {
+        let hint = t_args("replays.roster.playedAs", &[("name", alias)]);
+        trailing.push(
+            div()
+                .id(SharedString::from(format!("player-alias-{key}")))
+                .max_w(px(120.))
+                .truncate()
+                .text_size(px(11.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.muted)
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
+                })
+                .child(format!("({alias})"))
+                .into_any_element(),
+        );
+    }
+    if let Some(rating) = member.rating {
+        trailing.push(
+            labelled(
+                SharedString::from(format!("player-rating-{key}")),
+                format!("({rating})"),
+                t("replays.roster.rating"),
+                colors,
+            )
+            .text_size(px(12.))
+            .font_weight(FontWeight::MEDIUM)
+            .into_any_element(),
+        );
+    }
+
+    let identity: AnyElement =
+        if let Some(actions) = actions.filter(|_| !member.ai && !member.name.trim().is_empty()) {
+            let tip = player_action_title(&member.name, alias);
+            PlayerMenuTrigger {
+                id: SharedString::from(format!("replay-player-actions-{key}")),
+                target: PlayerTarget {
+                    name: member.name.clone(),
+                    actions: actions.clone(),
+                },
+                tooltip: tip.clone(),
+                aria_label: tip,
+                detail: true,
+                leading,
+                name: member.name,
+                name_color,
+                trailing,
+            }
+            .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .h(px(24.))
+                .items_center()
+                .gap(px(8.))
+                .children(leading)
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_baseline()
+                        .gap(px(6.))
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(name_color)
+                                .child(member.name),
+                        )
+                        .children(trailing),
+                )
+                .into_any_element()
+        };
+
+    // `.replay-player-stats`: lobby slot badge and (when results are shown) rating change.
+    let mut stats: Vec<AnyElement> = Vec::new();
+    if !observer {
+        if let Some(slot) = member.start_spot.filter(|slot| *slot > 0) {
+            let label = t_args("replays.roster.slot", &[("slot", &slot.to_string())]);
+            let hint = t("replays.roster.slotHint");
+            stats.push(
+                div()
+                    .id(SharedString::from(format!("player-slot-{key}")))
+                    .flex_none()
+                    .px(px(5.))
+                    .py(px(2.))
+                    .rounded(colors.radius("sm"))
+                    .border_1()
+                    .border_color(colors.border)
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.muted)
+                    .whitespace_nowrap()
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
+                    })
+                    .child(label)
+                    .into_any_element(),
+            );
+        }
+        if results {
+            if let Some(change) = member.rating_change {
+                let tone = match change.signum() {
+                    1 => colors.color("ok-text"),
+                    -1 => colors.color("error-text"),
+                    _ => colors.muted,
+                };
+                stats.push(
+                    labelled(
+                        SharedString::from(format!("player-change-{key}")),
+                        format_signed(change),
+                        t("replays.roster.ratingChange"),
+                        colors,
+                    )
+                    .min_w(px(28.))
+                    .flex()
+                    .justify_end()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight(650.))
+                    .text_color(tone)
+                    .into_any_element(),
+                );
+            }
+        }
+    }
+
+    let hover_bg = colors.surface_hover;
+    div()
+        .id(SharedString::from(format!("replay-detail-player-{key}")))
+        .flex()
+        .min_w_0()
+        .h(px(34.))
+        .px(px(8.))
+        .items_center()
+        .justify_between()
+        .gap(colors.space(3))
+        .rounded(colors.radius("sm"))
+        .text_size(px(13.))
+        .when(won, |row| row.bg(colors.ok.opacity(0.12)))
+        .hover(move |row| row.bg(hover_bg))
+        .child(identity)
+        .when(!stats.is_empty(), |row| {
+            row.child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(10.))
+                    .min_w(px(44.))
+                    .h(px(24.))
+                    .children(stats),
+            )
+        })
+}
+
+/// Compact roster inside a replay card (`ReplayCardRoster`).
+fn render_card(
+    teams: Vec<Team>,
+    results: bool,
+    actions: Option<PlayerActions>,
+    colors: &Tokens,
+    cx: &App,
+) -> Div {
+    let playing = teams.iter().filter(|team| team.id >= 0).count();
+    let outcomes = if results {
+        team_outcomes(&teams)
+    } else {
+        vec![Outcome::Unknown; teams.len()]
+    };
+    div()
+        .flex()
+        .flex_wrap()
+        .items_start()
+        .gap(colors.space(2))
+        .children(teams.into_iter().zip(outcomes).map(|(team, outcome)| {
+            let observer = team.id < 0;
+            let label = team_label(team.id, playing);
+            let sole = playing == 1;
+            let tint = (results && !observer && !sole)
+                .then_some(outcome)
+                .and_then(|outcome| match outcome {
+                    Outcome::Victory => Some(colors.ok),
+                    Outcome::Defeat => Some(colors.error),
+                    _ => None,
+                });
+            let per_player = results && !observer && sole;
+            let count = (playing > 1).then(|| {
                 crate::i18n::t_count(
                     if observer {
                         "replays.roster.observerCount"
@@ -565,12 +1762,12 @@ pub(super) fn render(
             let team_id = team.id;
             div()
                 .flex_1()
-                .min_w(px(if detail { 165. } else { 130. }))
+                .min_w(px(130.))
                 .flex()
                 .flex_col()
                 .gap(colors.space(1))
                 .rounded(colors.radius("sm"))
-                .when(detail || (results && !observer), |panel| {
+                .when(results && !observer, |panel| {
                     panel
                         .px(colors.space(2))
                         .py(colors.space(1))
@@ -588,13 +1785,10 @@ pub(super) fn render(
                         .flex()
                         .justify_between()
                         .gap(colors.space(2))
-                        .when(!detail, |header| {
-                            header
-                                .pb(px(4.))
-                                .mb(px(2.))
-                                .border_b_1()
-                                .border_color(colors.border)
-                        })
+                        .pb(px(4.))
+                        .mb(px(2.))
+                        .border_b_1()
+                        .border_color(colors.border)
                         .child(
                             div()
                                 .flex()
@@ -603,123 +1797,66 @@ pub(super) fn render(
                                 .min_w_0()
                                 .child(
                                     div()
-                                        .text_size(if detail { px(12.) } else { px(11.) })
+                                        .text_size(px(11.))
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .when(!detail, |title| title.text_color(colors.muted))
-                                        .child(if detail { label } else { label.to_uppercase() }),
+                                        .text_color(colors.muted)
+                                        .child(label.to_uppercase()),
                                 )
                                 .children(count.map(|count| {
                                     div()
-                                        .text_size(if detail { px(12.) } else { px(11.) })
+                                        .text_size(px(11.))
                                         .text_color(colors.muted)
                                         .child(count)
                                 })),
-                        )
-                        .children(combined.map(|rating| {
-                            labelled(
-                                SharedString::from(format!("team-rating-{team_id}")),
-                                rating,
-                                t("replays.roster.combinedRating"),
-                                &colors,
-                            )
-                            .text_size(px(12.))
-                        })),
+                        ),
                 )
-                .children(
-                    team.members
-                        .into_iter()
-                        .enumerate()
-                        .map(|(ix, mut member)| {
-                            let key = format!("{team_id}-{ix}");
-                            let won =
-                                per_player && parse_outcome(&member.outcome) == Outcome::Victory;
-                            member.avatar_slot = avatar_slot;
-                            render_member(
-                                member,
-                                &key,
-                                observer,
-                                detail,
-                                results,
-                                actions.as_ref(),
-                                cx,
-                            )
-                            .when(won, |row| {
-                                row.mx(px(-4.))
-                                    .px(px(4.))
-                                    .rounded(colors.radius("sm"))
-                                    .bg(colors.ok.opacity(0.12))
-                            })
-                        }),
-                )
-        }));
-    div()
-        .flex()
-        .flex_col()
-        .gap(colors.space(2))
-        .children(winner.map(|line| {
-            div()
-                .text_size(px(12.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(line)
+                .children(team.members.into_iter().enumerate().map(|(ix, member)| {
+                    let key = format!("card-{team_id}-{ix}");
+                    let won = per_player && parse_outcome(&member.outcome) == Outcome::Victory;
+                    render_card_member(
+                        member,
+                        &key,
+                        observer,
+                        results,
+                        actions.as_ref(),
+                        colors,
+                        cx,
+                    )
+                    .when(won, |row| {
+                        row.mx(px(-4.))
+                            .px(px(4.))
+                            .rounded(colors.radius("sm"))
+                            .bg(colors.ok.opacity(0.12))
+                    })
+                }))
         }))
-        .child(grid)
 }
 
-fn render_member(
+fn render_card_member(
     member: Member,
     key: &str,
     observer: bool,
-    detail: bool,
     results: bool,
     actions: Option<&PlayerActions>,
+    colors: &Tokens,
     cx: &App,
 ) -> Div {
-    let colors = tokens(cx).clone();
+    let name_color = member.name_color.unwrap_or(colors.text);
     let faction = member
         .faction
         .filter(|_| !observer)
         .and_then(|id| super::analysis::icons::faction_icon(id, px(16.), cx));
-    // Each value names itself on hover, as the web roster's titles do.
     let mut stats: Vec<Stateful<Div>> = Vec::new();
     if let Some(rating) = member.rating {
         stats.push(labelled(
             SharedString::from(format!("player-rating-{key}")),
             rating.to_string(),
             t("replays.roster.rating"),
-            &colors,
+            colors,
         ));
     }
-    if detail && !observer {
-        if let Some(slot) = member.start_spot.filter(|slot| *slot > 0) {
-            stats.push(labelled(
-                SharedString::from(format!("player-slot-{key}")),
-                t_args("replays.roster.slot", &[("slot", &slot.to_string())]),
-                t("replays.roster.slotHint"),
-                &colors,
-            ));
-        }
-    }
     if results && !observer {
-        // A card says the result with its tint alone (`ReplayCardRoster`);
-        // the detail also names it per player.
-        if detail {
-            let outcome = match parse_outcome(&member.outcome) {
-                Outcome::Victory => "replays.roster.victory",
-                Outcome::Defeat => "replays.roster.defeat",
-                Outcome::Draw => "replays.roster.draw",
-                Outcome::Unknown => "replays.roster.unknownResult",
-            };
-            stats.push(
-                div()
-                    .id(SharedString::from(format!("player-outcome-{key}")))
-                    .flex_none()
-                    .text_color(colors.muted)
-                    .child(t(outcome)),
-            );
-        }
         if let Some(change) = member.rating_change {
-            // Gains and losses in the status text colours
-            // (`.replay-player-rating-change.positive` and `.negative`).
             let tone = match change.signum() {
                 1 => colors.color("ok-text"),
                 -1 => colors.color("error-text"),
@@ -728,49 +1865,26 @@ fn render_member(
             stats.push(
                 labelled(
                     SharedString::from(format!("player-change-{key}")),
-                    if change == 0 {
-                        "0".into()
-                    } else {
-                        format!("{change:+}")
-                    },
+                    format_signed(change),
                     t("replays.roster.ratingChange"),
-                    &colors,
+                    colors,
                 )
                 .text_color(tone)
                 .font_weight(FontWeight::SEMIBOLD),
             );
         }
     }
-    let alias = member.alias.as_deref();
-    let alias_label = alias
-        .filter(|_| detail)
-        .map(|alias| t_args("replays.roster.playedAs", &[("name", alias)]));
-    // An empty slot when this player has none (`.replay-player-avatar`).
-    let avatar = member.avatar_slot.then(|| {
-        let url = member.avatar_url.filter(|url| !url.is_empty());
-        let tooltip = member.avatar_tooltip.filter(|tooltip| !tooltip.is_empty());
-        div()
-            .id(SharedString::from(format!("replay-avatar-{key}")))
-            .flex_none()
-            .w(px(36.))
-            .h(px(18.))
-            .rounded(colors.radius("sm"))
-            .overflow_hidden()
-            .when_some(url.as_ref().and(tooltip), |slot, tooltip| {
-                slot.tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
-                })
-            })
-            .children(url.map(|url| crate::avatar::avatar(url, 36., 18.)))
-    });
+    let alias = member
+        .alias
+        .as_deref()
+        .filter(|alias| !alias.eq_ignore_ascii_case(&member.name));
     div()
         .flex()
         .min_w_0()
         .min_h(px(22.))
         .items_center()
         .gap(px(6.))
-        .text_size(px(13.))
-        .children(avatar)
+        .text_size(px(12.))
         .when(observer, |row| {
             let label = t("replays.roster.observer");
             row.child(
@@ -802,42 +1916,37 @@ fn render_member(
                     .child(img(flag).size(px(16.)).object_fit(ObjectFit::Contain)),
             )
         }))
-        .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .flex()
-                .gap(colors.space(1))
-                .child(
-                    if let Some(actions) =
-                        actions.filter(|_| !member.ai && !member.name.trim().is_empty())
-                    {
-                        // The menu wraps the button in an element of its own
-                        // that never shrinks below the whole name, so a long
-                        // name ran over the rating beside it. A block that may
-                        // shrink hands its width down, and the button cuts
-                        // the name with an ellipsis.
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .child(actions.menu(key, member.name, alias, detail))
-                            .into_any_element()
-                    } else {
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .when(member.ai, |node| node.text_color(colors.muted))
-                            .child(member.name)
-                            .into_any_element()
-                    },
-                )
-                .children(alias_label.map(|alias| {
-                    div()
-                        .flex_none()
-                        .text_color(colors.muted)
-                        .child(format!("({alias})"))
-                })),
-        )
+        .child(div().min_w_0().flex_1().flex().gap(colors.space(1)).child(
+            if let Some(actions) = actions.filter(|_| !member.ai && !member.name.trim().is_empty())
+            {
+                let tip = player_action_title(&member.name, alias);
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .child(PlayerMenuTrigger {
+                        id: SharedString::from(format!("replay-player-actions-{key}")),
+                        target: PlayerTarget {
+                            name: member.name.clone(),
+                            actions: actions.clone(),
+                        },
+                        tooltip: tip.clone(),
+                        aria_label: tip,
+                        detail: false,
+                        leading: Vec::new(),
+                        name: member.name,
+                        name_color,
+                        trailing: Vec::new(),
+                    })
+                    .into_any_element()
+            } else {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(name_color)
+                    .child(member.name)
+                    .into_any_element()
+            },
+        ))
         .children(stats)
 }
 

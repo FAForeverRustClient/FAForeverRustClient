@@ -72,6 +72,8 @@ struct ReplayDetail {
     show_notes: bool,
     confirming_delete: bool,
     copied: [Option<Task<()>>; 3],
+    /// Live community rating from `state.reviews` once opened/updated on this game.
+    live_rating: Option<(Option<f32>, Option<i32>)>,
     comment: Entity<InputState>,
     tags: Entity<InputState>,
     _subscriptions: [Subscription; 3],
@@ -95,14 +97,37 @@ impl ReplayDetail {
                 .replay_note_for(item.uid().unwrap_or_default(), item.path())
                 .cloned()
         });
-        let resolving = core
-            .read(cx)
-            .read(|state| item.preview_data(state, &maps).resolving);
+        let (resolving, resolve_sim_mods) = core.read(cx).read(|state| {
+            let resolving = item.preview_data(state, &maps).resolving;
+            let resolve_sim_mods = match &item {
+                ReplayItem::Online(replay) if replay.replay_available && replay.uid > 0 => {
+                    let key = replay_read_key(replay.uid, None);
+                    let has_details = state
+                        .replays
+                        .replay_details
+                        .get(&key)
+                        .is_some_and(|d| !d.sim_mods.is_empty());
+                    let has_local = state
+                        .replays
+                        .local
+                        .iter()
+                        .any(|file| file.uid == Some(replay.uid));
+                    let has_resolved = state.replays.resolved_sim_mods.contains_key(&replay.uid);
+                    (!has_details && !has_local && !has_resolved).then_some(replay.uid)
+                }
+                _ => None,
+            };
+            (resolving, resolve_sim_mods)
+        });
         if resolving {
             if let Some(uid) = item.uid() {
                 core.read(cx)
                     .dispatch(ReplayCommand::ResolveMaps { uids: vec![uid] });
             }
+        }
+        if let Some(uid) = resolve_sim_mods {
+            core.read(cx)
+                .dispatch(ReplayCommand::ResolveSimMods { uid });
         }
         let comment = vault::input(
             window,
@@ -160,9 +185,31 @@ impl ReplayDetail {
                         }
                     }
                 }
+                if event.touches(Slice::Reviews) {
+                    if let Some(uid) = this.item.uid().filter(|uid| *uid > 0) {
+                        let fresh = this.core.read(cx).read(|state| {
+                            let target = state.reviews.target.as_ref()?;
+                            if target.kind == ReviewKind::Game
+                                && target.id == uid
+                                && state.reviews.status == ReviewsStatus::Ready
+                            {
+                                let total = state.reviews.summary.total;
+                                let avg = (total > 0)
+                                    .then(|| state.reviews.summary.average_tenths as f32 / 10.);
+                                Some((avg, Some(total)))
+                            } else {
+                                None
+                            }
+                        });
+                        if let Some(rating) = fresh {
+                            this.live_rating = Some(rating);
+                        }
+                    }
+                }
                 if [
                     Slice::Maps,
                     Slice::Replays,
+                    Slice::Reviews,
                     Slice::Settings,
                     Slice::Social,
                     Slice::Lobby,
@@ -203,6 +250,7 @@ impl ReplayDetail {
             show_notes: false,
             confirming_delete: false,
             copied: [None, None, None],
+            live_rating: None,
             comment,
             tags,
             watched,
@@ -462,7 +510,7 @@ impl ReplayDetail {
         };
         let label = t(key);
         let hint = if action == CopyAction::Map && !copied {
-            format!("{label}\\n{value}")
+            format!("{label}\n{value}")
         } else {
             label.clone()
         };
@@ -632,10 +680,12 @@ impl ReplayDetail {
         card_title: String,
         uid: i32,
         offline: bool,
+        dialog_width: f32,
         (busy, wait, tracking): (bool, u32, Option<&LiveReplayTracking>),
         cx: &mut Context<Self>,
     ) -> Div {
         let colors = tokens(cx).clone();
+        let narrow = dialog_width <= 760.;
         let backdrop = preview.image(&mut self.art, &self.core, &self.maps, true, cx);
         let image = preview.image(&mut self.art, &self.core, &self.maps, true, cx);
         let preview_label = t_args("maps.preview.enlarge", &[("name", &preview.label)]);
@@ -645,7 +695,7 @@ impl ReplayDetail {
             .group("replay-map-enlarge")
             .relative()
             .flex_none()
-            .size(px(148.))
+            .size(px(if narrow { 104. } else { 148. }))
             .overflow_hidden()
             .border_1()
             .border_color(colors.border)
@@ -721,7 +771,7 @@ impl ReplayDetail {
             .child(self.eyebrow(uid, offline, cx))
             .child(
                 div()
-                    .text_size(px(30.))
+                    .text_size(px(if narrow { 22. } else { 30. }))
                     .font_weight(FontWeight::BOLD)
                     .line_height(relative(1.15))
                     .text_color(colors.text)
@@ -750,21 +800,20 @@ impl ReplayDetail {
             } else {
                 "replays.detail.watch"
             };
+            let btn = self.watch_button(key, busy || !self.item.watchable(), cx);
             div()
                 .flex_none()
-                .child(self.watch_button(key, busy || !self.item.watchable(), cx))
+                .when(narrow, |box_| box_.w_full())
+                .child(if narrow { btn.w_full() } else { btn })
         };
         let surface = colors.surface;
-        div()
+        let container = div()
             .relative()
             .overflow_hidden()
-            .flex()
-            .items_center()
-            .gap(px(20.))
             .pt(px(24.))
             .pb(px(24.))
             .pl(px(24.))
-            .pr(px(56.))
+            .pr(px(if narrow { 40. } else { 56. }))
             .rounded_t(colors.radius("xl"))
             .border_b_1()
             .border_color(colors.border)
@@ -797,10 +846,30 @@ impl ReplayDetail {
                         linear_color_stop(surface.opacity(0.6), 0.),
                         linear_color_stop(surface.opacity(0.), 0.55),
                     ))),
-            )
-            .child(thumb)
-            .child(headtext)
-            .child(way_in)
+            );
+        if narrow {
+            container
+                .flex()
+                .flex_col()
+                .gap(colors.space(4))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(20.))
+                        .child(thumb)
+                        .child(headtext),
+                )
+                .child(way_in)
+        } else {
+            container
+                .flex()
+                .items_center()
+                .gap(px(20.))
+                .child(thumb)
+                .child(headtext)
+                .child(way_in)
+        }
     }
 
     /// The community rating fact: five stars and the score, opening the
@@ -1193,6 +1262,7 @@ impl ReplayDetail {
         online: Option<&VaultReplay>,
         local: Option<&LocalReplay>,
         offline: bool,
+        dialog_width: f32,
         (has_result, result_note): (bool, Option<String>),
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -1230,7 +1300,6 @@ impl ReplayDetail {
                 "replays.detail.gameResult"
             };
             crate::controls::button("replay-results-toggle")
-                .ml_auto()
                 .flex_none()
                 .h(px(32.))
                 .min_w(px(132.))
@@ -1256,64 +1325,95 @@ impl ReplayDetail {
                     cx.notify();
                 }))
         });
+        let versus = roster::is_versus(&teams);
+        let sole = roster::is_sole_team(&teams);
+        // `.replay-detail-section-head-end` overlaid on the 38 px team headings
+        // row for 2-team matchups and lone teams when the dialog is wide enough
+        // (`online-replays.css` lines 2937-2968).
+        let overlay_head = !teams.is_empty() && (versus || sole) && dialog_width > 860.;
         let head = (result_note.is_some() || reveal.is_some()).then(|| {
-            div()
+            let mut row = div()
                 .flex()
-                .flex_wrap()
                 .items_center()
+                .justify_end()
                 .gap_x(colors.space(3))
-                .gap_y(colors.space(2))
-                .min_h(px(34.))
-                .mb(colors.space(3))
-                .children(result_note.map(|note| {
-                    // The icon sits in the line, so a reason that wraps keeps it.
-                    div()
-                        .id("replay-result-reason")
-                        .role(Role::Note)
-                        .aria_label(note.clone())
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .items_start()
-                        .gap(px(5.))
-                        .text_size(px(12.))
-                        .line_height(relative(1.35))
-                        .text_color(colors.muted)
-                        .child(
-                            div()
-                                .flex_none()
-                                .pt(px(1.))
-                                .child(crate::theme::icon("info").size(px(14.))),
-                        )
-                        .child(div().flex_1().min_w_0().child(note))
-                }))
-                .children(reveal)
+                .gap_y(colors.space(2));
+            if overlay_head {
+                let inner_width = (dialog_width - 32.).max(0.);
+                let max_width = if versus {
+                    (inner_width * 0.5 - 190.).max(160.)
+                } else {
+                    (inner_width - 220.).max(160.)
+                };
+                row = row
+                    .absolute()
+                    .top(colors.space(3))
+                    .right_0()
+                    .h(px(38.))
+                    .max_w(px(max_width));
+            } else {
+                row = row.flex_wrap().min_h(px(34.)).mb(colors.space(2));
+            }
+            row.children(result_note.map(|note| {
+                // The icon sits in the line, so a reason that wraps keeps it.
+                div()
+                    .id("replay-result-reason")
+                    .role(Role::Note)
+                    .aria_label(note.clone())
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_start()
+                    .when(overlay_head, |el| el.justify_end())
+                    .gap(px(5.))
+                    .text_size(px(12.))
+                    .line_height(relative(1.35))
+                    .text_color(colors.muted)
+                    .child(
+                        div()
+                            .flex_none()
+                            .pt(px(1.))
+                            .child(crate::theme::icon("info").size(px(14.))),
+                    )
+                    .child(div().min_w_0().child(note))
+            }))
+            .children(reveal)
         });
-        div()
+        let content = if teams.is_empty() {
+            div()
+                .p(colors.space(4))
+                .flex()
+                .justify_center()
+                .text_color(colors.muted)
+                .child(t(if live {
+                    "replays.live.lineupUnavailable"
+                } else {
+                    "replays.detail.noLineup"
+                }))
+        } else {
+            roster::render(
+                teams,
+                true,
+                self.show_result && !live,
+                menu,
+                self.core.read(cx),
+                cx,
+            )
+        };
+        let mut section = div()
             .id("replay-lineup")
             .role(Role::Group)
             .aria_label(summary)
             .flex()
             .flex_col()
             .min_w_0()
-            .pt(colors.space(3))
-            .children(head)
-            .child(if teams.is_empty() {
-                div().text_color(colors.muted).child(t(if live {
-                    "replays.live.lineupUnavailable"
-                } else {
-                    "replays.detail.noLineup"
-                }))
-            } else {
-                roster::render(
-                    teams,
-                    true,
-                    self.show_result && !live,
-                    menu,
-                    self.core.read(cx),
-                    cx,
-                )
-            })
+            .pt(colors.space(3));
+        if overlay_head {
+            section = section.relative().child(content).children(head);
+        } else {
+            section = section.children(head).child(content);
+        }
+        section
     }
 }
 
@@ -1328,7 +1428,6 @@ fn tool(
 ) -> Button {
     crate::controls::button(id)
         .ghost()
-        .relative()
         .flex_auto()
         .h(px(48.))
         .px(px(14.))
@@ -1397,8 +1496,9 @@ fn fact(
 const FACTS_PER_ROW: usize = 5;
 
 impl Render for ReplayDetail {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
+        let dialog_width = (f32::from(window.viewport_size().width) * 0.96).min(1040.);
         let uid = self.item.uid().unwrap_or_default();
         let key = replay_read_key(uid, self.item.path());
         let (
@@ -1420,13 +1520,29 @@ impl Render for ReplayDetail {
                 OnlineLookup::Found(replay) => Some((**replay).clone()),
                 _ => None,
             });
+            let local_match = (uid > 0 && matches!(self.item, ReplayItem::Online(_)))
+                .then(|| {
+                    data.local
+                        .iter()
+                        .find(|file| file.uid == Some(uid))
+                        .cloned()
+                })
+                .flatten();
             let sim_mods = match &self.item {
                 ReplayItem::Local(replay) => replay.sim_mods.clone(),
                 ReplayItem::Live(game) => game.sim_mods.values().cloned().collect(),
                 ReplayItem::Online(_) => data
                     .replay_details
                     .get(&key)
+                    .filter(|detail| !detail.sim_mods.is_empty())
                     .map(|detail| detail.sim_mods.clone())
+                    .or_else(|| {
+                        local_match
+                            .as_ref()
+                            .filter(|file| !file.sim_mods.is_empty())
+                            .map(|file| file.sim_mods.clone())
+                    })
+                    .or_else(|| data.resolved_sim_mods.get(&uid).cloned())
                     .unwrap_or_default(),
             };
             let preview = self.item.preview_data(state, &self.maps);
@@ -1438,14 +1554,7 @@ impl Render for ReplayDetail {
                 data.download_status.clone(),
                 data.live_tracking.clone(),
                 online,
-                (uid > 0 && matches!(self.item, ReplayItem::Online(_)))
-                    .then(|| {
-                        data.local
-                            .iter()
-                            .find(|file| file.uid == Some(uid))
-                            .cloned()
-                    })
-                    .flatten(),
+                local_match,
                 sim_mods,
                 state.auth.mode == AuthMode::Offline,
                 lookup,
@@ -1555,6 +1664,7 @@ impl Render for ReplayDetail {
                     }),
                 ),
             };
+            let reviews = self.live_rating.unwrap_or(reviews);
             let rating = self.rating_fact(reviews, uid > 0 && !offline, &colors, cx);
             fields.extend([
                 (
@@ -1659,6 +1769,7 @@ impl Render for ReplayDetail {
             card_title,
             uid,
             offline,
+            dialog_width,
             (busy, wait, tracking.as_ref()),
             cx,
         );
@@ -1698,6 +1809,7 @@ impl Render for ReplayDetail {
             online.as_ref(),
             local.as_ref(),
             offline,
+            dialog_width,
             (has_result, result_note),
             cx,
         );
@@ -1740,31 +1852,36 @@ impl Render for ReplayDetail {
                     return panel.child(div().h(colors.space(4)));
                 }
                 let toolbar = colors.surface.blend(colors.bg.opacity(0.55));
+                let mut row: Vec<AnyElement> = Vec::with_capacity(tools.len().saturating_mul(2));
+                for (ix, tool) in tools.into_iter().enumerate() {
+                    if ix > 0 {
+                        // A sibling rule between tools so hover and active
+                        // fills never enclose the divider.
+                        row.push(
+                            div()
+                                .flex_none()
+                                .w(px(1.))
+                                .h(px(24.))
+                                .mx(px(2.))
+                                .bg(colors.border)
+                                .into_any_element(),
+                        );
+                    }
+                    row.push(tool.into_any_element());
+                }
                 panel.child(
                     div()
                         .mt(colors.space(4))
                         .flex()
                         .flex_wrap()
+                        .items_center()
                         .px(colors.space(2))
                         .py(px(4.))
                         .border_t_1()
                         .border_color(colors.border)
                         .bg(toolbar)
                         .rounded_b(colors.radius("xl"))
-                        .children(tools.into_iter().enumerate().map(|(ix, tool)| {
-                            // The rule between two tools, inside the second.
-                            tool.when(ix > 0, |tool| {
-                                tool.child(
-                                    div()
-                                        .absolute()
-                                        .left_0()
-                                        .top(px(12.))
-                                        .bottom(px(12.))
-                                        .w(px(1.))
-                                        .bg(colors.border),
-                                )
-                            })
-                        })),
+                        .children(row),
                 )
             })
     }
