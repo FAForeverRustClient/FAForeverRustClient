@@ -675,51 +675,54 @@ impl SitePages {
 
     fn logs(&self, count: usize, cx: &mut Context<Self>) -> Div {
         let colors = tokens(cx).clone();
-        let rows = uniform_list(
-            "tournament-console-log-rows",
-            count,
-            cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                let colors = tokens(cx);
-                let entries = this.core.read(cx).read(|state| {
-                    state
-                        .tourney
-                        .site
-                        .console
-                        .as_ref()
-                        .map(|console| {
-                            range
-                                .filter_map(|index| console.logs.get(index).cloned())
-                                .collect::<Vec<_>>()
-                        })
-                        .unwrap_or_default()
-                });
-                entries
-                    .into_iter()
-                    .map(|entry| {
-                        console_row(
-                            [
-                                date(entry.at, true),
-                                [log_action(&entry.action), entry.detail]
-                                    .into_iter()
-                                    .filter(|value| !value.is_empty())
+        let rows = crate::scrollbars::uniform(
+            uniform_list(
+                "tournament-console-log-rows",
+                count,
+                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                    let colors = tokens(cx);
+                    let entries = this.core.read(cx).read(|state| {
+                        state
+                            .tourney
+                            .site
+                            .console
+                            .as_ref()
+                            .map(|console| {
+                                range
+                                    .filter_map(|index| console.logs.get(index).cloned())
                                     .collect::<Vec<_>>()
-                                    .join(" · "),
-                                entry.tournament_name,
-                                entry.actor_name,
-                                entry.ip,
-                            ],
-                            colors,
-                        )
-                        .id(SharedString::from(entry.id))
-                        .role(Role::Row)
-                        .h(px(42.))
-                        .into_any_element()
-                    })
-                    .collect::<Vec<_>>()
-            }),
-        )
-        .h(px(420.))
-        .w_full();
+                            })
+                            .unwrap_or_default()
+                    });
+                    entries
+                        .into_iter()
+                        .map(|entry| {
+                            console_row(
+                                [
+                                    date(entry.at, true),
+                                    [log_action(&entry.action), entry.detail]
+                                        .into_iter()
+                                        .filter(|value| !value.is_empty())
+                                        .collect::<Vec<_>>()
+                                        .join(" · "),
+                                    entry.tournament_name,
+                                    entry.actor_name,
+                                    entry.ip,
+                                ],
+                                colors,
+                            )
+                            .id(SharedString::from(entry.id))
+                            .role(Role::Row)
+                            .h(px(42.))
+                            .into_any_element()
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .h(px(420.))
+            .w_full(),
+            None,
+        );
         panel(&colors)
             .child(heading(t("tournaments.console.logTitle")))
             .child(muted(t("tournaments.console.logHint"), &colors))

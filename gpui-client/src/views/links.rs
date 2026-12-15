@@ -6,6 +6,7 @@
 //! `views::build` calls it.
 
 use faf_domain::state::{LiveStream, StreamsCommand};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -617,7 +618,7 @@ impl Render for LinksView {
         div()
             .id("links")
             .size_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .pt(crate::theme::page_padding(cx))
             .px(crate::theme::page_padding(cx))
             .pb(px(18.))

@@ -982,106 +982,108 @@ impl Room {
         let palette = colors.clone();
         let highlight = found.get(self.search_index).copied();
         let height = self.log_height(window);
-        let log = list(self.tail.clone(), move |i, _, _| {
-            let post = &posts[i];
-            let mentions =
-                !viewer.is_empty() && post.body.to_lowercase().contains(&format!("@{viewer}"));
-            let emphasize = highlights(post, i, highlight, mentions);
-            let mut row = div()
-                .id((
-                    ElementId::from("tourney-chat-message"),
-                    SharedString::from(post.id.clone()),
-                ))
-                .role(Role::ListItem)
-                .aria_label(format!("{}: {}", post_sender(post), post.body))
-                .flex()
-                .flex_col()
-                .gap(palette.space(1))
-                .px(palette.space(2))
-                .py(palette.space(1))
-                .border_b_1()
-                .border_color(palette.border)
-                .when(emphasize, |p| p.bg(palette.surface_raised))
-                .children(
-                    post.reply_to.as_ref().map(|quoted| {
+        let log = crate::scrollbars::variable(
+            self.tail.clone(),
+            list(self.tail.clone(), move |i, _, _| {
+                let post = &posts[i];
+                let mentions =
+                    !viewer.is_empty() && post.body.to_lowercase().contains(&format!("@{viewer}"));
+                let emphasize = highlights(post, i, highlight, mentions);
+                let mut row = div()
+                    .id((
+                        ElementId::from("tourney-chat-message"),
+                        SharedString::from(post.id.clone()),
+                    ))
+                    .role(Role::ListItem)
+                    .aria_label(format!("{}: {}", post_sender(post), post.body))
+                    .flex()
+                    .flex_col()
+                    .gap(palette.space(1))
+                    .px(palette.space(2))
+                    .py(palette.space(1))
+                    .border_b_1()
+                    .border_color(palette.border)
+                    .when(emphasize, |p| p.bg(palette.surface_raised))
+                    .children(post.reply_to.as_ref().map(|quoted| {
                         muted(format!("{} · {}", quoted.author, quoted.body), &palette)
-                    }),
-                )
-                .child(
-                    actions(&palette)
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(post_sender(post)),
-                        )
-                        .children(
-                            post.at
-                                .map(|at| muted(present::date(Some(at), true), &palette)),
-                        ),
-                )
-                .child(
-                    SelectableText::new("message-body", post.body.clone()).document_order(i as u64),
-                );
-            if !post.system {
-                let mut controls = actions(&palette);
-                if can_post {
-                    let owner = own.clone();
-                    let reply = (
-                        post.id.clone(),
-                        post.author.clone(),
-                        post.body.chars().take(140).collect(),
+                    }))
+                    .child(
+                        actions(&palette)
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(post_sender(post)),
+                            )
+                            .children(
+                                post.at
+                                    .map(|at| muted(present::date(Some(at), true), &palette)),
+                            ),
+                    )
+                    .child(
+                        SelectableText::new("message-body", post.body.clone())
+                            .document_order(i as u64),
                     );
-                    controls = controls.child(button("reply", t("chat.reply.start")).on_click(
-                        move |_, window, cx| {
-                            let _ = owner.update(cx, |this, cx| {
-                                if let Some(room) = &this.room {
-                                    this.drafts.entry(room.clone()).or_default().reply =
-                                        Some(reply.clone());
-                                }
-                                if let Some(input) = &this.input {
-                                    input.update(cx, |input, cx| input.focus(window, cx));
-                                }
-                                cx.notify();
-                            });
-                        },
-                    ));
-                }
-                if organiser {
-                    controls = controls.child(confirm(
-                        "delete",
-                        "tournaments.chat.deletePost",
-                        t("tournaments.chat.deletePost"),
-                        TourneyWrite::DeleteChatPost {
-                            tournament_id: event.clone(),
-                            room_id: room_id.clone(),
-                            post_id: post.id.clone(),
-                        },
-                        busy,
-                        &core,
-                    ));
-                    if let Some(faf_id) = post.faf_id {
+                if !post.system {
+                    let mut controls = actions(&palette);
+                    if can_post {
+                        let owner = own.clone();
+                        let reply = (
+                            post.id.clone(),
+                            post.author.clone(),
+                            post.body.chars().take(140).collect(),
+                        );
+                        controls = controls.child(button("reply", t("chat.reply.start")).on_click(
+                            move |_, window, cx| {
+                                let _ = owner.update(cx, |this, cx| {
+                                    if let Some(room) = &this.room {
+                                        this.drafts.entry(room.clone()).or_default().reply =
+                                            Some(reply.clone());
+                                    }
+                                    if let Some(input) = &this.input {
+                                        input.update(cx, |input, cx| input.focus(window, cx));
+                                    }
+                                    cx.notify();
+                                });
+                            },
+                        ));
+                    }
+                    if organiser {
                         controls = controls.child(confirm(
-                            "mute",
-                            "tournaments.chat.mute",
-                            format!("{} · {}", t("tournaments.chat.mute"), post.author),
-                            TourneyWrite::MuteChat {
+                            "delete",
+                            "tournaments.chat.deletePost",
+                            t("tournaments.chat.deletePost"),
+                            TourneyWrite::DeleteChatPost {
                                 tournament_id: event.clone(),
-                                faf_id,
-                                name: post.author.clone(),
-                                muted: true,
+                                room_id: room_id.clone(),
+                                post_id: post.id.clone(),
                             },
                             busy,
                             &core,
                         ));
+                        if let Some(faf_id) = post.faf_id {
+                            controls = controls.child(confirm(
+                                "mute",
+                                "tournaments.chat.mute",
+                                format!("{} · {}", t("tournaments.chat.mute"), post.author),
+                                TourneyWrite::MuteChat {
+                                    tournament_id: event.clone(),
+                                    faf_id,
+                                    name: post.author.clone(),
+                                    muted: true,
+                                },
+                                busy,
+                                &core,
+                            ));
+                        }
+                    }
+                    if can_post || organiser {
+                        row = row.child(controls);
                     }
                 }
-                if can_post || organiser {
-                    row = row.child(controls);
-                }
-            }
-            row.into_any_element()
-        })
-        .h(height);
+                row.into_any_element()
+            })
+            .h(height),
+        );
         stack(colors)
             .child(
                 div()

@@ -274,6 +274,7 @@ fn read_game_type_from_fa_path(dir: &Path) -> Option<String> {
 }
 
 struct BuildInfo {
+    resolved_version: Option<i32>,
     git_short_sha: Option<String>,
     signature: Option<String>,
     commit_url: Option<String>,
@@ -295,6 +296,11 @@ fn read_build_info(dir: &Path) -> Option<BuildInfo> {
         .and_then(|s| s.as_str())
         .map(|s| s.to_string());
     Some(BuildInfo {
+        resolved_version: val
+            .get("resolvedVersion")
+            .and_then(Value::as_i64)
+            .and_then(|v| i32::try_from(v).ok())
+            .filter(|v| (3636..=10000).contains(v)),
         git_short_sha,
         signature,
         commit_url,
@@ -421,8 +427,30 @@ pub async fn inspect_game_cache(
         }
     }
 
-    // Auto-discover and populate versions from active install_dirs
-    for dir in install_dirs {
+    // Settings stores paths to bin/ForgedAlliance.exe. Other callers can
+    // supply install roots. The build stamp and fa_path.lua live at the root.
+    let mut inspected = std::collections::HashSet::new();
+    for path in install_dirs {
+        let dir = if path
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("ForgedAlliance.exe"))
+        {
+            let Some(bin) = path.parent().filter(|dir| {
+                dir.file_name()
+                    .is_some_and(|n| n.eq_ignore_ascii_case("bin"))
+            }) else {
+                continue;
+            };
+            let Some(root) = bin.parent().filter(|root| !root.as_os_str().is_empty()) else {
+                continue;
+            };
+            root
+        } else {
+            path.as_path()
+        };
+        if !inspected.insert(dir) || !dir.join("bin/ForgedAlliance.exe").is_file() {
+            continue;
+        }
         let game_type = read_game_type_from_fa_path(dir);
         let build_info = read_build_info(dir);
         let (f_count, f_size) = dir_files_stats(dir);
@@ -490,7 +518,10 @@ pub async fn inspect_game_cache(
                 }
             } else if gt == "faf" || gt == "ladder1v1" {
                 let exe_path = dir.join("bin").join("ForgedAlliance.exe");
-                if let Some(v) = read_exe_version(&exe_path) {
+                // The rebuilt engine does not have the legacy version offset.
+                if let Some(v) = read_exe_version(&exe_path)
+                    .or_else(|| build_info.as_ref().and_then(|info| info.resolved_version))
+                {
                     if v >= 3636 {
                         let name = format!("FAF Build {v}");
                         if !recorded_names.contains(&name) {
@@ -671,6 +702,42 @@ mod tests {
         assert_eq!(info_after.total_size_bytes, 0.0);
 
         let _ = tokio::fs::remove_dir_all(&temp_dir).await;
+    }
+
+    #[tokio::test]
+    async fn installed_versions_accept_settings_executables_and_rebuilt_engines() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = root.path().join("game_files");
+        let mut paths = Vec::new();
+        for version in [3840, 3841] {
+            let dir = root.path().join(version.to_string());
+            std::fs::create_dir_all(dir.join("bin")).unwrap();
+            let exe = dir.join("bin/ForgedAlliance.exe");
+            std::fs::write(&exe, b"rebuilt").unwrap();
+            std::fs::write(dir.join("fa_path.lua"), "GameType = \"faf\"\n").unwrap();
+            std::fs::write(
+                dir.join(".faf_build.json"),
+                format!(r#"{{"resolvedVersion":{version}}}"#),
+            )
+            .unwrap();
+            paths.push(exe);
+            paths.push(dir);
+        }
+        let info = inspect_game_cache(&cache, &paths).await;
+        assert_eq!(
+            info.versions.iter().map(|v| v.version).collect::<Vec<_>>(),
+            [3841, 3840]
+        );
+        assert_eq!(info.total_files, 0, "active installs are not cache storage");
+        std::fs::remove_file(&paths[0]).unwrap();
+        assert_eq!(
+            inspect_game_cache(&cache, &paths[..1]).await.versions.len(),
+            0
+        );
+        assert_eq!(
+            inspect_game_cache(&cache, &paths[2..3]).await.versions[0].version,
+            3841
+        );
     }
 
     #[tokio::test]

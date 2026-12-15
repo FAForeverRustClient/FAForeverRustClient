@@ -440,7 +440,7 @@ impl HostEditor {
                                 .min_h_0()
                                 .flex()
                                 .flex_col()
-                                .child(
+                                .child(crate::scrollbars::uniform(
                                     uniform_list(
                                         "host-map-rows",
                                         shown,
@@ -558,7 +558,8 @@ impl HostEditor {
                                     .w_full()
                                     .flex_1()
                                     .min_h_0(),
-                                ),
+                                    None,
+                                )),
                         )
                     }),
             )
@@ -700,19 +701,22 @@ impl HostEditor {
         let colors = tokens(cx).clone();
         let title = dialog::column_title("lobby.host.selectedMap", "info", &colors);
         let preview_size = (width - 44.).clamp(100., 260.);
-        let mut column = div()
-            .id("host-map-details-body")
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .gap(colors.space(3))
-            .p(px(10.))
-            .bg(colors.bg)
-            .rounded(colors.radius("md"))
-            .border_1()
-            .border_color(colors.border);
+        let mut column = crate::scrollbars::panel(
+            div()
+                .id("host-map-details-body")
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .gap(colors.space(3))
+                .p(px(10.))
+                .bg(colors.bg)
+                .rounded(colors.radius("md"))
+                .border_1()
+                .border_color(colors.border),
+            None,
+        );
         let Some(map) = map else {
             return dialog::host_column(&colors).h_full().child(title).child(
                 column

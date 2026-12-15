@@ -4,6 +4,7 @@
 //! screen marked. Each vault only says how its saved queries read
 //! ([`Described`]) and how one is run again.
 
+use gpui_kit::component::scroll::ScrollableElement;
 use std::rc::Rc;
 
 use faf_domain::state::{SearchPreset, SettingsCommand};
@@ -419,7 +420,7 @@ impl Render for SavedSearches {
                     div()
                         .id("saved-search-list")
                         .max_h(px(336.))
-                        .overflow_y_scroll()
+                        .overflow_y_scrollbar()
                         .flex()
                         .flex_col()
                         .gap(px(2.))

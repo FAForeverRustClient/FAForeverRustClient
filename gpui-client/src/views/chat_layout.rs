@@ -2,6 +2,7 @@ use crate::checkbox::CheckboxText;
 use crate::controls::PrimaryDisabled;
 use faf_domain::state::{ChatStatus, SocialCommand};
 use gpui_kit::base::Disableable;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{button::ButtonVariants, checkbox::Checkbox, input::Input, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -633,7 +634,7 @@ impl ChatView {
                     div()
                         .id("chat-emoji-scroll")
                         .max_h(px(280.0))
-                        .overflow_y_scroll()
+                        .overflow_y_scrollbar()
                         .pr(px(2.0))
                         .child(body),
                 )
@@ -800,6 +801,9 @@ impl ChatView {
                     .flex_1()
                     .min_h_0(),
             )
+            // The web log shows the browser's scrollbar; GPUI's list has none
+            // of its own, and sizes one from the rows it has laid out only.
+            .vertical_scrollbar(&self.log_scrollbar)
             .when(
                 !self.log.is_following_tail() && !self.rows.is_empty(),
                 |log| {

@@ -7,7 +7,7 @@
 
 use faf_domain::state::PlayerMapStats;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, Sizable};
+use gpui_kit::component::Sizable;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -15,6 +15,17 @@ use super::PlayerCard;
 use crate::i18n::{t, t_args};
 use crate::theme::tokens;
 use crate::views::leaderboard::format;
+
+/// Put the same trailing columns below the first line in both the
+/// heading and the rows when the table cannot fit across the dialog.
+pub(super) fn trailing_columns(compact: bool, gap: Pixels) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(gap)
+        .when(compact, |group| group.w_full().justify_end())
+}
 
 /// Wins, losses and draws.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -61,6 +72,80 @@ impl StatTile {
         self.empty = empty;
         self
     }
+}
+
+/// The strip of a segmented control (`.settings-segmented`): the choices on
+/// a raised ground inside a hairline. Fill it with [`segment`]s.
+pub fn segmented(id: &'static str, aria_label: String, cx: &App) -> Stateful<Div> {
+    let colors = tokens(cx);
+    div()
+        .id(id)
+        .role(Role::Group)
+        .aria_label(aria_label)
+        .flex()
+        .flex_none()
+        .p(px(2.))
+        .bg(colors.surface_raised)
+        .border_1()
+        .border_color(colors.border)
+        .rounded(colors.radius("md"))
+}
+
+/// One choice of a [`segmented`] strip: quiet words (and an optional icon
+/// from the client's set), the chosen one on the hover ground. `compact` is
+/// the size a card's head takes (`.player-tab-segmented`: 26 px, 12 px
+/// text); otherwise the settings size (30 px). Enter and Space press it as a
+/// click does; the caller adds the click.
+pub fn segment(
+    id: impl Into<ElementId>,
+    label: String,
+    icon: Option<&str>,
+    active: bool,
+    compact: bool,
+    on_press: impl Fn(&mut PlayerCard, &mut Context<PlayerCard>) + Clone + 'static,
+    cx: &mut Context<PlayerCard>,
+) -> Stateful<Div> {
+    let colors = tokens(cx).clone();
+    let on_key = on_press.clone();
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .aria_toggled(if active {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
+        .tab_index(0)
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .min_h(px(if compact { 26. } else { 30. }))
+        .px(px(if compact { 10. } else { 11. }))
+        .when(compact, |item| item.text_size(px(12.)))
+        .rounded(colors.radius("sm"))
+        .cursor_pointer()
+        .text_color(if active { colors.text } else { colors.muted })
+        .when(active, |item| item.bg(colors.surface_hover))
+        .hover(|style| style.text_color(colors.text))
+        .focus_visible(|style| style.border_1().border_color(colors.accent))
+        .on_click(cx.listener(move |card, _, _, cx| on_press(card, cx)))
+        .on_key_down(cx.listener(move |card, event: &KeyDownEvent, _, cx| {
+            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                on_key(card, cx);
+                cx.stop_propagation();
+            }
+        }))
+        .when_some(icon, |item, icon| {
+            // `.player-stats-views button svg`: subtle, full contrast when
+            // chosen.
+            item.child(
+                crate::theme::icon(icon)
+                    .size(px(14.))
+                    .text_color(if active { colors.text } else { colors.subtle }),
+            )
+        })
+        .child(label)
 }
 
 /// A raised panel with the card's one-pixel border, the web client's
@@ -227,7 +312,7 @@ pub fn footnote_band(note: impl Into<SharedString>, cx: &App) -> Div {
                 .flex_none()
                 .mt(px(2.))
                 .text_color(colors.subtle)
-                .child(Icon::new(IconName::Info).size(px(13.))),
+                .child(crate::theme::icon("info").size(px(13.))),
         )
         .child(div().flex_1().min_w_0().child(note.into()))
 }
@@ -443,7 +528,7 @@ pub fn history_bar(
                     .gap_y(px(2.))
                     .text_size(px(13.))
                     .child(
-                        Icon::new(IconName::Loader)
+                        crate::theme::icon("hourglass")
                             .size(px(14.))
                             .text_color(colors.subtle),
                     )
@@ -463,7 +548,7 @@ pub fn history_bar(
                         .px(px(12.))
                         .text_size(px(12.))
                         .ml_auto()
-                        .icon(Icon::new(IconName::ArrowDown).size(px(14.)))
+                        .icon(crate::theme::icon("download").size(px(14.)))
                         .label(t("playerCard.history.loadAll"))
                         .on_click(cx.listener(move |card, _, _, cx| {
                             card.load_full_history(player_id, cx);

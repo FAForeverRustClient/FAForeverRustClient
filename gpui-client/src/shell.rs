@@ -6,6 +6,7 @@
 //! window when the interface language changes.
 
 use crate::menu::AccessibleMenu;
+use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::HashMap;
 
 use faf_domain::state::settings::{
@@ -933,7 +934,7 @@ impl Shell {
                     .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .mx(px(-4.0))
                     .px(px(4.0))
                     .py(px(6.0))
@@ -1014,28 +1015,29 @@ impl Shell {
                     "gamePrefs" | "gamePrefsBackups" => "settings",
                     _ => "folder",
                 };
-                let mut menu = menu.min_w(px(212.0)).label(t("settings.folders.label"));
+                // `.game-folders-popover`: 4 px inside, at least 212 px wide.
+                let mut menu = menu
+                    .min_w(px(212.0))
+                    .max_w(px(300.0))
+                    .item(folder_group_title("settings.folders.label", true));
                 for (id, key) in CLIENT_FOLDERS {
-                    menu = menu.item(PopupMenuItem::new(t(key)).icon(icon(folder_icon(id))).on_click(
-                        move |_, _, _| {
+                    menu =
+                        menu.item(folder_entry(folder_icon(id), key).on_click(move |_, _, _| {
                             if let Err(reason) = open_client_folder_by_id(id) {
                                 tracing::warn!(folder = id, %reason, "could not open the folder");
                             }
-                        },
-                    ));
+                        }));
                 }
-                menu = menu.separator().label(t("gameFolders.diagnostics"));
+                menu = menu.item(folder_group_title("gameFolders.diagnostics", false));
                 for (kind, key) in [
                     (LogKind::Game, "settings.diagnostics.gameLogs"),
                     (LogKind::Client, "settings.diagnostics.clientLogs"),
                 ] {
-                    menu = menu.item(PopupMenuItem::new(t(key)).icon(icon("changelog")).on_click(
-                        move |_, _, _| {
-                            if let Err(reason) = open_log_dir(kind) {
-                                tracing::warn!(%reason, "could not open the log folder");
-                            }
-                        },
-                    ));
+                    menu = menu.item(folder_entry("changelog", key).on_click(move |_, _, _| {
+                        if let Err(reason) = open_log_dir(kind) {
+                            tracing::warn!(%reason, "could not open the log folder");
+                        }
+                    }));
                 }
                 menu
             })
@@ -1658,6 +1660,76 @@ impl Render for Shell {
             .when_some(replay_start_overlay, |root, overlay| root.child(overlay))
             .into_any_element()
     }
+}
+
+/// The menu row draws 8 px of padding around an item; these rows reach past it
+/// to the menu's edges, as the web client's entries do.
+const MENU_ROW_INSET: f32 = 8.0;
+
+/// `.game-folders-group-title`: the group's name, 12 px in the subtle colour.
+/// Groups after the first sit under a rule (`.game-folders-group + .game-folders-group`).
+fn folder_group_title(key: &'static str, first: bool) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, cx| {
+        let tokens = tokens(cx).clone();
+        div()
+            .flex_1()
+            .mx(px(-MENU_ROW_INSET))
+            .px(px(10.0))
+            .pt(px(6.0))
+            .pb(px(4.0))
+            .when(!first, |title| {
+                title
+                    .mt(px(2.0))
+                    .pt(px(10.0))
+                    .border_t_1()
+                    .border_color(tokens.border)
+            })
+            .text_size(px(12.0))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(tokens.subtle)
+            .child(t(key))
+    })
+    .disabled(true)
+}
+
+/// `.game-folders-entry`: a 16 px icon and a 13 px label, 32 px tall, with an
+/// arrow on the pointed row saying the folder opens outside the client.
+fn folder_entry(icon_name: &'static str, key: &'static str) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, cx| {
+        let tokens = tokens(cx).clone();
+        let group = SharedString::from(format!("game-folders-{key}"));
+        div()
+            .group(group.clone())
+            .flex_1()
+            .mx(px(-MENU_ROW_INSET))
+            .px(px(10.0))
+            .min_h(px(32.0))
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .text_size(px(13.0))
+            .font_weight(FontWeight(450.0))
+            .text_color(tokens.text)
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .text_color(tokens.muted)
+                    .group_hover(group.clone(), |icon| icon.text_color(tokens.text))
+                    .child(icon(icon_name).size(px(16.0))),
+            )
+            .child(div().flex_1().min_w_0().truncate().child(t(key)))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .ml(tokens.space(2))
+                    .text_color(tokens.subtle)
+                    .opacity(0.0)
+                    .group_hover(group, |arrow| arrow.opacity(1.0))
+                    .child(icon("external").size(px(13.0))),
+            )
+    })
 }
 
 #[cfg(test)]

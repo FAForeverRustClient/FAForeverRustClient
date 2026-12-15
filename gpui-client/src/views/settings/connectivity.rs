@@ -4,6 +4,7 @@
 //! Ports `ConnectivitySettingsSection.tsx`, `IceDebugWindowsSection` from
 //! `DebugWindowsSettingsSection.tsx`, and `ConnectivityDiagnosticsSection.tsx`.
 
+use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
@@ -822,7 +823,7 @@ impl Render for CheckDialog {
             .flex_col()
             .gap(colors.space(3))
             .max_h((window.viewport_size().height - px(160.)).max(px(150.)))
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 div()
                     .flex()
@@ -1263,7 +1264,7 @@ fn render_check_line<V: 'static>(
                                     }),
                             ),
                     )
-                    .child(
+                    .child(crate::scrollbars::panel(
                         div()
                             .id("settings-conn-log-text")
                             .aria_label(t_args(
@@ -1280,7 +1281,8 @@ fn render_check_line<V: 'static>(
                             .text_size(px(11.))
                             .text_color(colors.text)
                             .child(tail.clone()),
-                    ),
+                        None,
+                    )),
             );
         }
         if let Some(reason) = &ui.ice_folder_error {

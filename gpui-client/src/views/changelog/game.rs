@@ -3,7 +3,6 @@
 //! `GameChangelogView` in `ChangelogView.tsx`.
 
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 
 use faf_domain::protocol::changelog::{ChangelogEntry, ChangelogRelease, ChangelogSearchMatch};
 use faf_domain::state::{ChangelogCommand, ChangelogEntryStatus, ChangelogStatus};
@@ -34,6 +33,55 @@ enum ListRow {
     Release(usize),
 }
 
+/// Use the host dialog's marks and translated descriptions. Let long
+/// descriptions wrap instead of squeezing them beside the branch name.
+fn branch_row(
+    row: Stateful<Div>,
+    id: &str,
+    current: bool,
+    colors: &crate::theme::Tokens,
+) -> Stateful<Div> {
+    let (mark, description): (&'static [u8], _) = match id {
+        "fafbeta" => (
+            include_bytes!("../../../../ui/public/assets/featured-mods/fafbeta.svg"),
+            t("lobby.host.mod.fafbetaDesc"),
+        ),
+        "fafdevelop" => (
+            include_bytes!("../../../../ui/public/assets/featured-mods/fafdevelop.svg"),
+            t("lobby.host.mod.fafdevelopDesc"),
+        ),
+        _ => return row.child(id.to_owned()),
+    };
+    row.h_auto()
+        .py(px(6.))
+        .gap(px(10.))
+        .aria_label(format!("{id}, {description}"))
+        .child(
+            gpui_kit::component::Icon::default()
+                .data(mark)
+                .size(px(28.))
+                .text_color(if current { colors.text } else { colors.muted }),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(1.))
+                .text_color(colors.text)
+                .line_height(px(17.))
+                .child(id.to_owned())
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .line_height(px(16.2))
+                        .text_color(colors.muted)
+                        .child(description),
+                ),
+        )
+}
+
 pub struct GamePanel {
     core: Entity<Core>,
     reader: NoteReader,
@@ -47,7 +95,8 @@ pub struct GamePanel {
     /// The years the reader has flipped from their default.
     toggled: HashSet<String>,
     rows: Vec<ListRow>,
-    list: UniformListScrollHandle,
+    list: ListState,
+    reveal_selection: bool,
     focus: HashMap<String, FocusHandle>,
     listed_selection: String,
     jump: Option<ChangelogSearchMatch>,
@@ -98,7 +147,8 @@ impl GamePanel {
             index_unavailable: None,
             toggled: HashSet::new(),
             rows: Vec::new(),
-            list: UniformListScrollHandle::new(),
+            list: ListState::new(0, ListAlignment::Top, px(100.)).measure_all(),
+            reveal_selection: false,
             focus: HashMap::new(),
             listed_selection: String::new(),
             jump: None,
@@ -141,6 +191,8 @@ impl GamePanel {
         self.core.read(cx).read(|state| {
             let changelog = &state.changelog;
             if self.releases != changelog.releases {
+                // Branch descriptions can change height even at the same indices.
+                self.rows.clear();
                 self.releases = changelog.releases.clone();
             }
             self.status = changelog.status.clone();
@@ -202,11 +254,9 @@ impl GamePanel {
             }
         }
         self.rebuild_rows();
-        if self.listed_selection != self.selected {
-            if let Some(row) = self.selected_row() {
-                self.list.scroll_to_item(row, ScrollStrategy::Nearest);
-                self.listed_selection = self.selected.clone();
-            }
+        if self.listed_selection != self.selected && self.selected_row().is_some() {
+            self.reveal_selection = true;
+            self.listed_selection = self.selected.clone();
         }
         self.try_jump();
         self.reader.remeasure_lead();
@@ -269,7 +319,14 @@ impl GamePanel {
                 rows.extend(members.into_iter().map(ListRow::Release));
             }
         }
-        self.rows = rows;
+        if self.rows != rows || self.list.item_count() != rows.len() {
+            let top = self.list.logical_scroll_top();
+            self.list.reset(rows.len());
+            if top.item_ix < rows.len() {
+                self.list.scroll_to(top);
+            }
+            self.rows = rows;
+        }
     }
 
     fn rebuild_rows(&mut self) {
@@ -311,156 +368,133 @@ impl GamePanel {
             .clone()
     }
 
-    fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let colors = tokens(cx).clone();
-        let selected_row = self.selected_row();
-        range
-            .filter_map(|ix| {
-                let row = self.rows.get(ix)?.clone();
-                let key = self.row_key(&row);
-                let tab_stop = selected_row.map_or(ix == 0, |selected| selected == ix);
-                let focus = self.focus_for(&key, cx).tab_stop(tab_stop);
-                let element = match &row {
-                    ListRow::Year {
-                        group,
-                        count,
-                        folded,
-                    } => {
-                        let label = group_label(group);
-                        let group = group.clone();
+    fn render_row(
+        &mut self,
+        ix: usize,
+        tab_stop: usize,
+        colors: &crate::theme::Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let row = self.rows[ix].clone();
+        let key = self.row_key(&row);
+        let tab_stop = tab_stop == ix;
+        let focus = self.focus_for(&key, cx).tab_stop(tab_stop);
+        let element = match &row {
+            ListRow::Year {
+                group,
+                count,
+                folded,
+            } => {
+                let label = group_label(group);
+                let group = group.clone();
+                div()
+                    .id(SharedString::from(format!("game-row-{key}")))
+                    .role(Role::Button)
+                    .aria_label(format!("{label} ({count})"))
+                    .aria_expanded(!folded)
+                    .track_focus(&focus)
+                    .h(px(widgets::LIST_ROW))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .pl(px(6.))
+                    .pr(colors.space(2))
+                    .rounded(colors.radius("sm"))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight(650.))
+                    .text_color(colors.text)
+                    .cursor_pointer()
+                    .hover(|row| row.bg(colors.surface_hover))
+                    .focus_visible(|row| row.border_1().border_color(colors.accent))
+                    .child(
+                        icon(if *folded {
+                            "chevronRight"
+                        } else {
+                            "chevronDown"
+                        })
+                        .size(px(13.))
+                        .text_color(colors.subtle),
+                    )
+                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .child(
                         div()
-                            .id(SharedString::from(format!("game-row-{key}")))
-                            .role(Role::Button)
-                            .aria_label(format!("{label} ({count})"))
-                            .aria_expanded(!folded)
-                            .track_focus(&focus)
-                            .h(px(widgets::LIST_ROW))
-                            .w_full()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .pl(px(6.))
-                            .pr(colors.space(2))
-                            .rounded(colors.radius("sm"))
-                            .text_size(px(12.))
-                            .font_weight(FontWeight(650.))
-                            .text_color(colors.text)
-                            .cursor_pointer()
-                            .hover(|row| row.bg(colors.surface_hover))
-                            .focus_visible(|row| row.border_1().border_color(colors.accent))
-                            .child(
-                                icon(if *folded {
-                                    "chevronRight"
-                                } else {
-                                    "chevronDown"
-                                })
-                                .size(px(13.))
-                                .text_color(colors.subtle),
-                            )
-                            .child(div().flex_1().min_w_0().truncate().child(label))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(colors.subtle)
-                                    .child(count.to_string()),
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle(&group);
-                                cx.notify();
-                            }))
-                            .into_any_element()
-                    }
-                    ListRow::Release(index) => {
-                        let release = self.releases[*index].clone();
-                        let current = release.id == self.selected;
-                        let id = release.id.clone();
-                        let branch = release.is_rolling();
-                        let kind = kind_label(&release.kind);
-                        let date = crate::datetime::day_month_of(iso_day(&release.date), "");
-                        let label = if branch {
-                            release.id.clone()
-                        } else {
-                            [release_label(&release.id), kind.clone(), date.clone()]
-                                .into_iter()
-                                .filter(|part| !part.is_empty())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        };
-                        // Set in under the year, as `.changelog-release`.
-                        let row = widgets::list_row(
-                            SharedString::from(format!("game-row-{key}")),
-                            label,
-                            current,
-                            &focus,
-                            &colors,
-                        )
-                        .pl(px(22.));
-                        let row = if branch {
-                            let note = match release.id.as_str() {
-                                "fafbeta" => Some(t("lobby.host.mod.fafbetaDesc")),
-                                "fafdevelop" => Some(t("lobby.host.mod.fafdevelopDesc")),
-                                _ => None,
-                            };
-                            row.child(
-                                div()
-                                    .flex_none()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(release.id.clone()),
-                            )
-                            .when_some(note, |row, note| {
-                                row.child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_size(px(12.))
-                                        .text_color(colors.muted)
-                                        .child(note),
-                                )
-                            })
-                        } else {
-                            row.child(
-                                // `4.5ch` of the 13 px digits.
-                                div()
-                                    .w(px(33.))
-                                    .flex_none()
-                                    .child(release_label(&release.id)),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(12.))
-                                    .when(!is_patch(&release.kind), |kind| {
-                                        kind.text_color(colors.subtle)
-                                    })
-                                    .child(kind),
-                            )
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text_size(px(12.))
-                                    .text_color(colors.subtle)
-                                    .child(date),
-                            )
-                        };
-                        let select_id = id.clone();
-                        row.on_click(cx.listener(move |this, _, _, cx| this.select(&select_id, cx)))
-                            .into_any_element()
-                    }
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(colors.subtle)
+                            .child(count.to_string()),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle(&group);
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            }
+            ListRow::Release(index) => {
+                let release = &self.releases[*index];
+                let current = release.id == self.selected;
+                let id = release.id.clone();
+                let branch = release.is_rolling();
+                let kind = kind_label(&release.kind);
+                let date = crate::datetime::day_month_of(iso_day(&release.date), "");
+                let label = if branch {
+                    release.id.clone()
+                } else {
+                    [release_label(&release.id), kind.clone(), date.clone()]
+                        .into_iter()
+                        .filter(|part| !part.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 };
-                Some(
-                    div()
-                        .id(SharedString::from(format!("game-key-{key}")))
-                        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                            this.row_key_down(ix, event, window, cx)
-                        }))
-                        .child(element)
-                        .into_any_element(),
-                )
-            })
-            .collect()
+                let row = widgets::list_row(
+                    SharedString::from(format!("game-row-{key}")),
+                    label,
+                    current,
+                    &focus,
+                    colors,
+                );
+                let row = if branch {
+                    branch_row(row, &id, current, colors)
+                } else {
+                    let patch = is_patch(&release.kind);
+                    row.pl(px(22.))
+                        .h(px(30.))
+                        .when(patch, |row| row.text_color(colors.color("event-patch")))
+                        .child(
+                            // `4.5ch` of the 13 px digits.
+                            div()
+                                .w(px(33.))
+                                .flex_none()
+                                .child(release_label(&release.id)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(12.))
+                                .child(kind),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(px(12.))
+                                .text_color(colors.subtle)
+                                .child(date),
+                        )
+                };
+                let select_id = id;
+                row.on_click(cx.listener(move |this, _, _, cx| this.select(&select_id, cx)))
+                    .into_any_element()
+            }
+        };
+        div()
+            .id(SharedString::from(format!("game-key-{key}")))
+            .w_full()
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                this.row_key_down(ix, event, window, cx)
+            }))
+            .child(element)
+            .into_any_element()
     }
 
     /// Up and down walk the releases and open what they land on, the way a
@@ -534,13 +568,14 @@ impl GamePanel {
             self.select(&id, cx);
         }
         let next_key = self.row_key(&self.rows[next].clone());
-        self.list.scroll_to_item(next, ScrollStrategy::Nearest);
+        self.list.scroll_to_reveal_item(next);
         self.focus_for(&next_key, cx).focus(window, cx);
     }
 
     fn sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let colors = tokens(cx).clone();
         let loading = self.status == ChangelogStatus::Loading && self.releases.is_empty();
+        let tab_stop = self.selected_row().unwrap_or(0);
         let no_match = self.status == ChangelogStatus::Ready && self.rows.is_empty();
         // Fills its column, so the release list below has room to draw.
         widgets::panel(&colors)
@@ -581,16 +616,21 @@ impl GamePanel {
                     .flex()
                     .flex_col()
                     .flex_1()
+                    .mr(-colors.space(3))
                     .min_h_0()
                     .child(
-                        uniform_list(
-                            "game-release-rows",
-                            self.rows.len(),
-                            cx.processor(|this, range, _, cx| this.render_rows(range, cx)),
+                        crate::scrollbars::measured(
+                            self.list.clone(),
+                            list(
+                                self.list.clone(),
+                                cx.processor(move |this, ix, _, cx| {
+                                    this.render_row(ix, tab_stop, &colors, cx)
+                                }),
+                            )
+                            .flex_1()
+                            .min_h_0(),
                         )
-                        .track_scroll(&self.list)
-                        .flex_1()
-                        .min_h_0(),
+                        .with_gutter(),
                     ),
             )
             .into_any_element()
@@ -809,6 +849,18 @@ impl Render for GamePanel {
             self.wide = wide;
             self.reader.remeasure_lead();
         }
+        // A newly expanded year has no row bounds until its first layout.
+        if std::mem::take(&mut self.reveal_selection) {
+            let panel = cx.weak_entity();
+            window.on_next_frame(move |_, cx| {
+                let _ = panel.update(cx, |panel, cx| {
+                    if let Some(row) = panel.selected_row() {
+                        panel.list.scroll_to_reveal_item(row);
+                        cx.notify();
+                    }
+                });
+            });
+        }
         let sidebar = self.sidebar(cx);
         let head = self.head(cx);
         let body = note::note_body(self, wide, cx);
@@ -840,5 +892,143 @@ impl Render for GamePanel {
                     .child(body),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use faf_domain::protocol::changelog::{ChangelogBlock, ChangelogSpan, ChangelogUnit};
+    use gpui_kit::component::scroll::ScrollbarHandle;
+    use std::prelude::rust_2021::test;
+
+    // Like ChangelogView, give the panel a full-height flex column.
+    struct TestPage(Entity<GamePanel>);
+
+    impl Render for TestPage {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().flex().flex_col().child(self.0.clone())
+        }
+    }
+
+    #[test]
+    #[ignore = "opens a native window using only in-memory services"]
+    fn patch_notes_keep_their_scroll_extent_on_desktop() {
+        gpui_kit::application()
+            .with_assets(gpui_kit::assets::Assets)
+            .run(|cx| {
+                gpui_kit::init(cx);
+                crate::text_scale::install(cx);
+                crate::theme::Tokens::load("forgeDark").install(cx);
+                let (core, runtime) = crate::core::start_with_ports(faf_app::infra::fake_ports, cx);
+                let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
+                let (window, view) = gpui_kit::open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(bounds)),
+                        ..Default::default()
+                    },
+                    cx,
+                    |window, cx| {
+                        let game = cx.new(|cx| {
+                            let mut panel = GamePanel::new(core, window, cx);
+                            panel.status = ChangelogStatus::Ready;
+                            panel.selected = "fafdevelop".into();
+                            panel.releases = ["fafbeta".into(), "fafdevelop".into()]
+                                .into_iter()
+                                .chain((3800..3860).map(|id| id.to_string()))
+                                .map(|id| ChangelogRelease {
+                                    id,
+                                    kind: "Game Patch".into(),
+                                    date: String::new(),
+                                    year: panel.current_year.to_string(),
+                                    source_url: String::new(),
+                                    web_url: String::new(),
+                                })
+                                .collect();
+                            panel.rebuild_rows_with("");
+                            let mut blocks: Vec<_> = (0..100)
+                                .map(|i| ChangelogBlock::Paragraph {
+                                    spans: vec![ChangelogSpan::Text(
+                                        "Mixed paragraph lengths. ".repeat(if i < 40 {
+                                            1
+                                        } else {
+                                            23
+                                        }),
+                                    )],
+                                })
+                                .collect();
+                            blocks.push(ChangelogBlock::Unit {
+                                units: vec![ChangelogUnit {
+                                    unit_id: None,
+                                    icon_url: "https://example.invalid/icon.png".into(),
+                                }],
+                                name: "Last unit".into(),
+                            });
+                            panel
+                                .reader
+                                .set_note(&panel.selected, blocks, false, "", cx);
+                            panel
+                        });
+                        cx.new(|_| TestPage(game))
+                    },
+                )
+                .expect("open patch notes");
+                let view = view.read(cx).0.clone();
+                let _runtime = runtime;
+                let mut initial = None;
+                for (fraction, expected_requests) in [(0., 0), (0.5, 0), (1., 0), (0., 1)] {
+                    window
+                        .update(cx, |_, window, cx| {
+                            // Force a real layout at each offset even on a desktop
+                            // that throttles occluded windows.
+                            window.refresh();
+                            window.draw(cx).clear(cx);
+                            view.update(cx, |panel, cx| {
+                                let side = &panel.list;
+                                let note = &panel.reader.list;
+                                assert!(note.viewport_bounds().size.height > px(100.));
+                                assert!(side.viewport_bounds().size.height > px(100.));
+                                if initial.is_none() {
+                                    for ix in [1, 2] {
+                                        assert!(
+                                            side.bounds_for_item(ix).unwrap().size.height > px(42.)
+                                        );
+                                    }
+                                    assert_eq!(
+                                        side.bounds_for_item(4).unwrap().size.height,
+                                        px(30.)
+                                    );
+                                    assert!(note.bounds_for_item(101).is_some());
+                                }
+                                if expected_requests == 1 {
+                                    let bottom = note.bounds_for_item(101).unwrap_or_else(|| panic!(
+                                    "Missing final unit at {:?} of {} rows, viewport {:?}",
+                                    note.logical_scroll_top(), note.item_count(), note.viewport_bounds()
+                                )).bottom();
+                                    assert!(
+                                        (bottom - note.viewport_bounds().bottom()).abs() < px(1.)
+                                    );
+                                }
+                                assert_eq!(
+                                    crate::http::pictures::snapshot(cx).misses,
+                                    expected_requests
+                                );
+                                let heights =
+                                    [side.content_size().height, note.content_size().height];
+                                assert_eq!(*initial.get_or_insert(heights), heights);
+                                for list in [side, note] {
+                                    let max = list.max_offset_for_scrollbar().y;
+                                    assert!(max > px(0.));
+                                    let wanted = max * fraction;
+                                    list.set_offset(point(px(0.), -wanted));
+                                    assert!((list.offset().y + wanted).abs() < px(1.));
+                                }
+                                cx.notify();
+                            });
+                        })
+                        .unwrap();
+                }
+                cx.quit();
+            });
     }
 }

@@ -181,19 +181,46 @@ pub(super) fn installed_map<'a>(maps: &'a MapsState, name: &str) -> Option<&'a I
 }
 
 pub(super) fn map_size(index: &MapIndex, name: &str, state: &AppState) -> Option<String> {
+    map_cells(index, name, state).and_then(|(width, height)| dimensions(width, height))
+}
+
+/// The short size the replay window shows (`mapSize(...).compact`): `10 km`
+/// for a square map, `10 × 5 km` otherwise.
+pub(in crate::views) fn compact_map_size(
+    index: &MapIndex,
+    name: &str,
+    state: &AppState,
+) -> Option<String> {
+    let (width, height) = map_cells(index, name, state)?;
+    let (width, height) = (kilometres(width), kilometres(height));
+    Some(if width == height {
+        t_args("common.kilometres", &[("size", &width.to_string())])
+    } else {
+        t_args(
+            "common.kilometresArea",
+            &[
+                ("width", &width.to_string()),
+                ("height", &height.to_string()),
+            ],
+        )
+    })
+}
+
+/// A map's width and height in generator units, from the first source that
+/// knows them.
+fn map_cells(index: &MapIndex, name: &str, state: &AppState) -> Option<(i32, i32)> {
+    let known = |width: i32, height: i32| (width > 0 && height > 0).then_some((width, height));
     official_metadata(name)
-        .and_then(|(_, width, height)| dimensions(width, height))
-        .or_else(|| {
-            installed_map(&state.maps, name).and_then(|map| dimensions(map.width, map.height))
-        })
+        .and_then(|(_, width, height)| known(width, height))
+        .or_else(|| installed_map(&state.maps, name).and_then(|map| known(map.width, map.height)))
         .or_else(|| {
             index
                 .find(name)
-                .and_then(|map| dimensions(map.width, map.height))
+                .and_then(|map| known(map.width, map.height))
         })
         .or_else(|| {
             let size = state.map_generator.decoded.get(name)?.map_size as i32;
-            dimensions(size, size)
+            known(size, size)
         })
 }
 

@@ -651,8 +651,13 @@ impl ChatView {
             .model
             .message_by_msgid(&message.reply_to)
             .map(|(index, original)| {
-                let excerpt: String = original.content.chars().take(120).collect();
-                (index, format!("{}: {excerpt}", original.sender))
+                let excerpt: String = original
+                    .content
+                    .chars()
+                    .take(120)
+                    .map(|c| if c.is_control() { ' ' } else { c })
+                    .collect();
+                (index, original.sender.clone(), excerpt)
             });
 
         let can_act = !is_info_or_error && !message.msgid.is_empty() && self.model.can_send();
@@ -668,18 +673,6 @@ impl ChatView {
             .flex()
             .flex_col()
             .text_color(color)
-            .when_some(quote, |body, (index, quote)| {
-                body.child(
-                    crate::controls::button("chat-reply-quote")
-                        .ghost()
-                        .small()
-                        .label(quote)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.reveal_message(index);
-                            cx.notify();
-                        })),
-                )
-            })
             .child(
                 SelectableText::new("chat-message-body", content)
                     .document_order(row as u64)
@@ -707,34 +700,44 @@ impl ChatView {
             })
             .children(self.render_reactions(message, cx));
 
-        let row_group = layout.row_group.clone();
-        let row_el = div()
-            .id(SharedString::from(format!("chat-message-{}", message.id)))
-            .w_full()
-            .group(row_group.clone())
-            .role(Role::ListItem)
-            .aria_label(label)
-            .relative()
+        // `.chat-quote`: the answered line above the answer, in the body and
+        // time columns, muted and two pixels under the chat text size.
+        let quote_size = (f32::from(self.model.preferences.font_size) - 2.0).max(11.0);
+        let quote_el = quote.map(|(index, quoted_sender, excerpt)| {
+            div()
+                .id(SharedString::from(format!("chat-quote-{}", message.id)))
+                .role(Role::Button)
+                .aria_label(SharedString::from(format!("{quoted_sender}: {excerpt}")))
+                .flex()
+                .items_start()
+                .gap(theme.space(2))
+                .min_w_0()
+                .ml(px(32.0 + 6.0 + 6.0) + sender_width)
+                .mt(px(5.0))
+                .pl(theme.space(2))
+                .border_l_2()
+                .border_color(theme.border_strong)
+                .text_size(px(quote_size))
+                .text_color(theme.subtle)
+                .cursor_pointer()
+                .hover(|quote| quote.text_color(theme.muted))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.reveal_message(index);
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .flex_none()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(quoted_sender),
+                )
+                .child(div().min_w_0().truncate().child(excerpt))
+        });
+
+        let line = div()
             .flex()
             .items_start()
             .gap(px(6.0))
-            .min_h(px(if continued { 0.0 } else { 24.0 }))
-            .px(px(7.0))
-            .pt(px(if continued { 0.0 } else { 2.0 }))
-            .pb(px(2.0))
-            .rounded(theme.radius("sm"))
-            .line_height(relative(1.45))
-            .hover(|row| row.bg(theme.surface_hover))
-            .when(current, |row| row.bg(theme.surface_raised))
-            .when(can_right_click_reply, |row| {
-                row.on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, _, window, cx| {
-                        this.start_reply(reply_id_rc.clone(), reply_sender_rc.clone(), window, cx);
-                        cx.stop_propagation();
-                    }),
-                )
-            })
             .child(avatar)
             .child(sender)
             .child(body)
@@ -768,7 +771,37 @@ impl ChatView {
                     }
                 }
                 row.child(cell)
+            });
+
+        let row_group = layout.row_group.clone();
+        let row_el = div()
+            .id(SharedString::from(format!("chat-message-{}", message.id)))
+            .w_full()
+            .group(row_group.clone())
+            .role(Role::ListItem)
+            .aria_label(label)
+            .relative()
+            .flex()
+            .flex_col()
+            .min_h(px(if continued { 0.0 } else { 24.0 }))
+            .px(px(7.0))
+            .pt(px(if continued { 0.0 } else { 2.0 }))
+            .pb(px(2.0))
+            .rounded(theme.radius("sm"))
+            .line_height(relative(1.45))
+            .hover(|row| row.bg(theme.surface_hover))
+            .when(current, |row| row.bg(theme.surface_raised))
+            .when(can_right_click_reply, |row| {
+                row.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, _, window, cx| {
+                        this.start_reply(reply_id_rc.clone(), reply_sender_rc.clone(), window, cx);
+                        cx.stop_propagation();
+                    }),
+                )
             })
+            .when_some(quote_el, |row, quote| row.child(quote))
+            .child(line)
             .when(can_act, |row| {
                 let msgid_react = message.msgid.clone();
                 let msgid_reply = message.msgid.clone();
@@ -851,7 +884,10 @@ impl ChatView {
         }
 
         let divider_text = day_label(&message.timestamp, self.today);
+        // The list sizes each direct child independently. Keep the date
+        // divider and first timestamp on the same grid as every row.
         div()
+            .w_full()
             .flex()
             .flex_col()
             .child(

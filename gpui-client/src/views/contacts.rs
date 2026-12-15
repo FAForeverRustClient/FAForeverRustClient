@@ -488,7 +488,7 @@ impl ContactsDialog {
                             .min_h_0()
                             .flex()
                             .flex_col()
-                            .child(
+                            .child(crate::scrollbars::uniform(
                                 uniform_list(
                                     "contacts-list-rows",
                                     self.filtered.len(),
@@ -496,7 +496,8 @@ impl ContactsDialog {
                                 )
                                 .flex_1()
                                 .w_full(),
-                            ),
+                                None,
+                            )),
                     )
                 }
             });
@@ -594,6 +595,8 @@ impl ContactsDialog {
                 .id("contacts-modal-backdrop")
                 .absolute()
                 .inset_0()
+                // Wheel and hover stop here, not in the tab beneath.
+                .occlude()
                 .bg(colors.color("picture-backdrop").opacity(0.68))
                 .flex()
                 .items_center()

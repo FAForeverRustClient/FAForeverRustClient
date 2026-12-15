@@ -30,6 +30,7 @@ mod menu;
 mod notifications;
 mod register;
 mod reporting;
+mod scrollbars;
 mod shell;
 mod status_bar;
 mod tab_keys;

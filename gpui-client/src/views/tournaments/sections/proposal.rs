@@ -3,6 +3,7 @@ use faf_domain::state::tourney::{ProposalArea, ProposalState, TourneyAdmin, Tour
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{Selectable, WindowExt};
 
 use super::news::{open_editor, EditOptions};
@@ -386,7 +387,7 @@ impl Render for SubmitForm {
         div()
             .id("proposal-submit-scroll")
             .max_h((window.viewport_size().height - px(160.)).max(px(180.)))
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 stack(&colors)
                     .child(heading("proposal-name", self.name.clone()))

@@ -454,13 +454,19 @@ impl Render for ArchiveSearch {
                         .h(px((count as f32 * ROW_HEIGHT).min(380.)))
                         .overflow_hidden()
                         .child(
-                            uniform_list(
-                                "changelog-archive-rows",
-                                count,
-                                cx.processor(|this, range, _, cx| this.render_results(range, cx)),
+                            crate::scrollbars::uniform(
+                                uniform_list(
+                                    "changelog-archive-rows",
+                                    count,
+                                    cx.processor(|this, range, _, cx| {
+                                        this.render_results(range, cx)
+                                    }),
+                                )
+                                .track_scroll(&self.list)
+                                .size_full(),
+                                Some(&self.list),
                             )
-                            .track_scroll(&self.list)
-                            .size_full(),
+                            .with_gutter(),
                         ),
                 )
             })

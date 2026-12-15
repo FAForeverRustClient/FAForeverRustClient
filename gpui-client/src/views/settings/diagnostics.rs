@@ -191,7 +191,8 @@ pub fn open_log_preview_dialog(preview: LogPreview, window: &mut Window, cx: &mu
                             .rounded(colors.radius("md"))
                             .text_size(px(11.))
                             .text_color(colors.text)
-                            .child(
+                            .child(crate::scrollbars::variable(
+                                state.clone(),
                                 list(state.clone(), move |ix, _, _| {
                                     let line = &lines[ix];
                                     // Keep empty rows at the current font's line height.
@@ -203,7 +204,7 @@ pub fn open_log_preview_dialog(preview: LogPreview, window: &mut Window, cx: &mu
                                     div().w_full().child(text).into_any_element()
                                 })
                                 .size_full(),
-                            ),
+                            )),
                     )
                     .child(
                         div()

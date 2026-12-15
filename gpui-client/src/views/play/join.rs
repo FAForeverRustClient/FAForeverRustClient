@@ -1,5 +1,6 @@
 use crate::checkbox::CheckboxText;
 use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::WindowExt;
 
 use super::*;
@@ -371,7 +372,7 @@ impl PlayView {
                 .child(div().flex().flex_col().gap(colors.space(2))
                     .text_size(px(13.))
                     .child(div().text_color(colors.muted).child(crate::i18n::t_count("lobby.modConflict.body", conflicts.len() as i64)))
-                    .child(div().id("join-mod-conflicts").max_h(px(220.)).overflow_y_scroll().flex().flex_col().gap(colors.space(2))
+                    .child(div().id("join-mod-conflicts").max_h(px(220.)).overflow_y_scrollbar().flex().flex_col().gap(colors.space(2))
                         .children(conflicts.iter().map(|conflict| {
                             let versions = t_args("lobby.modConflict.versions", &[
                                 ("required", &conflict.required_version), ("installed", &conflict.installed_name),
@@ -550,7 +551,7 @@ impl Render for DownloadPrompt {
                     .role(Role::List)
                     .max_h(px(220.))
                     .px(colors.space(2))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .children(self.missing.iter().enumerate().map(|(index, (_, name))| {
                         div()
                             .id(("join-required-mod", index))

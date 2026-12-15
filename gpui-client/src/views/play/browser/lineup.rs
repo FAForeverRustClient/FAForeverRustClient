@@ -3,6 +3,7 @@ use crate::i18n::{t, t_args, t_count};
 use crate::theme::{tokens, Tokens};
 use crate::views::leaderboard::{format::number, player_card};
 use faf_domain::state::{lobby::rating_for_game, Game};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
@@ -275,7 +276,7 @@ impl Render for Lineup {
             .child(
                 div()
                     .id("lineup-content")
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .flex()
                     .flex_col()
                     .gap(colors.space(2))

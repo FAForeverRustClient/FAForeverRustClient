@@ -915,20 +915,7 @@ impl MapsView {
             },
             cx,
         );
-        // As wide as its longest choice needs, never narrower than 150 px
-        // (`.maps-summary-sort select`).
-        let control = div().min_w(px(150.)).child(control);
-        div()
-            .flex()
-            .items_center()
-            .gap(tokens(cx).space(2))
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(tokens(cx).muted)
-                    .child(t("maps.view.sortBy")),
-            )
-            .child(control)
+        vault::compact(vault::field("maps.view.sortBy", control, cx), cx)
     }
 
     fn change_draft<T: Copy + 'static>(
@@ -955,6 +942,7 @@ impl MapsView {
         let primary = vec![
             vault::grow(filter_input("maps.view.map", &form.name, cx), cx).into_any_element(),
             vault::grow(filter_input("maps.view.author", &form.author, cx), cx).into_any_element(),
+            self.sort_control(cx).into_any_element(),
         ];
         // The installed list filters as it is typed into; only the vault
         // has a Search button, as in the web panel.
@@ -1206,6 +1194,79 @@ mod tests {
             thumbnail_url: String::new(),
             thumbnail_url_large: String::new(),
         }
+    }
+
+    #[test]
+    #[ignore = "opens a native window using only in-memory services"]
+    fn populated_map_vault_renders_on_desktop() {
+        use super::super::{MapItem, MapsView};
+        use faf_domain::state::{MapListStatus, MapsSection};
+        use gpui_kit::*;
+        gpui_kit::application()
+            .with_assets(gpui_kit::assets::Assets)
+            .run(|cx| {
+                gpui_kit::init(cx);
+                crate::text_scale::install(cx);
+                crate::theme::Tokens::load("forgeDark").install(cx);
+                let (core, runtime) = crate::core::start_with_ports(faf_app::infra::fake_ports, cx);
+                let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
+                eprintln!("opening vault");
+                let (window, view) = gpui_kit::open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(bounds)),
+                        ..Default::default()
+                    },
+                    cx,
+                    |window, cx| {
+                        cx.new(|cx| {
+                            let mut view = MapsView::new(core, window, cx);
+                            view._subscriptions.clear();
+                            view.section = MapsSection::Vault;
+                            view.browse_status = MapListStatus::Ready;
+                            view.results = (1..=36)
+                                .map(|id| {
+                                    let mut record =
+                                        vault_map(id, &format!("Adaptive example {id}"));
+                                    record.description =
+                                        "Testing a description with a link https://example.org/"
+                                            .into();
+                                    record.recommended = true;
+                                    view.installed_folders.insert(record.folder_name.clone());
+                                    MapItem::Vault(record.into())
+                                })
+                                .collect();
+                            view.results_dirty = false;
+                            view
+                        })
+                    },
+                )
+                .expect("open map vault");
+                cx.spawn(async move |cx| {
+                    let _runtime = runtime;
+                    for i in [0, 1, 2] {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(250))
+                            .await;
+                        window
+                            .update(cx, |_, _, cx| {
+                                view.update(cx, |view, cx| {
+                                    assert_eq!(view.results.len(), 36);
+                                    view.selected = Some(view.results[i].folder().into());
+                                    view.advanced = i == 1;
+                                    cx.notify();
+                                });
+                            })
+                            .unwrap();
+                        eprintln!("map {i} selected");
+                    }
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(300))
+                        .await;
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+                cx.activate(true);
+            });
     }
 
     fn installed_map(folder: &str, name: &str, players: i32) -> InstalledMap {

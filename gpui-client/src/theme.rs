@@ -492,6 +492,9 @@ impl Tokens {
             theme.scrollbar = gpui_kit::transparent_black();
             theme.scrollbar_thumb = palette.border_strong;
             theme.scrollbar_thumb_hover = palette.muted;
+            // Shown whenever an area overflows, as Chromium shows those styled
+            // scrollbars on Windows, not only while it scrolls.
+            theme.scrollbar_mode = gpui_kit::component::scroll::ScrollbarMode::Always;
             theme.caret = palette.text;
             // `::selection` in `ui/src/styles.css` is a solid accent with
             // contrast text. GPUI paints the selection under the glyphs and

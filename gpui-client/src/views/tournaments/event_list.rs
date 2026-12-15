@@ -351,14 +351,20 @@ impl EventList {
         self.state.remeasure();
     }
 
-    pub(super) fn render(&self, cx: &mut Context<TournamentsView>) -> List {
-        list(
+    pub(super) fn render(
+        &self,
+        cx: &mut Context<TournamentsView>,
+    ) -> crate::scrollbars::Framed<List, crate::scrollbars::ListScrollbar> {
+        crate::scrollbars::variable(
             self.state.clone(),
-            cx.processor(TournamentsView::event_list_row),
+            list(
+                self.state.clone(),
+                cx.processor(TournamentsView::event_list_row),
+            )
+            .flex_1()
+            .w_full()
+            .min_h_0(),
         )
-        .flex_1()
-        .w_full()
-        .min_h_0()
     }
 
     pub(super) fn row(

@@ -366,7 +366,8 @@ fn audit_log(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
                 state.reset(len);
             }
             let colors = colors.clone();
-            p.child(
+            p.child(crate::scrollbars::variable(
+                state.clone(),
                 list(state, move |i, _, _| {
                     let row = &rows[i];
                     div()
@@ -397,7 +398,7 @@ fn audit_log(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
                         .into_any_element()
                 })
                 .h(px((len as f32 * 44.).clamp(80., 540.))),
-            )
+            ))
         })
 }
 

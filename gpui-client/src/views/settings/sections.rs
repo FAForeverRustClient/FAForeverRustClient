@@ -398,6 +398,7 @@ fn section_search_keys(section: SettingsSection) -> &'static [&'static str] {
             "settings.webLink.enabledHint",
             "settings.section.steam.title",
             "settings.steam.presence",
+            "settings.steam.summary",
             "settings.steam.presenceHint",
         ],
         SettingsSection::Game => &[
@@ -473,6 +474,8 @@ fn section_search_keys(section: SettingsSection) -> &'static [&'static str] {
             "settings.newsCache.title",
             "settings.newsCache.hint",
             "settings.newsCache.clear",
+            "settings.game.knownVersions",
+            "settings.game.knownVersionsHint",
             "settings.game.cachedVersions",
             "settings.game.openCacheFolder",
             "settings.game.refreshCache",

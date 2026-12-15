@@ -548,12 +548,13 @@ impl PlayView {
                 .min_h_0()
                 .min_w_0()
                 .when(is_list, |node| node.child(self.list_header(cx)))
-                .child(
+                .child(crate::scrollbars::variable(
+                    self.list.clone(),
                     list(self.list.clone(), cx.processor(Self::browser_row))
                         .flex_1()
                         .min_h_0()
                         .w_full(),
-                );
+                ));
             if is_list {
                 self.column_table(contents, cx).into_any_element()
             } else {
@@ -573,7 +574,7 @@ impl PlayView {
             .gap(px(12.))
             .child(self.toolbar(stacked, cx))
             .children(self.join_status(cx))
-            .child(
+            .child(crate::scrollbars::panel(
                 div()
                     .id("game-browser-split")
                     .flex()
@@ -724,7 +725,8 @@ impl PlayView {
                             cx,
                         ))
                     }),
-            )
+                None,
+            ))
             .when(!details && selected.is_some(), |node| {
                 let game = selected.as_ref().unwrap();
                 node.child(
@@ -2004,12 +2006,13 @@ impl PlayView {
             .when(!stacked, |panel| panel.flex_1().min_h_0())
             // The picture stays put; only the text under it scrolls.
             .child(preview)
-            .child(
+            .child(crate::scrollbars::panel(
                 div()
                     .id(("game-detail-scroll", id as usize))
                     .when(!stacked, |body| body.flex_1().min_h_0().overflow_y_scroll())
                     .child(contents),
-            )
+                None,
+            ))
             .child(
                 div()
                     .flex_none()

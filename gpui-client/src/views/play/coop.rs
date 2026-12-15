@@ -6,6 +6,7 @@ mod host;
 pub(super) mod model;
 
 use crate::menu::AccessibleMenu;
+use gpui_kit::component::scroll::ScrollableElement;
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
@@ -684,12 +685,13 @@ impl CoopView {
                 .when(self.layout == CustomGameView::List, |node| {
                     node.child(self.list_header(cx))
                 })
-                .child(
+                .child(crate::scrollbars::variable(
+                    self.list.clone(),
                     list(self.list.clone(), cx.processor(Self::browser_row))
                         .flex_1()
                         .min_h_0()
                         .w_full(),
-                )
+                ))
                 .into_any_element()
         };
 
@@ -1196,7 +1198,7 @@ impl CoopView {
                     div()
                         .id("coop-mission-brief")
                         .max_h(px(96.))
-                        .overflow_y_scroll()
+                        .overflow_y_scrollbar()
                         .text_size(px(13.))
                         .line_height(relative(1.45))
                         .child(description),
@@ -1340,7 +1342,7 @@ impl CoopView {
                         .flex_1()
                         .min_h_0()
                         .child(board_header(cx))
-                        .child(
+                        .child(crate::scrollbars::uniform(
                             uniform_list(
                                 "coop-leaderboard-rows",
                                 leaderboard_len,
@@ -1356,7 +1358,8 @@ impl CoopView {
                             .flex_1()
                             .min_h(px(140.))
                             .w_full(),
-                        ),
+                            None,
+                        )),
                 )
             })
     }
@@ -1502,7 +1505,7 @@ impl Render for CoopView {
                 .id("coop-stacked-scroll")
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
+                .overflow_y_scrollbar()
                 .flex()
                 .flex_col()
                 .gap(colors.space(3))

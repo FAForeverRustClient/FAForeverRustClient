@@ -17,8 +17,9 @@ use super::*;
 /// Chips one month square draws before it starts counting the rest.
 const CHIPS_PER_DAY: usize = 2;
 
-/// The smallest height of a month square.
-const SQUARE_HEIGHT: f32 = 78.;
+/// Reserve both entries before the catalogue arrives. The overflow count
+/// shares the day heading, so a busy day never pushes later weeks down.
+const SQUARE_HEIGHT: f32 = 116.;
 
 /// The smallest height of a week column.
 const WEEK_COLUMN_HEIGHT: f32 = 320.;
@@ -105,6 +106,7 @@ impl EventsView {
         let selected = self.selected.as_deref() == Some(entry.id.as_str());
         let reminded = self.reminded.contains(&entry.id);
         let time = entry_start(entry);
+        let month = place == "month";
         let words = chip_words(entry);
         let tooltip = words.clone();
         let label = if reminded {
@@ -141,7 +143,7 @@ impl EventsView {
             .flex_col()
             .gap(px(1.))
             .px(px(5.))
-            .py(px(4.))
+            .py(px(if month { 2. } else { 4. }))
             .text_size(px(12.))
             .line_height(px(16.))
             .rounded(colors.radius("sm"))
@@ -194,7 +196,7 @@ impl EventsView {
             .when(!time.is_empty(), |node| {
                 node.child(
                     div()
-                        .line_clamp(2)
+                        .line_clamp(if month { 1 } else { 2 })
                         .text_ellipsis()
                         .overflow_hidden()
                         .font_weight(FontWeight::MEDIUM)
@@ -236,7 +238,8 @@ impl EventsView {
             rows.push(
                 div()
                     .flex()
-                    .min_h(px(SQUARE_HEIGHT))
+                    .h(px(SQUARE_HEIGHT))
+                    .flex_none()
                     .when(row < 5, |node| {
                         node.border_b_1().border_color(colors.border)
                     })
@@ -332,8 +335,9 @@ impl EventsView {
                 .id(("event-day-more", day as u64))
                 .role(Role::Button)
                 .aria_label(text.clone())
+                .tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
                 .tab_index(0)
-                .px(px(6.))
+                .px(px(3.))
                 .py(px(1.))
                 .text_size(px(11.))
                 .text_color(colors.muted)
@@ -348,7 +352,7 @@ impl EventsView {
                         cx.stop_propagation();
                     }
                 }))
-                .child(text)
+                .child(format!("+{hidden}"))
         });
         div()
             .flex_1()
@@ -362,15 +366,22 @@ impl EventsView {
                 node.border_r_1().border_color(colors.border)
             })
             .when(outside, |node| node.bg(colors.bg))
-            .child(number)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_between()
+                    .child(number)
+                    .children(more),
+            )
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(3.))
                     .min_w_0()
-                    .children(chips)
-                    .children(more),
+                    .children(chips),
             )
             .into_any_element()
     }
@@ -523,19 +534,22 @@ impl EventsView {
         // panel; it scrolls only when the workspace is shorter, as the month
         // and the week do.
         let cx: &App = cx;
-        div()
-            .id("events-agenda")
-            .role(Role::List)
-            .flex()
-            .flex_col()
-            .min_h_0()
-            .overflow_y_scroll()
-            .bg(colors.surface)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(colors.radius("lg"))
-            .children((0..self.agenda.len()).map(|row| self.agenda_day(row, window, cx)))
-            .into_any_element()
+        crate::scrollbars::panel(
+            div()
+                .id("events-agenda")
+                .role(Role::List)
+                .flex()
+                .flex_col()
+                .min_h_0()
+                .overflow_y_scroll()
+                .bg(colors.surface)
+                .border_1()
+                .border_color(colors.border)
+                .rounded(colors.radius("lg"))
+                .children((0..self.agenda.len()).map(|row| self.agenda_day(row, window, cx))),
+            None,
+        )
+        .into_any_element()
     }
 
     fn agenda_day(&self, row: usize, window: &Window, cx: &App) -> AnyElement {

@@ -6,6 +6,7 @@
 //! one of the units as a timeline; a release opens its patch notes. Ported
 //! from `UnitHistoryView.tsx`.
 
+use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
@@ -531,10 +532,14 @@ impl UnitsPanel {
                     .flex_1()
                     .min_h_0()
                     .child(
-                        list(self.grid_list.clone(), cx.processor(Self::render_grid_row))
-                            .flex_1()
-                            .min_h_0()
-                            .w_full(),
+                        crate::scrollbars::variable(
+                            self.grid_list.clone(),
+                            list(self.grid_list.clone(), cx.processor(Self::render_grid_row))
+                                .flex_1()
+                                .min_h_0()
+                                .w_full(),
+                        )
+                        .with_gutter(),
                     ),
             )
             .into_any_element()
@@ -635,7 +640,7 @@ impl UnitsPanel {
             .id("unit-detail-scroll")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(body)
             .into_any_element()
     }

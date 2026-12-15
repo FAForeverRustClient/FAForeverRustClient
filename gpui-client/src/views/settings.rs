@@ -30,6 +30,7 @@ pub(crate) use diagnostics::{open_log_dir, LogKind};
 pub(crate) use game::linux_runtime_install_step;
 pub(crate) use paths::{open_client_folder_by_id, CLIENT_FOLDERS};
 
+use gpui_kit::component::scroll::ScrollableElement;
 use std::time::Duration;
 
 use faf_domain::protocol::changelog::ChangelogRelease;
@@ -843,7 +844,7 @@ impl SettingsView {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             // The web list keeps a stable scrollbar gutter beside its items.
             .pr(px(12.))
             .children(SECTION_ORDER.into_iter().map(|section| {
@@ -1069,7 +1070,7 @@ impl Render for SettingsView {
             .gap(if narrow { colors.space(4) } else { px(24.) })
             .text_size(px(13.))
             .child(self.render_sidebar(narrow, &matches, &colors, cx))
-            .child(
+            .child(crate::scrollbars::panel(
                 div()
                     .id("settings-page-scroll")
                     .track_scroll(&self.page_scroll)
@@ -1080,6 +1081,7 @@ impl Render for SettingsView {
                     .overflow_y_scroll()
                     .pr(px(4.))
                     .child(page_content),
-            )
+                Some(&self.page_scroll),
+            ))
     }
 }

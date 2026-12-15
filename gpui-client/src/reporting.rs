@@ -6,6 +6,7 @@
 //! shell level so any player menu can open it, and minimizable to a floating
 //! dock above the status bar without losing the form's input.
 
+use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -714,7 +715,7 @@ impl ReportingModal {
                     }))
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(body),
             )
             .child(footer);
@@ -723,6 +724,8 @@ impl ReportingModal {
             .id("report-modal-backdrop")
             .absolute()
             .inset_0()
+            // Wheel and hover stop here, not in the tab beneath.
+            .occlude()
             .bg(colors.color("picture-backdrop").opacity(0.68))
             .flex()
             .items_center()
@@ -1516,20 +1519,23 @@ fn render_excerpt_box(
     aria_label: Option<String>,
     colors: &Tokens,
 ) -> impl IntoElement {
-    let mut box_el = div()
-        .id(id)
-        .w_full()
-        .max_h(px(240.))
-        .overflow_y_scroll()
-        .px(colors.space(3))
-        .py(colors.space(2))
-        .bg(colors.surface)
-        .border_1()
-        .border_color(colors.border)
-        .rounded(colors.radius("sm"))
-        .font_family(colors.mono_font_family.clone())
-        .text_size(px(12.))
-        .text_color(colors.text);
+    let mut box_el = crate::scrollbars::panel(
+        div()
+            .id(id)
+            .w_full()
+            .max_h(px(240.))
+            .overflow_y_scroll()
+            .px(colors.space(3))
+            .py(colors.space(2))
+            .bg(colors.surface)
+            .border_1()
+            .border_color(colors.border)
+            .rounded(colors.radius("sm"))
+            .font_family(colors.mono_font_family.clone())
+            .text_size(px(12.))
+            .text_color(colors.text),
+        None,
+    );
     if let Some(label) = aria_label {
         box_el = box_el.aria_label(label);
     }

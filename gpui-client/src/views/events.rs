@@ -16,13 +16,14 @@ mod submission;
 mod submit;
 
 use crate::menu::AccessibleMenu;
+use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use faf_domain::state::{
-    CalendarEvent, CalendarView, EventCategory, EventOrigin, EventsCommand, EventsSource,
-    EventsStatus, Tab, TourneyCategory, WeekStart,
+    CalendarEvent, CalendarView, ChangelogStatus, EventCategory, EventOrigin, EventsCommand,
+    EventsSource, EventsStatus, Tab, TourneyCategory, TourneyLoadStatus, WeekStart,
 };
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -48,6 +49,22 @@ const VIEWS: [(CalendarView, &str); 3] = [
 
 /// How often the clock the view is drawn against is re-read.
 const CLOCK_TICK: Duration = Duration::from_secs(60);
+
+/// How long a catalogue read off the network is reused when the tab is
+/// opened again. The slice keeps the catalogue between visits, so within this
+/// window the tab is drawn from it without asking the network; after it, the
+/// visit reads the catalogue again behind the calendar already on screen.
+const REFETCH_AFTER: Duration = Duration::from_secs(5 * 60);
+
+fn needs_catalogue(status: &EventsStatus, source: EventsSource, elapsed: Option<Duration>) -> bool {
+    match status {
+        EventsStatus::Loading => false,
+        EventsStatus::Ready if source == EventsSource::Remote => {
+            elapsed.is_none_or(|age| age >= REFETCH_AFTER)
+        }
+        _ => true,
+    }
+}
 
 /// How long typing rests before the slice is told.
 const TEXT_DEBOUNCE: Duration = Duration::from_millis(250);
@@ -75,6 +92,22 @@ pub struct EventsView {
     source: EventsSource,
     submit_url: String,
     status: EventsStatus,
+    /// The catalogue's last answer, `Ready` or `Failed`. A reload sets the
+    /// slice back to `Loading` while the catalogue it read before stays, so
+    /// the notices are drawn from this one: they do not drop out and come
+    /// back, moving the calendar, every time the tab is opened.
+    answer: Option<EventsStatus>,
+    /// Whether the tournaments and the patch history, which the catalogue
+    /// load tops up after itself, are still on their way.
+    tourneys_pending: bool,
+    releases_pending: bool,
+    /// Set once the catalogue has answered and the other two sources have
+    /// landed, and kept from then on: only then is an empty period really
+    /// empty, and a later reload must not take the "nothing here" line away
+    /// and put it back.
+    settled: bool,
+    /// When the catalogue was last asked for, for [`REFETCH_AFTER`].
+    requested_at: Option<Instant>,
     view: CalendarView,
     anchor_raw: String,
     selected: Option<String>,
@@ -146,6 +179,11 @@ impl EventsView {
             source: EventsSource::Bundled,
             submit_url: String::new(),
             status: EventsStatus::Idle,
+            answer: None,
+            tourneys_pending: false,
+            releases_pending: false,
+            settled: false,
+            requested_at: None,
             view: CalendarView::Month,
             anchor_raw: String::new(),
             selected: None,
@@ -222,6 +260,13 @@ impl EventsView {
                 slice_query = Some(slice.query.clone());
             }
             if tourney {
+                // Idle with nothing in it still counts as on its way: the
+                // catalogue load asks for the list whenever it is empty.
+                self.tourneys_pending = match state.tourney.status {
+                    TourneyLoadStatus::Loading => true,
+                    TourneyLoadStatus::Idle => state.tourney.events.is_empty(),
+                    _ => false,
+                };
                 self.tourneys = state
                     .tourney
                     .events
@@ -238,6 +283,11 @@ impl EventsView {
                     .collect();
             }
             if changelog {
+                self.releases_pending = match state.changelog.status {
+                    ChangelogStatus::Loading => true,
+                    ChangelogStatus::Idle => state.changelog.releases.is_empty(),
+                    _ => false,
+                };
                 self.releases = state
                     .changelog
                     .releases
@@ -260,10 +310,20 @@ impl EventsView {
                 self.reminded = self.reminders.keys().cloned().collect();
             }
         });
-        // Fetched on every visit, as the web view does on mount: an event
-        // added an hour ago should not need a restart.
-        if became_active {
-            self.send(EventsCommand::Load, cx);
+        if matches!(
+            self.status,
+            EventsStatus::Ready | EventsStatus::Failed { .. }
+        ) {
+            self.answer = Some(self.status.clone());
+        }
+        if self.answer.is_some() && !self.tourneys_pending && !self.releases_pending {
+            self.settled = true;
+        }
+        // Read again on a visit, as the web view does on mount, so an event
+        // added an hour ago needs no restart; but not when the catalogue on
+        // screen came off the network moments ago, or is still coming.
+        if became_active && self.stale() {
+            self.load(cx);
         }
         self.active = true;
         if let Some(query) = slice_query {
@@ -385,13 +445,28 @@ impl EventsView {
         );
     }
 
-    /// Whether the catalogue has answered, either way: only then can an empty
-    /// period be told apart from one still loading.
-    fn settled(&self) -> bool {
-        matches!(
-            self.status,
-            EventsStatus::Ready | EventsStatus::Failed { .. }
+    /// Ask the slice for the catalogue.
+    fn load(&mut self, cx: &App) {
+        self.requested_at = Some(Instant::now());
+        self.send(EventsCommand::Load, cx);
+    }
+
+    /// Whether a visit should read the catalogue again. A network copy asked
+    /// for within [`REFETCH_AFTER`] is reused, as is one still on its way; the
+    /// bundled copy and a failed read are always tried again.
+    fn stale(&self) -> bool {
+        needs_catalogue(
+            &self.status,
+            self.source,
+            self.requested_at.map(|at| at.elapsed()),
         )
+    }
+
+    /// Whether every source of the calendar has answered at least once: only
+    /// then can an empty period be told apart from one still loading. Stays
+    /// true through later reloads, which keep what is on screen.
+    fn settled(&self) -> bool {
+        self.settled
     }
 
     fn head(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -401,6 +476,10 @@ impl EventsView {
             .flex()
             .items_center()
             .justify_between()
+            // As tall as the suggest button, which appears only once a
+            // network catalogue has answered: the rows under the title stay
+            // where they are when it does.
+            .min_h(px(32.))
             .gap(colors.space(3))
             .child(
                 div()
@@ -620,9 +699,12 @@ impl EventsView {
     }
 
     fn failed_notice(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let EventsStatus::Failed { reason } = &self.status else {
+        // The last answer, so a retry keeps the notice in place (its button
+        // disabled while it runs) rather than dropping it and adding it back.
+        let Some(EventsStatus::Failed { reason }) = &self.answer else {
             return None;
         };
+        let retrying = self.status == EventsStatus::Loading;
         let colors = tokens(cx).clone();
         let message = t_args(
             "events.failed",
@@ -654,7 +736,8 @@ impl EventsView {
                     crate::controls::button("events-retry")
                         .h(px(32.))
                         .label(crate::i18n::label("common.retry"))
-                        .on_click(cx.listener(|this, _, _, cx| this.send(EventsCommand::Load, cx))),
+                        .disabled(retrying)
+                        .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
                 ),
         )
     }
@@ -726,19 +809,21 @@ impl Render for EventsView {
             CalendarView::Month => div()
                 .id("events-month-scroll")
                 .min_h_0()
-                .overflow_y_scroll()
+                .overflow_y_scrollbar()
                 .child(self.month(cx))
                 .into_any_element(),
             CalendarView::Week => div()
                 .id("events-week-scroll")
                 .min_h_0()
-                .overflow_y_scroll()
+                .overflow_y_scrollbar()
                 .child(self.week(cx))
                 .into_any_element(),
             CalendarView::Upcoming => self.upcoming(window, cx).into_any_element(),
         };
+        // Only after an answer: before one, `source` is the slice's default
+        // rather than anything read, and the note would show and then go.
         let bundled = (self.source == EventsSource::Bundled
-            && !matches!(self.status, EventsStatus::Failed { .. }))
+            && self.answer == Some(EventsStatus::Ready))
         .then(|| {
             let notice = t("events.bundled");
             div()
@@ -780,8 +865,7 @@ impl Render for EventsView {
                     }),
             )
             .child(self.filters(cx))
-            .children(self.failed_notice(cx))
-            .child(
+            .child(crate::scrollbars::panel(
                 div()
                     .id("events-layout")
                     .flex()
@@ -806,11 +890,12 @@ impl Render for EventsView {
                             })
                             .min_w_0()
                             .gap(colors.space(3))
-                            .children(self.empty_line(cx))
+                            // A late answer must never insert a row above the calendar.
                             .child(main)
+                            .children(self.empty_line(cx))
                             .children(bundled),
                     )
-                    .child(
+                    .child(crate::scrollbars::panel(
                         div()
                             .id("events-detail-scroll")
                             .flex_none()
@@ -823,8 +908,11 @@ impl Render for EventsView {
                                     .overflow_y_scroll()
                             })
                             .child(self.detail(cx)),
-                    ),
-            )
+                        None,
+                    )),
+                None,
+            ))
+            .children(self.failed_notice(cx))
     }
 }
 
@@ -988,4 +1076,41 @@ fn with_choices<T: PartialEq + Copy + 'static>(
 /// Today as a local day count, for "is this square today".
 fn today(now: i64) -> i64 {
     calendar::local_day(now)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{needs_catalogue, Duration, EventsSource, EventsStatus, REFETCH_AFTER};
+
+    #[test]
+    fn revisiting_events_reuses_only_recent_remote_calendars() {
+        let recent = Some(Duration::from_secs(60));
+        assert!(!needs_catalogue(
+            &EventsStatus::Ready,
+            EventsSource::Remote,
+            recent
+        ));
+        assert!(needs_catalogue(
+            &EventsStatus::Ready,
+            EventsSource::Remote,
+            Some(REFETCH_AFTER)
+        ));
+        assert!(needs_catalogue(
+            &EventsStatus::Ready,
+            EventsSource::Bundled,
+            recent
+        ));
+        assert!(needs_catalogue(
+            &EventsStatus::Failed {
+                reason: "offline".into()
+            },
+            EventsSource::Remote,
+            recent
+        ));
+        assert!(!needs_catalogue(
+            &EventsStatus::Loading,
+            EventsSource::Remote,
+            None
+        ));
+    }
 }

@@ -7,6 +7,7 @@ use faf_domain::state::{HostGameConfig, LobbyCommand, NavCommand, PlayMode, Repl
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{Selectable, Sizable, WindowExt};
 
 use super::super::turn;
@@ -162,107 +163,113 @@ fn match_table(
     let ui = d.ui.clone();
     let core = d.core.clone();
     let event_id = event.id.clone();
-    let list = uniform_list((key, 1usize), len, move |range, _, _| {
-        range
-            .map(|index| {
-                let (id, round, left, right, state, score, owed, mine) = &rows[index];
-                let ink = match *state {
-                    "tournaments.matches.stateReady" => palette.color("friend"),
-                    "tournaments.matches.stateDone" => palette.color("ok-text"),
-                    "tournaments.matches.stateLive" | "tournaments.display.played" => {
-                        palette.color("error-text")
-                    }
-                    "tournaments.matches.stateVetoes" => palette.text,
-                    _ => palette.muted,
-                };
-                let details = |button_id, label| {
-                    let id = id.clone();
-                    let ui = ui.clone();
-                    let core = core.clone();
-                    let event_id = event_id.clone();
-                    let title = round.clone();
-                    button(button_id, label).on_click(move |_, window, cx| {
-                        open_details(
-                            core.clone(),
-                            ui.clone(),
-                            event_id.clone(),
-                            id.clone(),
-                            title.clone(),
-                            window,
-                            cx,
-                        );
-                    })
-                };
-                div()
-                    .id(("tourney-match-table-row", index))
-                    .role(Role::Row)
-                    .flex()
-                    .w_full()
-                    .h(px(44.))
-                    .items_center()
-                    .when(index > 0, |row| {
-                        row.border_t_1().border_color(palette.border)
-                    })
-                    .when(*mine, |row| row.bg(palette.surface_raised))
-                    .text_size(px(13.))
-                    .child(
-                        cell(0)
-                            .text_color(palette.muted)
-                            .truncate()
-                            .child(round.clone()),
-                    )
-                    .child(cell(1).truncate().child(left.clone()))
-                    .child(cell(2).truncate().child(right.clone()))
-                    .child(
-                        cell(3).flex().child(
-                            div()
-                                .min_w_0()
+    let list = crate::scrollbars::uniform(
+        uniform_list((key, 1usize), len, move |range, _, _| {
+            range
+                .map(|index| {
+                    let (id, round, left, right, state, score, owed, mine) = &rows[index];
+                    let ink = match *state {
+                        "tournaments.matches.stateReady" => palette.color("friend"),
+                        "tournaments.matches.stateDone" => palette.color("ok-text"),
+                        "tournaments.matches.stateLive" | "tournaments.display.played" => {
+                            palette.color("error-text")
+                        }
+                        "tournaments.matches.stateVetoes" => palette.text,
+                        _ => palette.muted,
+                    };
+                    let details = |button_id, label| {
+                        let id = id.clone();
+                        let ui = ui.clone();
+                        let core = core.clone();
+                        let event_id = event_id.clone();
+                        let title = round.clone();
+                        button(button_id, label).on_click(move |_, window, cx| {
+                            open_details(
+                                core.clone(),
+                                ui.clone(),
+                                event_id.clone(),
+                                id.clone(),
+                                title.clone(),
+                                window,
+                                cx,
+                            );
+                        })
+                    };
+                    div()
+                        .id(("tourney-match-table-row", index))
+                        .role(Role::Row)
+                        .flex()
+                        .w_full()
+                        .h(px(44.))
+                        .items_center()
+                        .when(index > 0, |row| {
+                            row.border_t_1().border_color(palette.border)
+                        })
+                        .when(*mine, |row| row.bg(palette.surface_raised))
+                        .text_size(px(13.))
+                        .child(
+                            cell(0)
+                                .text_color(palette.muted)
                                 .truncate()
-                                .border_1()
-                                .border_color(ink)
-                                .rounded(palette.radius("sm"))
-                                .px(palette.space(2))
-                                .text_color(ink)
-                                .text_size(px(11.))
-                                .font_weight(FontWeight::BOLD)
-                                .child(t(state).to_uppercase()),
-                        ),
-                    )
-                    .child(
-                        cell(4)
-                            .text_color(palette.muted)
-                            .truncate()
-                            .child(score.clone()),
-                    )
-                    .child(
-                        cell(5)
-                            .flex()
-                            .justify_end()
-                            .items_center()
-                            .gap(palette.space(1))
-                            .when(*owed > 0 && !narrow, |actions| {
-                                actions.child(
-                                    details(
-                                        "veto",
-                                        t_count("tournaments.matches.yourVeto", i64::from(*owed)),
+                                .child(round.clone()),
+                        )
+                        .child(cell(1).truncate().child(left.clone()))
+                        .child(cell(2).truncate().child(right.clone()))
+                        .child(
+                            cell(3).flex().child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .border_1()
+                                    .border_color(ink)
+                                    .rounded(palette.radius("sm"))
+                                    .px(palette.space(2))
+                                    .text_color(ink)
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(t(state).to_uppercase()),
+                            ),
+                        )
+                        .child(
+                            cell(4)
+                                .text_color(palette.muted)
+                                .truncate()
+                                .child(score.clone()),
+                        )
+                        .child(
+                            cell(5)
+                                .flex()
+                                .justify_end()
+                                .items_center()
+                                .gap(palette.space(1))
+                                .when(*owed > 0 && !narrow, |actions| {
+                                    actions.child(
+                                        details(
+                                            "veto",
+                                            t_count(
+                                                "tournaments.matches.yourVeto",
+                                                i64::from(*owed),
+                                            ),
+                                        )
+                                        .primary(),
                                     )
-                                    .primary(),
-                                )
-                            })
-                            .child(details(
-                                "details",
-                                if *owed > 0 && narrow {
-                                    t_count("tournaments.matches.yourVeto", i64::from(*owed))
-                                } else {
-                                    t("tournaments.matches.details")
-                                },
-                            )),
-                    )
-            })
-            .collect::<Vec<_>>()
-    })
-    .w_full()
-    .h(px((len as f32 * 44.).min(440.)));
+                                })
+                                .child(details(
+                                    "details",
+                                    if *owed > 0 && narrow {
+                                        t_count("tournaments.matches.yourVeto", i64::from(*owed))
+                                    } else {
+                                        t("tournaments.matches.details")
+                                    },
+                                )),
+                        )
+                })
+                .collect::<Vec<_>>()
+        })
+        .w_full()
+        .h(px((len as f32 * 44.).min(440.))),
+        None,
+    );
     body.child(
         div()
             .id((key, 0usize))
@@ -426,62 +433,66 @@ fn match_list(
             ),
     );
     body = body.child(
-        div().id((key, 1usize)).role(Role::List).child(
-            uniform_list("match-rows", len, move |range, _, _| {
-                range
-                    .map(|i| {
-                        let (id, round, matchup, state, owed) = &rows[i];
-                        let id = id.clone();
-                        let ui = ui.clone();
-                        let core = core.clone();
-                        let event_id = event_id.clone();
-                        let title = round.clone();
-                        div()
-                            .id((ElementId::from("match"), SharedString::from(id.clone())))
-                            .role(Role::ListItem)
-                            .flex()
-                            .w_full()
-                            .h(px(42.))
-                            .items_center()
-                            .gap(palette.space(2))
-                            .border_t_1()
-                            .border_color(palette.border)
-                            .child(muted(round.clone(), &palette).w(px(108.)).truncate())
-                            .child(div().flex_1().min_w_0().truncate().child(matchup.clone()))
-                            .child(muted(state.clone(), &palette).w(px(132.)).truncate())
-                            .child(
-                                div().min_w(px(112.)).flex().justify_end().child(
-                                    button(
-                                        "details",
-                                        if *owed > 0 {
-                                            t_count(
-                                                "tournaments.matches.yourVeto",
-                                                i64::from(*owed),
-                                            )
-                                        } else {
-                                            t("tournaments.matches.details")
-                                        },
-                                    )
-                                    .on_click(
-                                        move |_, window, cx| {
-                                            open_details(
-                                                core.clone(),
-                                                ui.clone(),
-                                                event_id.clone(),
-                                                id.clone(),
-                                                title.clone(),
-                                                window,
-                                                cx,
-                                            );
-                                        },
+        div()
+            .id((key, 1usize))
+            .role(Role::List)
+            .child(crate::scrollbars::uniform(
+                uniform_list("match-rows", len, move |range, _, _| {
+                    range
+                        .map(|i| {
+                            let (id, round, matchup, state, owed) = &rows[i];
+                            let id = id.clone();
+                            let ui = ui.clone();
+                            let core = core.clone();
+                            let event_id = event_id.clone();
+                            let title = round.clone();
+                            div()
+                                .id((ElementId::from("match"), SharedString::from(id.clone())))
+                                .role(Role::ListItem)
+                                .flex()
+                                .w_full()
+                                .h(px(42.))
+                                .items_center()
+                                .gap(palette.space(2))
+                                .border_t_1()
+                                .border_color(palette.border)
+                                .child(muted(round.clone(), &palette).w(px(108.)).truncate())
+                                .child(div().flex_1().min_w_0().truncate().child(matchup.clone()))
+                                .child(muted(state.clone(), &palette).w(px(132.)).truncate())
+                                .child(
+                                    div().min_w(px(112.)).flex().justify_end().child(
+                                        button(
+                                            "details",
+                                            if *owed > 0 {
+                                                t_count(
+                                                    "tournaments.matches.yourVeto",
+                                                    i64::from(*owed),
+                                                )
+                                            } else {
+                                                t("tournaments.matches.details")
+                                            },
+                                        )
+                                        .on_click(
+                                            move |_, window, cx| {
+                                                open_details(
+                                                    core.clone(),
+                                                    ui.clone(),
+                                                    event_id.clone(),
+                                                    id.clone(),
+                                                    title.clone(),
+                                                    window,
+                                                    cx,
+                                                );
+                                            },
+                                        ),
                                     ),
-                                ),
-                            )
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .h(px((len as f32 * 42.).min(420.))),
-        ),
+                                )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .h(px((len as f32 * 42.).min(420.))),
+                None,
+            )),
     );
     body
 }
@@ -1138,7 +1149,7 @@ impl Render for MatchDetails {
         });
         div()
             .id("tourney-match-dialog-scroll")
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .max_h((window.viewport_size().height - px(180.)).max(px(160.)))
             .child(body.unwrap_or_else(|| muted(t("tournaments.matches.none"), colors)))
     }

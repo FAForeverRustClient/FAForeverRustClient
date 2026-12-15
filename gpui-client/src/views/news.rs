@@ -13,6 +13,7 @@ mod feed;
 pub(crate) use feed::inspect_cache;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -237,7 +238,7 @@ impl Render for NewsView {
                     .aria_label(t("news.frameTitle"))
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(
                         div().p(padding).child(
                             div()

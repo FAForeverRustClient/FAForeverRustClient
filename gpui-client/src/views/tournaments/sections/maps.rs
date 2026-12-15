@@ -508,20 +508,23 @@ fn list_element(
     details: bool,
     len: usize,
 ) -> AnyElement {
-    list(list_state, move |i, _, _| {
-        tile_grid(
-            &tiles[i * columns..(i * columns + columns).min(tiles.len())],
-            columns,
-            &colors,
-            details,
-        )
-        .py(colors.space(1))
-        .into_any_element()
-    })
-    .w_full()
-    .h(px(
-        (len as f32 * if details { 316. } else { 282. }).clamp(180., 540.)
-    ))
+    crate::scrollbars::variable(
+        list_state.clone(),
+        list(list_state, move |i, _, _| {
+            tile_grid(
+                &tiles[i * columns..(i * columns + columns).min(tiles.len())],
+                columns,
+                &colors,
+                details,
+            )
+            .py(colors.space(1))
+            .into_any_element()
+        })
+        .w_full()
+        .h(px(
+            (len as f32 * if details { 316. } else { 282. }).clamp(180., 540.)
+        )),
+    )
     .into_any_element()
 }
 

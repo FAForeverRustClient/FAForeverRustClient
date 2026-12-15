@@ -12,3 +12,14 @@
 - Choosing a background picture or adding a notification sound no longer freezes the native beta while the file is copied.
 - The native beta retries broken cached images and discards unreadable copies.
 - The Windows beta installer refuses to overwrite an unrelated program's folder.
+- Player cards in the native beta scroll as one area instead of nesting a second scrollbar.
+- Narrow Results and Maps tables in the native beta keep their columns aligned with their headings.
+- Calendar rows in the native beta stay in place while online events load.
+- Balance changes in the native beta Changelog show stronger contrast and weight for stat names and new values.
+- Game version detection checks both game and replay folders when Settings stores paths to their executables.
+- The first chat message of each day in the native beta lines up with the other timestamps.
+- Scrollbars in the native beta no longer cover chat player counts, patch dates or replay card edges.
+- Opening a populated Map Vault in the native beta on Windows no longer crashes.
+- Map and mod sorting in the native beta sits beside the search fields, with Refresh next to the result count.
+- Patch notes in the native beta show branch icons and full descriptions beside highlighted game patches.
+- The patch notes scrollbar thumb in the native beta stays the same size while scrolling.

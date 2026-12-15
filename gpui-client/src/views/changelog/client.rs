@@ -371,16 +371,21 @@ impl ClientPanel {
                     .flex()
                     .flex_col()
                     .flex_1()
+                    .mr(-colors.space(3))
                     .min_h_0()
                     .child(
-                        uniform_list(
-                            "client-release-rows",
-                            self.filtered.len(),
-                            cx.processor(|this, range, _, cx| this.render_rows(range, cx)),
+                        crate::scrollbars::uniform(
+                            uniform_list(
+                                "client-release-rows",
+                                self.filtered.len(),
+                                cx.processor(|this, range, _, cx| this.render_rows(range, cx)),
+                            )
+                            .track_scroll(&self.list)
+                            .flex_1()
+                            .min_h_0(),
+                            Some(&self.list),
                         )
-                        .track_scroll(&self.list)
-                        .flex_1()
-                        .min_h_0(),
+                        .with_gutter(),
                     ),
             )
             .into_any_element()

@@ -299,22 +299,25 @@ impl Render for SubmitForm {
         // `.event-submit-preview pre`: the raw entry on the raised surface,
         // 12 px inside, in the code font.
         let preview_block = preview.then(|| {
-            div()
-                .id("event-submit-preview-text")
-                .max_h(px(220.))
-                .overflow_y_scroll()
-                .p(colors.space(3))
-                .bg(colors.surface_raised)
-                .border_1()
-                .border_color(colors.border)
-                .rounded(colors.radius("sm"))
-                .text_size(px(12.))
-                .font_family(
-                    gpui_kit::component::Theme::global(cx)
-                        .mono_font_family
-                        .clone(),
-                )
-                .child(submission_block(&draft))
+            crate::scrollbars::panel(
+                div()
+                    .id("event-submit-preview-text")
+                    .max_h(px(220.))
+                    .overflow_y_scroll()
+                    .p(colors.space(3))
+                    .bg(colors.surface_raised)
+                    .border_1()
+                    .border_color(colors.border)
+                    .rounded(colors.radius("sm"))
+                    .text_size(px(12.))
+                    .font_family(
+                        gpui_kit::component::Theme::global(cx)
+                            .mono_font_family
+                            .clone(),
+                    )
+                    .child(submission_block(&draft)),
+                None,
+            )
         });
 
         div()

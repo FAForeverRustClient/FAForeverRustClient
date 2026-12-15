@@ -1,4 +1,5 @@
 use crate::checkbox::CheckboxText;
+use gpui_kit::component::scroll::ScrollableElement;
 use std::ops::Range;
 
 use faf_domain::state::mods::{ModPreset, ModType};
@@ -216,7 +217,7 @@ impl HostEditor {
                     })
                     .when(visible > 0, |node| {
                         let colors = colors.clone();
-                        node.child(
+                        node.child(crate::scrollbars::uniform(
                             uniform_list(
                                 "host-installed-mods",
                                 visible,
@@ -274,7 +275,8 @@ impl HostEditor {
                             .w_full()
                             .flex_1()
                             .min_h_0(),
-                        )
+                            None,
+                        ))
                     }),
             )
             .child(
@@ -359,7 +361,7 @@ impl HostEditor {
                     .flex()
                     .flex_col()
                     .gap(colors.space(1))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .children(self.presets.iter().enumerate().map(|(index, preset)| {
                         let delete = preset.name.clone();
                         let hint = t_args("lobby.host.applyPreset", &[("name", &preset.name)]);
@@ -529,7 +531,7 @@ impl PresetEditor {
             })
             .when(count > 0, |list| {
                 let colors = colors.clone();
-                list.child(
+                list.child(crate::scrollbars::uniform(
                     uniform_list(
                         key,
                         count,
@@ -569,7 +571,8 @@ impl PresetEditor {
                         }),
                     )
                     .size_full(),
-                )
+                    None,
+                ))
             });
         div()
             .flex()

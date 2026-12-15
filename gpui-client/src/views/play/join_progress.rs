@@ -7,6 +7,7 @@
 //! or the join ends. Dismissible without stopping the join, and names the ICE
 //! adapter when it is not the usual Java one or disagrees with the host.
 
+use gpui_kit::component::scroll::ScrollableElement;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -680,7 +681,7 @@ impl JoinProgressDialog {
             .id("join-progress-body")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .flex()
             .flex_col()
             .gap(colors.space(3))
@@ -745,41 +746,48 @@ impl JoinProgressDialog {
             };
             let log_box = self.show_log.then(|| {
                 let last_index = self.steps.len().saturating_sub(1);
-                div()
-                    .id("join-progress-log-list")
-                    .w_full()
-                    .max_h(px(168.))
-                    .overflow_y_scroll()
-                    .px(colors.space(3))
-                    .py(colors.space(2))
-                    .bg(colors.bg)
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("sm"))
-                    .font_family(colors.mono_font_family.clone())
-                    .text_size(px(12.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .children(self.steps.iter().enumerate().map(|(index, line)| {
-                        let current = index == last_index;
-                        div()
-                            .flex()
-                            .gap(colors.space(2))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .text_color(colors.subtle)
-                                    .child(format!("{}.", index + 1)),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_color(if current { colors.text } else { colors.muted })
-                                    .child(line.clone()),
-                            )
-                    }))
+                crate::scrollbars::panel(
+                    div()
+                        .id("join-progress-log-list")
+                        .w_full()
+                        .max_h(px(168.))
+                        .overflow_y_scroll()
+                        .px(colors.space(3))
+                        .py(colors.space(2))
+                        .bg(colors.bg)
+                        .border_1()
+                        .border_color(colors.border)
+                        .rounded(colors.radius("sm"))
+                        .font_family(colors.mono_font_family.clone())
+                        .text_size(px(12.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .children(self.steps.iter().enumerate().map(|(index, line)| {
+                            let current = index == last_index;
+                            div()
+                                .flex()
+                                .gap(colors.space(2))
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_color(colors.subtle)
+                                        .child(format!("{}.", index + 1)),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_color(if current {
+                                            colors.text
+                                        } else {
+                                            colors.muted
+                                        })
+                                        .child(line.clone()),
+                                )
+                        })),
+                    None,
+                )
             });
             body = body.child(
                 div()
@@ -887,6 +895,8 @@ impl JoinProgressDialog {
                 .id("join-progress-backdrop")
                 .absolute()
                 .inset_0()
+                // Wheel and hover stop here, not in the tab beneath.
+                .occlude()
                 .bg(colors.color("picture-backdrop").opacity(0.68))
                 .flex()
                 .items_center()

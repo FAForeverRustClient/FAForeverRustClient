@@ -551,19 +551,22 @@ impl PlayerTable<'_> {
             }));
         let len = rows.len();
         let action = self.action;
-        let list = uniform_list(
-            "roster-rows",
-            len,
-            move |range: Range<usize>, window, cx| {
-                range
-                    .map(|index| {
-                        rows[index].render(index, &columns, action.as_ref(), &core, window, cx)
-                    })
-                    .collect::<Vec<_>>()
-            },
-        )
-        .w_full()
-        .h(px(ROW_HEIGHT * len as f32).min(max_height));
+        let list = crate::scrollbars::uniform(
+            uniform_list(
+                "roster-rows",
+                len,
+                move |range: Range<usize>, window, cx| {
+                    range
+                        .map(|index| {
+                            rows[index].render(index, &columns, action.as_ref(), &core, window, cx)
+                        })
+                        .collect::<Vec<_>>()
+                },
+            )
+            .w_full()
+            .h(px(ROW_HEIGHT * len as f32).min(max_height)),
+            None,
+        );
         div()
             .id(id)
             .role(Role::Table)

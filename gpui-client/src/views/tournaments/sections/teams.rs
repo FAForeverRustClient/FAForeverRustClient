@@ -1,3 +1,4 @@
+use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::BTreeMap;
 
 use faf_domain::state::tourney::{TourneyAdmin, TourneyPlayer, TourneyStatus, TourneyTeam};
@@ -417,7 +418,7 @@ pub(super) fn render(
             let len = rows.len().div_ceil(columns);
             let palette = colors.clone();
             let core = d.core.clone();
-            group = group.child(
+            group = group.child(crate::scrollbars::uniform(
                 uniform_list("tourney-free-agent-rows", len, move |range, _, cx| {
                     range
                         .map(|i| {
@@ -475,7 +476,8 @@ pub(super) fn render(
                 })
                 .w_full()
                 .h(px((52. * len as f32).min(384.))),
-            );
+                None,
+            ));
         }
         body = body.child(group);
     }
@@ -1233,7 +1235,7 @@ pub(super) fn choose_button_with(
                     .child(
                         div()
                             .id("tourney-options")
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .max_h(px(380.))
                             .child(stack(colors).children(choices.iter().enumerate().map(
                                 |(i, (label, command))| {

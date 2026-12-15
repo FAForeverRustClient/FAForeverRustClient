@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use crate::controls::PrimaryDisabled;
 use crate::views::map_zoom::{self, ZoomState};
 use crate::views::play::maps::large_preview_copy;
 
@@ -40,28 +41,23 @@ fn open_dialog(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let title = if item.title().is_empty() {
-        item.uid().map_or_else(
-            || t("common.notAvailable"),
-            |uid| t_args("replays.starting.unnamed", &[("uid", &uid.to_string())]),
-        )
-    } else {
-        item.title().to_owned()
-    };
     let view = cx.new(|cx| {
         let mut detail = ReplayDetail::new(core, watched, item, window, cx);
         detail.confirming_delete = confirming_delete;
         detail
     });
-    window.open_dialog(cx, move |dialog, window, _| {
-        let width = (f32::from(window.viewport_size().width) - 32.).clamp(280., 780.);
+    // `.replay-detail-modal-wide`: min(1040px, 96vw), the hero and the toolbar
+    // running to its edges, so the window keeps no padding of its own.
+    window.open_dialog(cx, move |dialog, window, cx| {
+        let colors = tokens(cx);
+        let width = (f32::from(window.viewport_size().width) * 0.96).min(1040.);
         dialog
-            .title(title.clone())
+            .centered()
             .width(px(width))
-            .footer(
-                vault::button("close-replay-detail", "common.close")
-                    .on_click(move |_, window, cx| window.close_dialog(cx)),
-            )
+            .p(px(0.))
+            .bg(colors.surface)
+            .border_color(colors.border)
+            .rounded(colors.radius("xl"))
             .child(view.clone())
     });
 }
@@ -397,11 +393,9 @@ impl ReplayDetail {
             return vec![];
         };
         if wait == 0 {
-            return vec![vault::button("replay-watch", "replays.live.watch")
+            return vec![self
+                .watch_button("replays.live.watch", busy, cx)
                 .accessibility_label(t_args("replays.live.watchTitle", &[("title", &game.title)]))
-                .primary()
-                .disabled(busy)
-                .on_click(cx.listener(|this, _, window, cx| this.watch(window, cx)))
                 .into_any_element()];
         }
         let mut actions = vec![div()
@@ -472,8 +466,9 @@ impl ReplayDetail {
         } else {
             label.clone()
         };
+        // `.replay-card-icon-btn`: 22 px, the icon at 13.
         crate::controls::button(("replay-copy", action as usize))
-            .small()
+            .xsmall()
             .ghost()
             .icon(
                 crate::theme::icon(if copied {
@@ -483,7 +478,7 @@ impl ReplayDetail {
                 } else {
                     "copy"
                 })
-                .size(px(15.)),
+                .size(px(13.)),
             )
             .accessibility_label(label)
             .tooltip(hint)
@@ -501,15 +496,26 @@ impl ReplayDetail {
             }))
     }
 
-    fn identity_bar(&self, uid: i32, offline: bool, cx: &mut Context<Self>) -> Div {
+    /// `.replay-detail-eyebrow`: the number people quote at each other, and
+    /// the two things done with it: copy the number, copy the link.
+    fn eyebrow(&self, uid: i32, offline: bool, cx: &mut Context<Self>) -> Div {
+        let colors = tokens(cx).clone();
         div()
             .flex()
             .items_center()
-            .gap(tokens(cx).space(1))
+            .gap(px(6.))
+            .min_h(px(22.))
+            .text_size(px(11.))
+            .font_weight(FontWeight(650.))
+            .text_color(colors.muted)
             .child(if uid > 0 {
-                format!("#{uid}")
+                div()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.text)
+                    .child(format!("#{uid}"))
             } else {
-                t("replays.local.noReplayId")
+                div().child(t("replays.local.noReplayId").to_uppercase())
             })
             .when(uid > 0, |row| {
                 row.child(self.copy_button(CopyAction::Id, uid.to_string(), cx))
@@ -526,6 +532,7 @@ impl ReplayDetail {
             })
     }
 
+    /// `.replay-detail-map`: the map's name, and what can be done to have it.
     fn map_bar(
         &self,
         preview: &rows::PreviewData,
@@ -554,13 +561,18 @@ impl ReplayDetail {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(colors.space(2))
+            .gap_x(colors.space(2))
+            .gap_y(px(6.))
+            .min_w_0()
+            .text_size(px(15.))
+            .text_color(colors.text)
             .child(
                 div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(15.))
-                    .child(preview.label.clone()),
+                    .flex_none()
+                    .flex()
+                    .child(crate::theme::icon("maps").size(px(15.))),
             )
+            .child(div().min_w_0().child(preview.label.clone()))
             .when(
                 generated || matches!(self.item, ReplayItem::Live(_)) && !preview.map.is_empty(),
                 |row| row.child(self.copy_button(CopyAction::Map, preview.map.clone(), cx)),
@@ -574,16 +586,20 @@ impl ReplayDetail {
             );
         } else if generated && !installed {
             let folder = preview.map.clone();
-            let button = vault::button("replay-generate-map", "lobby.details.generateMap")
-                .disabled(generator.is_busy())
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.send(
-                        MapGeneratorCommand::GenerateNamed {
-                            map_name: folder.clone(),
-                        },
-                        cx,
-                    );
-                }));
+            let button = map_action(
+                "replay-generate-map",
+                "refresh",
+                "lobby.details.generateMap",
+            )
+            .disabled(generator.is_busy())
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.send(
+                    MapGeneratorCommand::GenerateNamed {
+                        map_name: folder.clone(),
+                    },
+                    cx,
+                );
+            }));
             row = row
                 .child(button)
                 .children(generator_progress(generator).map(|state| {
@@ -594,11 +610,287 @@ impl ReplayDetail {
                 }));
         } else if let Some(command) = download {
             row = row.child(
-                vault::button("replay-download-map", "lobby.details.downloadMap")
-                    .on_click(cx.listener(move |view, _, _, cx| view.send(command.clone(), cx))),
+                map_action(
+                    "replay-download-map",
+                    "download",
+                    "lobby.details.downloadMap",
+                )
+                .on_click(cx.listener(move |view, _, _, cx| view.send(command.clone(), cx))),
             );
         }
         row
+    }
+
+    /// `.replay-detail-hero`: the map as a dimmed backdrop across the top of
+    /// the window, and in front of it the whole preview, what the replay is,
+    /// and the way in.
+    #[allow(clippy::too_many_arguments)]
+    fn hero(
+        &mut self,
+        preview: &rows::PreviewData,
+        generator: &GeneratorStatus,
+        card_title: String,
+        uid: i32,
+        offline: bool,
+        (busy, wait, tracking): (bool, u32, Option<&LiveReplayTracking>),
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = tokens(cx).clone();
+        let backdrop = preview.image(&mut self.art, &self.core, &self.maps, true, cx);
+        let image = preview.image(&mut self.art, &self.core, &self.maps, true, cx);
+        let preview_label = t_args("maps.preview.enlarge", &[("name", &preview.label)]);
+        let to_enlarge = preview.clone();
+        let thumb = div()
+            .id("replay-map-enlarge")
+            .group("replay-map-enlarge")
+            .relative()
+            .flex_none()
+            .size(px(148.))
+            .overflow_hidden()
+            .border_1()
+            .border_color(colors.border)
+            .hover(|thumb| thumb.border_color(colors.border_strong))
+            .rounded(colors.radius("lg"))
+            .bg(colors.surface_raised)
+            .shadow(vec![BoxShadow {
+                color: colors.bg.opacity(0.6),
+                offset: point(px(0.), px(6.)),
+                blur_radius: px(18.),
+                spread_radius: px(0.),
+                inset: false,
+            }])
+            .role(Role::Button)
+            .aria_label(preview_label.clone())
+            .tab_index(0)
+            .cursor_pointer()
+            .focus_visible(|style| style.border_color(colors.accent))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(preview_label.clone()).build(window, cx)
+            })
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.enlarge_map(to_enlarge.clone(), window, cx)
+            }))
+            .on_a11y_action(AccessibleAction::Click, {
+                let weak = cx.weak_entity();
+                let preview = preview.clone();
+                move |_, window, cx| {
+                    let _ =
+                        weak.update(cx, |view, cx| view.enlarge_map(preview.clone(), window, cx));
+                }
+            })
+            .on_key_down(cx.listener({
+                let preview = preview.clone();
+                move |view, event: &KeyDownEvent, window, cx| {
+                    if !event.keystroke.modifiers.modified()
+                        && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                    {
+                        view.enlarge_map(preview.clone(), window, cx);
+                        cx.stop_propagation();
+                    }
+                }
+            }))
+            .child(image)
+            // `.replay-detail-thumb-zoom`: says the preview opens larger,
+            // on the pointed preview only.
+            .child(
+                div()
+                    .absolute()
+                    .right(px(6.))
+                    .bottom(px(6.))
+                    .size(px(24.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(colors.radius("sm"))
+                    .bg(colors.surface_raised)
+                    .border_1()
+                    .border_color(colors.border)
+                    .text_color(colors.text)
+                    .opacity(0.)
+                    .group_hover("replay-map-enlarge", |zoom| zoom.opacity(1.))
+                    .child(crate::theme::icon("search").size(px(14.))),
+            );
+        let processing =
+            matches!(&self.item, ReplayItem::Online(replay) if !replay.replay_available);
+        let headtext = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(self.eyebrow(uid, offline, cx))
+            .child(
+                div()
+                    .text_size(px(30.))
+                    .font_weight(FontWeight::BOLD)
+                    .line_height(relative(1.15))
+                    .text_color(colors.text)
+                    .child(card_title),
+            )
+            .child(self.map_bar(preview, generator, cx))
+            .when(processing, |text| {
+                text.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(colors.warn)
+                        .child(crate::i18n::label("replays.detail.processing")),
+                )
+            });
+        let way_in = if matches!(self.item, ReplayItem::Live(_)) {
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .items_end()
+                .gap(colors.space(2))
+                .children(self.live_actions(tracking, wait, busy, cx))
+        } else {
+            let key = if !self.item.watchable() && matches!(self.item, ReplayItem::Online(_)) {
+                "replays.detail.notUploaded"
+            } else {
+                "replays.detail.watch"
+            };
+            div()
+                .flex_none()
+                .child(self.watch_button(key, busy || !self.item.watchable(), cx))
+        };
+        let surface = colors.surface;
+        div()
+            .relative()
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .gap(px(20.))
+            .pt(px(24.))
+            .pb(px(24.))
+            .pl(px(24.))
+            .pr(px(56.))
+            .rounded_t(colors.radius("xl"))
+            .border_b_1()
+            .border_color(colors.border)
+            // `.replay-detail-hero-backdrop`: decoration only, the map cropped
+            // to the hero at 60 %, darkened towards the text on the left and
+            // towards the facts below.
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .overflow_hidden()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .flex_none()
+                            .w_full()
+                            .aspect_square()
+                            .opacity(0.6)
+                            .child(backdrop),
+                    )
+                    .child(div().absolute().inset_0().bg(linear_gradient(
+                        90.,
+                        linear_color_stop(surface.opacity(0.94), 0.),
+                        linear_color_stop(surface.opacity(0.35), 1.),
+                    )))
+                    .child(div().absolute().inset_0().bg(linear_gradient(
+                        0.,
+                        linear_color_stop(surface.opacity(0.6), 0.),
+                        linear_color_stop(surface.opacity(0.), 0.55),
+                    ))),
+            )
+            .child(thumb)
+            .child(headtext)
+            .child(way_in)
+    }
+
+    /// The community rating fact: five stars and the score, opening the
+    /// game's reviews where it can be rated. No score, no stars: five empty
+    /// stars read as a score of zero, so the word alone stays the way in.
+    fn rating_fact(
+        &self,
+        (average, count): (Option<f32>, Option<i32>),
+        rateable: bool,
+        colors: &crate::theme::Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let value = match average {
+            Some(average) => {
+                let rating = colors.color("rating");
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(colors.space(2))
+                    .child(div().flex().gap(px(2.)).children((1..=5).map(|step| {
+                        let filled = average >= step as f32 - 0.5;
+                        div()
+                            .flex()
+                            .text_color(if filled { rating } else { colors.subtle })
+                            .child(crate::theme::star(filled).size(px(15.)))
+                    })))
+                    .child(format!("{average:.1}"))
+                    .children(count.filter(|count| *count > 0).map(|count| {
+                        div()
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(colors.muted)
+                            .child(format!("\u{b7} {count}"))
+                    }))
+            }
+            None => div().child(t("replays.detail.notReviewed")),
+        };
+        let score = average.map_or_else(
+            || t("replays.detail.noRatingYet"),
+            |average| {
+                t_args(
+                    "reviews.scoreAria",
+                    &[("score", &format!("{average:.1}")), ("of", "5")],
+                )
+            },
+        );
+        if !rateable {
+            return div()
+                .id("replay-rating")
+                .role(Role::Label)
+                .aria_label(score.clone())
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(score.clone()).build(window, cx)
+                })
+                .child(value)
+                .into_any_element();
+        }
+        let hint = t("replays.detail.rateReplay");
+        div()
+            .id("replay-rating")
+            .flex()
+            .w_full()
+            .min_w_0()
+            .child(
+                div()
+                    .id("replay-rate")
+                    .role(Role::Button)
+                    .aria_label(format!("{hint}: {score}"))
+                    .tab_index(0)
+                    .cursor_pointer()
+                    .px(px(4.))
+                    .py(px(2.))
+                    .mx(px(-4.))
+                    .my(px(-2.))
+                    .rounded(colors.radius("sm"))
+                    .hover(|button| button.bg(colors.surface_hover))
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
+                    })
+                    .on_click(cx.listener(|view, _, window, cx| view.open_reviews(window, cx)))
+                    .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
+                        if !event.keystroke.modifiers.modified()
+                            && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                        {
+                            view.open_reviews(window, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(value),
+            )
+            .into_any_element()
     }
 
     fn enlarge_map(&self, preview: rows::PreviewData, window: &mut Window, cx: &mut Context<Self>) {
@@ -633,27 +925,55 @@ impl ReplayDetail {
         });
     }
 
-    fn actions(
-        &self,
-        busy: bool,
-        download: &ReplayDownloadStatus,
-        offline: bool,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let mut buttons = vec![vault::button(
-            "replay-watch",
-            if self.item.watchable() {
-                "replays.detail.watch"
-            } else if matches!(self.item, ReplayItem::Online(_)) {
-                "replays.detail.notUploaded"
-            } else {
-                "replays.detail.watch"
+    /// `.replay-watch-button.replay-detail-hero-watch`: the way in, large, on
+    /// the right of the hero.
+    fn watch_button(&self, key: &'static str, disabled: bool, cx: &mut Context<Self>) -> Button {
+        crate::controls::button("replay-watch")
+            .primary()
+            .primary_disabled(disabled, cx)
+            .min_w(px(200.))
+            .h(px(52.))
+            .px(px(20.))
+            .accessibility_label(t(key))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(crate::theme::icon("play").size(px(18.)))
+                    .child(t(key)),
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.watch(window, cx)))
+    }
+
+    fn open_reviews(&self, window: &mut Window, cx: &mut App) {
+        let Some(uid) = self.item.uid().filter(|uid| *uid > 0) else {
+            return;
+        };
+        vault::reviews::open(
+            &self.core,
+            ReviewTarget {
+                kind: ReviewKind::Game,
+                id: uid,
+                name: self.item.title().to_owned(),
             },
-        )
-        .primary()
-        .disabled(busy || !self.item.watchable())
-        .on_click(cx.listener(|this, _, window, cx| this.watch(window, cx)))
-        .into_any_element()];
+            window,
+            cx,
+        );
+    }
+
+    /// `.replay-detail-toolbar`'s tools: what can be done with the replay
+    /// besides watching it, along the window's bottom edge.
+    fn tools(
+        &self,
+        download: &ReplayDownloadStatus,
+        online: Option<&VaultReplay>,
+        cx: &mut Context<Self>,
+    ) -> Vec<Button> {
+        let colors = tokens(cx).clone();
+        let mut tools = Vec::new();
         if let ReplayItem::Online(replay) = &self.item {
             let uid = replay.uid;
             match download {
@@ -665,110 +985,156 @@ impl ReplayDetail {
                         || t("replays.detail.downloading"),
                         |percent| format!("{} {percent}%", t("replays.detail.downloading")),
                     );
-                    buttons.push(div().self_center().child(label).into_any_element());
-                    buttons.push(
-                        vault::button("cancel-replay-download", "common.cancel")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.send(ReplayCommand::CancelDownload { uid }, cx);
-                            }))
-                            .into_any_element(),
+                    tools.push(
+                        tool("download-replay", "download", label, false, &colors).disabled(true),
+                    );
+                    tools.push(
+                        tool(
+                            "cancel-replay-download",
+                            "close",
+                            t("common.cancel"),
+                            false,
+                            &colors,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.send(ReplayCommand::CancelDownload { uid }, cx);
+                        })),
                     );
                 }
                 ReplayDownloadStatus::Downloaded {
                     uid: downloaded, ..
                 } if *downloaded == uid => {
-                    buttons.push(
-                        vault::button("download-replay", "replays.detail.downloaded")
-                            .disabled(true)
-                            .into_any_element(),
+                    tools.push(
+                        tool(
+                            "download-replay",
+                            "download",
+                            t("replays.detail.downloaded"),
+                            false,
+                            &colors,
+                        )
+                        .disabled(true),
                     );
                 }
-                _ => buttons.push(
-                    vault::button("download-replay", "replays.detail.downloadShort")
-                        .tooltip(crate::i18n::label("replays.detail.downloadReplay"))
-                        .accessibility_label(crate::i18n::label("replays.detail.downloadReplay"))
-                        .disabled(!replay.replay_available)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.send(ReplayCommand::DownloadVault { uid }, cx)
-                        }))
-                        .into_any_element(),
+                _ => tools.push(
+                    tool(
+                        "download-replay",
+                        "download",
+                        t("replays.detail.downloadShort"),
+                        false,
+                        &colors,
+                    )
+                    .tooltip(crate::i18n::label("replays.detail.downloadReplay"))
+                    .accessibility_label(crate::i18n::label("replays.detail.downloadReplay"))
+                    .disabled(!replay.replay_available)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.send(ReplayCommand::DownloadVault { uid }, cx)
+                    })),
                 ),
             }
-            if !offline && uid > 0 {
-                buttons.push(
-                    vault::button("replay-reviews", "replays.detail.rateReplay")
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            vault::reviews::open(
-                                &this.core,
-                                ReviewTarget {
-                                    kind: ReviewKind::Game,
-                                    id: uid,
-                                    name: this.item.title().to_owned(),
-                                },
-                                window,
-                                cx,
-                            );
-                        }))
-                        .into_any_element(),
-                );
-            }
         }
-        let marked = self.watched.read(cx).contains(&self.item);
-        buttons.push(
-            vault::button("toggle-replay-watched", watched::label(marked))
-                .selected(marked)
-                .accessibility_label(watched::aria(marked, self.item.title()))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.watched
-                        .update(cx, |marks, cx| marks.set(&view.item, !marked, cx));
-                }))
-                .into_any_element(),
-        );
         // The shortest path from "that game went badly" to a request someone
         // can answer: Training reads the replay back out of state.
-        buttons.push(
-            vault::button("replay-request-review", "replays.detail.requestReviewShort")
-                .tooltip(crate::i18n::label("replays.detail.requestReview"))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    let replay_uid = this.item.uid().filter(|uid| *uid > 0);
-                    let local_path = this.item.path().map(str::to_owned);
-                    this.send(
-                        TrainingCommand::OpenReview {
-                            replay_uid,
-                            local_path,
-                        },
-                        cx,
-                    );
-                    this.send(NavCommand::Select { tab: Tab::Training }, cx);
-                    window.close_dialog(cx);
-                }))
-                .into_any_element(),
+        tools.push(
+            tool(
+                "replay-request-review",
+                "book",
+                t("replays.detail.requestReviewShort"),
+                false,
+                &colors,
+            )
+            .tooltip(crate::i18n::label("replays.detail.requestReview"))
+            .on_click(cx.listener(|this, _, window, cx| {
+                let replay_uid = this.item.uid().filter(|uid| *uid > 0);
+                let local_path = this.item.path().map(str::to_owned);
+                this.send(
+                    TrainingCommand::OpenReview {
+                        replay_uid,
+                        local_path,
+                    },
+                    cx,
+                );
+                this.send(NavCommand::Select { tab: Tab::Training }, cx);
+                window.close_dialog(cx);
+            })),
         );
-        if self.item.path().is_some() {
-            buttons.push(
-                vault::button("reveal-local-replay", "replays.detail.showInExplorer")
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        if let Some(path) = view.item.path() {
-                            cx.reveal_path(Path::new(path));
-                        }
-                    }))
-                    .into_any_element(),
-            );
-            buttons.push(
-                vault::button("replay-delete", "replays.local.delete")
-                    .accessibility_label(t_args(
-                        "replays.local.deleteAria",
-                        &[("name", self.item.title())],
-                    ))
-                    .danger()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.confirming_delete = true;
-                        cx.notify();
-                    }))
-                    .into_any_element(),
+        // A toggle keeps one name and says its state by being lit; the
+        // tooltip says what pressing it again does.
+        let marked = self.watched.read(cx).contains(&self.item);
+        tools.push(
+            tool(
+                "toggle-replay-watched",
+                if marked { "check" } else { "eye" },
+                t("replays.watched.mark"),
+                marked,
+                &colors,
+            )
+            .tooltip(crate::i18n::label(watched::label(marked)))
+            .accessibility_label(watched::aria(marked, self.item.title()))
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.watched
+                    .update(cx, |marks, cx| marks.set(&view.item, !marked, cx));
+            })),
+        );
+        let uid = self.item.uid().unwrap_or_default();
+        if uid > 0 || self.item.path().is_some() {
+            // Lit when there is a note, so a tagged game says so before the
+            // notes are opened.
+            let has_note = self.core.read(cx).read(|state| {
+                state
+                    .settings
+                    .social
+                    .replay_note_for(uid, self.item.path())
+                    .is_some()
+            });
+            tools.push(
+                tool(
+                    "replay-notes-toggle",
+                    "edit",
+                    t("replays.notes.open"),
+                    has_note || self.show_notes,
+                    &colors,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.show_notes = !this.show_notes;
+                    cx.notify();
+                })),
             );
         }
-        buttons
+        if self.item.path().is_some() {
+            tools.push(
+                tool(
+                    "reveal-local-replay",
+                    "folder",
+                    t("replays.detail.showInExplorer"),
+                    false,
+                    &colors,
+                )
+                .on_click(cx.listener(|view, _, _, cx| {
+                    if let Some(path) = view.item.path() {
+                        cx.reveal_path(Path::new(path));
+                    }
+                })),
+            );
+        }
+        // What the replay file itself holds: chat, options, mods and the
+        // analysis tabs.
+        if self.item.watchable() {
+            let online = online.cloned();
+            tools.push(
+                tool(
+                    "replay-details-toggle",
+                    "list",
+                    t("replays.detail.loadDetailsShort"),
+                    false,
+                    &colors,
+                )
+                .tooltip(crate::i18n::label("replays.insights.openHint"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_insights(online.as_ref(), window, cx);
+                })),
+            );
+        }
+        tools
     }
 
     fn delete_prompt(&self, cx: &mut Context<Self>) -> Div {
@@ -818,18 +1184,23 @@ impl ReplayDetail {
             )
     }
 
-    fn teams(
+    /// `.replay-detail-lineup`: the teams, with the result switch over them on
+    /// the right and the reason a game has no result in its place. The count
+    /// of teams and players stays the section's name, not a heading: the team
+    /// titles and the facts already say it.
+    fn lineup(
         &self,
         online: Option<&VaultReplay>,
         local: Option<&LocalReplay>,
         offline: bool,
-        cx: &App,
-    ) -> Div {
-        let colors = tokens(cx);
+        (has_result, result_note): (bool, Option<String>),
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = tokens(cx).clone();
         let live = matches!(self.item, ReplayItem::Live(_));
         let teams = roster::lineup(&self.item, online, local);
         let (team_count, player_count) = roster::counts(&teams);
-        let heading = if player_count == 0 {
+        let summary = if player_count == 0 {
             t(if live {
                 "replays.live.lineup"
             } else {
@@ -851,11 +1222,82 @@ impl ReplayDetail {
             replay_id: self.item.uid(),
             close_replay: true,
         });
+        let show_result = self.show_result;
+        let reveal = has_result.then(|| {
+            let key = if show_result {
+                "replays.detail.hideResults"
+            } else {
+                "replays.detail.gameResult"
+            };
+            crate::controls::button("replay-results-toggle")
+                .ml_auto()
+                .flex_none()
+                .h(px(32.))
+                .min_w(px(132.))
+                .px(px(10.))
+                .when(show_result, |button| {
+                    button
+                        .border_color(colors.border_strong)
+                        .bg(colors.surface_hover)
+                })
+                .accessibility_label(t(key))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(6.))
+                        .text_size(px(12.))
+                        .child(crate::theme::icon("eye").size(px(13.)))
+                        .child(t(key)),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.show_result = !this.show_result;
+                    cx.notify();
+                }))
+        });
+        let head = (result_note.is_some() || reveal.is_some()).then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_x(colors.space(3))
+                .gap_y(colors.space(2))
+                .min_h(px(34.))
+                .mb(colors.space(3))
+                .children(result_note.map(|note| {
+                    // The icon sits in the line, so a reason that wraps keeps it.
+                    div()
+                        .id("replay-result-reason")
+                        .role(Role::Note)
+                        .aria_label(note.clone())
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_start()
+                        .gap(px(5.))
+                        .text_size(px(12.))
+                        .line_height(relative(1.35))
+                        .text_color(colors.muted)
+                        .child(
+                            div()
+                                .flex_none()
+                                .pt(px(1.))
+                                .child(crate::theme::icon("info").size(px(14.))),
+                        )
+                        .child(div().flex_1().min_w_0().child(note))
+                }))
+                .children(reveal)
+        });
         div()
+            .id("replay-lineup")
+            .role(Role::Group)
+            .aria_label(summary)
             .flex()
             .flex_col()
-            .gap(colors.space(2))
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(heading))
+            .min_w_0()
+            .pt(colors.space(3))
+            .children(head)
             .child(if teams.is_empty() {
                 div().text_color(colors.muted).child(t(if live {
                     "replays.live.lineupUnavailable"
@@ -875,8 +1317,87 @@ impl ReplayDetail {
     }
 }
 
+/// `.replay-detail-toolbar > .replay-detail-tool`: an even share of the
+/// toolbar, an icon and a short label, lit while its state is on.
+fn tool(
+    id: &'static str,
+    icon_name: &'static str,
+    label: String,
+    on: bool,
+    colors: &crate::theme::Tokens,
+) -> Button {
+    crate::controls::button(id)
+        .ghost()
+        .relative()
+        .flex_auto()
+        .h(px(48.))
+        .px(px(14.))
+        .rounded(colors.radius("md"))
+        .when(on, |tool| tool.bg(colors.surface_hover))
+        .accessibility_label(label.clone())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(8.))
+                .text_size(px(13.))
+                .font_weight(FontWeight(550.))
+                .text_color(colors.text)
+                .whitespace_nowrap()
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .text_color(if on { colors.text } else { colors.muted })
+                        .child(crate::theme::icon(icon_name).size(px(16.))),
+                )
+                .child(label),
+        )
+}
+
+/// `.replay-detail-facts`: one fact, its name in small capitals over its
+/// value, divided from the one before it by a rule.
+fn fact(
+    label: &'static str,
+    value: AnyElement,
+    first: bool,
+    last: bool,
+    colors: &crate::theme::Tokens,
+) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .px(colors.space(4))
+        .when(first, |cell| cell.pl_0())
+        .when(last, |cell| cell.pr_0())
+        .when(!first, |cell| cell.border_l_1().border_color(colors.border))
+        .child(
+            div()
+                .truncate()
+                .text_size(px(11.))
+                .font_weight(FontWeight(650.))
+                .text_color(colors.subtle)
+                .child(t(label).to_uppercase()),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.text)
+                .child(value),
+        )
+}
+
+/// Five facts to a row, as `.replay-detail-facts-five` lays them out.
+const FACTS_PER_ROW: usize = 5;
+
 impl Render for ReplayDetail {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
         let uid = self.item.uid().unwrap_or_default();
         let key = replay_read_key(uid, self.item.path());
@@ -891,6 +1412,7 @@ impl Render for ReplayDetail {
             offline,
             lookup,
             generator,
+            map_size,
         ) = self.core.read(cx).read(|state| {
             let data = &state.replays;
             let lookup = data.online_lookups.get(&uid).cloned();
@@ -907,8 +1429,11 @@ impl Render for ReplayDetail {
                     .map(|detail| detail.sim_mods.clone())
                     .unwrap_or_default(),
             };
+            let preview = self.item.preview_data(state, &self.maps);
+            let map_size =
+                crate::views::play::maps::compact_map_size(&self.maps, &preview.map, state);
             (
-                self.item.preview_data(state, &self.maps),
+                preview,
                 matches!(data.status, ReplayStatus::Connecting { .. }),
                 data.download_status.clone(),
                 data.live_tracking.clone(),
@@ -925,6 +1450,7 @@ impl Render for ReplayDetail {
                 state.auth.mode == AuthMode::Offline,
                 lookup,
                 state.map_generator.status.clone(),
+                map_size,
             )
         });
         let live = matches!(self.item, ReplayItem::Live(_));
@@ -933,111 +1459,55 @@ impl Render for ReplayDetail {
         } else {
             0
         };
-        let actions = if live {
-            self.live_actions(tracking.as_ref(), wait, busy, cx)
-        } else {
-            self.actions(busy, &download, offline, cx)
-        };
-        let unknown = || Some(t("replays.detail.unknown"));
-        let mut fields = Vec::new();
+        let unknown = || t("replays.detail.unknown");
+        let text = |value: String| value.into_any_element();
+        let mut fields: Vec<(&'static str, AnyElement)> = Vec::new();
         if let ReplayItem::Live(game) = &self.item {
             fields.push((
                 "replays.column.started",
-                game.launched_at
-                    .filter(|time| *time > 0)
-                    .map(|time| crate::datetime::short_date_time(time.into()))
-                    .or_else(|| Some(t("replays.live.startUnavailable"))),
-            ));
-        } else {
-            // Date over time, and both durations, as `ReplayDetailFacts`: the
-            // real and the game time are routinely minutes apart.
-            let started = self.item.timestamp();
-            fields.push((
-                "replays.detail.date",
-                started.map(crate::datetime::short_date).or_else(unknown),
+                text(
+                    game.launched_at
+                        .filter(|time| *time > 0)
+                        .map(|time| crate::datetime::short_date_time(time.into()))
+                        .unwrap_or_else(|| t("replays.live.startUnavailable")),
+                ),
             ));
             fields.push((
-                "replays.detail.time",
-                started.map(crate::datetime::time).or_else(unknown),
+                "replays.detail.players",
+                text(self.item.player_count().to_string()),
             ));
-            let (real, game) = match &self.item {
-                ReplayItem::Online(replay) => {
-                    (replay.duration_seconds, replay.game_duration_seconds)
-                }
-                ReplayItem::Local(replay) => (replay.duration_seconds, None),
-                ReplayItem::Live(_) => (None, None),
-            };
             fields.push((
-                "replays.detail.realTime",
-                real.map(duration_text).or_else(unknown),
+                "replays.detail.avgRating",
+                text(
+                    self.item
+                        .rating()
+                        .map_or_else(|| t("replays.detail.unrated"), |rating| rating.to_string()),
+                ),
             ));
-            if matches!(self.item, ReplayItem::Online(_)) {
-                fields.push((
-                    "replays.detail.gameTime",
-                    game.map(duration_text).or_else(unknown),
-                ));
-            }
-        }
-        fields.push((
-            "replays.detail.players",
-            Some(self.item.player_count().to_string()),
-        ));
-        fields.push((
-            "replays.detail.avgRating",
-            Some(
-                self.item
-                    .rating()
-                    .map_or_else(|| t("replays.detail.unrated"), |rating| rating.to_string()),
-            ),
-        ));
-        if live {
             fields.push((
                 "replays.live.runningFor",
-                self.item.length().map(duration_text),
+                text(
+                    self.item
+                        .length()
+                        .map_or_else(|| t("common.notAvailable"), duration_text),
+                ),
             ));
-        }
-        fields.push((
-            "replays.detail.featuredMod",
-            (!self.item.mod_name().is_empty())
-                .then(|| live::mod_label(self.item.mod_name()))
-                .or_else(unknown),
-        ));
-        if let ReplayItem::Online(replay) = &self.item {
             fields.push((
-                "replays.detail.quality",
-                replay
-                    .quality
-                    .map(|quality| format!("{quality}%"))
-                    .or_else(unknown),
+                "replays.detail.featuredMod",
+                text(live::mod_label(self.item.mod_name())),
             ));
-            // No score, no stars: the word says nobody has rated it yet, and
-            // Rate replay below stays the way in.
+            fields.push(("replays.column.host", text(game.host.clone())));
             fields.push((
-                "maps.vault.communityRating",
-                Some(replay.reviews_average.map_or_else(
-                    || t("replays.detail.notReviewed"),
-                    |average| match replay.reviews_count.filter(|count| *count > 0) {
-                        Some(count) => format!("{average:.1} \u{b7} {count}"),
-                        None => format!("{average:.1}"),
-                    },
+                "replays.live.gameType",
+                text(live::game_type_label(&game.game_type)),
+            ));
+            fields.push((
+                "replays.live.gameSize",
+                text(crate::i18n::t_count(
+                    "replays.live.slots",
+                    game.max_players.into(),
                 )),
             ));
-        }
-        if let ReplayItem::Live(game) = &self.item {
-            fields.extend([
-                ("replays.column.host", Some(game.host.clone())),
-                (
-                    "replays.live.gameType",
-                    Some(live::game_type_label(&game.game_type)),
-                ),
-                (
-                    "replays.live.gameSize",
-                    Some(crate::i18n::t_count(
-                        "replays.live.slots",
-                        game.max_players.into(),
-                    )),
-                ),
-            ]);
             let visibility = t(if game.visibility.eq_ignore_ascii_case("friends") {
                 "lobby.host.visibility.friends"
             } else {
@@ -1048,7 +1518,7 @@ impl Render for ReplayDetail {
             } else {
                 visibility
             };
-            fields.push(("lobby.details.visibility", Some(visibility)));
+            fields.push(("lobby.details.visibility", text(visibility)));
             if game.rating_min.is_some() || game.rating_max.is_some() {
                 let min = game
                     .rating_min
@@ -1060,97 +1530,145 @@ impl Render for ReplayDetail {
                 if game.enforce_rating_range {
                     range = format!("{} ({})", range, t("replays.live.ratingEnforced"));
                 }
-                fields.push(("lobby.details.ratingRange", Some(range)));
+                fields.push(("lobby.details.ratingRange", text(range)));
             }
+        } else {
+            // `ReplayDetailFacts`, in its order: the date over the time, the
+            // real time over the game time, which are routinely minutes apart.
+            let started = self.item.timestamp();
+            let (real, game) = match &self.item {
+                ReplayItem::Online(replay) => {
+                    (replay.duration_seconds, replay.game_duration_seconds)
+                }
+                ReplayItem::Local(replay) => (replay.duration_seconds, None),
+                ReplayItem::Live(_) => (None, None),
+            };
+            let (quality, reviews) = match &self.item {
+                ReplayItem::Online(replay) => (
+                    replay.quality,
+                    (replay.reviews_average, replay.reviews_count),
+                ),
+                _ => (
+                    online.as_ref().and_then(|found| found.quality),
+                    online.as_ref().map_or((None, None), |found| {
+                        (found.reviews_average, found.reviews_count)
+                    }),
+                ),
+            };
+            let rating = self.rating_fact(reviews, uid > 0 && !offline, &colors, cx);
+            fields.extend([
+                (
+                    "replays.detail.date",
+                    text(started.map_or_else(unknown, crate::datetime::short_date)),
+                ),
+                (
+                    "replays.detail.realTime",
+                    text(real.map_or_else(unknown, duration_text)),
+                ),
+                (
+                    "replays.detail.players",
+                    text(self.item.player_count().to_string()),
+                ),
+                (
+                    "replays.detail.avgRating",
+                    text(
+                        self.item.rating().map_or_else(
+                            || t("replays.detail.unrated"),
+                            |rating| rating.to_string(),
+                        ),
+                    ),
+                ),
+                (
+                    "replays.filters.mapSize",
+                    text(map_size.unwrap_or_else(unknown)),
+                ),
+                (
+                    "replays.detail.time",
+                    text(started.map_or_else(unknown, crate::datetime::time)),
+                ),
+                (
+                    "replays.detail.gameTime",
+                    text(game.map_or_else(unknown, duration_text)),
+                ),
+                (
+                    "replays.detail.featuredMod",
+                    text(if self.item.mod_name().is_empty() {
+                        unknown()
+                    } else {
+                        live::mod_label(self.item.mod_name())
+                    }),
+                ),
+                (
+                    "replays.detail.quality",
+                    text(quality.map_or_else(unknown, |quality| format!("{quality}%"))),
+                ),
+                ("maps.vault.communityRating", rating),
+            ]);
         }
-        let metadata = div()
+        let mut rows = Vec::new();
+        let mut fields = fields.into_iter().peekable();
+        while fields.peek().is_some() {
+            let row: Vec<_> = fields.by_ref().take(FACTS_PER_ROW).collect();
+            let count = row.len();
+            rows.push(div().flex().children(row.into_iter().enumerate().map(
+                |(ix, (label, value))| fact(label, value, ix == 0, ix + 1 == count, &colors),
+            )));
+        }
+        let facts = div()
             .flex()
-            .flex_wrap()
-            .items_start()
+            .flex_col()
             .gap(colors.space(3))
-            .children(fields.into_iter().map(|(label, value)| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .w(px(106.))
-                    .min_w_0()
-                    .gap(colors.space(1))
-                    .child(
-                        div()
-                            .text_color(colors.muted)
-                            .text_size(px(11.))
-                            .child(t(label)),
-                    )
-                    .child(
-                        div().id(SharedString::from(format!("replay-fact-{label}")))
-                            .truncate()
-                            .when(label == "maps.vault.communityRating"
-                                && matches!(&self.item, ReplayItem::Online(replay) if replay.reviews_average.is_none()), |cell| {
-                                cell.role(Role::Label).aria_value(crate::i18n::label("replays.detail.noRatingYet"))
-                                    .tooltip(|window, cx| gpui_kit::component::tooltip::Tooltip::new(t("replays.detail.noRatingYet")).build(window, cx))
-                            })
-                            .child(value.unwrap_or_else(|| t("common.notAvailable"))),
-                    )
-            }));
-        let image = preview.image(&mut self.art, &self.core, &self.maps, true, cx);
-        let preview_label = t_args("maps.preview.enlarge", &[("name", &preview.label)]);
-        let to_enlarge = preview.clone();
-        let layout = div()
-            .flex()
-            .flex_wrap()
-            .gap(colors.space(3))
-            .child(
-                div().id("replay-map-enlarge")
-                    .size(px(164.))
-                    .flex_none()
-                    .overflow_hidden()
-                    .rounded(colors.radius("md"))
-                    .role(Role::Button)
-                    .aria_label(preview_label.clone())
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .focus_visible(|style| style.border_1().border_color(colors.accent))
-                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(preview_label.clone()).build(window, cx))
-                    .on_click(cx.listener(move |view, _, window, cx| view.enlarge_map(to_enlarge.clone(), window, cx)))
-                    .on_a11y_action(AccessibleAction::Click, {
-                        let weak = cx.weak_entity();
-                        let preview = preview.clone();
-                        move |_, window, cx| {
-                            let _ = weak.update(cx, |view, cx| view.enlarge_map(preview.clone(), window, cx));
-                        }
-                    })
-                    .on_key_down(cx.listener({
-                        let preview = preview.clone();
-                        move |view, event: &KeyDownEvent, window, cx| {
-                            if !event.keystroke.modifiers.modified() && matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                                view.enlarge_map(preview.clone(), window, cx);
-                                cx.stop_propagation();
-                            }
-                        }
-                    }))
-                    .child(image),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w(px(190.))
-                    .gap(colors.space(3))
-                    .child(self.identity_bar(uid, offline, cx))
-                    .child(self.map_bar(&preview, &generator, cx))
-                    .when(matches!(&self.item, ReplayItem::Online(replay) if !replay.replay_available), |node| {
-                        node.child(div().text_size(px(12.)).text_color(colors.warn).child(crate::i18n::label("replays.detail.processing")))
-                    })
-                    .child(metadata),
-            );
-        let download_error = match download {
+            .py(colors.space(4))
+            .border_b_1()
+            .border_color(colors.border)
+            .children(rows)
+            .when(!sim_mods.is_empty(), |facts| {
+                facts.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .font_weight(FontWeight(650.))
+                                .text_color(colors.subtle)
+                                .child(t("replays.detail.simMods").to_uppercase()),
+                        )
+                        .child(div().flex().flex_wrap().gap(colors.space(1)).children(
+                            sim_mods.iter().enumerate().map(|(ix, name)| {
+                                crate::views::mods::vault_link(
+                                    &self.core,
+                                    ("replay-sim-mod", ix),
+                                    name.clone(),
+                                    true,
+                                )
+                            }),
+                        )),
+                )
+            });
+
+        let card_title = if self.item.title().is_empty() {
+            preview.label.clone()
+        } else {
+            self.item.title().to_owned()
+        };
+        let hero = self.hero(
+            &preview,
+            &generator,
+            card_title,
+            uid,
+            offline,
+            (busy, wait, tracking.as_ref()),
+            cx,
+        );
+        let download_error = match &download {
             ReplayDownloadStatus::Failed {
                 uid: failed,
                 reason,
-            } if failed == uid => Some(t_args(
+            } if *failed == uid => Some(t_args(
                 "replays.detail.downloadFailed",
-                &[("error", &reason)],
+                &[("error", reason)],
             )),
             _ => None,
         };
@@ -1171,129 +1689,102 @@ impl Render for ReplayDetail {
         };
         let result_note =
             result_note.or_else(|| (!live && !has_result).then(|| t("replays.detail.noResultYet")));
+        let tools = if live {
+            Vec::new()
+        } else {
+            self.tools(&download, online.as_ref(), cx)
+        };
+        let lineup = self.lineup(
+            online.as_ref(),
+            local.as_ref(),
+            offline,
+            (has_result, result_note),
+            cx,
+        );
+        // Dialog::child supplies the one scrollable body, including the toolbar.
         div()
             .id("replay-detail-scroll")
-            .max_h(px(
-                (f32::from(window.viewport_size().height) - 180.).max(144.)
-            ))
-            .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(colors.space(3))
-            .pr(colors.space(1))
-            .child(layout)
+            .child(hero)
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .gap(colors.space(2))
-                    .children(actions),
-            )
-            .children(download_error.map(|error| div().text_color(colors.error).child(error)))
-            .when(self.confirming_delete, |node| {
-                node.child(self.delete_prompt(cx))
-            })
-            .when(wait > 0, |node| {
-                node.child(
-                    div()
-                        .text_color(colors.muted)
-                        .child(crate::i18n::label("replays.live.delayHint")),
-                )
-            })
-            .when_some(result_note, |node, note| {
-                // The icon sits in the line, so a reason that wraps keeps it.
-                node.child(
-                    div()
-                        .id("replay-result-reason")
-                        .role(Role::Note)
-                        .aria_label(note.clone())
-                        .flex()
-                        .items_start()
-                        .gap(colors.space(2))
-                        .text_size(px(12.))
-                        .text_color(colors.muted)
-                        .child(
+                    .flex_col()
+                    .px(colors.space(4))
+                    .children(download_error.map(|error| {
+                        div()
+                            .pt(colors.space(3))
+                            .text_color(colors.error)
+                            .child(error)
+                    }))
+                    .when(self.confirming_delete, |body| {
+                        body.child(div().pt(colors.space(3)).child(self.delete_prompt(cx)))
+                    })
+                    .child(facts)
+                    .when(wait > 0, |body| {
+                        body.child(
                             div()
-                                .flex_none()
-                                .pt(px(1.))
-                                .child(crate::theme::icon("info").size(px(14.))),
-                        )
-                        .child(div().flex_1().min_w_0().child(note)),
-                )
-            })
-            .child(self.teams(online.as_ref(), local.as_ref(), offline, cx))
-            .when(!sim_mods.is_empty(), |node| {
-                node.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(colors.space(1))
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(crate::i18n::label("replays.detail.simMods")),
-                        )
-                        .child(div().flex().flex_wrap().gap(colors.space(1)).children(
-                            sim_mods.iter().enumerate().map(|(ix, name)| {
-                                crate::views::mods::vault_link(
-                                    &self.core,
-                                    ("replay-sim-mod", ix),
-                                    name.clone(),
-                                    true,
-                                )
-                            }),
-                        )),
-                )
-            })
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(colors.space(2))
-                    .when(has_result, |node| {
-                        node.child(
-                            vault::button(
-                                "replay-results-toggle",
-                                if self.show_result {
-                                    "replays.detail.hideResults"
-                                } else {
-                                    "replays.detail.gameResult"
-                                },
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.show_result = !this.show_result;
-                                cx.notify();
-                            })),
+                                .pt(colors.space(3))
+                                .text_color(colors.muted)
+                                .child(crate::i18n::label("replays.live.delayHint")),
                         )
                     })
-                    .when(!live && (uid > 0 || self.item.path().is_some()), |node| {
-                        node.child(
-                            vault::button("replay-notes-toggle", "replays.notes.open").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.show_notes = !this.show_notes;
-                                    cx.notify();
-                                }),
-                            ),
-                        )
-                    })
-                    .when(!live && self.item.watchable(), |node| {
-                        let online_for_insights = online.clone();
-                        node.child(
-                            vault::button(
-                                "replay-details-toggle",
-                                "replays.detail.loadDetailsShort",
-                            )
-                            .tooltip(crate::i18n::label("replays.insights.openHint"))
-                            .on_click(cx.listener(
-                                move |this, _, window, cx| {
-                                    this.open_insights(online_for_insights.as_ref(), window, cx);
-                                },
-                            )),
-                        )
+                    .child(lineup)
+                    .when(self.show_notes, |body| {
+                        body.child(div().pt(colors.space(4)).child(self.notes(cx)))
                     }),
             )
-            .when(self.show_notes, |node| node.child(self.notes(cx)))
+            .map(|panel| {
+                if tools.is_empty() {
+                    return panel.child(div().h(colors.space(4)));
+                }
+                let toolbar = colors.surface.blend(colors.bg.opacity(0.55));
+                panel.child(
+                    div()
+                        .mt(colors.space(4))
+                        .flex()
+                        .flex_wrap()
+                        .px(colors.space(2))
+                        .py(px(4.))
+                        .border_t_1()
+                        .border_color(colors.border)
+                        .bg(toolbar)
+                        .rounded_b(colors.radius("xl"))
+                        .children(tools.into_iter().enumerate().map(|(ix, tool)| {
+                            // The rule between two tools, inside the second.
+                            tool.when(ix > 0, |tool| {
+                                tool.child(
+                                    div()
+                                        .absolute()
+                                        .left_0()
+                                        .top(px(12.))
+                                        .bottom(px(12.))
+                                        .w(px(1.))
+                                        .bg(colors.border),
+                                )
+                            })
+                        })),
+                )
+            })
     }
+}
+
+/// `.replay-detail-map-action`: a small button beside the map's name.
+fn map_action(id: &'static str, icon_name: &'static str, key: &'static str) -> Button {
+    crate::controls::button(id)
+        .h(px(26.))
+        .px(px(8.))
+        .accessibility_label(t(key))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .text_size(px(12.))
+                .child(crate::theme::icon(icon_name).size(px(13.)))
+                .child(t(key)),
+        )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

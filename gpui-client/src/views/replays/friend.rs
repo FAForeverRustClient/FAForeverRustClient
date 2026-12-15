@@ -38,10 +38,11 @@ impl Picker {
             }
         });
         window.open_dialog(cx, move |dialog, window, _| {
+            let picker = picker.clone();
             dialog
                 .title(t("replays.search.friends"))
                 .width((window.viewport_size().width - px(32.)).clamp(px(240.), px(420.)))
-                .child(picker.clone())
+                .content(move |body, _, _| body.child(picker.clone()))
         });
     }
 }
@@ -82,32 +83,36 @@ impl Render for Picker {
                     }))
                     .into_any_element()
             } else {
-                uniform_list("replays-friend-options", len, move |range, _, _| {
-                    names[range]
-                        .iter()
-                        .map(|name| {
-                            let name = name.clone();
-                            let parent = parent.clone();
-                            crate::controls::button(SharedString::from(name.clone()))
-                                .h(px(36.))
-                                .w_full()
-                                .label(name.clone())
-                                .selected(name.to_lowercase() == current)
-                                .on_click(move |_, window, cx| {
-                                    window.close_dialog(cx);
-                                    let _ = parent.update(cx, |view, cx| {
-                                        let mut query = view.online_draft(cx);
-                                        query.player.clone_from(&name);
-                                        query.exact_player = true;
-                                        query.after = filters::near_date(365);
-                                        view.online_form.sync_online(&query, window, cx);
-                                        view.run_search(cx);
-                                    });
-                                })
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .h(px(36. * len.min(8) as f32))
+                crate::scrollbars::uniform(
+                    uniform_list("replays-friend-options", len, move |range, _, _| {
+                        names[range]
+                            .iter()
+                            .map(|name| {
+                                let name = name.clone();
+                                let parent = parent.clone();
+                                crate::controls::button(SharedString::from(name.clone()))
+                                    .h(px(36.))
+                                    .w_full()
+                                    .label(name.clone())
+                                    .selected(name.to_lowercase() == current)
+                                    .on_click(move |_, window, cx| {
+                                        window.close_dialog(cx);
+                                        let _ = parent.update(cx, |view, cx| {
+                                            let mut query = view.online_draft(cx);
+                                            query.player.clone_from(&name);
+                                            query.exact_player = true;
+                                            query.after = filters::near_date(365);
+                                            view.online_form.sync_online(&query, window, cx);
+                                            view.run_search(cx);
+                                        });
+                                    })
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .h(px(36. * len.min(8) as f32)),
+                    None,
+                )
+                .with_gutter()
                 .into_any_element()
             })
     }

@@ -454,11 +454,12 @@ impl Render for Reviews {
                 )
                 .when(!self.others.is_empty(), |panel| {
                     let height = (window.viewport_size().height * 0.25).clamp(px(84.), px(220.));
-                    panel.child(
+                    panel.child(crate::scrollbars::variable(
+                        self.grid.list.clone(),
                         list(self.grid.list.clone(), cx.processor(Self::row))
                             .w_full()
                             .h(height),
-                    )
+                    ))
                 }),
         };
         div()

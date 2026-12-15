@@ -1,4 +1,5 @@
 use crate::menu::AccessibleMenu;
+use gpui_kit::component::scroll::ScrollableElement;
 use std::rc::Rc;
 
 use crate::checkbox::CheckboxText;
@@ -494,7 +495,7 @@ impl Render for FilterEditor {
             .max_h(px(
                 (f32::from(window.viewport_size().height) * 0.85 - 88.).max(120.)
             ))
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .flex()
             .flex_col()
             .gap(colors.space(3))

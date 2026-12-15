@@ -68,29 +68,32 @@ impl SitePages {
                 .bg(colors.surface_raised)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(12.));
-                let list = uniform_list(
-                    "tournament-hall-list",
-                    count,
-                    cx.processor(move |this, range: Range<usize>, _, cx| {
-                        let rows: Vec<(usize, HallPlayer)> = this.core.read(cx).read(|state| {
-                            let Some(hall) = &state.tourney.site.hall else {
-                                return Vec::new();
-                            };
-                            range
-                                .filter_map(|row| {
-                                    let index = *indices.get(row)?;
-                                    Some((index + 1, hall.players.get(index)?.clone()))
-                                })
+                let list = crate::scrollbars::uniform(
+                    uniform_list(
+                        "tournament-hall-list",
+                        count,
+                        cx.processor(move |this, range: Range<usize>, _, cx| {
+                            let rows: Vec<(usize, HallPlayer)> = this.core.read(cx).read(|state| {
+                                let Some(hall) = &state.tourney.site.hall else {
+                                    return Vec::new();
+                                };
+                                range
+                                    .filter_map(|row| {
+                                        let index = *indices.get(row)?;
+                                        Some((index + 1, hall.players.get(index)?.clone()))
+                                    })
+                                    .collect()
+                            });
+                            rows.into_iter()
+                                .map(|(rank, player)| this.hall_row(rank, &player, cx))
                                 .collect()
-                        });
-                        rows.into_iter()
-                            .map(|(rank, player)| this.hall_row(rank, &player, cx))
-                            .collect()
-                    }),
-                )
-                .track_scroll(&self.hall_scroll)
-                .flex_1()
-                .min_h_0();
+                        }),
+                    )
+                    .track_scroll(&self.hall_scroll)
+                    .flex_1()
+                    .min_h_0(),
+                    Some(&self.hall_scroll),
+                );
                 column(&colors)
                     .id("tournament-hall-table")
                     .role(Role::Table)

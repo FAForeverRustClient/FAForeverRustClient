@@ -352,7 +352,8 @@ impl Manage<'_> {
         }
         let core = self.core.clone();
         let tournament_id = self.event.id.clone();
-        div().child(
+        div().child(crate::scrollbars::variable(
+            items.clone(),
             list(items.clone(), move |index, _, cx| {
                 let core = &core;
                 core.read(cx)
@@ -374,7 +375,7 @@ impl Manage<'_> {
                     .unwrap_or_else(|| div().into_any_element())
             })
             .h(px(390.)),
-        )
+        ))
     }
 }
 

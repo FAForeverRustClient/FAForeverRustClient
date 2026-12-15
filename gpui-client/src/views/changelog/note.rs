@@ -342,7 +342,9 @@ pub struct NoteReader {
 
 impl NoteReader {
     pub fn new(prefix: &'static str) -> Self {
-        let list = ListState::new(1, ListAlignment::Top, px(800.));
+        // A note is a finite document. Measure its blocks once per content or
+        // width change, then keep painting only the visible rows.
+        let list = ListState::new(1, ListAlignment::Top, px(800.)).measure_all();
         let scrolled = Rc::new(Cell::new(false));
         let flag = scrolled.clone();
         list.set_scroll_handler(move |_, _, _| flag.set(true));
@@ -397,11 +399,12 @@ impl NoteReader {
             .map(|section| row_of.get(&section.path).copied().unwrap_or(0))
             .collect();
         self.toc_focus = sections.iter().map(|_| cx.focus_handle()).collect();
-        let old = self.rows.len();
+        // Reset invalidates all cached heights, including on a branch refresh.
+        let top = self.list.logical_scroll_top();
+        self.list.reset(rows.len());
         if same_selection {
-            self.list.splice(0..old, rows.len());
+            self.list.scroll_to(top);
         } else {
-            self.list.reset(rows.len());
             self.pinned = None;
             self.shown_active = None;
             self.copied = None;
@@ -527,10 +530,14 @@ pub fn note_list<V: ReaderHost>(this: &V, cx: &mut Context<V>) -> impl IntoEleme
         .flex()
         .flex_col()
         .child(
-            list(this.reader().list.clone(), cx.processor(render_row::<V>))
-                .flex_1()
-                .min_h_0()
-                .w_full(),
+            crate::scrollbars::measured(
+                this.reader().list.clone(),
+                list(this.reader().list.clone(), cx.processor(render_row::<V>))
+                    .flex_1()
+                    .min_h_0()
+                    .w_full(),
+            )
+            .with_gutter(),
         )
 }
 
@@ -732,9 +739,21 @@ fn unit_icon(url: String, index: usize, colors: &Tokens) -> AnyElement {
         .overflow_hidden()
         .bg(tile)
         .child(
-            crate::http::pictures::img(SharedString::from(url))
-                .size(px(48.))
-                .with_fallback(move || div().size(px(48.)).bg(tile).into_any_element()),
+            // The tile has a fixed size. Request its image at prepaint so
+            // measuring a long note does not fetch every offscreen icon.
+            canvas(
+                move |bounds, window, cx| {
+                    let mut image = crate::http::pictures::img(SharedString::from(url))
+                        .size(px(48.))
+                        .with_fallback(move || div().size(px(48.)).bg(tile).into_any_element())
+                        .into_any_element();
+                    image.layout_as_root(bounds.size.map(AvailableSpace::Definite), window, cx);
+                    image.prepaint_at(bounds.origin, window, cx);
+                    image
+                },
+                |_, mut image, window, cx| image.paint(window, cx),
+            )
+            .size_full(),
         )
         .into_any_element()
 }
@@ -815,7 +834,9 @@ pub fn rich_text(id: SharedString, spans: &[ChangelogSpan], colors: &Tokens) -> 
 }
 
 /// `Label: old → new`, the old value struck through and the new one in the
-/// buff or nerf colour when its effect on the unit is known.
+/// buff or nerf colour when its effect on the unit is known. Drawn as the
+/// web's `.changelog-change` (`changelog-blocks.css`): the label and the new
+/// value semibold, with the old value and arrow muted.
 fn change_text_with_verdict(
     change: &ChangelogChange,
     verdict: Option<Verdict>,
@@ -835,7 +856,8 @@ fn change_text_with_verdict(
     let mut highlights = vec![(
         0..label.len(),
         HighlightStyle {
-            color: Some(colors.muted),
+            color: Some(colors.text),
+            font_weight: Some(FontWeight::SEMIBOLD),
             ..Default::default()
         },
     )];
@@ -855,7 +877,7 @@ fn change_text_with_verdict(
     highlights.push((
         arrow_range,
         HighlightStyle {
-            color: Some(colors.subtle),
+            color: Some(colors.muted),
             ..Default::default()
         },
     ));
@@ -864,7 +886,7 @@ fn change_text_with_verdict(
             new,
             HighlightStyle {
                 color: Some(new_color),
-                font_weight: verdict.map(|_| FontWeight::MEDIUM),
+                font_weight: Some(FontWeight::SEMIBOLD),
                 ..Default::default()
             },
         ));
@@ -1080,11 +1102,9 @@ pub fn contents_column<V: ReaderHost>(this: &mut V, cx: &mut Context<V>) -> AnyE
         .flex_col()
         .min_h_0()
         .py(px(16.))
-        .pr(colors.space(3))
         .gap(colors.space(2))
         .child(
-            // Lined up with the entries' text, not with the rail they hang
-            // from (`.changelog-toc-title`).
+            // Align the title with the first level of entries.
             div()
                 .pl(px(13.))
                 .text_size(px(12.))
@@ -1093,18 +1113,22 @@ pub fn contents_column<V: ReaderHost>(this: &mut V, cx: &mut Context<V>) -> AnyE
                 .child(crate::i18n::label("changelog.contents")),
         )
         .child(
-            uniform_list(
-                SharedString::from(format!("{prefix}-contents-rows")),
-                count,
-                cx.processor(move |this: &mut V, range: Range<usize>, _, cx| {
-                    range
-                        .map(|index| contents_row(this, index, active, cx))
-                        .collect::<Vec<_>>()
-                }),
+            crate::scrollbars::uniform(
+                uniform_list(
+                    SharedString::from(format!("{prefix}-contents-rows")),
+                    count,
+                    cx.processor(move |this: &mut V, range: Range<usize>, _, cx| {
+                        range
+                            .map(|index| contents_row(this, index, active, cx))
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .track_scroll(&reader.toc)
+                .flex_1()
+                .min_h_0(),
+                Some(&reader.toc),
             )
-            .track_scroll(&reader.toc)
-            .flex_1()
-            .min_h_0(),
+            .with_gutter(),
         )
         .into_any_element()
 }
@@ -1125,7 +1149,7 @@ fn contents_row<V: ReaderHost>(
     let focus = reader.toc_focus[index].clone().tab_stop(tab_stop);
     let handles = reader.toc_focus.clone();
     let count = handles.len();
-    // `.changelog-toc-item`: 12 px from the rail per level, a top-level
+    // `.changelog-toc-item`: 12 px of indent per level, a top-level
     // entry at 13 px in the muted colour and a nested one at 12 px in the
     // subtle colour; an entry with entries under it is a semibold group.
     let nested = section.depth > 1;
@@ -1151,11 +1175,9 @@ fn contents_row<V: ReaderHost>(
         .items_center()
         .gap(colors.space(2))
         .pl(px(indent))
-        // The rows draw the rail the list hangs from, one pixel in the border
-        // colour; the active entry's piece of it turns to the text colour, as
-        // the web marks it, rather than a coloured bar of its own.
-        .border_l_1()
-        .border_color(if current { colors.text } else { colors.border })
+        // A selected entry reads as navigation, even beside the note thumb.
+        .rounded(colors.radius("sm"))
+        .when(current, |row| row.bg(colors.surface_raised))
         .text_size(px(if nested { 12. } else { 13. }))
         .text_color(if current { colors.text } else { rest })
         .when(current || group, |row| {
@@ -1273,7 +1295,9 @@ pub fn note_body<V: ReaderHost>(this: &mut V, wide: bool, cx: &mut Context<V>) -
         .min_h_0()
         .min_w_0()
         .child(note_list(this, cx))
-        .when(contents, |body| body.child(contents_column(this, cx)))
+        .when(contents, |body| {
+            body.gap(px(8.)).child(contents_column(this, cx))
+        })
         .into_any_element()
 }
 

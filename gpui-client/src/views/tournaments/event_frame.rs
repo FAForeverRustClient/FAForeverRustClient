@@ -1,3 +1,4 @@
+use gpui_kit::component::scroll::ScrollableElement;
 use std::cell::OnceCell;
 use std::rc::Rc;
 
@@ -268,7 +269,7 @@ impl EventFrame {
                             .border_color(colors.border)
                             .bg(colors.surface)
                     })
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(
                         div()
                             .flex()

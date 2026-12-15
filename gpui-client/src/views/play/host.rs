@@ -3,6 +3,7 @@ mod mods;
 
 use faf_domain::protocol::map_generator::is_generated_map;
 use faf_domain::state::settings::{FilterMemory, HostGamePreferencesPatch};
+use gpui_kit::component::scroll::ScrollableElement;
 use map_picker::{MapFilters, RangeInputs};
 use mods::ModPicker;
 
@@ -558,7 +559,7 @@ impl Render for HostEditor {
         let colors = tokens(cx).clone();
         let featured = dialog::host_column(&colors)
             .child(dialog::column_title("lobby.host.gameType", "play", &colors))
-            .child(
+            .child(crate::scrollbars::panel(
                 div()
                     .id("host-featured-mods")
                     .role(Role::ListBox)
@@ -645,7 +646,8 @@ impl Render for HostEditor {
                             cx.notify();
                         }))
                     })),
-            );
+                None,
+            ));
         let panel_width = dialog::host_width(window);
         let grid_height = dialog::host_grid_height(window);
         let narrow = panel_width < 1046.;
@@ -684,7 +686,7 @@ impl Render for HostEditor {
                     .max_h(px(
                         (f32::from(window.viewport_size().height) - 180.).max(160.)
                     ))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .flex()
                     .flex_col()
                     .gap(colors.space(3))

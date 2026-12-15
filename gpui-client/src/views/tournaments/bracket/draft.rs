@@ -308,7 +308,7 @@ impl Render for Captains {
         let palette = colors.clone();
         stack(colors)
             .child(muted(t("tournaments.draft.captainsHint"), colors))
-            .child(
+            .child(crate::scrollbars::uniform(
                 uniform_list("draft-captain-rows", len, move |range, _, cx| {
                     range
                         .map(|index| {
@@ -350,7 +350,8 @@ impl Render for Captains {
                 .h(px((len as f32 * 38.).min(f32::from(
                     (window.viewport_size().height - px(250.)).max(px(120.)),
                 )))),
-            )
+                None,
+            ))
             .child(
                 actions(colors).child(
                     button("draft-save-captains", t("tournaments.draft.saveCaptains"))

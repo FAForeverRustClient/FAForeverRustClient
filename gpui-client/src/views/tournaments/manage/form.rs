@@ -1475,7 +1475,7 @@ impl Render for Form {
             .flex()
             .flex_col()
             .gap(colors.space(3))
-            .child(
+            .child(crate::scrollbars::panel(
                 div()
                     .id("organiser-dialog-fields")
                     .when(!self.dialog.inline, |fields| {
@@ -1486,7 +1486,8 @@ impl Render for Form {
                             .pr(colors.space(2))
                     })
                     .child(fields),
-            )
+                Some(&self.scroll),
+            ))
             .children(self.error.as_ref().map(|error| {
                 div()
                     .id("organiser-dialog-error")

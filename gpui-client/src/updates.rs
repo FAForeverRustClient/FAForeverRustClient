@@ -18,6 +18,7 @@ mod whats_new;
 use faf_domain::state::{ClientRelease, ClientUpdateCommand, ClientUpdateStatus, NavCommand, Tab};
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::popover::Popover;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{Disableable, Sizable, WindowExt};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -735,7 +736,7 @@ impl Render for DialogBody {
                 div()
                     .id("whats-new-body")
                     .max_h(max_body_h)
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .pr(colors.space(2))
                     .child(whats_new::body(sections, &colors)),
             )

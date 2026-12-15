@@ -42,6 +42,7 @@ impl Render for MapsView {
             source,
             search,
             body,
+            self.online() && Self::wide(window) && !self.results.is_empty(),
             &self.page_scroll,
             vault::uniform_at_top(&self.scroll),
             cx,
@@ -203,76 +204,65 @@ impl MapsView {
                 .flex_1()
                 .when(stale, |node| node.opacity(0.5))
                 .child(
-                    uniform_list(
-                        list_id,
-                        row_count,
-                        cx.processor(move |view, range: std::ops::Range<usize>, window, cx| {
-                            if online
-                                && !view.core.read(cx).read(|state| state.session.offline_auth)
-                            {
-                                crate::http::pictures::ahead(
-                                    list_id,
-                                    range.clone(),
-                                    columns,
-                                    view.results.len(),
-                                    window,
-                                    cx,
-                                    |index| match view.results.get(index)? {
-                                        MapItem::Vault(map) => {
-                                            crate::views::play::maps::predicted_url(
-                                                &map.folder_name,
-                                                &map.thumbnail_url,
-                                            )
-                                        }
-                                        MapItem::Installed(_) => None,
-                                    },
-                                );
-                            }
-                            range
-                                .map(|row_ix| {
-                                    let start = row_ix * columns;
-                                    let end = (start + columns).min(view.results.len());
-                                    let items = view.results[start..end].to_vec();
-                                    let cards = items.iter().map(|item| {
-                                        if online {
-                                            view.vault_card(item, card_width, window, cx)
-                                        } else {
-                                            view.installed_card(item, cx)
-                                        }
-                                    });
-                                    vault::uniform_grid_row(columns, gap, cards).into_any_element()
-                                })
-                                .collect()
-                        }),
+                    crate::scrollbars::uniform(
+                        uniform_list(
+                            list_id,
+                            row_count,
+                            cx.processor(move |view, range: std::ops::Range<usize>, window, cx| {
+                                if online
+                                    && !view.core.read(cx).read(|state| state.session.offline_auth)
+                                {
+                                    crate::http::pictures::ahead(
+                                        list_id,
+                                        range.clone(),
+                                        columns,
+                                        view.results.len(),
+                                        window,
+                                        cx,
+                                        |index| match view.results.get(index)? {
+                                            MapItem::Vault(map) => {
+                                                crate::views::play::maps::predicted_url(
+                                                    &map.folder_name,
+                                                    &map.thumbnail_url,
+                                                )
+                                            }
+                                            MapItem::Installed(_) => None,
+                                        },
+                                    );
+                                }
+                                range
+                                    .map(|row_ix| {
+                                        let start = row_ix * columns;
+                                        let end = (start + columns).min(view.results.len());
+                                        let items = view.results[start..end].to_vec();
+                                        let cards = items.iter().map(|item| {
+                                            if online {
+                                                view.vault_card(item, card_width, window, cx)
+                                            } else {
+                                                view.installed_card(item, cx)
+                                            }
+                                        });
+                                        vault::uniform_grid_row(columns, gap, cards)
+                                            .into_any_element()
+                                    })
+                                    .collect()
+                            }),
+                        )
+                        .track_scroll(&self.scroll)
+                        .size_full(),
+                        Some(&self.scroll),
                     )
-                    .track_scroll(&self.scroll)
-                    .size_full(),
+                    .with_gutter(),
                 )
                 .into_any_element()
         };
 
         let inspector = selected.as_ref().filter(|_| show_side).map(|map| {
-            let detail = self.details(map, DETAILS_WIDTH, cx);
             div()
                 .w(DETAILS_WIDTH)
-                .flex_shrink_0()
-                .flex()
-                .flex_col()
-                .min_h_0()
+                .flex_none()
                 .pt(SUMMARY_OFFSET)
-                .child(
-                    div()
-                        .id("map-side-detail")
-                        .w_full()
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .rounded(colors.radius("lg"))
-                        .border_1()
-                        .border_color(colors.border)
-                        .bg(colors.surface)
-                        .child(detail),
-                )
+                .child(self.details(map, false, cx))
         });
 
         div()
@@ -395,10 +385,10 @@ impl MapsView {
                         )
                     }),
             )
-            .child(div().flex_1())
-            .child(self.sort_control(cx))
-            .children(cleanup)
             .children(refresh)
+            .when_some(cleanup, |row, action| {
+                row.child(div().flex_1()).child(action)
+            })
     }
 
     fn empty_results(&self, cx: &App) -> Div {
@@ -930,15 +920,16 @@ impl MapsView {
         }
     }
 
-    fn details(&mut self, item: &MapItem, preview_size: Pixels, cx: &mut Context<Self>) -> Div {
+    fn details(
+        &mut self,
+        item: &MapItem,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> vault::Inspector {
+        let artwork = self.detail_preview(item, cx);
         let colors = tokens(cx).clone();
-        let art = self.image(item, true, cx);
         let map = self.info(item);
-        let zoom = item.clone();
-        let folder = item.folder().to_owned();
-        let installed = self.has_map(&folder);
-        let built_in = installed && official_map(&folder);
-        let removable = installed && !built_in;
+        let folder = item.folder();
         let mine = matches!(item, MapItem::Vault(data) if self.player_id.is_some() && self.player_id == data.author_id);
 
         let report = if let MapItem::Vault(data) = item {
@@ -952,12 +943,15 @@ impl MapsView {
                 ("maps.vault.reportFolder", data.folder_name.clone()),
             ];
             Some(
+                // `.map-detail-report`: 24 px, beside the name it reports.
                 crate::controls::button("map-detail-report")
                     .ghost()
                     .w(px(24.))
                     .h(px(24.))
+                    .mt(px(1.))
                     .px_0()
                     .flex_none()
+                    .rounded(colors.radius("sm"))
                     .text_color(colors.muted)
                     .icon(crate::theme::icon("flag").size(px(13.)))
                     .accessibility_label(crate::i18n::label("vault.report.action"))
@@ -976,61 +970,199 @@ impl MapsView {
             None
         };
 
-        let facts_groups = vec![
-            vec![
-                (
-                    t("maps.vault.dimensions"),
-                    map.dimensions(),
-                    map.width <= 0 || map.height <= 0,
-                ),
-                (t("maps.vault.maxPlayers"), map.players(), map.players <= 0),
-            ],
-            vec![
-                (
-                    t("maps.vault.reviews"),
-                    map.rating().unwrap_or_else(|| t("maps.vault.notRated")),
-                    map.reviews <= 0,
-                ),
-                (
-                    t("maps.vault.allTimePlays"),
-                    map.plays
-                        .map(|value| value.to_string())
-                        .unwrap_or_else(|| t("common.notAvailable")),
-                    map.plays.is_none(),
-                ),
-                (
-                    t("maps.vault.reportVersion"),
-                    map.version
-                        .map(|version| t_args("common.version", &[("version", version)]))
-                        .unwrap_or_else(|| t("common.notAvailable")),
-                    map.version.is_none(),
-                ),
-                (
-                    t("maps.vault.uploaded"),
-                    map.created
-                        .and_then(crate::datetime::parse_instant)
-                        .map(crate::datetime::short_date)
-                        .unwrap_or_else(|| t("common.notAvailable")),
-                    map.created.is_none(),
-                ),
-            ],
+        let facts = vec![
+            (
+                t("maps.vault.dimensions"),
+                map.dimensions(),
+                map.width <= 0 || map.height <= 0,
+            ),
+            (t("maps.vault.maxPlayers"), map.players(), map.players <= 0),
+            (
+                t("maps.vault.reviews"),
+                map.rating().unwrap_or_else(|| t("maps.vault.notRated")),
+                map.reviews <= 0,
+            ),
+            (
+                t("maps.vault.allTimePlays"),
+                map.plays
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| t("common.notAvailable")),
+                map.plays.is_none(),
+            ),
+            (
+                t("maps.vault.reportVersion"),
+                map.version
+                    .map(|version| t_args("common.version", &[("version", version)]))
+                    .unwrap_or_else(|| t("common.notAvailable")),
+                map.version.is_none(),
+            ),
+            (
+                t("maps.vault.uploaded"),
+                map.created
+                    .and_then(crate::datetime::parse_instant)
+                    .map(crate::datetime::short_date)
+                    .unwrap_or_else(|| t("common.notAvailable")),
+                map.created.is_none(),
+            ),
         ];
 
         let author = map.created_by();
-        let description = map
-            .description
-            .map(str::to_owned)
-            .unwrap_or_else(|| t("maps.vault.noDescription"));
+        // `VaultDescription` with `.map-vault-description`.
+        let description = vault::detail_description(
+            "map-detail-description",
+            t("maps.vault.description"),
+            map.description.map(str::to_owned),
+            t("maps.vault.noDescription"),
+            compact,
+            cx,
+        );
 
+        let (actions, primary) = self.detail_buttons(item, map.map_id, mine, cx);
+        let badges = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(4.))
+            .pt(px(2.))
+            .child(vault::tag_badge(
+                map.map_type
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| t("maps.vault.mapType")),
+                vault::TagTone::Neutral,
+                cx,
+            ))
+            .children(map.ranked.map(|ranked| {
+                vault::tag_badge(
+                    t(if ranked {
+                        "maps.vault.ranked"
+                    } else {
+                        "maps.vault.unranked"
+                    }),
+                    if ranked {
+                        vault::TagTone::Ok
+                    } else {
+                        vault::TagTone::Accent
+                    },
+                    cx,
+                )
+            }))
+            .when(map.featured, |row| {
+                row.child(vault::tag_badge(
+                    t("maps.vault.featured"),
+                    vault::TagTone::Accent,
+                    cx,
+                ))
+            })
+            .when(mine || map.hidden, |row| {
+                let in_vault = t("maps.vault.inVault");
+                row.child(
+                    div()
+                        .id(SharedString::from(format!("map-listing-{folder}")))
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(in_vault.clone())
+                                .build(window, cx)
+                        })
+                        .child(vault::tag_badge(
+                            t(if map.hidden {
+                                "maps.vault.withdrawn"
+                            } else {
+                                "maps.vault.listed"
+                            }),
+                            if map.hidden {
+                                vault::TagTone::Danger
+                            } else {
+                                vault::TagTone::Neutral
+                            },
+                            cx,
+                        )),
+                )
+            });
+        vault::Inspector {
+            compact,
+            id: "map-side-detail",
+            name: item.name().to_owned(),
+            artwork,
+            bylines: vec![author],
+            report,
+            badges,
+            facts,
+            description,
+            actions,
+            primary,
+        }
+    }
+
+    fn detail_preview(&mut self, item: &MapItem, cx: &mut Context<Self>) -> AnyElement {
+        let colors = tokens(cx).clone();
+        let art = self.image(item, true, cx);
+        let zoom = item.clone();
+        let key_zoom = zoom.clone();
+        let reader_zoom = zoom.clone();
+        let owner = cx.weak_entity();
+        let artwork = div()
+            .id("map-detail-preview-open")
+            .group("map-detail-preview")
+            .role(Role::Button)
+            .aria_label(t_args("maps.preview.enlarge", &[("name", item.name())]))
+            .tab_index(0)
+            .relative()
+            .size_full()
+            .flex_none()
+            .bg(colors.bg)
+            .overflow_hidden()
+            .cursor_pointer()
+            .focus_visible(|style| style.border_2().border_color(colors.accent))
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.open_inspector(zoom.clone(), true, window, cx)
+            }))
+            .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
+                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                    cx.stop_propagation();
+                    view.open_inspector(key_zoom.clone(), true, window, cx);
+                }
+            }))
+            .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+                let _ = owner.update(cx, |view, cx| {
+                    view.open_inspector(reader_zoom.clone(), true, window, cx)
+                });
+            })
+            .child(art)
+            .child(
+                div()
+                    .absolute()
+                    .bottom(px(4.))
+                    .right(px(4.))
+                    .p(px(4.))
+                    .rounded(colors.radius("sm"))
+                    .bg(colors.bg.opacity(0.8))
+                    .text_color(colors.text)
+                    .opacity(0.)
+                    .group_hover("map-detail-preview", |hint| hint.opacity(1.))
+                    .child(crate::theme::icon("search").size(px(14.))),
+            )
+            .tooltip(|window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(t("maps.vault.openPreview"))
+                    .build(window, cx)
+            });
+        artwork.into_any_element()
+    }
+
+    fn detail_buttons(
+        &self,
+        item: &MapItem,
+        map_id: Option<i32>,
+        mine: bool,
+        cx: &mut Context<Self>,
+    ) -> (Vec<Button>, AnyElement) {
+        let colors = tokens(cx).clone();
+        let folder = item.folder().to_owned();
+        let installed = self.has_map(&folder);
+        let built_in = installed && official_map(&folder);
+        let removable = installed && !built_in;
         // Action list matching `MapDetailPanel` in `MapVaultComponents.tsx`.
         let starred = self.favorites.contains(&folder.to_lowercase());
         let fav_item = item.clone();
-        let favorite_row = crate::controls::button("map-favorite-detail")
-            .ghost()
-            .w_full()
-            .h(px(34.))
-            .px(colors.space(3))
-            .justify_start()
+        // `.map-detail-favorite`, its star in the accent colour once set.
+        let favorite_row = vault::detail_action_frame("map-favorite-detail", cx)
             .text_color(colors.text)
             .accessibility_label(t_args(
                 if starred {
@@ -1040,25 +1172,21 @@ impl MapsView {
                 },
                 &[("name", item.name())],
             ))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(colors.space(2))
-                    .child(
-                        crate::theme::star(starred)
-                            .size(px(15.))
-                            .text_color(if starred { colors.accent } else { colors.muted }),
-                    )
-                    .child(div().text_size(px(13.)).child(t(if starred {
-                        "maps.vault.favorited"
-                    } else {
-                        "maps.vault.favorite"
-                    }))),
-            )
+            .child(vault::detail_action_content(
+                crate::theme::star(starred)
+                    .size(px(15.))
+                    .flex_none()
+                    .text_color(if starred { colors.accent } else { colors.muted }),
+                t(if starred {
+                    "maps.vault.favorited"
+                } else {
+                    "maps.vault.favorite"
+                }),
+                cx,
+            ))
             .on_click(cx.listener(move |view, _, _, cx| view.favorite(fav_item.clone(), cx)));
 
-        let reviews = map.map_id.filter(|id| *id > 0).map(|id| {
+        let reviews = map_id.filter(|id| *id > 0).map(|id| {
             let target = ReviewTarget {
                 kind: ReviewKind::Map,
                 id,
@@ -1150,10 +1278,12 @@ impl MapsView {
 
         let primary_footer =
             if installed {
+                // `.map-detail-actions > .map-detail-state:disabled`: a ghost
+                // button with its border, in the ok colour at full opacity.
                 crate::controls::button("map-detail-state")
                     .ghost()
                     .w_full()
-                    .h(px(36.))
+                    .h(px(32.))
                     .disabled(true)
                     .border_1()
                     .border_color(colors.border)
@@ -1162,7 +1292,8 @@ impl MapsView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .gap(colors.space(2))
+                            .gap(px(7.))
+                            .text_size(colors.font_size)
                             .text_color(colors.color("ok-text"))
                             .child(crate::theme::icon("check").size(px(15.)))
                             .child(t(if built_in {
@@ -1185,7 +1316,7 @@ impl MapsView {
                 )
                 .primary()
                 .w_full()
-                .h(px(36.))
+                .h(px(32.))
                 .icon(crate::theme::icon("download").size(px(15.)))
                 .disabled(active_folder.is_some() || url.is_empty())
                 .on_click(cx.listener(move |view, _, _, cx| {
@@ -1196,185 +1327,15 @@ impl MapsView {
                 div().into_any_element()
             };
 
-        div()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .id("map-detail-preview-open")
-                    .role(Role::Button)
-                    .aria_label(t_args("maps.preview.enlarge", &[("name", item.name())]))
-                    .relative()
-                    .w_full()
-                    .h(preview_size)
-                    .bg(colors.bg)
-                    .border_b_1()
-                    .border_color(colors.border)
-                    .overflow_hidden()
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        view.open_inspector(zoom.clone(), true, window, cx)
-                    }))
-                    .child(art)
-                    .child(
-                        div()
-                            .absolute()
-                            .right(px(8.))
-                            .bottom(px(8.))
-                            .flex()
-                            .items_center()
-                            .gap(px(5.))
-                            .px(px(8.))
-                            .py(px(4.))
-                            .rounded(colors.radius("sm"))
-                            .border_1()
-                            .border_color(colors.border_strong)
-                            .bg(colors.bg.opacity(0.78))
-                            .text_size(px(12.))
-                            .text_color(colors.text)
-                            .child(crate::theme::icon("search").size(px(13.)))
-                            .child(crate::i18n::label("maps.vault.openPreview")),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .p(colors.space(4))
-                    .child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(colors.space(2))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(20.))
-                                    .font_weight(FontWeight::BOLD)
-                                    .line_height(relative(1.25))
-                                    .child(item.name().to_owned()),
-                            )
-                            .children(report),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(colors.muted)
-                            .child(author),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(px(4.))
-                            .pt(px(2.))
-                            .child(vault::tag_badge(
-                                map.map_type
-                                    .map(str::to_owned)
-                                    .unwrap_or_else(|| t("maps.vault.mapType")),
-                                vault::TagTone::Neutral,
-                                cx,
-                            ))
-                            .children(map.ranked.map(|ranked| {
-                                vault::tag_badge(
-                                    t(if ranked {
-                                        "maps.vault.ranked"
-                                    } else {
-                                        "maps.vault.unranked"
-                                    }),
-                                    if ranked {
-                                        vault::TagTone::Ok
-                                    } else {
-                                        vault::TagTone::Accent
-                                    },
-                                    cx,
-                                )
-                            }))
-                            .when(map.featured, |row| {
-                                row.child(vault::tag_badge(
-                                    t("maps.vault.featured"),
-                                    vault::TagTone::Accent,
-                                    cx,
-                                ))
-                            })
-                            .when(mine || map.hidden, |row| {
-                                let in_vault = t("maps.vault.inVault");
-                                row.child(
-                                    div()
-                                        .id(SharedString::from(format!("map-listing-{folder}")))
-                                        .tooltip(move |window, cx| {
-                                            gpui_kit::component::tooltip::Tooltip::new(
-                                                in_vault.clone(),
-                                            )
-                                            .build(window, cx)
-                                        })
-                                        .child(vault::tag_badge(
-                                            t(if map.hidden {
-                                                "maps.vault.withdrawn"
-                                            } else {
-                                                "maps.vault.listed"
-                                            }),
-                                            if map.hidden {
-                                                vault::TagTone::Danger
-                                            } else {
-                                                vault::TagTone::Neutral
-                                            },
-                                            cx,
-                                        )),
-                                )
-                            }),
-                    ),
-            )
-            .child(vault::facts_strip(facts_groups, cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(colors.space(4))
-                    .p(colors.space(4))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.))
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .font_weight(FontWeight(650.))
-                                    .text_color(colors.subtle)
-                                    .child(t("maps.vault.description").to_uppercase()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .line_height(relative(1.45))
-                                    .text_color(colors.muted)
-                                    .child(description),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(colors.space(2))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.))
-                                    .child(favorite_row)
-                                    .children(reviews)
-                                    .child(replays_row)
-                                    .child(analysis_row)
-                                    .children(visibility_row)
-                                    .children(open_folder_row)
-                                    .children(uninstall_row),
-                            )
-                            .child(primary_footer),
-                    ),
-            )
+        let mut actions = Vec::with_capacity(7);
+        actions.push(favorite_row);
+        actions.extend(reviews);
+        actions.push(replays_row);
+        actions.push(analysis_row);
+        actions.extend(open_folder_row);
+        actions.extend(uninstall_row);
+        actions.extend(visibility_row);
+        (actions, primary_footer)
     }
 
     fn favorite_card_button(&self, item: &MapItem, cx: &mut Context<Self>) -> Button {
@@ -1629,7 +1590,6 @@ impl MapsView {
         cx: &mut Context<Self>,
     ) {
         let parent = cx.entity();
-        let heading = item.name().to_owned();
         let core = self.core.clone();
         let entity = cx.new(|cx| {
             let subscription = cx.subscribe(&core, |_, _, event: &StateChanged, cx| {
@@ -1663,11 +1623,15 @@ impl MapsView {
                 return crate::views::map_zoom::preview_frame(dialog, side, cx)
                     .child(entity.clone());
             }
-            let width = window.viewport_size().width.min(px(428.)) - px(32.);
+            // Use the same single, edge-to-edge inspector as the sidebar.
+            // Its own heading already names the map.
+            let width = vault::detail_dialog_width(window);
+            let inspector = entity.clone();
             dialog
-                .title(heading.clone())
                 .width(width)
-                .child(entity.clone())
+                .p_0()
+                .centered()
+                .content(move |body, _, _| body.min_h_0().child(inspector.clone()))
         });
     }
 }
@@ -1719,9 +1683,7 @@ struct MapInspector {
 
 impl Render for MapInspector {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let height = (window.viewport_size().height - px(152.))
-            .max(px(170.))
-            .min(px(580.));
+        let compact = window.viewport_size().height < px(660.);
         let zoom = self.zoom.clone();
         let copied = self.copied;
         let inspector = cx.entity().downgrade();
@@ -1834,12 +1796,7 @@ impl Render for MapInspector {
                     })
                     .into_any_element()
             } else {
-                div()
-                    .id("map-compact-details")
-                    .max_h(height)
-                    .overflow_y_scroll()
-                    .child(view.details(&item, px(300.), cx))
-                    .into_any_element()
+                view.details(&item, compact, cx).into_any_element()
             }
         })
     }

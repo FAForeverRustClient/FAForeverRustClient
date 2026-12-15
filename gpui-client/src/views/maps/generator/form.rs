@@ -11,6 +11,7 @@ use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::popover::Popover;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{Disableable, Selectable, Sizable, WindowExt};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -56,7 +57,7 @@ impl GeneratorDialog {
                     .flex_1()
                     .min_h_0()
                     .max_h(scroll_max)
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .pt(px(19.))
                     .pr(px(19.))
                     .pb(px(10.))
@@ -957,20 +958,23 @@ impl GeneratorDialog {
         } else {
             self.help_text.clone()
         };
-        div()
-            .id("generate-map-help-output")
-            .max_h(px(260.))
-            .overflow_y_scroll()
-            .p(px(10.))
-            .rounded(colors.radius("md"))
-            .bg(colors.bg)
-            .border_1()
-            .border_color(colors.border)
-            .font_family(colors.mono_font_family.clone())
-            .text_size(px(11.))
-            .line_height(px(16.))
-            .text_color(colors.muted)
-            .child(text)
+        crate::scrollbars::panel(
+            div()
+                .id("generate-map-help-output")
+                .max_h(px(260.))
+                .overflow_y_scroll()
+                .p(px(10.))
+                .rounded(colors.radius("md"))
+                .bg(colors.bg)
+                .border_1()
+                .border_color(colors.border)
+                .font_family(colors.mono_font_family.clone())
+                .text_size(px(11.))
+                .line_height(px(16.))
+                .text_color(colors.muted)
+                .child(text),
+            None,
+        )
     }
 
     fn render_presets_bar(&self, reproducing: bool, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1079,7 +1083,7 @@ impl GeneratorDialog {
                                 div()
                                     .id("generate-map-presets-list")
                                     .max_h(px(240.))
-                                    .overflow_y_scroll()
+                                    .overflow_y_scrollbar()
                                     .flex()
                                     .flex_col()
                                     .gap(px(2.))

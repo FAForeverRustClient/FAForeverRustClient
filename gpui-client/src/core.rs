@@ -280,11 +280,16 @@ pub fn start(cx: &mut gpui_kit::App) -> (Entity<Core>, Runtime) {
     start_with_ports(faf_app::infra::ports_from_env, cx)
 }
 
-fn start_with_ports(
+pub(crate) fn start_with_ports(
     ports: impl FnOnce() -> faf_app::Ports,
     cx: &mut gpui_kit::App,
 ) -> (Entity<Core>, Runtime) {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    // Debug vault requests can also exceed 1 MiB on the worker, which
+    // has a separate stack from the Windows message loop.
+    #[cfg(all(windows, debug_assertions))]
+    builder.thread_stack_size(4 * 1024 * 1024);
+    let runtime = builder
         .enable_all()
         .thread_name("faf-core")
         .build()

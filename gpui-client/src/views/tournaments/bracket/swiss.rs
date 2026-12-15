@@ -1,5 +1,6 @@
 use super::*;
 use faf_domain::state::PlayerSummary;
+use gpui_kit::component::scroll::ScrollableElement;
 use presentation::{
     bye, bye_team, opening_pairs, order_swiss, pairing_problems, planned_swiss_rounds, record_of,
     record_pair, records_before, swiss_group,
@@ -421,7 +422,7 @@ fn round_block(
     let ui = d.ui.clone();
     let core = d.core.clone();
     let event_id = event.id.clone();
-    body.child(
+    body.child(crate::scrollbars::uniform(
         uniform_list("swiss-round-matches", count, move |range, _, cx| {
             range
                 .map(|i| {
@@ -568,7 +569,8 @@ fn round_block(
                 .collect::<Vec<_>>()
         })
         .h(px((42. * count as f32).min(486.))),
-    )
+        None,
+    ))
 }
 
 pub(super) fn round_one_button(
@@ -717,7 +719,7 @@ impl Render for RoundOne {
                 .child(
                     div()
                         .id("swiss-opening-pairs")
-                        .overflow_y_scroll()
+                        .overflow_y_scrollbar()
                         .max_h((window.viewport_size().height - px(300.)).max(px(140.)))
                         .child(stack(colors).children(self.pairs.iter().enumerate().map(
                             |(row, (a, b))| {

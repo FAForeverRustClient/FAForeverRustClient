@@ -473,34 +473,37 @@ impl LeaderboardView {
                     &column,
                 )
             }));
-        let rows = uniform_list(
-            ("leaderboard-rows", kind as usize),
-            shown,
-            cx.processor(move |this, range: Range<usize>, window, cx| {
-                if !this.core.read(cx).read(|state| state.session.offline_auth) {
-                    let name = match kind {
-                        TableKind::League => "league",
-                        TableKind::Ratings => "ratings",
-                    };
-                    let entries = this.table_entries(kind);
-                    let order = &this.table_state(kind).order;
-                    crate::http::pictures::ahead(
-                        name,
-                        range.clone(),
-                        1,
-                        shown,
-                        window,
-                        cx,
-                        |row| entries.get(*order.get(row)?)?.avatar_url.clone(),
-                    );
-                }
-                this.table_rows(kind, range, window, cx)
-            }),
-        )
-        .track_scroll(&table.scroll)
-        .flex_1()
-        .min_h_0()
-        .w_full();
+        let rows = crate::scrollbars::uniform(
+            uniform_list(
+                ("leaderboard-rows", kind as usize),
+                shown,
+                cx.processor(move |this, range: Range<usize>, window, cx| {
+                    if !this.core.read(cx).read(|state| state.session.offline_auth) {
+                        let name = match kind {
+                            TableKind::League => "league",
+                            TableKind::Ratings => "ratings",
+                        };
+                        let entries = this.table_entries(kind);
+                        let order = &this.table_state(kind).order;
+                        crate::http::pictures::ahead(
+                            name,
+                            range.clone(),
+                            1,
+                            shown,
+                            window,
+                            cx,
+                            |row| entries.get(*order.get(row)?)?.avatar_url.clone(),
+                        );
+                    }
+                    this.table_rows(kind, range, window, cx)
+                }),
+            )
+            .track_scroll(&table.scroll)
+            .flex_1()
+            .min_h_0()
+            .w_full(),
+            Some(&table.scroll),
+        );
         div()
             .id(("leaderboard-table", kind as usize))
             .role(Role::Table)

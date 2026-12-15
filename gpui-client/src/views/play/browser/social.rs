@@ -64,7 +64,7 @@ impl Render for SocialCard {
                 })
                 .collect()
         });
-        div().child(
+        div().child(crate::scrollbars::panel(
             div()
                 .id("game-social-card")
                 .role(Role::Tooltip)
@@ -201,6 +201,7 @@ impl Render for SocialCard {
                         },
                     ),
                 )),
-        )
+            None,
+        ))
     }
 }

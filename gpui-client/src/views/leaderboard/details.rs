@@ -3,6 +3,7 @@
 //! what can be done with them, the full profile first among them.
 
 use faf_domain::state::LeaderboardEntry;
+use gpui_kit::component::scroll::ScrollableElement;
 
 use super::table::TableKind;
 use super::*;
@@ -134,7 +135,7 @@ impl LeaderboardView {
             .flex()
             .flex_col()
             .max_h_full()
-            .overflow_y_scroll();
+            .overflow_y_scrollbar();
         let Some(entry) = self.selected_entry(kind).cloned() else {
             return shell
                 .gap(colors.space(4))

@@ -20,6 +20,14 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+    // The Windows UI runs on the executable's main stack. A populated
+    // vault exceeded the default 1 MiB in a debug build. Reserve 8 MiB
+    // (committed on demand) for nested GPUI layout and window callbacks.
+    match env::var("CARGO_CFG_TARGET_ENV").as_deref() {
+        Ok("msvc") => println!("cargo:rustc-link-arg-bin=faf-gpui=/STACK:8388608"),
+        Ok("gnu") => println!("cargo:rustc-link-arg-bin=faf-gpui=-Wl,--stack,8388608"),
+        _ => {}
+    }
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("set by Cargo"));
     let icon = manifest_dir.join("../src-tauri/icons/icon.ico");
     println!("cargo:rerun-if-changed={}", icon.display());

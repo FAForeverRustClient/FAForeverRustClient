@@ -482,7 +482,7 @@ impl Render for Explainer {
                     .flex()
                     .gap(colors.space(4))
                     .h(px(height))
-                    .child(
+                    .child(crate::scrollbars::panel(
                         div()
                             .id("rating-explainer-body")
                             .track_scroll(&self.scroll)
@@ -495,7 +495,8 @@ impl Render for Explainer {
                             .gap(colors.space(3))
                             .pr(colors.space(3))
                             .children(blocks),
-                    )
+                        Some(&self.scroll),
+                    ))
                     .when(wide, |this| this.child(contents)),
             )
     }

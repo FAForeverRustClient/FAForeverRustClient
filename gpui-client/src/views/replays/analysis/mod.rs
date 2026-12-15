@@ -23,6 +23,7 @@ pub(super) mod icons;
 mod model;
 
 use crate::menu::AccessibleMenu;
+use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -729,7 +730,7 @@ impl ReplayInsightsDialog {
             div()
                 .id("replay-options-scroll")
                 .min_h_0()
-                .overflow_y_scroll()
+                .overflow_y_scrollbar()
                 .flex()
                 .flex_col()
                 .children(filtered.into_iter().enumerate().map(|(ix, option)| {
@@ -1005,47 +1006,50 @@ impl ReplayInsightsDialog {
         } else {
             let details = details.clone();
             let colors = colors.clone();
-            list(self.chat_list.clone(), move |ix, _, _| {
-                let message = &details.chat_messages[rows[ix]];
-                div()
-                    .id(("replay-chat-row", ix))
-                    .flex()
-                    .items_start()
-                    .gap(colors.space(2))
-                    .px(colors.space(2))
-                    .py(px(5.))
-                    .border_b_1()
-                    .border_color(colors.border)
-                    .hover(|style| style.bg(colors.surface_hover))
-                    .text_size(px(12.))
-                    .child(
-                        div()
-                            .w(px(72.))
-                            .flex_none()
-                            .text_color(colors.muted)
-                            .font_family(colors.mono_font_family.clone())
-                            .child(format_chat_time(message.time_seconds)),
-                    )
-                    .child(
-                        div()
-                            .w(px(140.))
-                            .flex_none()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .truncate()
-                            .child(message.sender.clone()),
-                    )
-                    .child(
-                        div()
-                            .w(px(72.))
-                            .flex_none()
-                            .text_color(colors.muted)
-                            .truncate()
-                            .child(channel_label(&message.to)),
-                    )
-                    .child(div().flex_1().min_w_0().child(message.message.clone()))
-                    .into_any_element()
-            })
-            .min_h_0()
+            crate::scrollbars::variable(
+                self.chat_list.clone(),
+                list(self.chat_list.clone(), move |ix, _, _| {
+                    let message = &details.chat_messages[rows[ix]];
+                    div()
+                        .id(("replay-chat-row", ix))
+                        .flex()
+                        .items_start()
+                        .gap(colors.space(2))
+                        .px(colors.space(2))
+                        .py(px(5.))
+                        .border_b_1()
+                        .border_color(colors.border)
+                        .hover(|style| style.bg(colors.surface_hover))
+                        .text_size(px(12.))
+                        .child(
+                            div()
+                                .w(px(72.))
+                                .flex_none()
+                                .text_color(colors.muted)
+                                .font_family(colors.mono_font_family.clone())
+                                .child(format_chat_time(message.time_seconds)),
+                        )
+                        .child(
+                            div()
+                                .w(px(140.))
+                                .flex_none()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .truncate()
+                                .child(message.sender.clone()),
+                        )
+                        .child(
+                            div()
+                                .w(px(72.))
+                                .flex_none()
+                                .text_color(colors.muted)
+                                .truncate()
+                                .child(channel_label(&message.to)),
+                        )
+                        .child(div().flex_1().min_w_0().child(message.message.clone()))
+                        .into_any_element()
+                })
+                .min_h_0(),
+            )
             .into_any_element()
         };
 
@@ -1255,7 +1259,7 @@ impl ReplayInsightsDialog {
                         div()
                             .id("replay-players-scroll")
                             .min_h_0()
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .flex()
                             .flex_col()
                             .children(rows),
@@ -1417,7 +1421,7 @@ impl ReplayInsightsDialog {
                         div()
                             .id("replay-activity-fallback-scroll")
                             .min_h_0()
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .flex()
                             .flex_col()
                             .children(items),
@@ -1591,144 +1595,148 @@ impl ReplayInsightsDialog {
             let colors = colors.clone();
             let game_path = game_path.to_owned();
             let show_teams = self.event_show_teams;
-            list(self.events_list.clone(), move |ix, _, cx| {
-                let event = &timeline[rows[ix]];
-                let army = by_source.get(&event.source);
-                let faction = army.map_or(0, |a| a.faction);
-                let mut addresses = Vec::new();
-                if let (Some(enh), Some(fkey)) = (&event.enhancement, faction_key(faction)) {
-                    addresses.push(format!("enhancement-{fkey}_{enh}"));
-                }
-                if let Some(unit) = &event.unit {
-                    addresses.push(format!("unit-{unit}"));
-                }
-                let fallback_icon = faction_icon(faction, px(20.), cx);
-                let picture = if addresses.is_empty() {
-                    div()
-                        .size(px(28.))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .children(fallback_icon)
-                        .into_any_element()
-                } else {
-                    let fallback = Rc::new(move || {
+            crate::scrollbars::variable(
+                self.events_list.clone(),
+                list(self.events_list.clone(), move |ix, _, cx| {
+                    let event = &timeline[rows[ix]];
+                    let army = by_source.get(&event.source);
+                    let faction = army.map_or(0, |a| a.faction);
+                    let mut addresses = Vec::new();
+                    if let (Some(enh), Some(fkey)) = (&event.enhancement, faction_key(faction)) {
+                        addresses.push(format!("enhancement-{fkey}_{enh}"));
+                    }
+                    if let Some(unit) = &event.unit {
+                        addresses.push(format!("unit-{unit}"));
+                    }
+                    let fallback_icon = faction_icon(faction, px(20.), cx);
+                    let picture = if addresses.is_empty() {
                         div()
                             .size(px(28.))
+                            .flex_none()
                             .flex()
                             .items_center()
                             .justify_center()
-                            .children(fallback_icon.clone())
+                            .children(fallback_icon)
                             .into_any_element()
-                    });
-                    div()
-                        .size(px(28.))
-                        .flex_none()
-                        .rounded(colors.radius("sm"))
-                        .overflow_hidden()
-                        .child(icon_chain(&game_path, addresses, px(28.), fallback))
-                        .into_any_element()
-                };
+                    } else {
+                        let fallback = Rc::new(move || {
+                            div()
+                                .size(px(28.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .children(fallback_icon.clone())
+                                .into_any_element()
+                        });
+                        div()
+                            .size(px(28.))
+                            .flex_none()
+                            .rounded(colors.radius("sm"))
+                            .overflow_hidden()
+                            .child(icon_chain(&game_path, addresses, px(28.), fallback))
+                            .into_any_element()
+                    };
 
-                let description = if event.kind == ReplayEventKind::LastCommand {
-                    t("replays.events.lastCommand")
-                } else {
-                    event.text.clone()
-                };
+                    let description = if event.kind == ReplayEventKind::LastCommand {
+                        t("replays.events.lastCommand")
+                    } else {
+                        event.text.clone()
+                    };
 
-                let team_tag = show_teams
-                    .then(|| {
-                        army.map(|a| {
-                            if a.team > 1 {
-                                t_args(
-                                    "replays.events.team",
-                                    &[("team", &(a.team - 1).to_string())],
-                                )
-                            } else {
-                                t("replays.roster.freeForAll")
-                            }
+                    let team_tag = show_teams
+                        .then(|| {
+                            army.map(|a| {
+                                if a.team > 1 {
+                                    t_args(
+                                        "replays.events.team",
+                                        &[("team", &(a.team - 1).to_string())],
+                                    )
+                                } else {
+                                    t("replays.roster.freeForAll")
+                                }
+                            })
                         })
-                    })
-                    .flatten();
+                        .flatten();
 
-                div()
-                    .id(("replay-event-row", ix))
-                    .flex()
-                    .items_center()
-                    .gap(colors.space(2))
-                    .px(colors.space(2))
-                    .py(px(5.))
-                    .border_b_1()
-                    .border_color(colors.border)
-                    .hover(|style| style.bg(colors.surface_hover))
-                    .text_size(px(12.))
-                    .child(
-                        div()
-                            .w(px(72.))
-                            .flex_none()
-                            .text_color(colors.muted)
-                            .font_family(colors.mono_font_family.clone())
-                            .child(format_game_time(event.tick)),
-                    )
-                    .child(
-                        div()
-                            .w(px(180.))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .min_w_0()
-                            .children(army.map(|a| {
-                                div()
-                                    .size(px(10.))
-                                    .flex_none()
-                                    .rounded(px(2.))
-                                    .bg(player_color_hsla(a.color))
-                                    .border_1()
-                                    .border_color(colors.border_strong)
-                            }))
-                            .child(
-                                div().truncate().child(
-                                    army.map(|a| a.name.clone())
-                                        .unwrap_or_else(|| t("replays.insights.unknownPlayer")),
-                                ),
-                            )
-                            .children(team_tag.map(|tag| {
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(colors.muted)
-                                    .flex_none()
-                                    .child(tag)
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap(colors.space(2))
-                            .child(picture)
-                            .child(
-                                div()
-                                    .id(("replay-event-description", ix))
-                                    .flex_1()
-                                    .min_w_0()
-                                    .when(event.kind == ReplayEventKind::LastCommand, |node| {
-                                        node.tooltip(|window, cx| {
-                                            gpui_kit::component::tooltip::Tooltip::new(t(
-                                                "replays.events.lastCommandHint",
-                                            ))
-                                            .build(window, cx)
+                    div()
+                        .id(("replay-event-row", ix))
+                        .flex()
+                        .items_center()
+                        .gap(colors.space(2))
+                        .px(colors.space(2))
+                        .py(px(5.))
+                        .border_b_1()
+                        .border_color(colors.border)
+                        .hover(|style| style.bg(colors.surface_hover))
+                        .text_size(px(12.))
+                        .child(
+                            div()
+                                .w(px(72.))
+                                .flex_none()
+                                .text_color(colors.muted)
+                                .font_family(colors.mono_font_family.clone())
+                                .child(format_game_time(event.tick)),
+                        )
+                        .child(
+                            div()
+                                .w(px(180.))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .min_w_0()
+                                .children(army.map(|a| {
+                                    div()
+                                        .size(px(10.))
+                                        .flex_none()
+                                        .rounded(px(2.))
+                                        .bg(player_color_hsla(a.color))
+                                        .border_1()
+                                        .border_color(colors.border_strong)
+                                }))
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .child(army.map(|a| a.name.clone()).unwrap_or_else(|| {
+                                            t("replays.insights.unknownPlayer")
+                                        })),
+                                )
+                                .children(team_tag.map(|tag| {
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(colors.muted)
+                                        .flex_none()
+                                        .child(tag)
+                                })),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .gap(colors.space(2))
+                                .child(picture)
+                                .child(
+                                    div()
+                                        .id(("replay-event-description", ix))
+                                        .flex_1()
+                                        .min_w_0()
+                                        .when(event.kind == ReplayEventKind::LastCommand, |node| {
+                                            node.tooltip(|window, cx| {
+                                                gpui_kit::component::tooltip::Tooltip::new(t(
+                                                    "replays.events.lastCommandHint",
+                                                ))
+                                                .build(window, cx)
+                                            })
                                         })
-                                    })
-                                    .child(description),
-                            ),
-                    )
-                    .into_any_element()
-            })
-            .min_h_0()
+                                        .child(description),
+                                ),
+                        )
+                        .into_any_element()
+                })
+                .min_h_0(),
+            )
             .into_any_element()
         };
 
@@ -2110,15 +2118,18 @@ impl Render for ReplayInsightsDialog {
                     .gap(px(8.))
                     .children(desync_notice)
                     .child(if scrollable_tab {
-                        div()
-                            .id("replay-insights-scroll")
-                            .track_scroll(&self.scroll_handle)
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .pr(colors.space(1))
-                            .child(body_content)
-                            .into_any_element()
+                        crate::scrollbars::panel(
+                            div()
+                                .id("replay-insights-scroll")
+                                .track_scroll(&self.scroll_handle)
+                                .flex_1()
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .pr(colors.space(1))
+                                .child(body_content),
+                            Some(&self.scroll_handle),
+                        )
+                        .into_any_element()
                     } else {
                         div()
                             .flex_1()
@@ -2172,7 +2183,7 @@ impl Render for EnlargedChartView {
         div()
             .id("replay-chart-zoom-scroll")
             .h(px(height))
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .pr(tokens(cx).space(1))
             .child(body)
     }
@@ -2334,7 +2345,7 @@ fn multi_select_popover(
                     div()
                         .id(SharedString::from(format!("{id}-scroll")))
                         .max_h(px(240.))
-                        .overflow_y_scroll()
+                        .overflow_y_scrollbar()
                         .flex()
                         .flex_col()
                         .gap(px(2.))

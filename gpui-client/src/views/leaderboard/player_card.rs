@@ -101,16 +101,18 @@ pub fn open(
     let radius = tokens(cx).radius("xl");
     window.open_dialog(cx, move |dialog, window, _| {
         let on_close = card.clone();
-        // `.modal-panel.player-card-modal`: no padding of its own, the
-        // close button in the corner the header leaves free.
+        // Dialog::child adds an automatic scroll area. Use the plain content
+        // slot so only the tab body consumes wheel events and the header stays put.
+        let content_card = card.clone();
         let viewport = window.viewport_size();
         dialog
             .width(px((f32::from(viewport.width) - 48.).min(1180.)))
-            .margin_top(px(16.))
+            .h((viewport.height - px(32.)).clamp(px(1.), px(1120.)))
+            .centered()
             .p(px(0.))
             .rounded(radius)
             .on_close(move |_, _, cx| on_close.update(cx, |card, cx| card.closed(cx)))
-            .child(card.clone())
+            .content(move |body, _, _| body.min_h_0().child(content_card.clone()))
     });
 }
 
@@ -118,12 +120,6 @@ pub fn open(
 /// 48px)`) less the content's 16 px padding on both sides.
 pub(super) fn content_width(window: &Window) -> f32 {
     (f32::from(window.viewport_size().width) - 48.).min(1180.) - 32.
-}
-
-/// How tall the tab's scrolling area is: the card's height less the header,
-/// the tab strip and the content's padding.
-pub(super) fn content_height(window: &Window) -> f32 {
-    (f32::from(window.viewport_size().height) - 32.).min(1120.) - 170.
 }
 
 /// How many columns `repeat(auto-fill, minmax(min, 1fr))` makes across the
@@ -174,6 +170,7 @@ pub struct PlayerCard {
     lookup_active: usize,
     lookup_task: Option<Task<()>>,
     tab_focus: Vec<FocusHandle>,
+    body_scroll: ScrollHandle,
     overview: overview::State,
     ratings: ratings::State,
     results: results::State,
@@ -223,6 +220,7 @@ impl PlayerCard {
             lookup_open: false,
             lookup_active: 0,
             lookup_task: None,
+            body_scroll: ScrollHandle::default(),
             tab_focus: TABS.iter().map(|_| cx.focus_handle()).collect(),
             overview: Default::default(),
             ratings: Default::default(),
@@ -279,6 +277,7 @@ impl PlayerCard {
             return;
         }
         self.tab = self.pending_tab.take().unwrap_or(CardTab::Overview);
+        self.body_scroll = ScrollHandle::default();
         self.tab_for = Some(profile.player_id);
         self.rating_id = profile.ratings.first().map(|rating| rating.leaderboard_id);
         self.copied = false;
@@ -313,7 +312,10 @@ impl PlayerCard {
 
     /// Switch to another section of the card.
     pub(super) fn select_tab(&mut self, tab: CardTab, cx: &mut Context<Self>) {
-        self.tab = tab;
+        if self.tab != tab {
+            self.body_scroll = ScrollHandle::default();
+            self.tab = tab;
+        }
         cx.notify();
     }
 
@@ -649,12 +651,8 @@ impl PlayerCard {
                         .size(px(26.))
                         .text_color(colors.subtle)
                         .icon(
-                            Icon::new(if self.copied {
-                                IconName::Check
-                            } else {
-                                IconName::Copy
-                            })
-                            .size(px(14.)),
+                            crate::theme::icon(if self.copied { "check" } else { "copy" })
+                                .size(px(14.)),
                         )
                         .accessibility_label(copy_label.clone())
                         .tooltip(copy_label)
@@ -756,9 +754,11 @@ impl PlayerCard {
         let actions = profile.map(|profile| {
             let login = profile.login.clone();
             let player_id = profile.player_id;
+            // `.player-card-actions`: the main action last, each button with
+            // the web's 15 px icon.
             let mut row = div().flex().items_center().gap(colors.space(2)).child(
                 crate::controls::button("player-card-replays")
-                    .icon(IconName::Play)
+                    .icon(crate::theme::icon("replays").size(px(15.)))
                     .label(crate::i18n::label("playerCard.action.replays"))
                     .on_click(cx.listener(|card, _, window, cx| card.browse_replays(window, cx))),
             );
@@ -768,11 +768,10 @@ impl PlayerCard {
                     .child(
                         crate::controls::button("player-card-friend")
                             .selected(friend)
-                            .icon(if friend {
-                                IconName::Check
-                            } else {
-                                IconName::Plus
-                            })
+                            .icon(
+                                crate::theme::icon(if friend { "check" } else { "plus" })
+                                    .size(px(15.)),
+                            )
                             .label(t(if friend {
                                 "playerCard.action.friend"
                             } else {
@@ -794,7 +793,7 @@ impl PlayerCard {
                     .child(
                         crate::controls::button("player-card-message")
                             .primary()
-                            .icon(IconName::Inbox)
+                            .icon(crate::theme::icon("chat").size(px(15.)))
                             .label(crate::i18n::label("playerCard.action.message"))
                             .on_click(cx.listener(move |card, _, window, cx| {
                                 card.message_player(login.clone(), window, cx);
@@ -851,10 +850,11 @@ impl PlayerCard {
             )
         });
         let core = self.core.clone();
+        // The word first and the chevron after it, the size of the buttons
+        // beside it.
         crate::controls::button("player-card-more")
-            .small()
             .label(crate::i18n::label("playerCard.action.more"))
-            .icon(IconName::ChevronDown)
+            .child(crate::theme::icon("chevronDown").size(px(14.)))
             .accessible_menu(move |menu, _, _| {
                 let foe_core = core.clone();
                 let foe_login = login.clone();
@@ -899,7 +899,7 @@ impl PlayerCard {
             })
     }
 
-    fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn tabs(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = tokens(cx).clone();
         div()
             .id("player-card-tabs")
@@ -910,7 +910,7 @@ impl PlayerCard {
             .gap(px(4.))
             .flex_1()
             .min_w_0()
-            .overflow_x_hidden()
+            .flex_wrap()
             .children(TABS.iter().enumerate().map(|(index, &(tab, key))| {
                 let active = self.tab == tab;
                 let focus = self.tab_focus[index].clone().tab_stop(active);
@@ -921,6 +921,7 @@ impl PlayerCard {
                     .aria_label(t(key))
                     .aria_selected(active)
                     .track_focus(&focus)
+                    .flex_none()
                     .flex()
                     .items_center()
                     .px(px(14.))
@@ -961,12 +962,15 @@ impl PlayerCard {
         };
         let active = self.lookup_active.min(suggestions.len().saturating_sub(1));
         let clear = !self.lookup.read(cx).value().is_empty();
+        let field_width = px(260.);
         div()
             .id("player-card-lookup")
+            // `.player-card-nav > .player-card-lookup-wrap`: `flex: 0 1 260px`,
+            // never under 180 px.
             .relative()
-            .w(px(260.))
+            .w(field_width)
             .flex_shrink(1.)
-            .min_w(px(160.))
+            .min_w(px(180.))
             .capture_key_down(cx.listener(|card, event: &KeyDownEvent, _, cx| {
                 match event.keystroke.key.as_str() {
                     "down" => card.lookup_move(1, cx),
@@ -980,9 +984,11 @@ impl PlayerCard {
                 cx.stop_propagation();
             }))
             .child(
+                // `.player-card-nav .player-card-lookup-field`: 30 px in the
+                // tab strip.
                 Input::new(&self.lookup)
                     .small()
-                    .h(px(34.))
+                    .h(px(30.))
                     .bg(colors.bg)
                     .border_color(colors.border_strong)
                     .rounded(colors.radius("md"))
@@ -1017,23 +1023,27 @@ impl PlayerCard {
             )
             .when(!suggestions.is_empty(), |this| {
                 this.child(deferred(
-                    anchored().snap_to_window().child(
+                    anchored().snap_to_window().child(crate::scrollbars::panel(
                         div()
                             .id("player-card-suggestions")
                             .role(Role::ListBox)
-                            .mt(px(36.))
-                            .w(px(280.))
-                            .max_h(px(320.))
+                            // `.player-card-suggestions`: as wide as the
+                            // field, 4 px under it.
+                            .mt(px(34.))
+                            .w(field_width)
+                            .max_h(px(240.))
                             .overflow_y_scroll()
                             .occlude()
                             .bg(colors.surface_raised)
                             .border_1()
-                            .border_color(colors.border)
+                            .border_color(colors.border_strong)
                             .rounded(colors.radius("md"))
                             .shadow(colors.shadow_medium())
-                            .py(px(4.))
+                            .p(px(4.))
                             .children(suggestions.into_iter().enumerate().map(|(index, entry)| {
                                 let (id, login) = (entry.id, entry.login.clone());
+                                // `.player-card-suggestion-item`: the flag,
+                                // then the clan tag and the name.
                                 div()
                                     .id(("player-card-suggestion", index))
                                     .role(Role::ListBoxOption)
@@ -1041,8 +1051,10 @@ impl PlayerCard {
                                     .flex()
                                     .items_center()
                                     .gap(colors.space(2))
-                                    .px(colors.space(3))
+                                    .px(px(10.))
                                     .py(px(6.))
+                                    .rounded(colors.radius("sm"))
+                                    .text_size(px(13.))
                                     .when(index == active, |this| this.bg(colors.surface_hover))
                                     .hover(|style| style.bg(colors.surface_hover))
                                     .cursor_pointer()
@@ -1053,25 +1065,25 @@ impl PlayerCard {
                                             cx.stop_propagation();
                                         }),
                                     )
-                                    .child(
-                                        div()
-                                            .w(px(22.))
-                                            .text_size(px(11.))
-                                            .text_color(colors.subtle)
-                                            .child(entry.country),
-                                    )
+                                    .child(div().size(px(16.)).flex_none().children(
+                                        crate::flags::flag(&entry.country).map(|flag| {
+                                            img(flag).size(px(16.)).object_fit(ObjectFit::Contain)
+                                        }),
+                                    ))
                                     .when(!entry.clan.is_empty(), |this| {
                                         this.child(
                                             div()
+                                                .flex_none()
                                                 .text_color(colors.muted)
                                                 .child(format!("[{}]", entry.clan)),
                                         )
                                     })
-                                    .child(div().truncate().child(entry.login))
+                                    .child(div().min_w_0().truncate().child(entry.login))
                                     .when_some(entry.former_name, |this, former| {
                                         this.child(
                                             div()
-                                                .text_size(px(11.))
+                                                .min_w_0()
+                                                .text_size(px(12.))
                                                 .text_color(colors.muted)
                                                 .truncate()
                                                 .child(t_args(
@@ -1081,7 +1093,8 @@ impl PlayerCard {
                                         )
                                     })
                             })),
-                    ),
+                        None,
+                    )),
                 ))
             })
     }
@@ -1207,14 +1220,13 @@ impl Render for PlayerCard {
                 .into_any_element(),
             None => div().into_any_element(),
         };
-        // `.player-card-modal`: one height for every tab, 1120 px or as tall
-        // as the window allows, so the tab strip stays put between tabs.
-        let height = (f32::from(window.viewport_size().height) - 32.).min(1120.);
+        let narrow = f32::from(window.viewport_size().width) <= 720.;
         div()
             .id("player-card")
             .role(Role::Dialog)
             .aria_label(t_args("playerCard.dialogAria", &[("name", &name)]))
-            .h(px(height))
+            .size_full()
+            .min_h_0()
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -1257,13 +1269,21 @@ impl Render for PlayerCard {
                     .px(colors.space(4))
                     .border_b_1()
                     .border_color(colors.border)
-                    .when(profile.is_some(), |this| this.child(self.tabs(cx)))
+                    .when(narrow, |nav| {
+                        nav.flex_col()
+                            .items_start()
+                            .gap(colors.space(2))
+                            .pb(colors.space(2))
+                    })
+                    .when(profile.is_some(), |this| {
+                        this.child(self.tabs(cx).when(narrow, |tabs| tabs.flex_none().w_full()))
+                    })
                     .when(profile.is_none(), |this| {
                         this.child(div().h(px(42.)).flex_1())
                     })
                     .child(self.lookup_field(cx)),
             )
-            .child(
+            .child(crate::scrollbars::panel(
                 div()
                     .id("player-card-content")
                     .role(Role::TabPanel)
@@ -1272,6 +1292,7 @@ impl Render for PlayerCard {
                     .p(colors.space(4))
                     .overflow_y_scroll()
                     .child(body),
-            )
+                Some(&self.body_scroll),
+            ))
     }
 }

@@ -3,12 +3,13 @@
 //! (`ResultFiltersMenu.tsx`): the player's games, newest first, under the
 //! Maps tab's three figures taken over the filtered games.
 //!
-//! The web list grows fifty rows per "Show more"; this one is virtual, so
-//! every filtered game is in it from the start and the button is gone.
+//! As on the web, the list grows fifty rows per "Show more" and scrolls with
+//! the rest of the tab: the card's content area is the one scroll container,
+//! so the table has no scrollbar of its own.
 
 mod filters;
 
-use std::rc::Rc;
+use gpui_kit::component::scroll::ScrollableElement;
 
 use crate::checkbox::CheckboxText;
 use faf_domain::state::{PlayerCardProfile, PlayerCardStatus, PlayerGameResult};
@@ -27,8 +28,7 @@ use crate::theme::tokens;
 use crate::views::leaderboard::format;
 use filters::{RatedFilter, ResultFilters};
 
-/// One row: the 28 px picture with the table's 8 px above and below.
-const ROW_HEIGHT: f32 = 44.;
+/// Rows added per press of "Show more". A long history is thousands.
 const PAGE: usize = 50;
 
 /// The columns after the map, which takes the rest.
@@ -48,7 +48,6 @@ pub(super) struct State {
     /// Where the press that last closed the panel from outside landed.
     closed_at: Option<Point<Pixels>>,
     extra_rows: usize,
-    scroll: UniformListScrollHandle,
     vault: VaultIndex,
     _subscriptions: Vec<Subscription>,
 }
@@ -56,7 +55,6 @@ pub(super) struct State {
 impl State {
     fn reset_rows(&mut self) {
         self.extra_rows = 0;
-        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
     }
 }
 
@@ -159,7 +157,7 @@ pub(super) fn render(
         to: to.read(cx).value().to_string(),
     };
     let colors = tokens(cx).clone();
-    let shown: Rc<Vec<usize>> = Rc::new(filters::filter_results(&stats.games, &filters));
+    let shown: Vec<usize> = filters::filter_results(&stats.games, &filters);
     let games = || shown.iter().map(|&index| &stats.games[index]);
 
     // Over every game the filters keep: the tiles answer "how did these games
@@ -212,47 +210,44 @@ pub(super) fn render(
 
     let count = shown.len();
     let visible = count.min(PAGE + card.results.extra_rows);
+    let more = visible < count;
+    let compact = super::content_width(window) < 780.;
     let body = if count == 0 {
+        // `.player-tab-card-empty`.
         div()
             .py(colors.space(4))
             .text_center()
+            .text_size(px(13.))
             .text_color(colors.muted)
             .child(t("playerCard.results.filter.empty"))
             .into_any_element()
     } else {
-        let list_height = (visible as f32 * ROW_HEIGHT).min(maps::list_room(window));
-        let rows = shown.clone();
-        // `.player-tab-table`: to the card's edges, its last line the
-        // footnote's.
-        div()
+        let vault = &card.results.vault;
+        // `.player-tab-table`: to the card's sides under the list head. The
+        // rows are part of the tab's own flow, so the card's content area is
+        // the one thing that scrolls, as on the web. With no "Show more"
+        // after it, the table runs onto the footnote, which takes the last
+        // row's rule as its own.
+        let table = div()
             .flex()
             .flex_col()
             .mx(-colors.space(4))
-            .mb(px(-10.))
-            .child(header_row(cx))
-            .child(
-                uniform_list(
-                    "player-card-results",
-                    visible,
-                    cx.processor(
-                        move |card: &mut PlayerCard, range: std::ops::Range<usize>, _, cx| {
-                            let Some(stats) = card.history(player_id) else {
-                                return Vec::new();
-                            };
-                            range
-                                .filter_map(|index| stats.games.get(*rows.get(index)?))
-                                .map(|game| game_row(&card.results.vault, game, cx))
-                                .collect::<Vec<_>>()
-                        },
-                    ),
-                )
-                .track_scroll(&card.results.scroll)
-                .w_full()
-                .h(px(list_height)),
-            )
-            .when(visible < count, |body| {
+            .when(!more, |table| table.mb(px(-10.)))
+            .child(header_row(compact, cx))
+            .children(shown[..visible].iter().enumerate().map(|(index, &game)| {
+                let last = !more && index + 1 == visible;
+                game_row(vault, &stats.games[game], last, compact, cx)
+            }));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(table)
+            .when(more, |body| {
+                // `.player-tab-card-foot`: under the rows, where the reader
+                // reaches their end.
                 body.child(
-                    div().flex().justify_center().pt(colors.space(2)).child(
+                    div().flex().justify_center().child(
                         crate::controls::button("player-card-results-show-more")
                             .label(t_args(
                                 "playerCard.results.showMore",
@@ -349,18 +344,22 @@ fn filter_menu(
     let open = card.results.panel_open;
     let typed = !filters.from.is_empty() || !filters.to.is_empty();
     let title = t("playerCard.results.filter.button");
-    let button = div()
-        .id("player-card-results-filters")
-        .role(Role::Button)
-        .aria_label(title.clone())
-        .aria_expanded(open)
-        .flex()
-        .items_center()
-        .gap(colors.space(2))
+    // `.player-results-filter-button`: the client's button with the filter
+    // mark and its word on the page's ground; it turns accent while a filter
+    // is set. The count of set filters follows the word.
+    let tone = if count > 0 {
+        colors.accent
+    } else if open {
+        colors.text
+    } else {
+        colors.muted
+    };
+    let button = crate::controls::button("player-card-results-filters")
         .h(px(30.))
         .px(colors.space(3))
         .rounded(colors.radius("md"))
-        .border_1()
+        .text_size(px(13.))
+        .font_weight(FontWeight::NORMAL)
         .bg(colors.bg)
         .border_color(if count > 0 {
             colors.accent
@@ -369,20 +368,14 @@ fn filter_menu(
         } else {
             colors.border
         })
-        .text_color(if count > 0 {
-            colors.accent
-        } else if open {
-            colors.text
-        } else {
-            colors.muted
+        .text_color(tone)
+        .icon(crate::theme::icon("filter").size(px(14.)).text_color(tone))
+        .label(title.clone())
+        .accessibility_label(title.clone())
+        .aria_expanded(open)
+        .when(count > 0, |this| {
+            this.child(parts::count_chip(count.to_string(), cx))
         })
-        .cursor_pointer()
-        .hover(|style| {
-            style
-                .text_color(colors.text)
-                .border_color(colors.border_strong)
-        })
-        .focus_visible(|style| style.border_color(colors.accent))
         .on_click(cx.listener(|card, event: &ClickEvent, _, cx| {
             // A press on the button while the panel is open has already
             // closed it from the panel's outside-press handler; that press
@@ -397,21 +390,7 @@ fn filter_menu(
                 card.results.panel_open = !card.results.panel_open;
             }
             cx.notify();
-        }))
-        .child(
-            svg()
-                .path("icons/funnel.svg")
-                .size(px(14.))
-                .text_color(if count > 0 {
-                    colors.accent
-                } else {
-                    colors.muted
-                }),
-        )
-        .child(title.clone())
-        .when(count > 0, |this| {
-            this.child(parts::count_chip(count.to_string(), cx))
-        });
+        }));
 
     let section = |label: String, content: AnyElement| {
         div()
@@ -478,7 +457,7 @@ fn filter_menu(
         .flex_col()
         .gap(px(2.))
         .max_h(px(220.))
-        .overflow_y_scroll()
+        .overflow_y_scrollbar()
         .children(queues.into_iter().map(|(queue, games)| {
             let checked = filters.queues.contains(&queue);
             let toggled = queue.clone();
@@ -581,13 +560,14 @@ fn filter_menu(
 }
 
 /// The table's head, the Maps tab's list head.
-fn header_row(cx: &App) -> impl IntoElement {
+fn header_row(compact: bool, cx: &App) -> impl IntoElement {
     let colors = tokens(cx).clone();
     let cell = |key: &str| div().truncate().child(t(key).to_uppercase());
     div()
         .flex()
         .items_center()
         .gap(colors.space(3))
+        .when(compact, |row| row.flex_wrap().gap_y(px(4.)))
         .px(colors.space(4))
         .py(px(7.))
         .bg(colors.sidebar)
@@ -609,25 +589,32 @@ fn header_row(cx: &App) -> impl IntoElement {
                 .flex_none(),
         )
         .child(
-            cell("playerCard.results.result")
-                .w(px(RESULT_WIDTH))
-                .flex_none(),
-        )
-        .child(
-            cell("playerCard.results.rating")
-                .w(px(RATING_WIDTH))
-                .flex_none(),
-        )
-        .child(
-            cell("playerCard.results.replay")
-                .w(px(REPLAY_WIDTH))
-                .flex_none(),
+            parts::trailing_columns(compact, colors.space(3))
+                .child(
+                    cell("playerCard.results.result")
+                        .w(px(RESULT_WIDTH))
+                        .flex_none(),
+                )
+                .child(
+                    cell("playerCard.results.rating")
+                        .w(px(RATING_WIDTH))
+                        .flex_none(),
+                )
+                .child(
+                    cell("playerCard.results.replay")
+                        .w(px(REPLAY_WIDTH))
+                        .flex_none(),
+                ),
         )
 }
 
+/// One game. `last` is the table's last row, whose rule the footnote under it
+/// takes over.
 fn game_row(
     vault: &VaultIndex,
     game: &PlayerGameResult,
+    last: bool,
+    compact: bool,
     cx: &mut Context<PlayerCard>,
 ) -> AnyElement {
     let colors = tokens(cx).clone();
@@ -675,15 +662,18 @@ fn game_row(
             .child(t("playerCard.results.noRating")),
     };
     let game_id = game.game_id;
+    // `.player-tab-table td`: 8 px above and below the 28 px picture, the
+    // columns as wide as the head's (`header_row`), the map taking the rest.
     div()
         .id(("player-card-result", game_id as u64))
-        .h(px(ROW_HEIGHT))
+        .w_full()
+        .py(px(8.))
         .flex()
         .items_center()
         .gap(colors.space(3))
+        .when(compact, |row| row.flex_wrap().gap_y(px(4.)))
         .px(colors.space(4))
-        .border_b_1()
-        .border_color(colors.border)
+        .when(!last, |row| row.border_b_1().border_color(colors.border))
         .text_size(px(12.))
         .hover(|style| style.bg(colors.surface_hover.opacity(0.55)))
         .child(
@@ -709,6 +699,7 @@ fn game_row(
             div()
                 .w(px(DATE_WIDTH))
                 .flex_none()
+                .truncate()
                 .text_color(colors.muted)
                 .child(if game.played_at.is_empty() {
                     "\u{2013}".to_string()
@@ -717,8 +708,10 @@ fn game_row(
                 }),
         )
         .child(
+            // `.player-results-queue`: the counter chip's shape.
             div().w(px(QUEUE_WIDTH)).flex_none().flex().child(
                 div()
+                    .min_w_0()
                     .px(px(6.))
                     .py(px(1.))
                     .rounded(colors.radius("sm") - px(2.))
@@ -731,34 +724,37 @@ fn game_row(
                     .child(format::leaderboard_label(&game.queue)),
             ),
         )
-        .child(div().w(px(RESULT_WIDTH)).flex_none().flex().child(badge))
-        .child(div().w(px(RATING_WIDTH)).flex_none().child(rating))
         .child(
-            div().w(px(REPLAY_WIDTH)).flex_none().flex().child(
-                // `.player-results-replay`: square-cornered like the badge
-                // beside it, on the raised ground.
-                crate::controls::button(("player-card-result-replay", game_id as u64))
-                    .xsmall()
-                    .h(px(22.))
-                    .pl(px(6.))
-                    .pr(px(8.))
-                    .rounded(colors.radius("sm"))
-                    .bg(colors.surface_raised)
-                    .border_1()
-                    .border_color(colors.border)
-                    .text_size(px(12.))
-                    .icon(
-                        Icon::new(IconName::Play)
-                            .size(px(11.))
-                            .text_color(colors.muted),
-                    )
-                    .label(format!("#{game_id}"))
-                    .on_click(cx.listener(|card, _, window, cx| {
-                        // The web client opens the Replays tab on this game;
-                        // the native tab cannot take a search yet.
-                        card.browse_replays(window, cx);
-                    })),
-            ),
+            parts::trailing_columns(compact, colors.space(3))
+                .child(div().w(px(RESULT_WIDTH)).flex_none().flex().child(badge))
+                .child(div().w(px(RATING_WIDTH)).flex_none().child(rating))
+                .child(
+                    div().w(px(REPLAY_WIDTH)).flex_none().flex().child(
+                        // `.player-results-replay`: square-cornered like the badge
+                        // beside it, on the raised ground.
+                        crate::controls::button(("player-card-result-replay", game_id as u64))
+                            .xsmall()
+                            .h(px(22.))
+                            .pl(px(6.))
+                            .pr(px(8.))
+                            .rounded(colors.radius("sm"))
+                            .bg(colors.surface_raised)
+                            .border_1()
+                            .border_color(colors.border)
+                            .text_size(px(12.))
+                            .icon(
+                                Icon::new(IconName::Play)
+                                    .size(px(11.))
+                                    .text_color(colors.muted),
+                            )
+                            .label(format!("#{game_id}"))
+                            .on_click(cx.listener(|card, _, window, cx| {
+                                // The web client opens the Replays tab on this game;
+                                // the native tab cannot take a search yet.
+                                card.browse_replays(window, cx);
+                            })),
+                    ),
+                ),
         )
         .into_any_element()
 }

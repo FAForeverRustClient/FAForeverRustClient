@@ -604,7 +604,13 @@ pub fn render_cache_panels(
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(colors.text)
-                    .child(t("settings.game.cachedVersions")),
+                    .child(t("settings.game.knownVersions")),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(colors.muted)
+                    .child(t("settings.game.knownVersionsHint")),
             )
             .child(versions_body)
             .into_any_element(),

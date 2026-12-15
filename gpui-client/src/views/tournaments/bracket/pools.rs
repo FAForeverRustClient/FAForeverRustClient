@@ -1,4 +1,5 @@
 use crate::menu::AccessibleMenu;
+use gpui_kit::component::scroll::ScrollableElement;
 use std::rc::Rc;
 
 use gpui_kit::component::menu::PopupMenuItem;
@@ -196,7 +197,7 @@ pub(super) fn round_tools(
                                             (window.viewport_size().height - px(170.))
                                                 .max(px(160.)),
                                         )
-                                        .overflow_y_scroll()
+                                        .overflow_y_scrollbar()
                                         .child(
                                             stack(colors)
                                                 .child(heading(
@@ -443,7 +444,7 @@ impl Render for PoolPicker {
                     div()
                         .id("round-pool-choices")
                         .max_h(px(320.))
-                        .overflow_y_scroll()
+                        .overflow_y_scrollbar()
                         .child(stack(&colors).children(self.choices.iter().enumerate().map(
                             |(index, (id, name))| {
                                 let id = id.clone();

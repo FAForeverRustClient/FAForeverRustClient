@@ -80,25 +80,28 @@ impl GeneratorDialog {
         // so the dialog keeps balanced proportions before and after a run.
         let min_pane_h = body_max_height.min(px(760.));
 
-        div()
-            .id("generate-map-preview-pane")
-            .when(wide, |node| {
-                node.flex_basis(px(0.)).flex_grow(1.0).min_w(px(400.))
-            })
-            .when(!wide, |node| node.w_full())
-            .min_h(min_pane_h)
-            .max_h(body_max_height)
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(colors.space(3))
-            .p(px(18.))
-            .bg(colors.surface)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(colors.radius("lg"))
-            .children(failure_el)
-            .child(body)
+        crate::scrollbars::panel(
+            div()
+                .id("generate-map-preview-pane")
+                .when(wide, |node| {
+                    node.flex_basis(px(0.)).flex_grow(1.0).min_w(px(400.))
+                })
+                .when(!wide, |node| node.w_full())
+                .min_h(min_pane_h)
+                .max_h(body_max_height)
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(colors.space(3))
+                .p(px(18.))
+                .bg(colors.surface)
+                .border_1()
+                .border_color(colors.border)
+                .rounded(colors.radius("lg"))
+                .children(failure_el)
+                .child(body),
+            None,
+        )
     }
 
     fn render_empty_preview(&self, reproducing: bool, cx: &App) -> Div {

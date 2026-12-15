@@ -3,6 +3,7 @@
 //! Ports `ui/src/features/notifications/NotificationTestDialog.tsx`.
 
 use crate::menu::AccessibleMenu;
+use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -1225,7 +1226,7 @@ impl Render for NotificationTestDialogView {
             .max_h(px(160.))
             .text_size(px(13.))
             .line_height(relative(1.45))
-            .overflow_y_scroll();
+            .overflow_y_scrollbar();
         let result_row = |text_color| {
             div()
                 .flex()
@@ -1269,7 +1270,7 @@ impl Render for NotificationTestDialogView {
             .flex()
             .flex_col()
             .max_h((window.viewport_size().height * 0.85 - px(50.)).max(px(0.)))
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 div()
                     .id("notification-test-heading")

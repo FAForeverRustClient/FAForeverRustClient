@@ -1,3 +1,4 @@
+use gpui_kit::component::scroll::ScrollableElement;
 use std::rc::Rc;
 
 use crate::checkbox::CheckboxText;
@@ -411,7 +412,7 @@ impl Render for Editor {
                     .map(|base| {
                         div()
                             .id("tourney-news-editor-preview")
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .max_h(px(192.))
                             .child(
                                 panel(colors)

@@ -171,7 +171,7 @@ impl Publish {
                             )),
                         ),
                 )
-                .child(
+                .child(crate::scrollbars::panel(
                     div()
                         .id("upload-failure-report")
                         .max_h(px(180.))
@@ -187,7 +187,8 @@ impl Publish {
                             "upload-failure-text",
                             details,
                         )),
-                )
+                    None,
+                ))
         });
         div()
             .flex()

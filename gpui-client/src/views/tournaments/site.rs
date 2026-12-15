@@ -267,29 +267,32 @@ impl Render for SitePages {
             SitePage::Faq(id) => self.faq(id.as_deref(), cx),
             SitePage::Console => self.console(window, cx),
         };
-        div()
-            .id("tournament-site-pages")
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .w_full()
-            .text_size(colors.font_size)
-            .text_color(colors.text)
-            .when(self.page != SitePage::Hall, |page| {
-                page.overflow_y_scroll().track_scroll(&self.scroll)
-            })
-            .child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .when(self.page == SitePage::Hall, |page| page.h_full().min_h_0())
-                    .max_w(px(if self.page == SitePage::Console {
-                        1280.
-                    } else {
-                        1100.
-                    }))
-                    .child(content),
-            )
+        crate::scrollbars::panel(
+            div()
+                .id("tournament-site-pages")
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .w_full()
+                .text_size(colors.font_size)
+                .text_color(colors.text)
+                .when(self.page != SitePage::Hall, |page| {
+                    page.overflow_y_scroll().track_scroll(&self.scroll)
+                })
+                .child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .when(self.page == SitePage::Hall, |page| page.h_full().min_h_0())
+                        .max_w(px(if self.page == SitePage::Console {
+                            1280.
+                        } else {
+                            1100.
+                        }))
+                        .child(content),
+                ),
+            Some(&self.scroll),
+        )
     }
 }
 

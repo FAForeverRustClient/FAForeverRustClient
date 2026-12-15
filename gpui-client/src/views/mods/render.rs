@@ -127,6 +127,9 @@ impl Render for ModsView {
             source,
             search,
             body,
+            self.section == ModsSection::Vault
+                && window.viewport_size().width > px(900.)
+                && !self.vault_rows.is_empty(),
             &self.page_scroll,
             vault::uniform_at_top(results),
             cx,
@@ -182,6 +185,23 @@ impl ModsView {
                 ),
                 cx,
             ),
+            vault::compact(
+                vault::field(
+                    "mods.view.sortBy",
+                    choice(
+                        "vault-mod-sort",
+                        self.query.sort_by,
+                        &filters::SORTS,
+                        cx,
+                        |this, sort, _, cx| {
+                            this.sort_vault(sort, cx);
+                        },
+                    ),
+                    cx,
+                ),
+                cx,
+            )
+            .into_any_element(),
             vault::submit("mods-search")
                 .when(vault::narrow_search(cx), |button| button.flex_grow(1.))
                 .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx)))
@@ -358,6 +378,26 @@ impl ModsView {
                 ),
                 cx,
             ),
+            vault::compact(
+                vault::field(
+                    "mods.view.sortBy",
+                    choice(
+                        "installed-mod-sort",
+                        self.library_filters.sort,
+                        &LIBRARY_SORTS,
+                        cx,
+                        |this, sort, _, cx| {
+                            this.library_filters.sort = sort;
+                            this.refresh_rows(cx);
+                            this.installed_scroll.scroll_to_item(0, ScrollStrategy::Top);
+                            cx.notify();
+                        },
+                    ),
+                    cx,
+                ),
+                cx,
+            )
+            .into_any_element(),
         ];
         let mut secondary: Vec<_> = LIBRARY_CATEGORIES
             .into_iter()
@@ -551,51 +591,56 @@ impl ModsView {
                 .min_w_0()
                 .when(stale, |node| node.opacity(0.5))
                 .child(
-                    uniform_list(
-                        list_id,
-                        row_count,
-                        cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
-                            if !this.offline {
-                                let rows = if installed {
-                                    &this.installed_rows
-                                } else {
-                                    &this.vault_rows
-                                };
-                                crate::http::pictures::ahead(
-                                    list_id,
-                                    range.clone(),
-                                    columns,
-                                    rows.len(),
-                                    window,
-                                    cx,
-                                    |index| rows.get(index)?.thumbnail_url.clone(),
-                                );
-                            }
-                            range
-                                .map(|row_ix| {
+                    crate::scrollbars::uniform(
+                        uniform_list(
+                            list_id,
+                            row_count,
+                            cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                                if !this.offline {
                                     let rows = if installed {
                                         &this.installed_rows
                                     } else {
                                         &this.vault_rows
                                     };
-                                    let start = row_ix * columns;
-                                    let end = (start + columns).min(rows.len());
-                                    let items = rows[start..end].to_vec();
-                                    let cards = items.iter().map(|row| {
-                                        if installed {
-                                            this.installed_card(row, cx).into_any_element()
+                                    crate::http::pictures::ahead(
+                                        list_id,
+                                        range.clone(),
+                                        columns,
+                                        rows.len(),
+                                        window,
+                                        cx,
+                                        |index| rows.get(index)?.thumbnail_url.clone(),
+                                    );
+                                }
+                                range
+                                    .map(|row_ix| {
+                                        let rows = if installed {
+                                            &this.installed_rows
                                         } else {
-                                            this.vault_card(row, card_width, window, cx)
-                                                .into_any_element()
-                                        }
-                                    });
-                                    vault::uniform_grid_row(columns, gap, cards).into_any_element()
-                                })
-                                .collect()
-                        }),
+                                            &this.vault_rows
+                                        };
+                                        let start = row_ix * columns;
+                                        let end = (start + columns).min(rows.len());
+                                        let items = rows[start..end].to_vec();
+                                        let cards = items.iter().map(|row| {
+                                            if installed {
+                                                this.installed_card(row, cx).into_any_element()
+                                            } else {
+                                                this.vault_card(row, card_width, window, cx)
+                                                    .into_any_element()
+                                            }
+                                        });
+                                        vault::uniform_grid_row(columns, gap, cards)
+                                            .into_any_element()
+                                    })
+                                    .collect()
+                            }),
+                        )
+                        .track_scroll(scroll)
+                        .size_full(),
+                        Some(scroll),
                     )
-                    .track_scroll(scroll)
-                    .size_full(),
+                    .with_gutter(),
                 )
                 .into_any_element()
         };
@@ -631,7 +676,6 @@ impl ModsView {
             .gap(colors.space(4))
             .child(main)
             .children(selected_vault.as_ref().filter(|_| show_side).map(|row| {
-                let preview_h = px((side_width * 10. / 16.).round());
                 div()
                     .w(px(side_width))
                     .flex_shrink_0()
@@ -639,7 +683,7 @@ impl ModsView {
                     .flex_col()
                     .min_h_0()
                     .pt(SUMMARY_OFFSET)
-                    .child(self.vault_details(row, preview_h, cx))
+                    .child(self.vault_details(row, false, cx))
             }));
 
         div()
@@ -842,9 +886,8 @@ impl ModsView {
                     )
             } else {
                 div()
-                    .flex_1()
                     .flex()
-                    .items_baseline()
+                    .items_center()
                     .gap(colors.space(2))
                     .child(
                         crate::theme::icon("mods")
@@ -863,6 +906,21 @@ impl ModsView {
                             .text_color(colors.muted)
                             .child(label)
                     }))
+                    .when(self.category != Category::Favorites, |node| {
+                        node.child(
+                            crate::controls::button("refresh-mod-search")
+                                .ghost()
+                                .w(px(32.))
+                                .h(px(32.))
+                                .px_0()
+                                .text_color(colors.muted)
+                                .icon(crate::theme::icon("refresh").size(px(15.)))
+                                .accessibility_label(crate::i18n::label("mods.view.refresh"))
+                                .tooltip(crate::i18n::label("mods.view.refresh"))
+                                .disabled(self.browse_status == ModListStatus::Loading)
+                                .on_click(cx.listener(|this, _, _, cx| this.request_page(cx))),
+                        )
+                    })
             })
             .when(installed, |node| {
                 node.child(
@@ -882,30 +940,6 @@ impl ModsView {
                             || self.catalogue_status == ModListStatus::Loading,
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.check_updates(cx))),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(colors.space(2))
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(colors.muted)
-                                .child(crate::i18n::label("mods.view.sortBy")),
-                        )
-                        .child(div().min_w(px(150.)).child(choice(
-                            "installed-mod-sort",
-                            self.library_filters.sort,
-                            &LIBRARY_SORTS,
-                            cx,
-                            |this, sort, _, cx| {
-                                this.library_filters.sort = sort;
-                                this.refresh_rows(cx);
-                                this.installed_scroll.scroll_to_item(0, ScrollStrategy::Top);
-                                cx.notify();
-                            },
-                        ))),
                 )
                 .when(self.favorite_count > 0, |node| {
                     node.child(
@@ -938,44 +972,6 @@ impl ModsView {
                             cx.listener(|this, _, _, cx| this.send(ModsCommand::LoadInstalled, cx)),
                         ),
                 )
-            })
-            .when(!installed, |node| {
-                node.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(colors.space(2))
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(colors.muted)
-                                .child(crate::i18n::label("mods.view.sortBy")),
-                        )
-                        .child(div().min_w(px(150.)).child(choice(
-                            "vault-mod-sort",
-                            self.query.sort_by,
-                            &filters::SORTS,
-                            cx,
-                            |this, sort, _, cx| {
-                                this.sort_vault(sort, cx);
-                            },
-                        ))),
-                )
-                .when(self.category != Category::Favorites, |node| {
-                    node.child(
-                        crate::controls::button("refresh-mod-search")
-                            .ghost()
-                            .w(px(32.))
-                            .h(px(32.))
-                            .px_0()
-                            .text_color(colors.muted)
-                            .icon(crate::theme::icon("refresh").size(px(15.)))
-                            .accessibility_label(crate::i18n::label("mods.view.refresh"))
-                            .tooltip(crate::i18n::label("mods.view.refresh"))
-                            .disabled(self.browse_status == ModListStatus::Loading)
-                            .on_click(cx.listener(|this, _, _, cx| this.request_page(cx))),
-                    )
-                })
             })
     }
 
@@ -1618,9 +1614,9 @@ impl ModsView {
     fn vault_details(
         &self,
         row: &ModRow,
-        preview_height: Pixels,
+        compact: bool,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> vault::Inspector {
         let colors = tokens(cx).clone();
         let record = row.vault.as_ref().expect("vault detail row");
         let name = record.display_name.as_str();
@@ -1637,12 +1633,15 @@ impl ModsView {
             ),
             ("mods.vault.uid", record.uid.clone()),
         ];
+        // `.mod-detail-report`: 24 px, beside the name it reports.
         let report = crate::controls::button("report-vault-mod")
             .ghost()
             .w(px(24.))
             .h(px(24.))
+            .mt(px(1.))
             .px_0()
             .flex_none()
+            .rounded(colors.radius("sm"))
             .text_color(colors.muted)
             .icon(crate::theme::icon("flag").size(px(13.)))
             .accessibility_label(crate::i18n::label("vault.report.action"))
@@ -1673,7 +1672,7 @@ impl ModsView {
         } else {
             &record.updated_at
         };
-        let facts_groups = vec![vec![
+        let facts = vec![
             (
                 t("mods.vault.version"),
                 if record.version.is_empty() {
@@ -1694,30 +1693,34 @@ impl ModsView {
                 display_date(updated),
                 updated.is_empty(),
             ),
-        ]];
+        ];
 
         let description = {
             let clean = library::clean_description(&record.description);
-            if !clean.is_empty() {
-                clean.to_owned()
+            let text = if !clean.is_empty() {
+                Some(clean.to_owned())
             } else {
                 row.installed
                     .as_ref()
                     .map(|local| library::clean_description(&local.description))
                     .filter(|text| !text.is_empty())
                     .map(str::to_owned)
-                    .unwrap_or_else(|| t("mods.vault.noDescription"))
-            }
+            };
+            // `VaultDescription` with `.mod-vault-description`.
+            vault::detail_description(
+                "mod-detail-description",
+                t("mods.vault.description"),
+                text,
+                t("mods.vault.noDescription"),
+                compact,
+                cx,
+            )
         };
 
         let starred = self.favorite(&record.uid);
         let fav_uid = record.uid.clone();
-        let favorite_row = crate::controls::button("favorite-mod-detail")
-            .ghost()
-            .w_full()
-            .h(px(34.))
-            .px(colors.space(3))
-            .justify_start()
+        // `.mod-detail-favorite`, its star in the accent colour once set.
+        let favorite_row = vault::detail_action_frame("favorite-mod-detail", cx)
             .text_color(colors.text)
             .accessibility_label(t_args(
                 if starred {
@@ -1727,22 +1730,18 @@ impl ModsView {
                 },
                 &[("name", name)],
             ))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(colors.space(2))
-                    .child(
-                        crate::theme::star(starred)
-                            .size(px(15.))
-                            .text_color(if starred { colors.accent } else { colors.muted }),
-                    )
-                    .child(div().text_size(px(13.)).child(t(if starred {
-                        "mods.vault.favorited"
-                    } else {
-                        "mods.vault.favorite"
-                    }))),
-            )
+            .child(vault::detail_action_content(
+                crate::theme::star(starred)
+                    .size(px(15.))
+                    .flex_none()
+                    .text_color(if starred { colors.accent } else { colors.muted }),
+                t(if starred {
+                    "mods.vault.favorited"
+                } else {
+                    "mods.vault.favorite"
+                }),
+                cx,
+            ))
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_favorite(&fav_uid, cx)));
 
         let reviews_row = (record.mod_id > 0).then(|| {
@@ -1850,7 +1849,7 @@ impl ModsView {
             self.install_button(row, false, cx)
                 .map(|btn| {
                     btn.w_full()
-                        .h(px(36.))
+                        .h(px(32.))
                         .icon(crate::theme::icon("download").size(px(15.)))
                         .into_any_element()
                 })
@@ -1870,7 +1869,7 @@ impl ModsView {
                 },
             )
             .w_full()
-            .h(px(36.))
+            .h(px(32.))
             .icon(crate::theme::icon(if local.enabled { "close" } else { "check" }).size(px(15.)))
             .disabled(self.busy())
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1891,190 +1890,104 @@ impl ModsView {
             self.install_button(row, false, cx)
                 .map(|btn| {
                     btn.w_full()
-                        .h(px(36.))
+                        .h(px(32.))
                         .icon(crate::theme::icon("download").size(px(15.)))
                         .into_any_element()
                 })
                 .unwrap_or_else(|| div().into_any_element())
         };
 
-        div()
-            .id("mod-detail")
-            .role(Role::Region)
-            .aria_label(record.display_name.clone())
+        let mut bylines = vec![if record.author.is_empty() {
+            t("mods.vault.unknownAuthor")
+        } else {
+            t_args("mods.vault.authoredBy", &[("author", &record.author)])
+        }];
+        if !record.uploader.is_empty() {
+            bylines.push(t_args(
+                "mods.vault.uploadedBy",
+                &[("uploader", &record.uploader)],
+            ));
+        }
+        let badges = div()
             .flex()
-            .flex_col()
-            .w_full()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .bg(colors.surface)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(colors.radius("lg"))
-            .child(
-                div()
-                    .w_full()
-                    .h(preview_height)
-                    .flex_none()
-                    .bg(colors.sidebar)
-                    .border_b_1()
-                    .border_color(colors.border)
-                    .overflow_hidden()
-                    .child(preview(
-                        row.thumbnail_url.as_deref(),
-                        name,
-                        self.offline,
-                        px(40.),
-                        cx,
-                    )),
+            .flex_wrap()
+            .gap(px(4.))
+            .pt(px(2.))
+            .child(vault::tag_badge(
+                t(type_key(record.mod_type)),
+                match record.mod_type {
+                    ModType::Ui => vault::TagTone::Neutral,
+                    ModType::Sim => vault::TagTone::Accent,
+                },
+                cx,
+            ))
+            .when(record.mod_type == ModType::Sim, |tags| {
+                tags.child(vault::tag_badge(
+                    t(if record.ranked {
+                        "mods.vault.state.ranked"
+                    } else {
+                        "mods.vault.state.unranked"
+                    }),
+                    if record.ranked {
+                        vault::TagTone::Ok
+                    } else {
+                        vault::TagTone::Accent
+                    },
+                    cx,
+                ))
+            })
+            .when(record.recommended, |tags| {
+                tags.child(vault::tag_badge(
+                    t("mods.vault.featured"),
+                    vault::TagTone::Accent,
+                    cx,
+                ))
+            })
+            .when(active, |tags| {
+                tags.child(
+                    div()
+                        .id("mod-detail-in-use")
+                        .tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(t("mods.vault.inUseHint"))
+                                .build(window, cx)
+                        })
+                        .child(vault::tag_badge(
+                            t("mods.vault.inUse"),
+                            vault::TagTone::Ok,
+                            cx,
+                        )),
+                )
+            });
+        vault::Inspector {
+            compact,
+            id: "mod-detail",
+            name: name.to_owned(),
+            artwork: preview(
+                row.thumbnail_url.as_deref(),
+                name,
+                self.offline,
+                px(34.),
+                cx,
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .p(colors.space(4))
-                    .child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(colors.space(2))
-                            .child(
-                                div()
-                                    .id("mod-detail-heading")
-                                    .role(Role::Heading)
-                                    .aria_label(record.display_name.clone())
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(20.))
-                                    .font_weight(FontWeight::BOLD)
-                                    .line_height(relative(1.25))
-                                    .child(record.display_name.clone()),
-                            )
-                            .child(report),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .text_size(px(12.))
-                            .text_color(colors.muted)
-                            .child(if record.author.is_empty() {
-                                t("mods.vault.unknownAuthor")
-                            } else {
-                                t_args("mods.vault.authoredBy", &[("author", &record.author)])
-                            })
-                            .when(!record.uploader.is_empty(), |byline| {
-                                byline.child(t_args(
-                                    "mods.vault.uploadedBy",
-                                    &[("uploader", &record.uploader)],
-                                ))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(px(4.))
-                            .pt(px(2.))
-                            .child(vault::tag_badge(
-                                t(type_key(record.mod_type)),
-                                match record.mod_type {
-                                    ModType::Ui => vault::TagTone::Neutral,
-                                    ModType::Sim => vault::TagTone::Accent,
-                                },
-                                cx,
-                            ))
-                            .when(record.mod_type == ModType::Sim, |tags| {
-                                tags.child(vault::tag_badge(
-                                    t(if record.ranked {
-                                        "mods.vault.state.ranked"
-                                    } else {
-                                        "mods.vault.state.unranked"
-                                    }),
-                                    if record.ranked {
-                                        vault::TagTone::Ok
-                                    } else {
-                                        vault::TagTone::Accent
-                                    },
-                                    cx,
-                                ))
-                            })
-                            .when(record.recommended, |tags| {
-                                tags.child(vault::tag_badge(
-                                    t("mods.vault.featured"),
-                                    vault::TagTone::Accent,
-                                    cx,
-                                ))
-                            })
-                            .when(active, |tags| {
-                                tags.child(
-                                    div()
-                                        .id("mod-detail-in-use")
-                                        .tooltip(|window, cx| {
-                                            gpui_kit::component::tooltip::Tooltip::new(t(
-                                                "mods.vault.inUseHint",
-                                            ))
-                                            .build(window, cx)
-                                        })
-                                        .child(vault::tag_badge(
-                                            t("mods.vault.inUse"),
-                                            vault::TagTone::Ok,
-                                            cx,
-                                        )),
-                                )
-                            }),
-                    ),
-            )
-            .child(vault::facts_strip(facts_groups, cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(colors.space(4))
-                    .p(colors.space(4))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.))
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .font_weight(FontWeight(650.))
-                                    .text_color(colors.subtle)
-                                    .child(t("mods.vault.description").to_uppercase()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .line_height(relative(1.45))
-                                    .text_color(colors.muted)
-                                    .child(description),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(colors.space(2))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.))
-                                    .child(favorite_row)
-                                    .children(reviews_row)
-                                    .children(rename_row)
-                                    .children(extra_toggle_row)
-                                    .children(open_folder_row)
-                                    .children(uninstall_row),
-                            )
-                            .child(primary_footer),
-                    ),
-            )
+            .into_any_element(),
+            bylines,
+            report: Some(report),
+            badges,
+            facts,
+            description,
+            actions: [
+                Some(favorite_row),
+                reviews_row,
+                rename_row,
+                extra_toggle_row,
+                open_folder_row,
+                uninstall_row,
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            primary: primary_footer,
+        }
     }
 
     fn open_vault_detail_dialog(&self, row: ModRow, window: &mut Window, cx: &mut Context<Self>) {
@@ -2084,34 +1997,27 @@ impl ModsView {
             .as_ref()
             .map(|r| r.uid.clone())
             .unwrap_or_default();
-        let heading = row
-            .vault
-            .as_ref()
-            .map(|r| r.display_name.clone())
-            .unwrap_or_default();
-        let fallback = row;
-        window.open_dialog(cx, move |dialog, window, cx| {
-            let width = (f32::from(window.viewport_size().width) - 32.).min(428.);
-            let height = (window.viewport_size().height - px(140.))
-                .max(px(240.))
-                .min(px(640.));
-            let content = parent.update(cx, |this, cx| {
-                let current = this
-                    .vault_rows
-                    .iter()
-                    .find(|r| r.vault.as_ref().is_some_and(|v| v.uid == uid))
-                    .cloned()
-                    .unwrap_or_else(|| fallback.clone());
-                div()
-                    .max_h(height)
-                    .flex()
-                    .flex_col()
-                    .child(this.vault_details(&current, px(210.), cx))
-            });
+        window.open_dialog(cx, move |dialog, window, _| {
+            let width = vault::detail_dialog_width(window);
+            let compact = window.viewport_size().height < px(660.);
+            let parent = parent.clone();
+            let uid = uid.clone();
+            let fallback = row.clone();
             dialog
-                .title(heading.clone())
-                .width(px(width))
-                .child(content)
+                .width(width)
+                .p_0()
+                .centered()
+                .content(move |body, _, cx| {
+                    let panel = parent.update(cx, |this, cx| {
+                        let current = this
+                            .vault_rows
+                            .iter()
+                            .find(|r| r.vault.as_ref().is_some_and(|v| v.uid == uid))
+                            .unwrap_or(&fallback);
+                        this.vault_details(current, compact, cx)
+                    });
+                    body.min_h_0().child(panel)
+                })
         });
     }
 
@@ -2136,9 +2042,6 @@ impl ModsView {
         window.open_dialog(cx, move |dialog, window, cx| {
             let viewport_w = f32::from(window.viewport_size().width);
             let width = (viewport_w - 32.).min(720.);
-            let height = (window.viewport_size().height - px(140.))
-                .max(px(260.))
-                .min(px(660.));
             let stacked = viewport_w <= 720.;
             let content = parent.update(cx, |this, cx| {
                 let current = this
@@ -2151,7 +2054,7 @@ impl ModsView {
                     })
                     .cloned()
                     .unwrap_or_else(|| fallback.clone());
-                this.installed_detail_body(&current, stacked, height, cx)
+                this.installed_detail_body(&current, stacked, cx)
             });
             dialog
                 .title(heading.clone())
@@ -2160,13 +2063,7 @@ impl ModsView {
         });
     }
 
-    fn installed_detail_body(
-        &self,
-        row: &ModRow,
-        stacked: bool,
-        max_height: Pixels,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    fn installed_detail_body(&self, row: &ModRow, stacked: bool, cx: &mut Context<Self>) -> Div {
         let colors = tokens(cx).clone();
         let local = row.installed.as_ref().expect("installed detail row");
         let meta = row.vault.as_ref();
@@ -2307,7 +2204,7 @@ impl ModsView {
             self.install_button(row, false, cx)
                 .map(|btn| {
                     btn.w_full()
-                        .h(px(36.))
+                        .h(px(32.))
                         .icon(crate::theme::icon("download").size(px(15.)))
                         .into_any_element()
                 })
@@ -2327,7 +2224,7 @@ impl ModsView {
                 },
             )
             .w_full()
-            .h(px(36.))
+            .h(px(32.))
             .icon(crate::theme::icon(if local.enabled { "close" } else { "check" }).size(px(15.)))
             .disabled(self.busy())
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -2420,7 +2317,7 @@ impl ModsView {
                 div()
                     .rounded(colors.radius("md"))
                     .overflow_hidden()
-                    .child(vault::facts_strip(vec![facts], cx)),
+                    .child(vault::facts_strip(facts, cx)),
             )
             .child(
                 div()
@@ -2481,29 +2378,24 @@ impl ModsView {
                             .child(description),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(colors.space(2))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .children(view_in_vault)
-                            .children(publish_row)
-                            .child(open_folder_row)
-                            .child(uninstall_row),
-                    )
-                    .child(primary_footer),
-            );
+            .child(vault::detail_actions(
+                [
+                    view_in_vault,
+                    publish_row,
+                    Some(open_folder_row),
+                    Some(uninstall_row),
+                ]
+                .into_iter()
+                .flatten()
+                .collect(),
+                primary_footer,
+                cx,
+            ));
 
+        // This is a regular dialog. Its body already has a scroll container.
         div()
-            .id("installed-mod-detail-scroll")
-            .max_h(max_height)
-            .overflow_y_scroll()
             .flex()
+            .pr(crate::scrollbars::GUTTER)
             .when(stacked, |d| d.flex_col())
             .items_start()
             .gap(colors.space(4))

@@ -1,6 +1,7 @@
 //! Modals owned by the matchmaker surface: faction-change confirmation,
 //! map pool with vetoes and large map preview, and the "How it works" explainer.
 
+use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::HashMap;
 
 use faf_domain::state::maps::{MapListStatus, MatchmakerMapPool, MatchmakerPoolMap};
@@ -610,7 +611,7 @@ impl Render for MapPoolDialog {
                         div()
                         .id("map-pool-grid")
                         .max_h(px(grid_height))
-                        .overflow_y_scroll()
+                        .overflow_y_scrollbar()
                         .flex()
                         .flex_wrap()
                         .w(px(layout.width()))
@@ -1052,7 +1053,7 @@ impl Render for ExplainerDialog {
                 div()
                     .id("matchmaker-explainer-body")
                     .max_h(px(body_max_h))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .flex()
                     .flex_col()
                     .gap(colors.space(4))

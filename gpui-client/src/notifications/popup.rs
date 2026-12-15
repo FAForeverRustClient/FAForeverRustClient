@@ -4,6 +4,7 @@
 //! `ui/src/features/notifications/NotificationPopup.tsx`, and
 //! `ui/src/features/notifications/DesktopNotificationCard.tsx`.
 
+use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -793,7 +794,7 @@ pub fn render_desktop_card(
                 .id("desktop-notification-message")
                 .min_w_0()
                 .max_h(px(97.5))
-                .overflow_y_scroll()
+                .overflow_y_scrollbar()
                 .text_size(px(13.))
                 .line_height(relative(1.45))
                 .text_color(colors.text)

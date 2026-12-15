@@ -4,6 +4,7 @@
 mod model;
 pub(in crate::views::play) use model::faction_emblem_svg;
 
+use gpui_kit::component::scroll::ScrollableElement;
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::time::Duration;
 
@@ -294,7 +295,7 @@ impl GalacticWarView {
                         },
                     )),
             )
-            .child(
+            .child(crate::scrollbars::panel(
                 div()
                     .id("gw-info-scroll")
                     .when(!stacked, |body| body.flex_1().min_h_0().overflow_y_scroll())
@@ -388,7 +389,8 @@ impl GalacticWarView {
                                     .child(crate::i18n::label("lobby.galacticWar.news.empty")),
                             ),
                     ),
-            )
+                None,
+            ))
             .child(
                 div()
                     .p(colors.space(2))
@@ -883,71 +885,74 @@ impl GalacticWarView {
             });
 
         let total_planets = planets_total(&segments);
-        let factions_board = div()
-            .id("gw-factions-board")
-            .flex_1()
-            .min_h(px(160.))
-            .overflow_y_scroll()
-            .p(colors.space(3))
-            .bg(board_bg)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(colors.radius("lg"))
-            .child(if segments.is_empty() {
-                div()
-                    .text_color(colors.subtle)
-                    .child(crate::i18n::label("lobby.galacticWar.noFactions"))
-                    .into_any_element()
-            } else {
-                let per_row = if narrow_cards { 1 } else { 2 };
-                let cards: Vec<AnyElement> = factions
-                    .iter()
-                    .zip(&segments)
-                    .enumerate()
-                    .map(|(index, (faction, segment))| {
-                        render_faction_card(
-                            index,
-                            faction,
-                            segment,
-                            &segments,
-                            total_planets,
-                            own_number == Some(segment.faction),
-                            cx,
-                        )
+        let factions_board = crate::scrollbars::panel(
+            div()
+                .id("gw-factions-board")
+                .flex_1()
+                .min_h(px(160.))
+                .overflow_y_scroll()
+                .p(colors.space(3))
+                .bg(board_bg)
+                .border_1()
+                .border_color(colors.border)
+                .rounded(colors.radius("lg"))
+                .child(if segments.is_empty() {
+                    div()
+                        .text_color(colors.subtle)
+                        .child(crate::i18n::label("lobby.galacticWar.noFactions"))
                         .into_any_element()
-                    })
-                    .collect();
-                let mut rows = Vec::new();
-                let mut iter = cards.into_iter();
-                loop {
-                    let mut row_items = Vec::new();
-                    for _ in 0..per_row {
-                        if let Some(card) = iter.next() {
-                            row_items.push(card);
+                } else {
+                    let per_row = if narrow_cards { 1 } else { 2 };
+                    let cards: Vec<AnyElement> = factions
+                        .iter()
+                        .zip(&segments)
+                        .enumerate()
+                        .map(|(index, (faction, segment))| {
+                            render_faction_card(
+                                index,
+                                faction,
+                                segment,
+                                &segments,
+                                total_planets,
+                                own_number == Some(segment.faction),
+                                cx,
+                            )
+                            .into_any_element()
+                        })
+                        .collect();
+                    let mut rows = Vec::new();
+                    let mut iter = cards.into_iter();
+                    loop {
+                        let mut row_items = Vec::new();
+                        for _ in 0..per_row {
+                            if let Some(card) = iter.next() {
+                                row_items.push(card);
+                            }
                         }
+                        if row_items.is_empty() {
+                            break;
+                        }
+                        let missing = per_row - row_items.len();
+                        rows.push(
+                            div()
+                                .flex()
+                                .gap(colors.space(3))
+                                .children(row_items)
+                                .children((0..missing).map(|_| div().flex_1())),
+                        );
                     }
-                    if row_items.is_empty() {
-                        break;
-                    }
-                    let missing = per_row - row_items.len();
-                    rows.push(
-                        div()
-                            .flex()
-                            .gap(colors.space(3))
-                            .children(row_items)
-                            .children((0..missing).map(|_| div().flex_1())),
-                    );
-                }
-                div()
-                    .id("gw-factions-list")
-                    .role(Role::List)
-                    .aria_label(crate::i18n::label("lobby.galacticWar.factions.title"))
-                    .flex()
-                    .flex_col()
-                    .gap(colors.space(3))
-                    .children(rows)
-                    .into_any_element()
-            });
+                    div()
+                        .id("gw-factions-list")
+                        .role(Role::List)
+                        .aria_label(crate::i18n::label("lobby.galacticWar.factions.title"))
+                        .flex()
+                        .flex_col()
+                        .gap(colors.space(3))
+                        .children(rows)
+                        .into_any_element()
+                }),
+            None,
+        );
 
         div()
             .flex()
@@ -991,7 +996,7 @@ impl GalacticWarView {
                 theme_color,
                 cx,
             ))
-            .child(
+            .child(crate::scrollbars::panel(
                 div()
                     .id("gw-how-scroll")
                     .when(!stacked, |body| body.flex_1().min_h_0().overflow_y_scroll())
@@ -1025,7 +1030,8 @@ impl GalacticWarView {
                                 )
                         },
                     )),
-            )
+                None,
+            ))
     }
 }
 
@@ -1115,7 +1121,7 @@ impl Render for GalacticWarView {
                 .relative()
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
+                .overflow_y_scrollbar()
                 .flex()
                 .flex_col()
                 .gap(colors.space(3))

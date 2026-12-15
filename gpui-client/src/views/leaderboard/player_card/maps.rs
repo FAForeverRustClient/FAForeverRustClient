@@ -28,6 +28,10 @@ use crate::theme::tokens;
 use crate::views::leaderboard::format;
 pub(super) use ranked::win_rate;
 
+/// Rows drawn before "Show more", as on the Results tab: a full history can
+/// hold hundreds of maps, each with a picture to fetch and lay out.
+const PAGE: usize = 50;
+
 /// One row of the table: the picture, the figures and the bar.
 const ROW_HEIGHT: f32 = 52.;
 
@@ -52,6 +56,8 @@ pub(super) struct State {
     search: Option<Entity<InputState>>,
     sort: SortColumn,
     ascending: bool,
+    /// Rows past the first page that "Show more" has added.
+    extra_rows: usize,
     vault: VaultIndex,
     _subscriptions: Vec<Subscription>,
 }
@@ -64,6 +70,7 @@ impl Default for State {
             search: None,
             sort: SortColumn::Games,
             ascending: false,
+            extra_rows: 0,
             vault: VaultIndex::default(),
             _subscriptions: Vec::new(),
         }
@@ -203,13 +210,11 @@ pub(super) fn render(
         cx,
     );
 
-    let rows: Rc<Vec<PlayerMapStat>> = Rc::new(
-        sorted_maps(&stats.maps, &query, card.maps.sort, card.maps.ascending)
-            .into_iter()
-            .cloned()
-            .collect(),
-    );
+    let rows = sorted_maps(&stats.maps, &query, card.maps.sort, card.maps.ascending);
     let count = rows.len();
+    let visible = count.min(PAGE + card.maps.extra_rows);
+    let more = visible < count;
+    let compact = super::content_width(window) < 640.;
     let body = if rows.is_empty() {
         div()
             .py(colors.space(4))
@@ -218,36 +223,59 @@ pub(super) fn render(
             .child(t("playerCard.maps.noMatch"))
             .into_any_element()
     } else {
-        let list_height = (count as f32 * ROW_HEIGHT).min(list_room(window));
-        // `.player-tab-table`: to the card's edges, onto its foot.
-        div()
+        // `.player-tab-table`: to the card's edges, onto its foot. Every row
+        // is in the tab's own flow, as the web table's are, so the card's
+        // content area is the one thing that scrolls. The last row ends on
+        // the card's edge or the footnote's rule, so it draws none.
+        let table = div()
             .flex()
             .flex_col()
             .mx(-colors.space(4))
-            .mb(if note.is_empty() {
-                -colors.space(4)
-            } else {
-                px(-10.)
+            .when(!more, |table| {
+                table.mb(if note.is_empty() {
+                    -colors.space(4)
+                } else {
+                    px(-10.)
+                })
             })
-            .overflow_hidden()
-            .rounded_b(colors.radius("lg") - px(1.))
-            .child(header_row(card, cx))
-            .child(
-                uniform_list(
-                    "player-card-maps",
-                    count,
-                    cx.processor(
-                        move |card: &mut PlayerCard, range: std::ops::Range<usize>, _, cx| {
-                            range
-                                .filter_map(|index| rows.get(index))
-                                .map(|entry| map_row(&card.maps.vault, entry, cx))
-                                .collect::<Vec<_>>()
-                        },
+            .when(!more, |table| {
+                table
+                    .overflow_hidden()
+                    .rounded_b(colors.radius("lg") - px(1.))
+            })
+            .child(header_row(card, compact, cx))
+            .children(rows[..visible].iter().enumerate().map(|(index, entry)| {
+                map_row(
+                    &card.maps.vault,
+                    entry,
+                    !more && index + 1 == visible,
+                    compact,
+                    cx,
+                )
+            }));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(table)
+            .when(more, |body| {
+                body.child(
+                    div().flex().justify_center().child(
+                        crate::controls::button("player-card-maps-show-more")
+                            .label(t_args(
+                                "playerCard.results.showMore",
+                                &[
+                                    ("shown", &format::number(visible as i64)),
+                                    ("total", &format::number(count as i64)),
+                                ],
+                            ))
+                            .on_click(cx.listener(|card, _, _, cx| {
+                                card.maps.extra_rows += PAGE;
+                                cx.notify();
+                            })),
                     ),
                 )
-                .w_full()
-                .h(px(list_height)),
-            )
+            })
             .into_any_element()
     };
     let actions = div()
@@ -317,7 +345,7 @@ fn search_input(
 
 /// The table's head: every column sorts, first by its natural direction and
 /// the other way on a second click.
-fn header_row(card: &PlayerCard, cx: &mut Context<PlayerCard>) -> impl IntoElement {
+fn header_row(card: &PlayerCard, compact: bool, cx: &mut Context<PlayerCard>) -> impl IntoElement {
     let colors = tokens(cx).clone();
     let (sort, ascending) = (card.maps.sort, card.maps.ascending);
     let column =
@@ -364,6 +392,7 @@ fn header_row(card: &PlayerCard, cx: &mut Context<PlayerCard>) -> impl IntoEleme
         .flex()
         .items_center()
         .gap(colors.space(3))
+        .when(compact, |row| row.flex_wrap().gap_y(px(4.)))
         .px(colors.space(4))
         .py(px(7.))
         .bg(colors.sidebar)
@@ -385,21 +414,31 @@ fn header_row(card: &PlayerCard, cx: &mut Context<PlayerCard>) -> impl IntoEleme
             Some(100.),
             cx,
         ))
-        .child(column(
-            SortColumn::WinRate,
-            "playerCard.maps.winRate",
-            Some(100.),
-            cx,
-        ))
-        .child(column(
-            SortColumn::LastPlayed,
-            "playerCard.maps.lastPlayed",
-            Some(132.),
-            cx,
-        ))
+        .child(
+            parts::trailing_columns(compact, colors.space(3))
+                .child(column(
+                    SortColumn::WinRate,
+                    "playerCard.maps.winRate",
+                    Some(100.),
+                    cx,
+                ))
+                .child(column(
+                    SortColumn::LastPlayed,
+                    "playerCard.maps.lastPlayed",
+                    Some(132.),
+                    cx,
+                )),
+        )
 }
 
-fn map_row(vault: &VaultIndex, entry: &PlayerMapStat, cx: &App) -> AnyElement {
+/// One map. `last` is the table's last row, which draws no rule of its own.
+fn map_row(
+    vault: &VaultIndex,
+    entry: &PlayerMapStat,
+    last: bool,
+    compact: bool,
+    cx: &App,
+) -> AnyElement {
     let colors = tokens(cx).clone();
     let rate = win_rate(entry.wins, entry.losses);
     let record = Record3 {
@@ -410,13 +449,15 @@ fn map_row(vault: &VaultIndex, entry: &PlayerMapStat, cx: &App) -> AnyElement {
     let name = label(entry);
     div()
         .id(SharedString::from(format!("player-card-map-{name}")))
-        .h(px(ROW_HEIGHT))
+        .w_full()
+        .when(!compact, |row| row.h(px(ROW_HEIGHT)))
+        .when(compact, |row| row.py(px(8.)))
         .flex()
         .items_center()
         .gap(colors.space(3))
+        .when(compact, |row| row.flex_wrap().gap_y(px(4.)))
         .px(colors.space(4))
-        .border_b_1()
-        .border_color(colors.border)
+        .when(!last, |row| row.border_b_1().border_color(colors.border))
         .text_size(px(12.))
         .hover(|style| style.bg(colors.surface_hover.opacity(0.55)))
         .child(
@@ -447,36 +488,39 @@ fn map_row(vault: &VaultIndex, entry: &PlayerMapStat, cx: &App) -> AnyElement {
                 .child(parts::record_text(record, " / ", cx)),
         )
         .child(
-            div()
-                .w(px(100.))
-                .flex_none()
-                .flex()
-                .flex_col()
-                .items_end()
-                .gap(px(3.))
+            parts::trailing_columns(compact, colors.space(3))
                 .child(
                     div()
-                        .text_color(if rate.is_none() {
-                            colors.muted
-                        } else {
-                            colors.text
-                        })
-                        .child(rate_text(rate)),
+                        .w(px(100.))
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        .items_end()
+                        .gap(px(3.))
+                        .child(
+                            div()
+                                .text_color(if rate.is_none() {
+                                    colors.muted
+                                } else {
+                                    colors.text
+                                })
+                                .child(rate_text(rate)),
+                        )
+                        .child(parts::record_bar(record, 4., cx).w(px(64.))),
                 )
-                .child(parts::record_bar(record, 4., cx).w(px(64.))),
-        )
-        .child(
-            div()
-                .w(px(132.))
-                .flex_none()
-                .flex()
-                .justify_end()
-                .text_color(colors.muted)
-                .child(if entry.last_played.is_empty() {
-                    "\u{2013}".to_string()
-                } else {
-                    format::date_time(&entry.last_played)
-                }),
+                .child(
+                    div()
+                        .w(px(132.))
+                        .flex_none()
+                        .flex()
+                        .justify_end()
+                        .text_color(colors.muted)
+                        .child(if entry.last_played.is_empty() {
+                            "\u{2013}".to_string()
+                        } else {
+                            format::date_time(&entry.last_played)
+                        }),
+                ),
         )
         .into_any_element()
 }
@@ -513,12 +557,6 @@ pub(super) fn loading(cx: &App) -> AnyElement {
         .text_color(colors.muted)
         .child(t("playerCard.maps.loading"))
         .into_any_element()
-}
-
-/// How tall a table may be inside the card's content area: what the tab's
-/// figures and the card's head leave of it.
-pub(super) fn list_room(window: &Window) -> f32 {
-    (super::content_height(window) - 300.).max(220.)
 }
 
 // ---- Map pictures (`MapThumbnail`, `mapThumbnailCandidates`).
@@ -702,14 +740,14 @@ pub(super) fn map_art(
     }
     let placeholder: Rc<dyn Fn() -> AnyElement> = {
         let color = colors.subtle;
-        let icon = (size * 0.45).round();
+        let icon = (size * 0.5).round();
         Rc::new(move || {
             div()
                 .size_full()
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(svg().path("icons/map.svg").size(px(icon)).text_color(color))
+                .child(crate::theme::icon("maps").size(px(icon)).text_color(color))
                 .into_any_element()
         })
     };

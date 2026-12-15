@@ -409,7 +409,7 @@ fn table(
                             .flex()
                             .flex_col()
                             .child(labels)
-                            .child(
+                            .child(crate::scrollbars::uniform(
                                 uniform_list("standings-rows", len, move |range, _, cx| {
                                     range
                                         .map(|index| {
@@ -504,7 +504,8 @@ fn table(
                                         .collect::<Vec<_>>()
                                 })
                                 .h(px((len as f32 * 38.).min(456.))),
-                            ),
+                                None,
+                            )),
                     )
                     .overflow_x_scrollbar()
                     .id("standings-scroll"),

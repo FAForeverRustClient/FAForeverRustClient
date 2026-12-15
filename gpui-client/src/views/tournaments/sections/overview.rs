@@ -1241,7 +1241,7 @@ pub(super) fn stats(event: &Tourney, colors: &Tokens) -> Div {
                     colors,
                 ))
                 .child(muted(buckets, colors))
-                .child(
+                .child(crate::scrollbars::uniform(
                     uniform_list("tourney-stats-maps", len, move |range, _, _| {
                         range
                             .map(|i| {
@@ -1271,7 +1271,8 @@ pub(super) fn stats(event: &Tourney, colors: &Tokens) -> Div {
                             .collect::<Vec<_>>()
                     })
                     .h(px((len as f32 * 32.).min(384.))),
-                ),
+                    None,
+                )),
         );
     }
     contents

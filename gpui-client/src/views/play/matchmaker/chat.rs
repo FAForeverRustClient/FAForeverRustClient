@@ -253,11 +253,14 @@ impl MatchmakerView {
                         .child(empty_label)
                         .into_any_element()
                 } else {
-                    list(
+                    crate::scrollbars::variable(
                         self.party_chat.list.clone(),
-                        cx.processor(Self::render_party_chat_row),
+                        list(
+                            self.party_chat.list.clone(),
+                            cx.processor(Self::render_party_chat_row),
+                        )
+                        .size_full(),
                     )
-                    .size_full()
                     .into_any_element()
                 },
             ))

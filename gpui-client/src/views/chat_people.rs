@@ -1,4 +1,5 @@
 use crate::menu::AccessibleMenu;
+use gpui_kit::component::scroll::ScrollableElement;
 use std::ops::Range;
 
 use faf_domain::protocol::map_generator::is_generated_map;
@@ -387,6 +388,7 @@ impl ChatView {
         let focus = self.resize_focus.clone().tab_stop(true);
         div()
             .id("chat-roster-resizer")
+            .group("chat-roster-resizer")
             .role(Role::Region)
             .aria_label(crate::i18n::label("chat.roster.resize"))
             .track_focus(&focus)
@@ -423,13 +425,18 @@ impl ChatView {
                     cx.stop_propagation();
                 }
             }))
-            .hover(|s| s.bg(theme.surface_hover))
             .focus_visible(|s| s.bg(theme.surface_hover))
+            // `.chat-roster-resizer::after`: a 2 px line, 10 px short of each
+            // end, shown only while the handle is hovered or dragged.
+            .py(px(10.0))
             .child(
                 div()
-                    .w(px(if active { 2.0 } else { 1.0 }))
+                    .w(px(2.0))
                     .h_full()
-                    .bg(if active { theme.accent } else { theme.border }),
+                    .rounded_full()
+                    .bg(theme.border_strong)
+                    .opacity(if active { 1.0 } else { 0.0 })
+                    .group_hover("chat-roster-resizer", |line| line.opacity(1.0)),
             )
     }
 
@@ -524,12 +531,16 @@ impl ChatView {
                         },
                     )
                     .child(
-                        uniform_list(
-                            "chat-roster-rows",
-                            self.roster.rows.len(),
-                            cx.processor(Self::render_roster_rows),
+                        crate::scrollbars::uniform(
+                            uniform_list(
+                                "chat-roster-rows",
+                                self.roster.rows.len(),
+                                cx.processor(Self::render_roster_rows),
+                            )
+                            .flex_1(),
+                            None,
                         )
-                        .flex_1(),
+                        .with_gutter(),
                     ),
             )
             // `.chat-roster-view-panel`: floats over the list from just under
@@ -918,11 +929,14 @@ impl ChatView {
                             }))
                             .child(render_status_sword(status))
                             .child(
-                                // `.chat-game-map`: 22 px with a one-pixel ring.
+                                // `.chat-game-map`: a 22 px picture with a one-pixel
+                                // ring outside it, a box shadow there, so the ring
+                                // takes no room from the picture or the row.
                                 div()
                                     .flex_none()
-                                    .w(px(22.0))
-                                    .h(px(22.0))
+                                    .w(px(24.0))
+                                    .h(px(24.0))
+                                    .m(px(-1.0))
                                     .rounded(px(2.0))
                                     .overflow_hidden()
                                     .border_1()
@@ -1096,32 +1110,35 @@ impl ChatView {
         };
 
         Some(
-            div()
-                .id("chat-game-popover")
-                .role(Role::Tooltip)
-                .absolute()
-                .top(px(top))
-                .right(px(right))
-                .w(px(width))
-                .max_h(px((viewport_h - top - 16.0).max(160.0)))
-                .overflow_y_scroll()
-                .p(theme.space(3))
-                .bg(theme.surface_raised)
-                .text_color(theme.text)
-                .border_1()
-                .border_color(theme.border_strong)
-                .rounded(theme.radius("md"))
-                .shadow(theme.popover_shadow())
-                .occlude()
-                .on_hover(cx.listener(|this, entered: &bool, window, cx| {
-                    if *entered {
-                        this.hover_close_task = None;
-                    } else {
-                        this.schedule_close_game_popover(window, cx);
-                    }
-                }))
-                .child(card)
-                .into_any_element(),
+            crate::scrollbars::panel(
+                div()
+                    .id("chat-game-popover")
+                    .role(Role::Tooltip)
+                    .absolute()
+                    .top(px(top))
+                    .right(px(right))
+                    .w(px(width))
+                    .max_h(px((viewport_h - top - 16.0).max(160.0)))
+                    .overflow_y_scroll()
+                    .p(theme.space(3))
+                    .bg(theme.surface_raised)
+                    .text_color(theme.text)
+                    .border_1()
+                    .border_color(theme.border_strong)
+                    .rounded(theme.radius("md"))
+                    .shadow(theme.popover_shadow())
+                    .occlude()
+                    .on_hover(cx.listener(|this, entered: &bool, window, cx| {
+                        if *entered {
+                            this.hover_close_task = None;
+                        } else {
+                            this.schedule_close_game_popover(window, cx);
+                        }
+                    }))
+                    .child(card),
+                None,
+            )
+            .into_any_element(),
         )
     }
 
@@ -1168,7 +1185,7 @@ impl ChatView {
             .aria_label(t_args("chat.aside.title", &[("name", &name)]))
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .flex()
             .flex_col()
             .items_stretch()

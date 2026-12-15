@@ -13,12 +13,12 @@ use faf_domain::state::{
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::{Disableable, Sizable};
+use gpui_kit::component::Disableable;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use super::chart::{self, ChartInput, ChartState, HistoryAxis};
-use super::parts::{self, StatTile};
+use super::parts;
 use super::PlayerCard;
 use crate::i18n::{t, t_args};
 use crate::theme::tokens;
@@ -339,48 +339,101 @@ pub(super) fn render(
 
     // ---- Four facts about the player in this queue.
     let not_available = t("common.notAvailable");
-    let mut peak_tile = StatTile::new(
-        t(if all_time {
-            "playerCard.history.peakAllTime"
-        } else {
-            "playerCard.history.peakLoaded"
-        }),
-        peak.map_or(not_available.clone(), |peak| format!("{peak:.0}")),
-    )
-    .empty(peak.is_none());
-    if let Some(peak) = peak {
+    let peak_note = peak.map(|peak| {
         let above = peak - f64::from(rating.rating);
-        peak_tile = peak_tile.detail(if above >= 0. {
+        if above >= 0. {
             t_args(
                 "playerCard.history.aboveCurrent",
                 &[("amount", &format!("{above:.0}"))],
             )
         } else {
             t("playerCard.history.isRecord")
-        });
-    }
-    let tiles = parts::stat_tiles(
-        vec![
-            StatTile::new(t("playerCard.history.current"), rating.rating.to_string())
-                .detail(format::leaderboard_label(&rating.technical_name)),
-            peak_tile,
-            StatTile::new(
-                t("playerCard.history.games"),
-                format::number(rating.games_played.into()),
-            )
-            .detail(t("playerCard.history.inThisQueue")),
-            StatTile::new(
-                t("playerCard.history.deviation"),
-                format!("\u{b1}{:.0}", rating.deviation),
-            )
-            .detail(t_args(
+        }
+    });
+    let facts = [
+        (
+            t("playerCard.history.current"),
+            rating.rating.to_string(),
+            Some(format::leaderboard_label(&rating.technical_name)),
+        ),
+        (
+            t(if all_time {
+                "playerCard.history.peakAllTime"
+            } else {
+                "playerCard.history.peakLoaded"
+            }),
+            peak.map_or(not_available.clone(), |peak| format!("{peak:.0}")),
+            peak_note,
+        ),
+        (
+            t("playerCard.history.games"),
+            format::number(rating.games_played.into()),
+            Some(t("playerCard.history.inThisQueue")),
+        ),
+        (
+            t("playerCard.history.deviation"),
+            format!("\u{b1}{:.0}", rating.deviation),
+            Some(t_args(
                 "playerCard.history.skillEstimate",
                 &[("mean", &format!("{:.0}", rating.mean))],
             )),
-        ],
-        4,
-        cx,
-    );
+        ),
+    ];
+    // `.player-history-summary`: one panel split into four cells by hairlines
+    // (the border colour showing through a 1 px gap), each a quiet label, the
+    // number and its one line of context.
+    let inner_radius = colors.radius("lg") - px(1.);
+    let last_fact = facts.len() - 1;
+    let tiles = parts::panel(cx)
+        .flex()
+        .gap(px(1.))
+        .bg(colors.border)
+        .overflow_hidden()
+        .children(
+            facts
+                .into_iter()
+                .enumerate()
+                .map(|(index, (label, value, note))| {
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h(px(70.))
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .gap(px(2.))
+                        .p(colors.space(3))
+                        .bg(colors.surface)
+                        .when(index == 0, |cell| {
+                            cell.rounded_tl(inner_radius).rounded_bl(inner_radius)
+                        })
+                        .when(index == last_fact, |cell| {
+                            cell.rounded_tr(inner_radius).rounded_br(inner_radius)
+                        })
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(colors.muted)
+                                .child(label),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(22.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .line_height(relative(1.15))
+                                .child(value),
+                        )
+                        .children(note.map(|note| {
+                            div()
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(colors.subtle)
+                                .child(note)
+                        }))
+                }),
+        );
 
     // ---- Retry, only when the load failed: a rating history is a
     // near-static record.
@@ -478,7 +531,6 @@ pub(super) fn render(
             this.child(
                 crate::controls::button("rating-load-all")
                     .primary()
-                    .small()
                     .disabled(busy)
                     .label(t("playerCard.history.loadAll"))
                     .on_click(cx.listener(|card, _, _, cx| {
@@ -488,10 +540,11 @@ pub(super) fn render(
             )
         });
 
+    // `.player-history-view`: 16 px between its parts.
     div()
         .flex()
         .flex_col()
-        .gap(colors.space(3))
+        .gap(colors.space(4))
         .child(toolbar)
         .child(tiles)
         .children(failure)

@@ -8,7 +8,8 @@ use std::ops::Range;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{Disableable, Selectable, Sizable};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Disableable, Selectable, Sizable, WindowExt};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -100,11 +101,14 @@ pub(in crate::views) fn page(
     source: impl IntoElement,
     search: impl IntoElement,
     body: impl IntoElement,
+    has_inspector: bool,
     scroll: &ScrollHandle,
     results_at_top: impl Fn() -> bool + 'static,
     cx: &App,
 ) -> Div {
     let theme = tokens(cx);
+    // The outer offset only folds the search controls away. A second
+    // thumb next to the results would represent that short offset alone.
     let page = div()
         .id("vault-page")
         .track_scroll(scroll)
@@ -139,7 +143,11 @@ pub(in crate::views) fn page(
                 .h_full()
                 .pt(theme.space(3))
                 .min_w_0()
-                .min_h(px(MIN_BODY_HEIGHT))
+                .min_h(px(if has_inspector {
+                    INSPECTOR_HEIGHT
+                } else {
+                    MIN_BODY_HEIGHT
+                }))
                 .child(body),
         );
     let scroll = scroll.clone();
@@ -530,6 +538,7 @@ pub(in crate::views) fn grid_metrics(
     let available = (f32::from(window.viewport_size().width)
         - rail
         - 2. * f32::from(crate::theme::page_padding(cx))
+        - f32::from(crate::scrollbars::GUTTER)
         - f32::from(reserved))
     .max(min_card_width);
     let columns = ((available + gap) / (min_card_width + gap)).floor().max(1.) as usize;
@@ -822,80 +831,195 @@ pub(in crate::views) fn featured_badge(label: String, cx: &App) -> Div {
         .child(label)
 }
 
-/// Two-column tinted facts band matching `FactsStrip.tsx` + `facts-strip.css`.
-pub(in crate::views) fn facts_strip(groups: Vec<Vec<(String, String, bool)>>, cx: &App) -> Div {
+/// A short window can still reach the whole inspector by scrolling the
+/// vault page. The card itself never handles wheel events.
+pub(in crate::views) const INSPECTOR_HEIGHT: f32 = 640.;
+
+pub(in crate::views) fn detail_dialog_width(window: &Window) -> Pixels {
+    (window.viewport_size().width - px(48.)).clamp(px(1.), px(510.))
+}
+
+/// One compact identity block, followed by metadata and paired actions.
+/// The original artwork stays square, including on narrow sidebars.
+#[derive(IntoElement)]
+pub(in crate::views) struct Inspector {
+    pub compact: bool,
+    pub id: &'static str,
+    pub name: String,
+    pub artwork: AnyElement,
+    pub bylines: Vec<String>,
+    pub report: Option<Button>,
+    pub badges: Div,
+    pub facts: Vec<(String, String, bool)>,
+    pub description: Div,
+    pub actions: Vec<Button>,
+    pub primary: AnyElement,
+}
+
+// Render after the view has returned. This keeps the inspector layout
+// off the call stack that constructs the rest of the vault.
+impl RenderOnce for Inspector {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let compact = self.compact;
+        let colors = tokens(cx);
+        let side = if compact { px(62.) } else { px(100.) };
+        let name = self.name.clone();
+        let title = div()
+            .id(SharedString::from(format!("{}-heading", self.id)))
+            .role(Role::Heading)
+            .aria_label(name.clone())
+            .text_size(px(if compact { 16. } else { 18. }))
+            .line_height(relative(1.2))
+            .font_weight(FontWeight::BOLD)
+            .line_clamp(2)
+            .text_ellipsis()
+            .overflow_hidden()
+            .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
+            .child(self.name.clone());
+        let header = div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(
+                div()
+                    .size(side)
+                    .flex_none()
+                    .relative()
+                    .bg(colors.sidebar)
+                    .rounded(colors.radius("md"))
+                    .overflow_hidden()
+                    .child(self.artwork)
+                    .child(rounded_corners(colors.radius("md"), colors.surface)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(title)
+                    .children(self.bylines.into_iter().enumerate().map(|(i, line)| {
+                        div()
+                            .id((self.id, i))
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(colors.muted)
+                            .child(line.clone())
+                            .tooltip(move |window, cx| Tooltip::new(line.clone()).build(window, cx))
+                    })),
+            )
+            .children(self.report);
+        div()
+            .id(self.id)
+            .role(Role::Region)
+            .aria_label(self.name)
+            .w_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(colors.surface)
+            .border_1()
+            .border_color(colors.border)
+            .rounded(colors.radius("lg"))
+            .text_size(colors.font_size)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .p(px(if compact { 8. } else { 14. }))
+                    .child(header)
+                    .child(self.badges),
+            )
+            .child(facts_strip(self.facts, cx))
+            .child(
+                div()
+                    .px(px(14.))
+                    .py(px(if compact { 4. } else { 10. }))
+                    .child(self.description),
+            )
+            .child(detail_actions(self.actions, self.primary, cx))
+    }
+}
+
+/// Keep each pair aligned, including the last row with an odd number of actions.
+pub(in crate::views) fn detail_actions(actions: Vec<Button>, primary: AnyElement, cx: &App) -> Div {
     let colors = tokens(cx);
+    let mut grid = div().flex().flex_col().gap(px(6.));
+    let mut buttons = actions.into_iter();
+    while let Some(left) = buttons.next() {
+        let right = buttons.next();
+        grid = grid.child(
+            div()
+                .flex()
+                .gap(px(6.))
+                .child(div().flex_1().min_w_0().child(left))
+                .child(div().flex_1().min_w_0().children(right)),
+        );
+    }
     div()
-        .w_full()
         .flex()
         .flex_col()
-        .gap(colors.space(3))
-        .py(px(14.))
-        .px(colors.space(4))
+        .gap(px(10.))
+        .p(px(12.))
+        .border_t_1()
+        .border_color(colors.border)
+        .child(grid)
+        .child(primary)
+}
+
+/// Vault maps have six facts, mods have four. Keep two rows of
+/// equally sized cells so a long translated label cannot move its neighbours.
+pub(in crate::views) fn facts_strip(facts: Vec<(String, String, bool)>, cx: &App) -> Div {
+    let colors = tokens(cx);
+    let columns = if facts.len() == 6 { 3 } else { 2 };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .py(px(10.))
         .bg(colors.surface.blend(colors.bg.opacity(0.45)))
         .border_t_1()
         .border_b_1()
         .border_color(colors.border)
-        .children(groups.into_iter().enumerate().map(|(group_ix, facts)| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(colors.space(3))
-                .when(group_ix > 0, |node| {
-                    node.pt(colors.space(3))
-                        .border_t_1()
-                        .border_color(colors.border)
-                })
-                .children(facts.chunks(2).map(|pair| {
-                    div()
-                        .flex()
-                        .items_start()
-                        .children(
-                            pair.iter()
-                                .enumerate()
-                                .map(|(col, (label, value, unknown))| {
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(3.))
-                                        .when(col == 1, |cell| {
-                                            cell.pl(colors.space(3))
-                                                .border_l_1()
-                                                .border_color(colors.border)
-                                        })
-                                        .when(col == 0, |cell| cell.pr(colors.space(3)))
-                                        .child(
-                                            div()
-                                                .text_size(px(11.))
-                                                .font_weight(FontWeight(650.))
-                                                .text_color(colors.subtle)
-                                                .child(label.to_uppercase()),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(15.))
-                                                .font_weight(if *unknown {
-                                                    FontWeight::MEDIUM
-                                                } else {
-                                                    FontWeight::SEMIBOLD
-                                                })
-                                                .text_color(if *unknown {
-                                                    colors.muted
-                                                } else {
-                                                    colors.text
-                                                })
-                                                .child(value.clone()),
-                                        )
-                                }),
-                        )
-                }))
+        .children(facts.chunks(columns).enumerate().map(|(row, cells)| {
+            div().flex().children(
+                cells
+                    .iter()
+                    .enumerate()
+                    .map(|(col, (key, value, unknown))| {
+                        let full = format!("{key}: {value}");
+                        div()
+                            .id(("vault-fact", row * columns + col))
+                            .flex_1()
+                            .min_w_0()
+                            .px(px(10.))
+                            .when(col > 0, |cell| {
+                                cell.border_l_1().border_color(colors.border)
+                            })
+                            .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(11.))
+                                    .text_color(colors.muted)
+                                    .child(key.clone()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(if *unknown { colors.muted } else { colors.text })
+                                    .child(value.clone()),
+                            )
+                    }),
+            )
         }))
 }
 
-/// Full-width left-aligned ghost action row in a detail panel
-/// (`.map-detail-action-list .btn-ghost` / `.mod-detail-action-list .btn-ghost`).
 pub(in crate::views) fn detail_action(
     id: impl Into<ElementId>,
     icon_name: &str,
@@ -910,28 +1034,265 @@ pub(in crate::views) fn detail_action(
         colors.text
     };
     let icon_fg = if danger { fg } else { colors.muted };
+    detail_action_frame(id, cx)
+        .text_color(fg)
+        .accessibility_label(label.clone())
+        .tooltip(label.clone())
+        .child(detail_action_content(
+            crate::theme::icon(icon_name)
+                .size(px(15.))
+                .flex_none()
+                .text_color(icon_fg),
+            label,
+            cx,
+        ))
+}
+
+pub(in crate::views) fn detail_action_frame(id: impl Into<ElementId>, cx: &App) -> Button {
+    let colors = tokens(cx);
     crate::controls::button(id)
         .ghost()
         .w_full()
-        .h(px(34.))
-        .px(colors.space(3))
-        .justify_start()
-        .text_color(fg)
-        .accessibility_label(label.clone())
+        .h(px(32.))
+        .px(px(8.))
+        .rounded(colors.radius("md"))
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.surface_raised)
+}
+
+pub(in crate::views) fn detail_action_content(
+    icon: impl IntoElement,
+    label: impl Into<SharedString>,
+    _cx: &App,
+) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .min_w_0()
+        .child(icon)
+        .child(
+            div()
+                .truncate()
+                .min_w_0()
+                .text_size(px(12.))
+                .child(label.into()),
+        )
+}
+
+/// Keep the summary short. The separate reader retains all lines, links
+/// and the full text for copying, even when the sidebar is very short.
+pub(in crate::views) fn detail_description(
+    id: &'static str,
+    title: String,
+    description: Option<String>,
+    empty: String,
+    compact: bool,
+    cx: &App,
+) -> Div {
+    let colors = tokens(cx);
+    let description = description
+        .map(|text| text.replace("\r\n", "\n").replace('\r', "\n"))
+        .filter(|text| !text.trim().is_empty());
+    // `.vault-description-copy`: a 22 px icon button, muted until hovered.
+    let copy = description.clone().map(|text| {
+        let label = t("vault.copyDescription");
+        crate::controls::button(SharedString::from(format!("{id}-copy")))
+            .ghost()
+            .w(px(22.))
+            .h(px(22.))
+            .px_0()
+            .flex_none()
+            .rounded(colors.radius("sm"))
+            .text_color(colors.muted)
+            .icon(crate::theme::icon("copy").size(px(13.)))
+            .accessibility_label(label.clone())
+            .tooltip(label)
+            .on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+            })
+    });
+    let open = description.as_ref().map(|text| {
+        let text = text.clone();
+        let heading = title.clone();
+        let label = t("vault.readDescription");
+        crate::controls::button(SharedString::from(format!("{id}-open")))
+            .ghost()
+            .w(px(24.))
+            .h(px(22.))
+            .px_0()
+            .icon(crate::theme::icon("external").size(px(13.)))
+            .accessibility_label(label.clone())
+            .tooltip(label)
+            .on_click(move |_, window, cx| {
+                let text = text.clone();
+                let heading = heading.clone();
+                window.open_dialog(cx, move |dialog, window, cx| {
+                    dialog
+                        .title(heading.clone())
+                        .width((window.viewport_size().width - px(64.)).min(px(620.)))
+                        .child(
+                            div()
+                                .pr(crate::scrollbars::GUTTER)
+                                .text_size(px(14.))
+                                .line_height(relative(1.5))
+                                .child(linked_text(id, text.clone(), cx)),
+                        )
+                });
+            })
+    });
+    let text = description.unwrap_or(empty);
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .min_w_0()
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(colors.space(2))
-                .min_w_0()
+                .gap(px(4.))
+                .min_h(px(22.))
                 .child(
-                    crate::theme::icon(icon_name)
-                        .size(px(15.))
-                        .flex_none()
-                        .text_color(icon_fg),
+                    div()
+                        .flex_1()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(colors.text)
+                        .child(title),
                 )
-                .child(div().truncate().text_size(px(13.)).child(label)),
+                .children(copy)
+                .children(open),
         )
+        .when(!compact, |section| {
+            section.child(
+                div()
+                    .min_w_0()
+                    .text_size(px(13.))
+                    .line_height(px(18.))
+                    .text_color(colors.muted)
+                    .line_clamp(4)
+                    .text_ellipsis()
+                    .max_h(px(72.))
+                    .overflow_hidden()
+                    .child(linked_text(id, text, cx)),
+            )
+        })
+}
+
+fn linked_text(id: &'static str, text: String, cx: &App) -> impl IntoElement {
+    let colors = tokens(cx);
+    let links = https_ranges(&text);
+    let link_style = HighlightStyle {
+        color: Some(colors.accent),
+        underline: Some(UnderlineStyle {
+            color: Some(colors.accent),
+            thickness: px(1.),
+            wavy: false,
+        }),
+        ..Default::default()
+    };
+    let highlights = links
+        .iter()
+        .map(|range| (range.clone(), link_style))
+        .collect::<Vec<_>>();
+    let addresses = links
+        .iter()
+        .map(|range| text[range.clone()].to_owned())
+        .collect::<Vec<_>>();
+    InteractiveText::new(
+        SharedString::from(format!("{id}-text")),
+        StyledText::new(text).with_highlights(highlights),
+    )
+    .on_click(links, move |which, _, cx| {
+        if let Some(address) = addresses
+            .get(which)
+            .and_then(|address| crate::urls::https_link(address))
+        {
+            cx.open_url(&address);
+        }
+    })
+}
+
+/// The HTTPS addresses in a run of plain text, as `linkifyText` in
+/// `ui/src/shared/linkify.ts` finds them: `https://` and what follows up to a
+/// space, a quote or an angle bracket, less the punctuation a sentence puts
+/// after an address.
+fn https_ranges(text: &str) -> Vec<Range<usize>> {
+    const SCHEME: &str = "https://";
+    let stops = |c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'');
+    let mut ranges = Vec::new();
+    let mut from = 0;
+    while let Some(found) = text[from..].find(SCHEME) {
+        let start = from + found;
+        let rest = start + SCHEME.len();
+        let run_end = text[rest..]
+            .char_indices()
+            .find(|&(_, c)| stops(c))
+            .map_or(text.len(), |(at, _)| rest + at);
+        let mut end = run_end;
+        while let Some(last) = text[rest..end].chars().next_back() {
+            if matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}') {
+                end -= last.len_utf8();
+            } else {
+                break;
+            }
+        }
+        // The pattern needs a character after the scheme and a last one that
+        // is not punctuation: two at least.
+        if text[rest..end].chars().nth(1).is_some() {
+            ranges.push(start..end);
+            from = end;
+        } else {
+            from = rest;
+        }
+    }
+    ranges
+}
+
+/// The page background over the corners of a rounded panel whose content
+/// reaches its edges. The web panel's `overflow` clips the picture at its top,
+/// and the facts band scrolling past, to the rounded outline; GPUI clips to
+/// the rectangle, which left their square corners outside the border's curve.
+/// Laid over the panel as its last sibling in a `relative` frame of its size.
+pub(in crate::views) fn rounded_corners(radius: Pixels, outside: Hsla) -> impl IntoElement {
+    // A quarter circle as one cubic Bezier curve.
+    const KAPPA: f32 = 0.552_284_8;
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let radius = radius
+                .min(bounds.size.width / 2.)
+                .min(bounds.size.height / 2.);
+            let reach = radius * (1. - KAPPA);
+            let origin = bounds.origin;
+            let (right, bottom) = (origin.x + bounds.size.width, origin.y + bounds.size.height);
+            for (corner, sx, sy) in [
+                (origin, 1., 1.),
+                (point(right, origin.y), -1., 1.),
+                (point(origin.x, bottom), 1., -1.),
+                (point(right, bottom), -1., -1.),
+            ] {
+                let mut builder = PathBuilder::fill();
+                builder.move_to(corner);
+                builder.line_to(point(corner.x + radius * sx, corner.y));
+                builder.cubic_bezier_to(
+                    point(corner.x, corner.y + radius * sy),
+                    point(corner.x + reach * sx, corner.y),
+                    point(corner.x, corner.y + reach * sy),
+                );
+                builder.close();
+                if let Ok(path) = builder.build() {
+                    window.paint_path(path, outside);
+                }
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
 }
 
 /// Square icon-only button for card footers and installed rows (`28px` or `30px`),
@@ -1053,7 +1414,24 @@ pub(in crate::views) fn format_bytes(bytes: u32) -> String {
 mod tests {
     use gpui_kit::{px, ListOffset};
 
-    use super::{page_items, parse_jump_page, Grid, MAX_PAGE_INDICATORS};
+    use super::{https_ranges, page_items, parse_jump_page, Grid, MAX_PAGE_INDICATORS};
+
+    #[test]
+    fn vault_description_links_https_addresses_without_trailing_punctuation() {
+        let text = "Forum (see https://forum.faforever.com/t/1). Also http://x.dev and https://a.b/c?d=1, done";
+        let found = https_ranges(text)
+            .into_iter()
+            .map(|range| &text[range])
+            .collect::<Vec<_>>();
+        assert_eq!(
+            found,
+            ["https://forum.faforever.com/t/1", "https://a.b/c?d=1"]
+        );
+        assert!(https_ranges("only https:// and https://x.").is_empty());
+        let text = "Ünïcode https://example.org/ü\nnext";
+        let found = https_ranges(text);
+        assert_eq!(&text[found[0].clone()], "https://example.org/ü");
+    }
 
     #[test]
     fn vault_grid_splices_rows_and_keeps_the_anchor() {

@@ -6,6 +6,7 @@ mod model;
 mod party;
 mod recent;
 
+use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
 
@@ -1668,7 +1669,7 @@ impl Render for MatchmakerView {
                 .flex_1()
                 .min_h_0()
                 .min_w_0()
-                .overflow_y_scroll()
+                .overflow_y_scrollbar()
                 .flex()
                 .flex_col()
                 .gap(colors.space(3))
@@ -1685,7 +1686,7 @@ impl Render for MatchmakerView {
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .flex()
             .flex_col()
             .gap(colors.space(3))

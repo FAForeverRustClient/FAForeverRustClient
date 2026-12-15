@@ -17,7 +17,7 @@ use gpui_kit::*;
 
 use super::parts::{self, tip};
 use super::statistics::{
-    faction_color, faction_label, faction_records, played_hours, StatisticsView,
+    faction_color, faction_label, faction_mark, faction_records, played_hours, StatisticsView,
 };
 use super::{CardTab, PlayerCard};
 use crate::i18n::{t, t_args};
@@ -402,12 +402,11 @@ fn queue_tiles(
             this.child(
                 div().flex().child(
                     crate::controls::button("queues-show-unplayed")
-                        .small()
-                        .icon(if show_all {
-                            IconName::ChevronUp
-                        } else {
-                            IconName::ChevronDown
-                        })
+                        .icon(
+                            crate::theme::icon(if show_all { "chevronUp" } else { "chevronDown" })
+                                .size(px(14.)),
+                        )
+                        .aria_expanded(show_all)
                         .label(if show_all {
                             t("playerCard.queues.hideUnplayed")
                         } else {
@@ -474,8 +473,9 @@ fn queue_tile(
                 .min_w_0()
                 .truncate()
                 .when(emblem, |this| this.pr(px(52.)))
+                // `.player-queue-name`.
                 .text_size(px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight(650.))
                 .text_color(rating_color)
                 .child(label.to_uppercase()),
         )
@@ -500,8 +500,9 @@ fn queue_tile(
         .gap(px(2.))
         .child(
             div()
+                // `.player-queue-rating`.
                 .text_size(px(28.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight(650.))
                 .line_height(relative(1.1))
                 .text_color(if rating.is_some() {
                     rating_color
@@ -561,7 +562,7 @@ fn queue_tile(
                     .gap(px(5.))
                     .min_w_0()
                     .text_color(colors.muted)
-                    .child(Icon::new(IconName::ChartPie).size(px(13.)))
+                    .child(crate::theme::icon("activity").size(px(13.)))
                     .child(
                         div()
                             .truncate()
@@ -668,11 +669,11 @@ fn head_action(
     on_click: impl Fn(&mut PlayerCard, &mut Context<PlayerCard>) + 'static,
     cx: &mut Context<PlayerCard>,
 ) -> AnyElement {
+    // `.player-card-head-action`: the client's button, the 13 px arrow after
+    // the word.
     crate::controls::button(id)
-        .small()
-        .ghost()
         .label(label)
-        .icon(IconName::ArrowRight)
+        .child(crate::theme::icon("arrowRight").size(px(13.)))
         .on_click(cx.listener(move |card, _, _, cx| on_click(card, cx)))
         .into_any_element()
 }
@@ -716,17 +717,14 @@ fn faction_summary(
         .flex_col()
         .gap(colors.space(2))
         .children(records.iter().map(|record| {
+            // `.player-faction-list li`: the 16 px emblem, the name, the
+            // share and the games at the end, 13 px.
             div()
                 .flex()
                 .items_center()
                 .gap(colors.space(2))
-                .child(
-                    div()
-                        .size(px(10.))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(faction_color(record.faction, cx)),
-                )
+                .text_size(px(13.))
+                .child(faction_mark(record.faction, 16., cx))
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)

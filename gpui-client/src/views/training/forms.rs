@@ -356,7 +356,7 @@ fn post_preview<V: PostHost>(
                     "training.post.lead"
                 })),
         )
-        .child(
+        .child(crate::scrollbars::panel(
             div()
                 .id(SharedString::from(format!("{scope}-post-body")))
                 .flex()
@@ -375,7 +375,8 @@ fn post_preview<V: PostHost>(
                     )
                     .selectable(true),
                 ),
-        )
+            None,
+        ))
         .child(
             div()
                 .flex()

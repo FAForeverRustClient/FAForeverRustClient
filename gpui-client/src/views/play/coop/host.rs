@@ -2,6 +2,7 @@
 //! preview (via `views/play/maps.rs`), and installed mods.
 
 use crate::menu::AccessibleMenu;
+use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::HashSet;
 
 use crate::checkbox::CheckboxText;
@@ -522,7 +523,7 @@ impl HostCoopEditor {
                 )
             })
             .when(!campaigns.is_empty(), |node| {
-                node.child(
+                node.child(crate::scrollbars::panel(
                     div()
                         .id("host-coop-campaigns")
                         .role(Role::List)
@@ -600,7 +601,8 @@ impl HostCoopEditor {
                                         .child(t(&badge_key).to_uppercase()),
                                 )
                         })),
-                )
+                    None,
+                ))
             })
     }
 
@@ -695,7 +697,7 @@ impl HostCoopEditor {
                                         cx.stop_propagation();
                                     },
                                 ))
-                                .child(
+                                .child(crate::scrollbars::uniform(
                                     uniform_list(
                                         "host-coop-mission-rows",
                                         count,
@@ -787,7 +789,8 @@ impl HostCoopEditor {
                                     .flex_1()
                                     .min_h_0()
                                     .track_scroll(&self.mission_scroll),
-                                ),
+                                    Some(&self.mission_scroll),
+                                )),
                         )
                     }),
             )
@@ -906,7 +909,7 @@ impl HostCoopEditor {
                 "info",
                 &colors,
             ))
-            .child(
+            .child(crate::scrollbars::panel(
                 div()
                     .id("host-coop-preview-body")
                     .flex_1()
@@ -918,7 +921,8 @@ impl HostCoopEditor {
                     .rounded(colors.radius("md"))
                     .bg(colors.bg)
                     .child(content),
-            )
+                None,
+            ))
     }
 
     fn set_visible_mods(&self, enabled: bool, cx: &App) {
@@ -1084,7 +1088,7 @@ impl HostCoopEditor {
                         )))
                     })
                     .when(!empty, |node| {
-                        node.child(
+                        node.child(crate::scrollbars::uniform(
                             uniform_list(
                                 "host-coop-installed-mods",
                                 count,
@@ -1119,7 +1123,8 @@ impl HostCoopEditor {
                             .w_full()
                             .flex_1()
                             .min_h_0(),
-                        )
+                            None,
+                        ))
                     }),
             )
             .child(
@@ -1196,7 +1201,7 @@ impl Render for HostCoopEditor {
                     .max_h(px(
                         (f32::from(window.viewport_size().height) - 180.).max(160.)
                     ))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .flex()
                     .flex_col()
                     .gap(colors.space(3))

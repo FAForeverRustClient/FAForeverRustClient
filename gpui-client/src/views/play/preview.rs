@@ -1,5 +1,6 @@
 //! The lobby map preview shared by Play and game notifications.
 
+use gpui_kit::component::scroll::ScrollableElement;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -447,7 +448,7 @@ impl Render for Preview {
             .max_h(px(
                 (f32::from(window.viewport_size().height) - 130.).max(150.)
             ))
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 div()
                     .flex()

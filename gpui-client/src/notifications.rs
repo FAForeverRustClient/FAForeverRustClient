@@ -17,6 +17,7 @@ pub mod sound;
 pub mod test_dialog;
 pub mod text;
 
+use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -965,7 +966,7 @@ impl NotificationCenter {
             .flex_col()
             .min_h_0()
             .max_h(list_max_h)
-            .overflow_y_scroll();
+            .overflow_y_scrollbar();
 
         if items.is_empty() {
             list = list.child(

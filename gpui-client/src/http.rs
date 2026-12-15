@@ -190,7 +190,10 @@ impl HttpClient for ImageClient {
                     if status != 200 || !public_url(response.url()) {
                         return None;
                     }
-                    let expires = disk::expiry(response.headers(), disk::now())?;
+                    // A mutable URL can redirect to a pinned file today and a
+                    // different revision tomorrow. Classify the original key.
+                    let original = Url::parse(&url).ok()?;
+                    let expires = disk::expiry(response.headers(), &original, disk::now())?;
                     Some((cache, miss, expires))
                 });
                 let body = read_capped(response).await?;

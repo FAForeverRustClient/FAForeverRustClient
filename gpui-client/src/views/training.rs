@@ -812,39 +812,42 @@ impl Render for TrainingView {
         )
         .h(px(0.))
         .w_full();
-        div()
-            .id("training")
-            .size_full()
-            .min_h_0()
-            .min_w_0()
-            .overflow_y_scroll()
-            .overflow_x_hidden()
-            .track_scroll(&self.scroll)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(colors.space(4))
-                    .pt(crate::theme::page_padding(cx))
-                    .px(crate::theme::page_padding(cx))
-                    .pb(px(18.))
-                    .text_size(px(13.))
-                    .text_color(colors.text)
-                    // The probe and the tabs as one block, so the zero-height
-                    // probe takes no gap of its own above the tabs.
-                    .child(div().flex().flex_col().child(top_probe).child(tabs))
-                    .children(failure)
-                    .child(
-                        div()
-                            .id("training-panel")
-                            .role(Role::TabPanel)
-                            .aria_label(label)
-                            .flex()
-                            .flex_col()
-                            .gap(colors.space(4))
-                            .child(panel),
-                    ),
-            )
+        crate::scrollbars::panel(
+            div()
+                .id("training")
+                .size_full()
+                .min_h_0()
+                .min_w_0()
+                .overflow_y_scroll()
+                .overflow_x_hidden()
+                .track_scroll(&self.scroll)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(colors.space(4))
+                        .pt(crate::theme::page_padding(cx))
+                        .px(crate::theme::page_padding(cx))
+                        .pb(px(18.))
+                        .text_size(px(13.))
+                        .text_color(colors.text)
+                        // The probe and the tabs as one block, so the zero-height
+                        // probe takes no gap of its own above the tabs.
+                        .child(div().flex().flex_col().child(top_probe).child(tabs))
+                        .children(failure)
+                        .child(
+                            div()
+                                .id("training-panel")
+                                .role(Role::TabPanel)
+                                .aria_label(label)
+                                .flex()
+                                .flex_col()
+                                .gap(colors.space(4))
+                                .child(panel),
+                        ),
+                ),
+            Some(&self.scroll),
+        )
     }
 }
 

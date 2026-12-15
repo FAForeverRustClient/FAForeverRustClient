@@ -1,5 +1,6 @@
 //! Account lookup, access lists and bans shared by the series and console.
 
+use gpui_kit::component::scroll::ScrollableElement;
 use std::time::Duration;
 
 use faf_domain::state::tourney::{AccountSearch, TourneyBan};
@@ -382,7 +383,7 @@ impl AccountForm {
         div()
             .id("tournament-account-results")
             .max_h(px(260.))
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 column(&colors)
                     .gap_0()

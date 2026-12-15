@@ -1202,6 +1202,8 @@ impl ChatView {
                 .id("chat-map-preview-backdrop")
                 .absolute()
                 .inset_0()
+                // Wheel and hover stop here, not in the tab beneath.
+                .occlude()
                 .bg(colors.color("picture-backdrop").opacity(0.55))
                 .flex()
                 .items_center()

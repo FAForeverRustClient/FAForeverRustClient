@@ -747,6 +747,7 @@ impl Render for ReplaysView {
             source,
             search,
             body,
+            false,
             &self.page_scroll,
             vault::list_at_top(&self.grid.list),
             cx,

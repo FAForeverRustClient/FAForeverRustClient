@@ -1,6 +1,7 @@
 //! The console's FAQ / Rules article list and Markdown editor.
 
 use crate::menu::AccessibleMenu;
+use gpui_kit::component::scroll::ScrollableElement;
 use std::io::Read;
 use std::time::Duration;
 
@@ -538,7 +539,7 @@ impl Render for ArticleForm {
                 div()
                     .id("tournament-article-preview-scroll")
                     .max_h(px(360.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(rich_document(
                         "tournament-article-preview",
                         &body,
@@ -547,7 +548,7 @@ impl Render for ArticleForm {
             );
         div()
             .id("tournament-article-editor")
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .max_h((window.viewport_size().height - px(158.)).max(px(120.)))
             .child(
                 column(&colors)

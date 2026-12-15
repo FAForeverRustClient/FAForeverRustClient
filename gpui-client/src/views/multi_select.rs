@@ -2,6 +2,7 @@
 //! the map generator's style pickers and the Training contribution's topics,
 //! game modes and factions.
 
+use gpui_kit::component::scroll::ScrollableElement;
 use std::rc::Rc;
 
 use crate::checkbox::CheckboxText;
@@ -123,7 +124,7 @@ pub(in crate::views) fn multi_select(
                         div()
                             .id(SharedString::from(format!("{id}-scroll")))
                             .max_h(px(240.))
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .flex()
                             .flex_col()
                             .gap(px(2.))

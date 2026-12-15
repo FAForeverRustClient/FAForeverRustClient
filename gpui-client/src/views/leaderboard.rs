@@ -407,86 +407,91 @@ impl Render for LeaderboardView {
         // `.leaderboard-view` gives up its fixed height.
         let stacked = one_column(window);
         let narrow_header = f32::from(window.viewport_size().width) <= 760.;
-        div()
-            .id("leaderboard")
-            .size_full()
-            .min_h_0()
-            .min_w_0()
-            .overflow_hidden()
-            .when(stacked, |this| this.overflow_y_scroll())
-            .pt(crate::theme::page_padding(cx))
-            .pl(crate::theme::page_padding(cx))
-            // `.leaderboard-view` keeps `scrollbar-gutter: stable`: 12 px
-            // held for the scrollbar on the right, there or not.
-            .pr(crate::theme::page_padding(cx) + px(12.))
-            .pb(px(18.))
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .text_size(px(13.))
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .justify_between()
-                    .when(narrow_header, |header| header.flex_col().items_start())
-                    .gap(colors.space(3))
-                    .border_b_1()
-                    .border_color(colors.border)
-                    .child(self.mode_tabs(cx))
-                    .child(
-                        crate::controls::button("leaderboard-explain")
-                            .ghost()
-                            .h(px(34.))
-                            // Quiet until pointed at, as the web header action
-                            // (`.leaderboard-explain-trigger`); the kit's hover
-                            // brings the text colour back.
-                            .text_color(colors.muted)
-                            .icon(crate::theme::icon("info").size(px(15.)))
-                            .label(t("leaderboard.rating.explainShort"))
-                            .mb(px(4.))
-                            .on_click(|_, window, cx| explainer::open(window, cx)),
-                    ),
-            )
-            .when_some(
-                self.state
-                    .catalog_cached_at
-                    .into_iter()
-                    .chain(self.cached_ratings())
-                    .min(),
-                |view, at| {
-                    view.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(colors.space(2))
-                            .text_color(colors.muted)
-                            .child(t_args(
-                                "cache.stored",
-                                &[("date", &crate::datetime::short_date_time(i64::from(at)))],
-                            ))
-                            .child(
-                                crate::controls::button("leaderboard-refresh-cached")
-                                    .small()
-                                    .label(t("leaderboard.view.retry"))
-                                    .on_click(cx.listener(|this, _, _, cx| this.retry_cached(cx))),
-                            ),
-                    )
-                },
-            )
-            .children(body.map(|body| {
-                div()
-                    .id("leaderboard-panel")
-                    .role(Role::TabPanel)
-                    .aria_label(t(mode_key))
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .min_w_0()
-                    .when(stacked, |this| this.flex_none())
-                    .child(body)
-            }))
+        crate::scrollbars::panel(
+            div()
+                .id("leaderboard")
+                .size_full()
+                .min_h_0()
+                .min_w_0()
+                .overflow_hidden()
+                .when(stacked, |this| this.overflow_y_scroll())
+                .pt(crate::theme::page_padding(cx))
+                .pl(crate::theme::page_padding(cx))
+                // `.leaderboard-view` keeps `scrollbar-gutter: stable`: 12 px
+                // held for the scrollbar on the right, there or not.
+                .pr(crate::theme::page_padding(cx) + px(12.))
+                .pb(px(18.))
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .text_size(px(13.))
+                .child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .justify_between()
+                        .when(narrow_header, |header| header.flex_col().items_start())
+                        .gap(colors.space(3))
+                        .border_b_1()
+                        .border_color(colors.border)
+                        .child(self.mode_tabs(cx))
+                        .child(
+                            crate::controls::button("leaderboard-explain")
+                                .ghost()
+                                .h(px(34.))
+                                // Quiet until pointed at, as the web header action
+                                // (`.leaderboard-explain-trigger`); the kit's hover
+                                // brings the text colour back.
+                                .text_color(colors.muted)
+                                .icon(crate::theme::icon("info").size(px(15.)))
+                                .label(t("leaderboard.rating.explainShort"))
+                                .mb(px(4.))
+                                .on_click(|_, window, cx| explainer::open(window, cx)),
+                        ),
+                )
+                .when_some(
+                    self.state
+                        .catalog_cached_at
+                        .into_iter()
+                        .chain(self.cached_ratings())
+                        .min(),
+                    |view, at| {
+                        view.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(colors.space(2))
+                                .text_color(colors.muted)
+                                .child(t_args(
+                                    "cache.stored",
+                                    &[("date", &crate::datetime::short_date_time(i64::from(at)))],
+                                ))
+                                .child(
+                                    crate::controls::button("leaderboard-refresh-cached")
+                                        .small()
+                                        .label(t("leaderboard.view.retry"))
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.retry_cached(cx)),
+                                        ),
+                                ),
+                        )
+                    },
+                )
+                .children(body.map(|body| {
+                    div()
+                        .id("leaderboard-panel")
+                        .role(Role::TabPanel)
+                        .aria_label(t(mode_key))
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .when(stacked, |this| this.flex_none())
+                        .child(body)
+                })),
+            None,
+        )
     }
 }
 

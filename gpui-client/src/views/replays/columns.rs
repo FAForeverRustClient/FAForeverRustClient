@@ -239,7 +239,7 @@ impl ReplaysView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (_, widths) = self.column_layout(cx);
-        let gutter = tokens(cx).space(2) * 2.;
+        let gutter = tokens(cx).space(2) * 2. + crate::scrollbars::GUTTER;
         let weak = cx.weak_entity();
         div()
             .relative()

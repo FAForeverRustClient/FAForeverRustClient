@@ -360,7 +360,8 @@ fn page_horizontal_padding(viewport: f32) -> f32 {
 }
 
 fn card_columns(viewport: f32, rail: f32) -> usize {
-    let width = viewport - rail - page_horizontal_padding(viewport);
+    let width =
+        viewport - rail - page_horizontal_padding(viewport) - f32::from(crate::scrollbars::GUTTER);
     if viewport <= 700. {
         return 1;
     }
@@ -1508,13 +1509,21 @@ impl ReplaysView {
                         .flex_1()
                         .min_h_0()
                         .when(self.layout == CustomGameView::List, |node| {
-                            node.child(self.column_header(cx))
+                            node.child(
+                                div()
+                                    .pr(crate::scrollbars::GUTTER)
+                                    .child(self.column_header(cx)),
+                            )
                         })
                         .child(
-                            list(self.grid.list.clone(), cx.processor(Self::render_row))
-                                .flex_1()
-                                .min_h_0()
-                                .w_full(),
+                            crate::scrollbars::variable(
+                                self.grid.list.clone(),
+                                list(self.grid.list.clone(), cx.processor(Self::render_row))
+                                    .flex_1()
+                                    .min_h_0()
+                                    .w_full(),
+                            )
+                            .with_gutter(),
                         );
                     if self.layout == CustomGameView::List {
                         self.column_table(results, cx)
@@ -1923,8 +1932,10 @@ mod tests {
     #[::core::prelude::v1::test]
     fn replay_cards_allow_room_for_thumbnails_and_team_rosters() {
         assert_eq!(card_columns(670., 64.), 1);
-        assert_eq!(card_columns(1275., 210.), 1);
-        assert_eq!(card_columns(1276., 210.), 2);
+        // The second card needs 16 more pixels than an overlay scrollbar.
+        assert_eq!(card_columns(1276., 210.), 1);
+        assert_eq!(card_columns(1291., 210.), 1);
+        assert_eq!(card_columns(1292., 210.), 2);
         assert_eq!(card_columns(1840., 184.), 3);
     }
 

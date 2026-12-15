@@ -8,15 +8,13 @@ use std::collections::BTreeMap;
 
 use faf_domain::state::player_activity::{PlayerActivity, PlayerActivityMonth, WEEK_HOURS};
 use faf_domain::state::PlayerMapStats;
-use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::{Selectable, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use super::super::chart::{day_label, parse_instant};
 use super::super::parts::{self, tip, StatTile};
 use super::super::PlayerCard;
-use super::{faction_color, faction_label};
+use super::{faction_color, faction_label, faction_mark};
 use crate::i18n::{t, t_args};
 use crate::theme::tokens;
 use crate::views::leaderboard::format;
@@ -345,32 +343,27 @@ fn hours_chart(
     } else {
         month_bars(&activity.months, 24)
     };
-    let scale = div()
-        .id("activity-scale")
-        .flex()
-        .gap(px(2.))
-        .role(Role::Group)
-        .aria_label(t("playerCard.activity.scaleAria"))
+    // `.settings-segmented.player-tab-segmented`: the card head's size.
+    let scale = parts::segmented("activity-scale", t("playerCard.activity.scaleAria"), cx)
         .children(
             [
-                (false, "playerCard.activity.byMonth"),
-                (true, "playerCard.activity.byYear"),
+                (false, "activity-months", "playerCard.activity.byMonth"),
+                (true, "activity-years", "playerCard.activity.byYear"),
             ]
-            .map(|(years, key)| {
-                crate::controls::button(if years {
-                    "activity-years"
-                } else {
-                    "activity-months"
-                })
-                .ghost()
-                .small()
-                .selected(state.years == years)
-                .label(t(key))
-                .on_click(cx.listener(move |card, _, _, cx| {
-                    card.statistics.activity.years = years;
-                    card.statistics.activity.hovered = None;
-                    cx.notify();
-                }))
+            .map(|(years, id, key)| {
+                parts::segment(
+                    id,
+                    t(key),
+                    None,
+                    state.years == years,
+                    true,
+                    move |card, cx| {
+                        card.statistics.activity.years = years;
+                        card.statistics.activity.hovered = None;
+                        cx.notify();
+                    },
+                    cx,
+                )
             }),
         );
 
@@ -726,12 +719,8 @@ fn faction_time(activity: &PlayerActivity, cx: &mut Context<PlayerCard>) -> AnyE
                             .flex()
                             .items_center()
                             .gap(colors.space(2))
-                            .child(
-                                div()
-                                    .size(px(10.))
-                                    .rounded_full()
-                                    .bg(faction_color(row.faction, cx)),
-                            )
+                            // `.player-stats-faction`: the emblem, 16 px.
+                            .child(faction_mark(row.faction, 16., cx))
                             .child(faction_label(row.faction)),
                     )
                     .child(

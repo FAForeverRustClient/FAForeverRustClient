@@ -14,9 +14,8 @@ use std::collections::{HashMap, HashSet};
 
 use faf_domain::state::player_report::{PlayerMapTrend, PlayerPeriodStat, PlayerRelation};
 use faf_domain::state::{PlayerCardCommand, PlayerCardProfile, PlayerCardStatus, PlayerMapStats};
-use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Icon, IconName, Selectable, Sizable};
+use gpui_kit::component::{Icon, IconName, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -88,6 +87,58 @@ pub(super) fn faction_color(id: i32, cx: &App) -> Hsla {
         3 => colors.color("faction-cybran"),
         4 => colors.color("faction-seraphim"),
         _ => colors.muted,
+    }
+}
+
+/// The faction's emblem in its colour, as the web's `FactionIcon` draws it
+/// beside a faction's name (the glyphs of
+/// `ui/src/shared/components/FactionIcon.tsx`). An id without an emblem
+/// (random, unknown) gets the faction-coloured dot instead, the same size.
+pub(super) fn faction_mark(id: i32, size: f32, cx: &App) -> AnyElement {
+    const UEF: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 1.5 45 55" fill="currentColor"><path d="M9 34.5 3.4 28.9 9 23.3l5.6 5.6L9 34.5Zm6.7 6.7-5.6-5.6 5.6-5.6 5.6 5.6-5.6 5.6Zm6.7 6.7-5.6-5.6 5.6-5.6 5.6 5.6-5.6 5.6Zm6.7-6.7-5.6-5.6 5.6-5.6 5.6 5.6-5.6 5.6Zm6.7-6.7-5.6-5.6 5.6-5.6 5.6 5.6-5.6 5.6ZM22.4 34.5 10.1 22.3 22.4 10l12.3 12.3-12.3 12.2Z"/></svg>"#;
+    const AEON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 1 47 56" fill="currentColor"><path d="M23.2 28.7c-3.4 0-6.1-4.9-6.1-10.9 0-3.6 1-6.8 2.5-8.8C13.5 11.6 9 20.5 9 31.1h.4c5.3 0 9.7 3.7 10.7 8.7.4-3.4 1.7-5.9 3.1-5.9s2.7 2.5 3.1 5.9c1-5 5.4-8.7 10.7-8.7h.4c0-10.6-4.5-19.5-10.6-22.1 1.5 2 2.5 5.2 2.5 8.8 0 6-2.7 10.9-6.1 10.9Zm0 7.8c-1 0-1.9 2.7-1.9 6.1s.8 6.1 1.9 6.1 1.9-2.7 1.9-6.1-.9-6.1-1.9-6.1Z"/></svg>"#;
+    const CYBRAN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 2.75 25 27" fill="currentColor"><path d="m12.4 14.9-2.5 4.3h5l-2.5-4.3Zm4.3 4.8 6.5 3.7-3.3-5.6-.7.4-1-1.8 1.7-3h-3.5l-1-1.8.8-.4-3.3-5.7v7.5l3.8 6.7Zm-8.2.9L2 24.3h6.5v-.8h2.1l1.8 3 1.7-3h2.1v.8h6.5l-6.5-3.7H8.5Zm3.3-7.6V5.5l-3.2 5.7.7.4-1 1.8H4.8l1.7 3-1 1.8-.8-.4-3.2 5.6L8 19.7l3.8-6.7Z"/></svg>"#;
+    const SERAPHIM: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 2.75 48 56" fill="currentColor"><path d="M18.7 35.7c1.1-1.9 3-3.1 5-3.1s3.9 1.2 5 3.1c-.9-3.7-2.8-6.3-5-6.3s-4.1 2.6-5 6.3Zm10.2 5.3c0-3.6-2.3-6.6-5.2-6.6s-5.1 3-5.1 6.6 2.3 6.6 5.1 6.6 5.2-3 5.2-6.6Zm-1 6.3c1.5-1.5 2.5-3.9 2.5-6.5 0-.9-.1-1.8-.3-2.6 0-.7.2-2.2-.4-4.4-.6-2.2-2-3.8-2.8-4.7 1.3-.3 2.4-1.4 3.2-2.7.8-1.4 1.7-3.5 2-7.1.3-3.6-.7-8.3-1.2-10 1.2 1.5 2.9 4.4 4 7.2 1.1 2.7 2.3 7 2.7 10 .5 3 .6 4.9.2 6.9-1.4-.8-2.3-.2-2.7.1-.4.3-1.2 1.2-1.6 2.3-.4 1.1-.6 2.7-.4 3.9.2 1.2.7 1.5 1.1 1.5s1.1-.2 2.6-2c1.5-1.7 2.6-3.8 3-4.9.4-1.1 1-2.8 1.5-4.7.4 3.5-.3 6.9-1.2 9.2-.9 2.4-2.2 4.8-5 7.8-2.7 3.1-5.6 4.9-8.6 5.6.4-.6.8-1.5 1-2.3.3-.9.3-1.8.4-2.6Zm-8.3 0c-1.5-1.5-2.6-3.9-2.6-6.5 0-1 .2-2 .4-2.9-.1-1.3 0-2.1.2-3.2.2-1.1.7-2.4 1.1-3.2-2.5-.8-3.7-2.3-4.4-4-.7-1.6-.9-4.3-.8-6.6.1-2.4.5-4 1-5.5-1.4 1.7-3 4.4-3.7 6-.7 1.7-1.4 4.3-1.6 6.2-.2 1.9-.2 3.7.4 5.8 1.5-.9 2.4-.2 2.7.1.4.3 1.2 1.3 1.7 2.5.4 1.3.5 2.5.3 3.7-.2 1.1-.7 1.4-1.1 1.4s-1.1-.2-2.6-1.9c-1.5-1.8-2.6-3.9-3-5-.4-1-.9-2.5-1.3-4.5-.5 3.4 0 6.1 1 9 1.1 2.9 3.3 5.8 5 7.8 1.7 2 4.6 4.5 8.6 5.6-.5-.9-.7-1.5-1-2.5-.2-.9-.3-1.7-.3-2.4Z"/></svg>"#;
+    let color = faction_color(id, cx);
+    let glyph = match id {
+        1 => Some(UEF),
+        2 => Some(AEON),
+        3 => Some(CYBRAN),
+        4 => Some(SERAPHIM),
+        _ => None,
+    };
+    match glyph {
+        Some(bytes) => gpui_kit::component::Icon::default()
+            .data(bytes)
+            .size(px(size))
+            .flex_none()
+            .text_color(color)
+            .into_any_element(),
+        None => div()
+            .size(px(size))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(div().size(px(size * 0.6)).rounded_full().bg(color))
+            .into_any_element(),
+    }
+}
+
+/// A report period as the web writes it: a month (`YYYY-MM`) as its short
+/// name and year (`monthLabel`, "Dec 2026"), a day (`YYYY-MM-DD`) as a date
+/// (`dayLabel`). Anything else stays as sent.
+fn period_label(period: &str) -> String {
+    let mut parts = period.split('-');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(year), Some(month), None) => match (year.parse::<i64>(), month.parse::<u32>()) {
+            (Ok(year), Ok(month)) if (1..=12).contains(&month) => {
+                format!("{} {year}", crate::datetime::month_short(month))
+            }
+            _ => period.to_string(),
+        },
+        (Some(_), Some(_), Some(_)) => format::date(&format!("{period}T12:00:00Z")),
+        _ => period.to_string(),
     }
 }
 
@@ -263,12 +314,14 @@ fn number_key(value: impl Into<f64>) -> SortKey {
 /// A table with a name column that takes the slack and figures after it,
 /// every column sortable by a click on its heading: numbers high to low on
 /// the first click, text A to Z, the second click reversing. `limit` shows
-/// only the first rows of the sorted whole.
+/// only the first rows of the sorted whole. `last` is a table nothing follows
+/// in its card, which runs onto the card's foot.
 fn stats_table<T>(
     id: &'static str,
     rows: &[T],
     columns: &[Column<T>],
     limit: Option<usize>,
+    last: bool,
     card: &PlayerCard,
     cx: &mut Context<PlayerCard>,
 ) -> AnyElement {
@@ -353,23 +406,27 @@ fn stats_table<T>(
             )
         }));
     let shown = limit.map_or(order.len(), |limit| limit.min(order.len()));
-    let body = order[..shown].iter().map(|&row| {
+    let body = order[..shown].iter().enumerate().map(|(position, &row)| {
+        // `.player-tab-table:last-child`: the last row of a table that ends
+        // the card sits on the card's own edge and draws no rule.
+        let edge = last && position + 1 == shown;
         div()
             .flex()
-            .border_b_1()
-            .border_color(colors.border)
+            .when(!edge, |row| row.border_b_1().border_color(colors.border))
             .text_size(px(12.))
             .hover(|style| style.bg(colors.surface_hover.opacity(0.55)))
             .children(columns.iter().enumerate().map(|(index, column)| {
                 cell_box(index, column).child((column.cell)(&rows[row], cx))
             }))
     });
-    // The table runs to the card's edges, as the web client's does.
+    // `.player-tab-table`: the table runs to the card's sides, and to its
+    // foot when nothing follows it.
     div()
         .flex()
         .flex_col()
         .min_w_0()
         .mx(-colors.space(4))
+        .when(last, |table| table.mb(-colors.space(4)))
         .child(head)
         .children(body)
         .into_any_element()
@@ -397,12 +454,20 @@ fn rate_column<T: 'static>(label: String, record: fn(&T) -> Record3) -> Column<T
         },
         move |row, cx| {
             let r = record(row);
+            // `.player-rate-cell`: the rate over a 4 px bar of its record,
+            // right-aligned with the column.
             div()
                 .flex()
-                .items_center()
-                .gap(px(6.))
-                .child(percent(decided_rate(r.wins, r.losses)))
-                .child(parts::record_bar(r, 6., cx).w(px(40.)))
+                .flex_col()
+                .min_w(px(64.))
+                .gap(px(4.))
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .child(percent(decided_rate(r.wins, r.losses))),
+                )
+                .child(parts::record_bar(r, 4., cx))
                 .into_any_element()
         },
     )
@@ -451,39 +516,37 @@ pub(super) fn render(
         return div().into_any_element();
     };
 
-    let switcher = div()
-        .id("stats-views")
-        .flex()
-        .gap(px(2.))
-        .role(Role::Group)
-        .aria_label(t("playerCard.stats.viewsAria"))
+    // `.settings-segmented.player-stats-views`: the two views with their
+    // icons, the chosen one on the hover ground.
+    let switcher = parts::segmented("stats-views", t("playerCard.stats.viewsAria"), cx)
         .children(
             [
                 (
                     StatisticsView::Performance,
-                    IconName::LayoutDashboard,
+                    "stats-view-performance",
+                    "leaderboard",
                     "playerCard.stats.viewPerformance",
                 ),
                 (
                     StatisticsView::Activity,
-                    IconName::ChartPie,
+                    "stats-view-activity",
+                    "activity",
                     "playerCard.stats.viewActivity",
                 ),
             ]
-            .map(|(option, icon, key)| {
-                crate::controls::button(match option {
-                    StatisticsView::Performance => "stats-view-performance",
-                    StatisticsView::Activity => "stats-view-activity",
-                })
-                .small()
-                .ghost()
-                .selected(view == option)
-                .icon(icon)
-                .label(t(key))
-                .on_click(cx.listener(move |card, _, _, cx| {
-                    card.statistics.view = option;
-                    cx.notify();
-                }))
+            .map(|(option, id, icon, key)| {
+                parts::segment(
+                    id,
+                    t(key),
+                    Some(icon),
+                    view == option,
+                    false,
+                    move |card, cx| {
+                        card.statistics.view = option;
+                        cx.notify();
+                    },
+                    cx,
+                )
             }),
         )
         .into_any_element();
@@ -679,6 +742,7 @@ fn performance(
             ),
         ],
         None,
+        true,
         card,
         cx,
     );
@@ -697,7 +761,7 @@ fn performance(
                 t("playerCard.stats.month"),
                 0.,
                 |p: &PlayerPeriodStat| SortKey::Text(p.period.clone()),
-                |p, _| p.period.clone().into_any_element(),
+                |p, _| period_label(&p.period).into_any_element(),
             ),
             games_column(|p: &PlayerPeriodStat| p.games),
             record_column(t("playerCard.stats.recordColumn"), period_record),
@@ -710,6 +774,7 @@ fn performance(
             ),
         ],
         None,
+        true,
         card,
         cx,
     );
@@ -733,6 +798,7 @@ fn performance(
             rate_column(t("playerCard.stats.winRate"), faction_record),
         ],
         None,
+        true,
         card,
         cx,
     );
@@ -901,18 +967,13 @@ fn performance(
         .into_any_element()
 }
 
-/// A faction's colour and name.
+/// A faction's emblem and name (`.player-stats-faction`).
 fn faction_name(faction: i32, cx: &App) -> AnyElement {
     div()
         .flex()
         .items_center()
         .gap(tokens(cx).space(2))
-        .child(
-            div()
-                .size(px(10.))
-                .rounded_full()
-                .bg(faction_color(faction, cx)),
-        )
+        .child(faction_mark(faction, 16., cx))
         .child(faction_label(faction))
         .into_any_element()
 }
@@ -1036,18 +1097,19 @@ fn relation_table(
                 |row, cx| signed_cell(-row.lost_hundredths, cx),
             ),
         ];
-        let table = stats_table(id, &matching, &columns, Some(shown), card, cx);
+        let last = matching.len() <= shown;
+        let table = stats_table(id, &matching, &columns, Some(shown), last, card, cx);
         div()
             .flex()
             .flex_col()
-            .gap(colors.space(2))
+            .gap(px(10.))
             .child(table)
-            .when(matching.len() > shown, |this| {
+            .when(!last, |this| {
                 let more = (matching.len() - shown).min(20);
+                // `.player-tab-card-foot`: centred under the rows.
                 this.child(
-                    div().pt(colors.space(2)).child(
+                    div().flex().justify_center().child(
                         crate::controls::button(SharedString::from(format!("{id}-more")))
-                            .small()
                             .label(t_args(
                                 "playerCard.stats.showMore",
                                 &[("count", &more.to_string())],
@@ -1170,7 +1232,7 @@ fn period_insight(
             if let (0, Some(note)) = (index, &first_note) {
                 line = format!("{line}, {note}");
             }
-            entry(row.period.clone(), line, cx)
+            entry(period_label(&row.period), line, cx)
         })
         .collect();
     insight(good, !rows.is_empty(), title, cx)
@@ -1182,7 +1244,6 @@ fn period_insight(
             this.child(
                 div().child(
                     crate::controls::button(SharedString::from(format!("insight-{id}")))
-                        .small()
                         .label(if all {
                             t("playerCard.stats.showFewer")
                         } else {
@@ -1283,6 +1344,16 @@ mod tests {
         assert_eq!(signed_rating(1_234), "+12.34");
         assert_eq!(signed_rating(-5), "-0.05");
         assert_eq!(signed_rating(0), "0.00");
+    }
+
+    #[test]
+    fn names_a_report_month_and_keeps_what_it_cannot_read() {
+        let _guard = crate::i18n::lock_language();
+        crate::i18n::set_language("en");
+        assert_eq!(period_label("2026-12"), "Dec 2026");
+        assert_eq!(period_label("2026-13"), "2026-13");
+        assert_eq!(period_label("soon"), "soon");
+        assert_ne!(period_label("2026-12-14"), "2026-12-14");
     }
 
     #[test]

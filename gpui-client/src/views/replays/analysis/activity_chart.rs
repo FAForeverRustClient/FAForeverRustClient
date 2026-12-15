@@ -332,26 +332,34 @@ impl ActivityChartState {
         .into_any_element()
     }
 
-    fn render_readout(&self, analysis: &ReplayAnalysis, zoomed: bool, cx: &App) -> Stateful<Div> {
+    fn render_readout(
+        &self,
+        analysis: &ReplayAnalysis,
+        zoomed: bool,
+        cx: &App,
+    ) -> crate::scrollbars::Panel {
         let colors = tokens(cx);
-        let container = div()
-            .id(if zoomed {
-                "replay-activity-readout-zoom"
-            } else {
-                "replay-activity-readout"
-            })
-            .h(px(168.))
-            .w_full()
-            .overflow_y_scroll()
-            .p(colors.space(2))
-            .px(colors.space(3))
-            .bg(colors.surface)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(colors.radius("md"))
-            .flex()
-            .flex_col()
-            .gap(colors.space(2));
+        let container = crate::scrollbars::panel(
+            div()
+                .id(if zoomed {
+                    "replay-activity-readout-zoom"
+                } else {
+                    "replay-activity-readout"
+                })
+                .h(px(168.))
+                .w_full()
+                .overflow_y_scroll()
+                .p(colors.space(2))
+                .px(colors.space(3))
+                .bg(colors.surface)
+                .border_1()
+                .border_color(colors.border)
+                .rounded(colors.radius("md"))
+                .flex()
+                .flex_col()
+                .gap(colors.space(2)),
+            None,
+        );
 
         let Some(tick) = self.hover_tick else {
             return container.child(

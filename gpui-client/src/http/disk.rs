@@ -119,9 +119,31 @@ impl DiskCache {
     }
 }
 
+// These URLs identify a unit icon or a particular revision of a file.
+// Keep them until eviction or Clear. Avatars and other mutable URLs must
+// still refresh, even if they happen to be hosted on the same CDN.
+const UNTIL_EVICTED: u64 = u64::MAX;
+
+fn stable_picture(url: &reqwest::Url) -> bool {
+    if !super::public_url(url) || url.port().is_some() {
+        return false;
+    }
+    match url.host_str() {
+        Some("faforever.github.io") => {
+            url.path().starts_with("/fa/assets/icons/") && url.path().ends_with(".png")
+        }
+        Some("raw.githubusercontent.com") => url
+            .path()
+            .split('/')
+            .nth(3)
+            .is_some_and(|rev| rev.len() == 40 && rev.bytes().all(|b| b.is_ascii_hexdigit())),
+        _ => false,
+    }
+}
+
 // Conservative subset of HTTP caching for the image GETs. Never save a
 // response that needs validation. Expired entries follow the normal GET path.
-pub(super) fn expiry(headers: &HeaderMap, now: u64) -> Option<u64> {
+pub(super) fn expiry(headers: &HeaderMap, url: &reqwest::Url, now: u64) -> Option<u64> {
     if headers.contains_key(header::SET_COOKIE)
         || headers.contains_key(header::PRAGMA)
         || !headers
@@ -132,22 +154,31 @@ pub(super) fn expiry(headers: &HeaderMap, now: u64) -> Option<u64> {
     {
         return None;
     }
+    // A cached request carries no headers but the user agent and
+    // accept-encoding (see `ImageClient::send`), never credentials or an
+    // origin, so a response varying on those fits every later request too.
+    // `raw.githubusercontent.com` sends `Vary: Authorization,Accept-Encoding,
+    // Origin` as one comma-separated value.
     for value in headers.get_all(header::VARY) {
-        if !value
-            .to_str()
-            .ok()?
-            .trim()
-            .eq_ignore_ascii_case("accept-encoding")
-        {
-            return None;
+        for name in value.to_str().ok()?.split(',') {
+            let name = name.trim();
+            if !(name.is_empty()
+                || name.eq_ignore_ascii_case("accept-encoding")
+                || name.eq_ignore_ascii_case("authorization")
+                || name.eq_ignore_ascii_case("origin"))
+            {
+                return None;
+            }
         }
     }
     let mut lifetime = None;
+    let mut must_revalidate = false;
     for value in headers.get_all(header::CACHE_CONTROL) {
         for directive in value.to_str().ok()?.split(',') {
             let (name, value) = directive.split_once('=').unwrap_or((directive, ""));
             match name.trim().to_ascii_lowercase().as_str() {
                 "private" | "no-store" | "no-cache" => return None,
+                "must-revalidate" => must_revalidate = true,
                 "max-age" if lifetime.is_none() => {
                     lifetime = Some(value.trim().trim_matches('"').parse::<u64>().ok()?);
                 }
@@ -163,6 +194,9 @@ pub(super) fn expiry(headers: &HeaderMap, now: u64) -> Option<u64> {
         Some(value) => value.to_str().ok()?.parse::<u64>().ok()?,
         None => 0,
     };
+    if lifetime != Some(0) && !must_revalidate && stable_picture(url) {
+        return Some(UNTIL_EVICTED);
+    }
     let remaining = lifetime.unwrap_or(DAY).saturating_sub(age).min(MAX_AGE);
     (remaining > 0).then(|| now.saturating_add(remaining))
 }
@@ -236,9 +270,10 @@ impl Store {
             let used = metadata.modified()?;
             let size = metadata.len();
             if clear
-                || used.elapsed().unwrap_or_default().as_secs() >= MAX_AGE
                 || size <= HEADER as u64
                 || size > (MAX_BYTES + HEADER) as u64
+                || (used.elapsed().unwrap_or_default().as_secs() >= MAX_AGE
+                    && !kept_across_restarts(&item.path()))
             {
                 if fs::remove_file(item.path()).is_ok() {
                     continue;
@@ -343,13 +378,23 @@ impl Store {
     }
 }
 
+// Ordinary entries cannot outlive MAX_AGE. Check only the first eight
+// bytes of older files here. A full digest check still precedes every hit.
+fn kept_across_restarts(path: &std::path::Path) -> bool {
+    let mut bytes = [0; 8];
+    File::open(path)
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .is_ok()
+        && u64::from_le_bytes(bytes) == UNTIL_EVICTED
+}
+
 fn read_picture(path: PathBuf, size: u64) -> Option<(Vec<u8>, &'static str)> {
     let mut file = File::open(path).ok()?;
     let mut header = [0; HEADER];
     file.read_exact(&mut header).ok()?;
     let expires = u64::from_le_bytes(header[..8].try_into().ok()?);
     let time = now();
-    if expires <= time || expires > time + MAX_AGE {
+    if expires != UNTIL_EVICTED && (expires <= time || expires > time + MAX_AGE) {
         return None;
     }
     let mut body =
@@ -535,10 +580,11 @@ mod tests {
 
     #[test]
     fn cache_policy_honors_freshness_and_private_responses() {
+        let plain: reqwest::Url = URL.parse().unwrap();
         let mut headers = HeaderMap::new();
-        assert_eq!(expiry(&headers, 0), None);
+        assert_eq!(expiry(&headers, &plain, 0), None);
         headers.insert(header::CONTENT_TYPE, "image/png".parse().unwrap());
-        assert_eq!(expiry(&headers, 0), Some(DAY));
+        assert_eq!(expiry(&headers, &plain, 0), Some(DAY));
         for value in [
             "private",
             "public, NO-STORE",
@@ -547,23 +593,92 @@ mod tests {
             "max-age=bad",
         ] {
             headers.insert(header::CACHE_CONTROL, value.parse().unwrap());
-            assert_eq!(expiry(&headers, 0), None);
+            assert_eq!(expiry(&headers, &plain, 0), None);
         }
         headers.insert(header::CACHE_CONTROL, "max-age=9999999".parse().unwrap());
-        assert_eq!(expiry(&headers, 0), Some(MAX_AGE));
+        assert_eq!(expiry(&headers, &plain, 0), Some(MAX_AGE));
         headers.insert(header::CACHE_CONTROL, "public, max-age=60".parse().unwrap());
         headers.insert(header::AGE, "20".parse().unwrap());
-        assert_eq!(expiry(&headers, 100), Some(140));
+        assert_eq!(expiry(&headers, &plain, 100), Some(140));
         headers.insert(header::VARY, "Cookie".parse().unwrap());
-        assert_eq!(expiry(&headers, 0), None);
+        assert_eq!(expiry(&headers, &plain, 0), None);
         headers.remove(header::VARY);
         headers.insert(header::SET_COOKIE, "id=example".parse().unwrap());
-        assert_eq!(expiry(&headers, 0), None);
+        assert_eq!(expiry(&headers, &plain, 0), None);
         for url in [
             "https://example.org/a?sig=example",
             "https://user@example.org/a",
         ] {
             assert!(!crate::http::public_url(&url.parse().unwrap()));
         }
+    }
+
+    #[test]
+    fn stable_icons_survive_age_scan_restart_and_clear() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = format!("{:x}.pic", Sha256::digest(URL));
+        let mut store = Store::new(dir.path().into());
+        store.scan(false).unwrap();
+        store.write(key.clone(), UNTIL_EVICTED, PNG).unwrap();
+        File::options()
+            .write(true)
+            .open(dir.path().join(&key))
+            .unwrap()
+            .set_modified(UNIX_EPOCH + std::time::Duration::from_secs(86400))
+            .unwrap();
+        let mut reopened = Store::new(dir.path().into());
+        assert!(matches!(reopened.lookup(key.clone()), Lookup::Hit(bytes, _) if bytes == PNG));
+        assert_eq!(reopened.scan(true).unwrap(), Usage::default());
+        assert!(matches!(reopened.lookup(key), Lookup::Miss(_)));
+    }
+
+    #[test]
+    fn cache_policy_keeps_github_pictures_past_a_restart() {
+        let pages: reqwest::Url = "https://faforever.github.io/fa/assets/icons/UEL0201_icon.png"
+            .parse()
+            .unwrap();
+        let raw: reqwest::Url = "https://raw.githubusercontent.com/FAForever/patchnotes/abc/a.png"
+            .parse()
+            .unwrap();
+        let plain: reqwest::Url = URL.parse().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(header::CONTENT_TYPE, "image/png".parse().unwrap());
+        headers.insert(header::CACHE_CONTROL, "max-age=600".parse().unwrap());
+        headers.insert(
+            header::EXPIRES,
+            "Mon, 01 Jan 2024 00:10:00 GMT".parse().unwrap(),
+        );
+        headers.insert(header::AGE, "600".parse().unwrap());
+        headers.insert(header::VARY, "Accept-Encoding".parse().unwrap());
+        assert_eq!(expiry(&headers, &pages, 0), Some(UNTIL_EVICTED));
+        let other = "https://faforever.github.io/fa/avatars/player.png"
+            .parse()
+            .unwrap();
+        assert_eq!(expiry(&headers, &other, 0), None);
+        headers.insert(
+            header::CACHE_CONTROL,
+            "must-revalidate, max-age=600".parse().unwrap(),
+        );
+        assert_eq!(expiry(&headers, &pages, 0), None);
+        assert_eq!(expiry(&headers, &plain, 0), None, "other hosts as sent");
+        headers.insert(header::CACHE_CONTROL, "max-age=300".parse().unwrap());
+        headers.insert(header::AGE, "40".parse().unwrap());
+        headers.insert(
+            header::VARY,
+            "Authorization,Accept-Encoding,Origin".parse().unwrap(),
+        );
+        assert_eq!(expiry(&headers, &raw, 0), Some(260));
+        let pinned = "https://raw.githubusercontent.com/FAForever/fa/0123456789012345678901234567890123456789/a.png".parse().unwrap();
+        assert_eq!(expiry(&headers, &pinned, 0), Some(UNTIL_EVICTED));
+        assert_eq!(expiry(&headers, &plain, 0), Some(260));
+        headers.insert(header::VARY, "Origin, Cookie".parse().unwrap());
+        assert_eq!(expiry(&headers, &raw, 0), None);
+        headers.insert(header::VARY, "*".parse().unwrap());
+        assert_eq!(expiry(&headers, &raw, 0), None);
+        headers.remove(header::VARY);
+        headers.insert(header::CACHE_CONTROL, "max-age=0".parse().unwrap());
+        assert_eq!(expiry(&headers, &raw, 0), None);
+        headers.insert(header::CACHE_CONTROL, "no-cache".parse().unwrap());
+        assert_eq!(expiry(&headers, &pages, 0), None);
     }
 }

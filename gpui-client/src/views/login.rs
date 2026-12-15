@@ -625,16 +625,19 @@ impl Render for LoginView {
                 )
             });
 
-        div()
-            .id("login-screen")
-            .size_full()
-            .overflow_y_scroll()
-            .bg(tokens.sidebar)
-            .p(px(40.0))
-            .when(short, |screen| screen.py(tokens.space(4)).px(px(24.)))
-            .flex()
-            .flex_col()
-            .items_center()
-            .child(card)
+        crate::scrollbars::panel(
+            div()
+                .id("login-screen")
+                .size_full()
+                .overflow_y_scroll()
+                .bg(tokens.sidebar)
+                .p(px(40.0))
+                .when(short, |screen| screen.py(tokens.space(4)).px(px(24.)))
+                .flex()
+                .flex_col()
+                .items_center()
+                .child(card),
+            None,
+        )
     }
 }

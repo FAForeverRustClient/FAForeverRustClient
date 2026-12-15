@@ -296,37 +296,13 @@ pub fn render_steam_panel(
         .flex_col()
         .child(setting_row(
             t("settings.steam.presence"),
-            Some(t("settings.steam.presenceHint")),
+            Some(t("settings.steam.summary")),
             None,
             Some(t("settings.game.experimentalBadge")),
             switch,
             colors,
         ))
-        .child(
-            setting_block(colors)
-                .pt(px(0.))
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(colors.text)
-                        .child(t("settings.steam.trustTitle")),
-                )
-                .child(
-                    div()
-                        .max_w(px(520.))
-                        .text_size(px(12.))
-                        .text_color(colors.muted)
-                        .child(t("settings.steam.trustCalls")),
-                )
-                .child(
-                    div()
-                        .max_w(px(520.))
-                        .text_size(px(12.))
-                        .text_color(colors.muted)
-                        .child(t("settings.steam.trustClosed")),
-                ),
-        )
+        .child(SteamTrustNote)
         .into_any_element();
 
     Some(settings_group(
@@ -335,6 +311,84 @@ pub fn render_steam_panel(
         vec![combined],
         colors,
     ))
+}
+
+/// What the Steam switch means, folded under its title: two paragraphs
+/// under every visit made the row read as a page of text. The title stays
+/// in view, so what it sends is one click away and the confirmation before
+/// turning it on still says it.
+#[derive(IntoElement)]
+struct SteamTrustNote;
+
+impl RenderOnce for SteamTrustNote {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = crate::theme::tokens(cx).clone();
+        let open = window.use_keyed_state("settings-steam-trust", cx, |_, _| false);
+        let expanded = *open.read(cx);
+        let toggle = move |cx: &mut App| {
+            open.update(cx, |open, cx| {
+                *open = !*open;
+                cx.notify();
+            });
+        };
+        let paragraph = |key: &str| {
+            div()
+                .max_w(px(520.))
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .text_color(colors.muted)
+                .child(t(key))
+        };
+        setting_block(&colors)
+            .pt(px(0.))
+            .child(
+                div()
+                    .id("settings-steam-trust-toggle")
+                    .role(Role::Button)
+                    .aria_label(t("settings.steam.trustTitle"))
+                    .aria_expanded(expanded)
+                    .tab_index(0)
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(colors.muted)
+                    .hover(|title| title.text_color(colors.text))
+                    .child(
+                        crate::theme::icon(if expanded {
+                            "chevronDown"
+                        } else {
+                            "chevronRight"
+                        })
+                        .size(px(14.)),
+                    )
+                    .child(t("settings.steam.trustTitle"))
+                    .focus_visible(|style| style.text_color(colors.text).underline())
+                    .on_click({
+                        let toggle = toggle.clone();
+                        move |_, _, cx| toggle(cx)
+                    })
+                    .on_a11y_action(AccessibleAction::Click, {
+                        let toggle = toggle.clone();
+                        move |_, _, cx| toggle(cx)
+                    })
+                    .on_key_down(move |event: &KeyDownEvent, _, cx| {
+                        if !event.keystroke.modifiers.modified()
+                            && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                        {
+                            toggle(cx);
+                            cx.stop_propagation();
+                        }
+                    }),
+            )
+            .when(expanded, |note| {
+                note.child(paragraph("settings.steam.presenceHint"))
+                    .child(paragraph("settings.steam.trustCalls"))
+                    .child(paragraph("settings.steam.trustClosed"))
+            })
+    }
 }
 
 fn open_steam_confirm_dialog(core: Entity<Core>, window: &mut Window, cx: &mut App) {

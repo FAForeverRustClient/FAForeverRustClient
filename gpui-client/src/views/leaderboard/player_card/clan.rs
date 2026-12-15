@@ -8,7 +8,7 @@ mod manage;
 use crate::urls::https_link as https_url;
 use faf_domain::state::{ClanMember, PlayerCardCommand, PlayerCardProfile};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{IconName, Sizable};
+use gpui_kit::component::Sizable;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -91,8 +91,9 @@ pub(super) fn render(
     if !leader.is_empty() && !is_self_leader {
         let login = leader.clone();
         actions.push(
+            // `.player-clan-actions`: plain buttons, the size of the card's
+            // other actions.
             crate::controls::button("clan-message-leader")
-                .small()
                 .label(t_args(
                     "playerCard.clan.messageLeader",
                     &[("leader", &leader)],
@@ -106,8 +107,6 @@ pub(super) fn render(
     if let Some(url) = website {
         actions.push(
             crate::controls::button("clan-website")
-                .small()
-                .icon(IconName::ExternalLink)
                 .label(crate::i18n::label("playerCard.clan.visitWebsite"))
                 .on_click(move |_, _, cx| cx.open_url(&url))
                 .into_any_element(),
@@ -239,12 +238,17 @@ pub(super) fn render(
     } else {
         4
     };
+    // `.player-account-details.player-clan-facts.surface`: the cells on the
+    // page's ground, hairlines between them, inside a bordered frame.
     let mut fact_rows = div()
         .flex()
         .flex_col()
         .gap(px(1.))
         .mt(colors.space(2))
         .overflow_hidden()
+        .border_1()
+        .border_color(colors.border)
+        .rounded(colors.radius("md"))
         .bg(colors.border);
     let mut facts = facts.into_iter().peekable();
     while facts.peek().is_some() {
@@ -395,8 +399,7 @@ fn person(
 }
 
 fn crown_icon(cx: &App) -> impl IntoElement {
-    svg()
-        .path("icons/crown.svg")
+    crate::theme::icon("crown")
         .size(px(14.))
         .flex_none()
         .text_color(tokens(cx).text)

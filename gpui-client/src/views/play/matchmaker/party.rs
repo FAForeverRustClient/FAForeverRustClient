@@ -1093,7 +1093,7 @@ impl Render for InvitePlayerDialog {
                             .child(crate::i18n::label("lobby.party.invite.empty"))
                             .into_any_element()
                     } else {
-                        uniform_list(
+                        crate::scrollbars::uniform(uniform_list(
                             "invite-candidates-list",
                             total,
                             cx.processor(move |this, range: Range<usize>, _, cx| {
@@ -1249,7 +1249,8 @@ impl Render for InvitePlayerDialog {
                             }),
                         )
                         .h(px(list_height))
-                        .into_any_element()
+                        , None)
+.into_any_element()
                     }),
             )
             .child(
