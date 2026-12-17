@@ -209,9 +209,17 @@ pub struct LeaderboardState {
     pub rating_leaderboards: Vec<RatingLeaderboard>,
     pub leagues: Vec<League>,
     pub catalog_status: LeaderboardStatus,
+    /// Unix seconds of the disk snapshot while it is displayed.
+    #[serde(default)]
+    #[specta(optional)]
+    pub catalog_cached_at: Option<u32>,
     pub rating_query: RatingQuery,
     pub rating_page: RatingPage,
     pub ratings_status: LeaderboardStatus,
+    /// Unix seconds of the disk snapshot while it is displayed.
+    #[serde(default)]
+    #[specta(optional)]
+    pub ratings_cached_at: Option<u32>,
     /// What the players on the current page are rated on every other board.
     ///
     /// A second request, and its own slice of state, because it must not hold
@@ -238,6 +246,9 @@ pub enum LeaderboardEvent {
     CatalogLoading,
     #[serde(rename_all = "camelCase")]
     CatalogLoaded {
+        #[serde(default)]
+        #[specta(optional)]
+        cached_at: Option<u32>,
         rating_leaderboards: Vec<RatingLeaderboard>,
         leagues: Vec<League>,
     },
@@ -251,6 +262,9 @@ pub enum LeaderboardEvent {
     },
     #[serde(rename_all = "camelCase")]
     RatingsLoaded {
+        #[serde(default)]
+        #[specta(optional)]
+        cached_at: Option<u32>,
         query: RatingQuery,
         page: RatingPage,
     },
@@ -319,32 +333,45 @@ pub enum LeaderboardCommand {
 pub fn reduce(state: &mut LeaderboardState, event: &LeaderboardEvent) {
     match event {
         LeaderboardEvent::ModeChanged { mode } => state.mode = *mode,
-        LeaderboardEvent::CatalogLoading => state.catalog_status = LeaderboardStatus::Loading,
+        LeaderboardEvent::CatalogLoading => {
+            state.catalog_cached_at = None;
+            state.catalog_status = LeaderboardStatus::Loading;
+        }
         LeaderboardEvent::CatalogLoaded {
+            cached_at,
             rating_leaderboards,
             leagues,
         } => {
             state.rating_leaderboards = rating_leaderboards.clone();
             state.leagues = leagues.clone();
+            state.catalog_cached_at = *cached_at;
             state.catalog_status = LeaderboardStatus::Ready;
         }
         LeaderboardEvent::CatalogLoadFailed { reason } => {
+            state.catalog_cached_at = None;
             state.catalog_status = LeaderboardStatus::Failed {
                 reason: reason.clone(),
             };
         }
         LeaderboardEvent::RatingsLoading { query } => {
             state.rating_query = query.clone();
+            state.ratings_cached_at = None;
             state.ratings_status = LeaderboardStatus::Loading;
             // The page being replaced took its other boards with it.
             state.cross_ratings.clear();
         }
-        LeaderboardEvent::RatingsLoaded { query, page } => {
+        LeaderboardEvent::RatingsLoaded {
+            query,
+            page,
+            cached_at,
+        } => {
             state.rating_query = query.clone();
             state.rating_page = page.clone();
+            state.ratings_cached_at = *cached_at;
             state.ratings_status = LeaderboardStatus::Ready;
         }
         LeaderboardEvent::RatingsLoadFailed { reason } => {
+            state.ratings_cached_at = None;
             state.ratings_status = LeaderboardStatus::Failed {
                 reason: reason.clone(),
             };
@@ -430,6 +457,7 @@ mod tests {
         reduce(
             &mut state,
             &LeaderboardEvent::RatingsLoaded {
+                cached_at: None,
                 query,
                 page: RatingPage {
                     page: 3,

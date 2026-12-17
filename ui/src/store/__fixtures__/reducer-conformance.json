@@ -584,6 +584,7 @@
             "kind": "Tutorials"
           },
           "expected": {
+            "cachedAt": null,
             "categories": [],
             "launch": {
               "payload": {
@@ -600,6 +601,7 @@
           },
           "update": {
             "event": {
+              "cachedAt": null,
               "categories": [],
               "launch": {
                 "payload": {
@@ -625,6 +627,7 @@
             "kind": "Tutorials"
           },
           "expected": {
+            "cachedAt": null,
             "categories": [],
             "launch": {
               "type": "idle"
@@ -637,6 +640,7 @@
           },
           "update": {
             "event": {
+              "cachedAt": null,
               "categories": [],
               "launch": {
                 "type": "idle"
@@ -44857,6 +44861,7 @@
             "kind": "Tutorials"
           },
           "expected": {
+            "cachedAt": null,
             "categories": [],
             "launch": {
               "type": "idle"
@@ -44869,6 +44874,7 @@
           },
           "update": {
             "event": {
+              "cachedAt": null,
               "categories": [],
               "launch": {
                 "type": "idle"
@@ -44886,6 +44892,7 @@
           "event": {
             "event": {
               "payload": {
+                "cachedAt": null,
                 "categories": [
                   {
                     "id": 1,
@@ -44924,6 +44931,7 @@
             "kind": "Tutorials"
           },
           "expected": {
+            "cachedAt": null,
             "categories": [
               {
                 "id": 1,
@@ -44966,6 +44974,7 @@
           },
           "update": {
             "event": {
+              "cachedAt": null,
               "categories": [
                 {
                   "id": 1,
@@ -45020,6 +45029,7 @@
             "kind": "Tutorials"
           },
           "expected": {
+            "cachedAt": null,
             "categories": [
               {
                 "id": 1,
@@ -45062,6 +45072,7 @@
           },
           "update": {
             "event": {
+              "cachedAt": null,
               "categories": [
                 {
                   "id": 1,
@@ -45117,6 +45128,7 @@
             "kind": "Tutorials"
           },
           "expected": {
+            "cachedAt": null,
             "categories": [
               {
                 "id": 1,
@@ -45163,6 +45175,7 @@
           },
           "update": {
             "event": {
+              "cachedAt": null,
               "categories": [
                 {
                   "id": 1,
@@ -45221,6 +45234,7 @@
             "kind": "Tutorials"
           },
           "expected": {
+            "cachedAt": null,
             "categories": [
               {
                 "id": 1,
@@ -45266,6 +45280,7 @@
           },
           "update": {
             "event": {
+              "cachedAt": null,
               "categories": [
                 {
                   "id": 1,
@@ -62067,6 +62082,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -62091,6 +62107,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "loading"
             },
@@ -62139,6 +62156,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -62174,6 +62192,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "loading"
             },
@@ -62210,6 +62229,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -62234,6 +62254,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "loading"
             },
@@ -62282,6 +62303,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -62306,6 +62328,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "loading"
             },
@@ -62338,6 +62361,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -62362,6 +62386,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -62389,6 +62414,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -62413,6 +62439,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -62440,6 +62467,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -62464,6 +62492,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -62494,6 +62523,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -62518,6 +62548,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -77357,6 +77388,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "loading"
             },
@@ -77381,6 +77413,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -77408,6 +77441,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "payload": {
                 "reason": "503"
@@ -77435,6 +77469,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -77459,6 +77494,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "loading"
             },
@@ -77483,6 +77519,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -77503,6 +77540,7 @@
           "event": {
             "event": {
               "payload": {
+                "cachedAt": null,
                 "leagues": [
                   {
                     "description": "",
@@ -77523,6 +77561,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "ready"
             },
@@ -77559,6 +77598,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -77586,6 +77626,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "payload": {
                 "reason": "offline"
@@ -77625,6 +77666,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -77666,6 +77708,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -77690,6 +77733,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "loading"
             },
@@ -77710,6 +77754,7 @@
           "event": {
             "event": {
               "payload": {
+                "cachedAt": null,
                 "page": {
                   "entries": [
                     {
@@ -77776,6 +77821,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -77843,6 +77889,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "ready"
             },
@@ -77891,6 +77938,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -77969,6 +78017,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "ready"
             },
@@ -78005,6 +78054,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -78072,6 +78122,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "loading"
             },
@@ -78099,6 +78150,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -78166,6 +78218,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "payload": {
                 "reason": "timed out"
@@ -78189,6 +78242,7 @@
           "event": {
             "event": {
               "payload": {
+                "cachedAt": null,
                 "page": {
                   "entries": [
                     {
@@ -78234,6 +78288,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -78280,6 +78335,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "ready"
             },
@@ -78312,6 +78368,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -78336,6 +78393,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -78363,6 +78421,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -78387,6 +78446,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -78438,6 +78498,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -78462,6 +78523,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -78512,6 +78574,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -78536,6 +78599,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -78621,6 +78685,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -78645,6 +78710,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -78726,6 +78792,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -78750,6 +78817,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -78831,6 +78899,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -78855,6 +78924,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -78939,6 +79009,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -78963,6 +79034,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -79048,6 +79120,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -79072,6 +79145,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -79122,6 +79196,7 @@
             "kind": "Leaderboard"
           },
           "expected": {
+            "catalogCachedAt": null,
             "catalogStatus": {
               "type": "idle"
             },
@@ -79146,6 +79221,7 @@
               "updatedAfter": null,
               "updatedBefore": null
             },
+            "ratingsCachedAt": null,
             "ratingsStatus": {
               "type": "idle"
             },
@@ -104905,6 +104981,7 @@
           "event": {
             "event": {
               "payload": {
+                "cachedAt": null,
                 "categories": [],
                 "tutorials": [
                   {
@@ -104938,6 +105015,7 @@
             "kind": "Tutorials"
           },
           "expected": {
+            "cachedAt": null,
             "categories": [],
             "launch": {
               "type": "idle"
@@ -104975,6 +105053,7 @@
           },
           "update": {
             "event": {
+              "cachedAt": null,
               "categories": [],
               "launch": {
                 "type": "idle"
@@ -105024,6 +105103,7 @@
             "kind": "Tutorials"
           },
           "expected": {
+            "cachedAt": null,
             "categories": [],
             "launch": {
               "type": "idle"
@@ -105061,6 +105141,7 @@
           },
           "update": {
             "event": {
+              "cachedAt": null,
               "categories": [],
               "launch": {
                 "type": "idle"
@@ -105111,6 +105192,7 @@
             "kind": "Tutorials"
           },
           "expected": {
+            "cachedAt": null,
             "categories": [],
             "launch": {
               "payload": {
@@ -105152,6 +105234,7 @@
           },
           "update": {
             "event": {
+              "cachedAt": null,
               "categories": [],
               "launch": {
                 "payload": {
@@ -105206,6 +105289,7 @@
             "kind": "Tutorials"
           },
           "expected": {
+            "cachedAt": null,
             "categories": [],
             "launch": {
               "payload": {
@@ -105247,6 +105331,7 @@
           },
           "update": {
             "event": {
+              "cachedAt": null,
               "categories": [],
               "launch": {
                 "payload": {
@@ -105297,6 +105382,7 @@
             "kind": "Tutorials"
           },
           "expected": {
+            "cachedAt": null,
             "categories": [],
             "launch": {
               "payload": {
@@ -105338,6 +105424,7 @@
           },
           "update": {
             "event": {
+              "cachedAt": null,
               "categories": [],
               "launch": {
                 "payload": {
@@ -105391,6 +105478,7 @@
             "kind": "Tutorials"
           },
           "expected": {
+            "cachedAt": null,
             "categories": [],
             "launch": {
               "payload": {
@@ -105435,6 +105523,7 @@
           },
           "update": {
             "event": {
+              "cachedAt": null,
               "categories": [],
               "launch": {
                 "payload": {
@@ -105484,6 +105573,7 @@
           "event": {
             "event": {
               "payload": {
+                "cachedAt": null,
                 "categories": [],
                 "tutorials": [
                   {
@@ -105505,6 +105595,7 @@
             "kind": "Tutorials"
           },
           "expected": {
+            "cachedAt": null,
             "categories": [],
             "launch": {
               "payload": {
@@ -105534,6 +105625,7 @@
           },
           "update": {
             "event": {
+              "cachedAt": null,
               "categories": [],
               "launch": {
                 "payload": {
@@ -138852,6 +138944,7 @@
       }
     },
     "leaderboard": {
+      "catalogCachedAt": null,
       "catalogStatus": {
         "type": "idle"
       },
@@ -138876,6 +138969,7 @@
         "updatedAfter": null,
         "updatedBefore": null
       },
+      "ratingsCachedAt": null,
       "ratingsStatus": {
         "type": "idle"
       },
@@ -139815,6 +139909,7 @@
       "trainers": []
     },
     "tutorials": {
+      "cachedAt": null,
       "categories": [],
       "launch": {
         "type": "idle"

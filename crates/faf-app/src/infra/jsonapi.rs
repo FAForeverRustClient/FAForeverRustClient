@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use futures_util::StreamExt as _;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::infra::http::{describe_transport_error, REQUEST_DEADLINE};
@@ -19,7 +19,7 @@ use crate::ports::RequestError;
 /// heavy vault pages.
 const MAX_DOCUMENT_BYTES: u64 = 32 * 1024 * 1024;
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub(crate) struct JsonApiDoc {
     /// Always a list here, whatever the server sent. JSON:API makes `data` an
     /// array for a collection and a single object for one resource, which is
@@ -34,7 +34,7 @@ pub(crate) struct JsonApiDoc {
     pub(crate) meta: Value,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub(crate) struct JsonApiResource {
     #[serde(rename = "type")]
     pub(crate) kind: String,

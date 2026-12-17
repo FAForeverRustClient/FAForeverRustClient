@@ -8,23 +8,26 @@ export function reduceLeaderboard(
     case "modeChanged":
       return { ...state, mode: event.payload.mode };
     case "catalogLoading":
-      return { ...state, catalogStatus: { type: "loading" } };
+      return { ...state, catalogCachedAt: null, catalogStatus: { type: "loading" } };
     case "catalogLoaded":
       return {
         ...state,
         ratingLeaderboards: event.payload.ratingLeaderboards,
         leagues: event.payload.leagues,
+        catalogCachedAt: event.payload.cachedAt ?? null,
         catalogStatus: { type: "ready" },
       };
     case "catalogLoadFailed":
       return {
         ...state,
+        catalogCachedAt: null,
         catalogStatus: { type: "failed", payload: { reason: event.payload.reason } },
       };
     case "ratingsLoading":
       return {
         ...state,
         ratingQuery: event.payload.query,
+        ratingsCachedAt: null,
         ratingsStatus: { type: "loading" },
         // The page being replaced took its other boards with it.
         crossRatings: [],
@@ -34,11 +37,13 @@ export function reduceLeaderboard(
         ...state,
         ratingQuery: event.payload.query,
         ratingPage: event.payload.page,
+        ratingsCachedAt: event.payload.cachedAt ?? null,
         ratingsStatus: { type: "ready" },
       };
     case "ratingsLoadFailed":
       return {
         ...state,
+        ratingsCachedAt: null,
         ratingsStatus: { type: "failed", payload: { reason: event.payload.reason } },
       };
     case "crossRatingsLoaded":

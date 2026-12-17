@@ -100,9 +100,12 @@ jobs:
           TAURI=$(jq -r '.version' src-tauri/tauri.conf.json)
           NODE=$(jq -r '.version' package.json)
           CARGO=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          echo "tauri.conf.json=$TAURI package.json=$NODE Cargo.toml=$CARGO"
-          if [ "$TAURI" != "$NODE" ] || [ "$TAURI" != "$CARGO" ]; then
-            echo "::error::Version mismatch. All three must agree before a release."
+          # The native client's beta ships in the same release under the same
+          # version, from its own workspace.
+          NATIVE=$(sed -n 's/^version = "\(.*\)"/\1/p' gpui-client/Cargo.toml | head -1)
+          echo "tauri.conf.json=$TAURI package.json=$NODE Cargo.toml=$CARGO gpui-client/Cargo.toml=$NATIVE"
+          if [ "$TAURI" != "$NODE" ] || [ "$TAURI" != "$CARGO" ] || [ "$TAURI" != "$NATIVE" ]; then
+            echo "::error::Version mismatch. All four must agree before a release."
             exit 1
           fi
           # `is_release_version` in faf-domain accepts this shape and nothing
@@ -291,11 +294,141 @@ jobs:
           releaseId: ${{ needs.prepare.outputs.release_id }}
           args: ${{ matrix.args }}
 
+  # The native client's beta, beside the web client in the same release. Its
+  # files are named so that no web client, installed or not, takes one for its
+  # own update: see `NATIVE_BETA_INSTALLERS` in
+  # crates/faf-app/src/infra/client_update.rs. Windows gets an installer the
+  # beta can update itself with; Linux gets an archive to unpack anywhere.
+  # Both lay the helpers out beside the executable, where a release build
+  # looks for them.
+  publish-native:
+    name: Build native beta ${{ matrix.platform }}
+    needs: prepare
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: 'ubuntu-22.04'
+          - platform: 'windows-latest'
+    runs-on: ${{ matrix.platform }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable, 2026-10
+        with:
+          toolchain: stable
+
+      # The same packages as the native client's CI job.
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo grep -rlE 'dl[.]google[.]com|packages[.]microsoft[.]com' /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
+          sudo apt-get update || true
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libfontconfig1-dev libfreetype-dev libdbus-1-dev libssl-dev pkg-config
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+          cache: 'pnpm'
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The same helpers the web client's installer carries.
+      - name: Prepare bundled helpers
+        run: pnpm run prepare:native
+
+      - name: Verify bundled Java runtime
+        run: node scripts/check-java-runtime.mjs
+
+      - name: Build the native client
+        working-directory: gpui-client
+        env:
+          # As for the web client: see the build step of publish-tauri.
+          TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
+          TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
+        run: cargo build --release --locked
+
+      # What the web client's bundle lists as resources (tauri.conf.json and
+      # its per-platform files), under the same `natives` names.
+      - name: Stage the files
+        shell: bash
+        run: |
+          # Relative paths here: Git Bash on Windows and the runner's
+          # backslashed folders do not mix reliably.
+          STAGE=stage
+          mkdir -p "$STAGE/natives/java-ice-adapter" "$STAGE/natives/exp-java-ice-adapter" "$STAGE/natives/steam"
+          cp natives/faf-uid* natives/faf-pioneer* "$STAGE/natives/"
+          cp natives/java-ice-adapter/faf-ice-adapter.jar "$STAGE/natives/java-ice-adapter/"
+          cp natives/exp-java-ice-adapter/faf-ice-adapter.jar "$STAGE/natives/exp-java-ice-adapter/"
+          cp -R natives/jre "$STAGE/natives/jre"
+          cp vendor/steamworks/README.md "$STAGE/natives/steam/"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp vendor/steamworks/win64/steam_api64.dll "$STAGE/natives/steam/"
+            cp gpui-client/target/release/faf-gpui.exe "$STAGE/"
+          else
+            cp vendor/steamworks/linux64/libsteam_api.so "$STAGE/natives/steam/"
+            cp gpui-client/target/release/faf-gpui "$STAGE/"
+          fi
+          echo "STAGE=$GITHUB_WORKSPACE/stage" >> "$GITHUB_ENV"
+
+      - name: Package the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            $nsis = "${env:ProgramFiles(x86)}\NSIS"
+            if (-not (Test-Path "$nsis\makensis.exe")) { choco install nsis -y --no-progress }
+            $env:PATH = "$nsis;$env:PATH"
+          }
+          # Four numbers, as Windows file versions are: 1.1.0-beta.1 is 1.1.0.0.
+          $numbers = ($env:VERSION -split '[-+]')[0].Split('.')
+          $file = (@($numbers) + @('0', '0', '0', '0'))[0..3] -join '.'
+          $name = "FAForever.Client.Beta_${env:VERSION}_x64-native-installer.exe"
+          $out = "$env:RUNNER_TEMP\$name"
+          makensis /V2 "/DVERSION=$env:VERSION" "/DFILE_VERSION=$file" "/DSTAGE=$env:STAGE" "/DICON=$env:GITHUB_WORKSPACE\src-tauri\icons\icon.ico" "/DOUTFILE=$out" gpui-client\packaging\windows\installer.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "ASSET=$out", "ASSET_NAME=$name" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Package the Linux archive
+        if: runner.os == 'Linux'
+        run: |
+          ROOT="$RUNNER_TEMP/faforever-client-beta"
+          mkdir -p "$ROOT"
+          cp -R "$STAGE/natives" "$ROOT/natives"
+          install -m 755 "$STAGE/faf-gpui" "$ROOT/faforever-client-beta"
+          NAME="FAForever.Client.Beta_${VERSION}_amd64-native.tar.gz"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/$NAME" faforever-client-beta
+          echo "ASSET=$RUNNER_TEMP/$NAME" >> "$GITHUB_ENV"
+          echo "ASSET_NAME=$NAME" >> "$GITHUB_ENV"
+
+      # Into the draft `prepare` opened, by its id, as publish-tauri does.
+      - name: Upload to the release draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+        run: |
+          gh api -X POST \
+            -H "Content-Type: application/octet-stream" \
+            --input "$ASSET" \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$ASSET_NAME" \
+            --jq .browser_download_url
+
   publish:
     name: Publish the release
     # `needs` on a matrix job waits for every platform and fails if any did,
     # so a release missing an installer is never offered to anybody.
-    needs: [prepare, publish-tauri]
+    needs: [prepare, publish-tauri, publish-native]
     runs-on: ubuntu-latest
     permissions:
       contents: write

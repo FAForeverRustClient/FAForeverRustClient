@@ -1,0 +1,17 @@
+- A beta of the new native client, built without a web view, is on the release page beside the regular installer.
+- In the native beta on Windows, Settings, Appearance, "Interface scale" enlarges everything in the window, as in the standard client.
+- In the native beta, a Swiss tournament lists its deciders for the final under their own tab.
+- In the native beta, a tournament's qualifying bracket is drawn above the playoffs with numbered rounds.
+- In the native beta, organisers can choose the "Snake, last captain first" draft order.
+- In the native beta, signing up for a tournament that requires a Discord name asks for it and offers no Skip.
+- In the native beta, tournament chat messages from the linked Discord channel are marked "[Discord]".
+- In the native beta, a bounty auction draft says it runs on the tournament website, with a link to it.
+- In the native beta, a team withdrawn from a running Swiss says so in the standings.
+- In the native beta, a failed map or mod upload offers its error details with a Copy button.
+- In the native beta, Settings, Game, "Use FAF Debugger when starting Forged Alliance" starts the game through FAForever's debugger.
+- In the native beta, the mod vault offers "UI mods" and "Simulation mods" as ticks beside the presets.
+- In the native beta, saved searches in Maps, Mods and Replays offer Undo after a delete, a filter for long lists, a summary per search and a mark on the search on screen.
+- In the native beta, Settings, Cache, "Image cache" shows the space downloaded images use and clears them apart from game files.
+- In the native beta, Settings, Diagnostics, "Performance" shows startup, tab switch and drawing times, slow frames by screen, image cache use, and client CPU and memory.
+- Settings, Cache in the native beta shows the space saved news and public data take and clears each on its own.
+- Leaderboard and native News show when saved data was last updated and let you refresh it.

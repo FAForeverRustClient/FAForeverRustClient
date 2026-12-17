@@ -6,13 +6,34 @@ import { appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ALL_CHECKS = { rust: true, frontend: true, bindings: true, conformance: true };
+const ALL_CHECKS = { rust: true, frontend: true, bindings: true, conformance: true, gpui: true };
+
+// The web client's files that the native client (`gpui-client/`) embeds or
+// parses when it is built: strings, palette, icons, pictures and sounds. A
+// change to one of them builds the native client too. A node test keeps this
+// list in step with the client's `include_str!`, `include_bytes!` and
+// `build.rs` inputs.
+export const GPUI_INPUTS = [
+  /^ui\/public\//,
+  /^ui\/src\/i18n\/catalog\//,
+  /^ui\/src\/design-system\/(?:tokens\.css|Icon\.tsx)$/,
+  /^ui\/src\/features\/chat\/(?:assets\/|messages\/emoji\.ts$)/,
+  /^ui\/src\/features\/nav\/tabs\.tsx$/,
+  /^ui\/src\/features\/notifications\/assets\//,
+  /^ui\/src\/shared\/(?:chatEmoticons|mapPresentation)\.ts$/,
+];
 
 export function selectChecks(paths) {
   if (paths.length === 0) return { ...ALL_CHECKS };
 
-  const checks = { rust: false, frontend: false, bindings: false, conformance: false };
+  const checks = { rust: false, frontend: false, bindings: false, conformance: false, gpui: false };
   for (const path of paths) {
+    // The native client is a Cargo workspace of its own: a change to it
+    // builds and tests that workspace alone.
+    if (path.startsWith("gpui-client/")) {
+      checks.gpui = true;
+      continue;
+    }
     // A faf-app unit test compares this file's generated tables with the
     // command policy, so an edit to it alone still has to run that test.
     if (path === "docs/CONCURRENCY.md") {
@@ -24,6 +45,7 @@ export function selectChecks(paths) {
 
     if (path.startsWith("ui/")) {
       checks.frontend = true;
+      if (GPUI_INPUTS.some((input) => input.test(path))) checks.gpui = true;
       // Both files `export-bindings` writes; the drift job regenerates both.
       if (/^ui\/src\/ipc\/(?:bindings|initialState)\.ts$/.test(path)) checks.bindings = true;
       if (/^ui\/src\/store\/__fixtures__\/reducer-conformance(?:-orderings)?\.json$/.test(path)) {

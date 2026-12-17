@@ -475,6 +475,65 @@ impl LeaderboardPort for LeaderboardClient {
             tiers,
         })
     }
+
+    async fn cached_catalog(&self) -> Option<(u32, (Vec<RatingLeaderboard>, Vec<League>))> {
+        super::response_cache::read(CACHE_KIND, CATALOG_KEY.into(), &self.config.api_base)
+            .await
+            .map(|cached| (cached.timestamp(), cached.value))
+    }
+
+    async fn store_catalog(&self, boards: &[RatingLeaderboard], leagues: &[League]) {
+        let value = (boards.to_vec(), leagues.to_vec());
+        super::response_cache::write(
+            CACHE_KIND,
+            CATALOG_KEY.into(),
+            &self.config.api_base,
+            value,
+            CACHE_LIMIT,
+        );
+    }
+
+    async fn cached_ratings(&self, query: &RatingQuery) -> Option<(u32, RatingPage)> {
+        let key = ratings_cache_key(query)?;
+        super::response_cache::read(CACHE_KIND, key, &self.config.api_base)
+            .await
+            .map(|cached| (cached.timestamp(), cached.value))
+    }
+
+    async fn store_ratings(&self, query: &RatingQuery, page: &RatingPage) {
+        let Some(key) = ratings_cache_key(query) else {
+            return;
+        };
+        super::response_cache::write(
+            CACHE_KIND,
+            key,
+            &self.config.api_base,
+            page.clone(),
+            CACHE_LIMIT,
+        );
+    }
+}
+
+/// Stored boards: the board list and the pages browsed most recently.
+const CACHE_KIND: &str = "leaderboard";
+const CATALOG_KEY: &str = "catalog";
+const CACHE_LIMIT: usize = 48;
+
+/// The key a browsed page is stored under, or `None` for a player search
+/// or a date range: those are one person's question, not a page to keep.
+fn ratings_cache_key(query: &RatingQuery) -> Option<String> {
+    let browsing = query.player.trim().is_empty()
+        && query.updated_after.is_none()
+        && query.updated_before.is_none();
+    browsing.then(|| {
+        format!(
+            "ratings {} page {} of {} active {}",
+            query.leaderboard,
+            query.page.max(1),
+            query.page_size.clamp(25, 1_000),
+            query.active_only
+        )
+    })
 }
 
 fn string_attr<'a>(resource: &'a JsonApiResource, name: &str) -> Option<&'a str> {

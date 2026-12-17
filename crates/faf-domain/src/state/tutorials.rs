@@ -109,6 +109,10 @@ pub struct TutorialsState {
     pub categories: Vec<TutorialCategory>,
     pub tutorials: Vec<Tutorial>,
     pub status: TutorialsStatus,
+    /// Unix seconds of the disk snapshot while it is displayed.
+    #[serde(default)]
+    #[specta(optional)]
+    pub cached_at: Option<u32>,
     pub selected_id: Option<i32>,
     pub launch: TutorialLaunchStatus,
 }
@@ -141,7 +145,11 @@ pub fn tutorials_of(tutorials: &[Tutorial], category_id: i32) -> Vec<&Tutorial> 
 pub enum TutorialsEvent {
     LaunchCancelled,
     Loading,
+    #[serde(rename_all = "camelCase")]
     Loaded {
+        #[serde(default)]
+        #[specta(optional)]
+        cached_at: Option<u32>,
         categories: Vec<TutorialCategory>,
         tutorials: Vec<Tutorial>,
     },
@@ -186,13 +194,18 @@ pub enum TutorialsCommand {
 pub fn reduce(state: &mut TutorialsState, event: &TutorialsEvent) {
     match event {
         TutorialsEvent::LaunchCancelled => state.launch = TutorialLaunchStatus::Idle,
-        TutorialsEvent::Loading => state.status = TutorialsStatus::Loading,
+        TutorialsEvent::Loading => {
+            state.cached_at = None;
+            state.status = TutorialsStatus::Loading;
+        }
         TutorialsEvent::Loaded {
+            cached_at,
             categories,
             tutorials,
         } => {
             state.categories = categories.clone();
             state.tutorials = tutorials.clone();
+            state.cached_at = *cached_at;
             state.status = TutorialsStatus::Ready;
             let still_present = state
                 .selected_id
@@ -202,6 +215,7 @@ pub fn reduce(state: &mut TutorialsState, event: &TutorialsEvent) {
             }
         }
         TutorialsEvent::LoadFailed { reason } => {
+            state.cached_at = None;
             state.status = TutorialsStatus::Failed {
                 reason: reason.clone(),
             }
@@ -352,6 +366,7 @@ mod tests {
         reduce(
             &mut state,
             &TutorialsEvent::Loaded {
+                cached_at: None,
                 categories: vec![TutorialCategory {
                     id: 1,
                     name: "Basics".into(),
@@ -372,6 +387,7 @@ mod tests {
         reduce(
             &mut state,
             &TutorialsEvent::Loaded {
+                cached_at: None,
                 categories: Vec::new(),
                 tutorials: vec![tutorial(7, 1, "A"), tutorial(8, 2, "B")],
             },
@@ -381,6 +397,7 @@ mod tests {
         reduce(
             &mut state,
             &TutorialsEvent::Loaded {
+                cached_at: None,
                 categories: Vec::new(),
                 tutorials: vec![tutorial(7, 1, "A")],
             },

@@ -130,6 +130,8 @@ pub(crate) mod replay_recorder;
 pub(crate) mod replay_relay;
 mod replay_spool;
 pub mod reporting;
+mod response_cache;
+pub use response_cache::inspect_response_cache;
 pub(crate) mod review_totals;
 pub mod reviews;
 pub mod scmap;
@@ -154,7 +156,10 @@ pub use auth::FakeAuth;
 pub use changelog::{ChangelogClient, ChangelogConfig, FakeChangelog};
 pub use chat_fake::FakeChat;
 pub use clan::{ClanClient, ClanConfig, FakeClan};
-pub use client_update::{ClientUpdateConfig, FakeClientUpdates, GitHubUpdates};
+pub use client_update::{
+    offer_native_beta_installers, ClientUpdateConfig, FakeClientUpdates, GitHubUpdates,
+    InstallerFlavor,
+};
 pub use connectivity::{ConnectivityProbe, FakeConnectivity, IceSessionMemory};
 pub use coop::{CoopClient, CoopConfig, FakeCoop};
 pub use discord::{DiscordClient, DiscordConfig, FakeDiscord};

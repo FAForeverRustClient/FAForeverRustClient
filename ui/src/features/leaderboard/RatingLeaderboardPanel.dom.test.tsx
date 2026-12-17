@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AppCommand, LeaderboardEntry, RatingPage, RatingQuery } from "../../ipc/bindings";
 import { failOnConsoleError } from "../../testing/consoleGuard";
 import { applyEvent, clearSentCommands, seedStore, sentCommands } from "../../testing/mounted";
+import { LeaderboardView } from "./LeaderboardView";
 import { RatingLeaderboardPanel } from "./RatingLeaderboardPanel";
 
 vi.mock("../../ipc/client");
@@ -79,6 +80,33 @@ const loads = () =>
 const playerField = () => screen.getByPlaceholderText<HTMLInputElement>("Player name");
 
 describe("Rating leaderboard re-runs", () => {
+  it("labels the stored page until a fresh answer arrives and retries the displayed query", async () => {
+    const user = userEvent.setup();
+    const entries = [entry(1, "Alpha", 1, 2400, 900)];
+    seedStore((state) => ({
+      ...state,
+      leaderboard: {
+        ...state.leaderboard,
+        catalogStatus: { type: "ready" },
+        ratingLeaderboards: [{ id: 1, technicalName: "global", description: "" }],
+        ratingPage: page(entries, 2),
+        ratingQuery: { ...state.leaderboard.ratingQuery, page: 2 },
+        ratingsStatus: { type: "ready" },
+        ratingsCachedAt: 1700000000,
+      },
+    }));
+    render(<LeaderboardView />);
+    expect(screen.getByText(/Showing cached data/)).toBeTruthy();
+    expect(loads()).toHaveLength(1);
+    const query = loads()[0];
+    expect(query.page).toBe(2);
+    clearSentCommands();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(loads()).toEqual([query]);
+    answer(query, entries);
+    expect(screen.queryByText(/Showing cached data/)).toBeNull();
+  });
+
   it("keeps a typed but unsearched player name through Refresh and paging", async () => {
     const user = userEvent.setup();
     const executed: RatingQuery = {

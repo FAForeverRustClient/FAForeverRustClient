@@ -1,0 +1,25 @@
+- The native beta stays responsive in long replay chats, on the replay heatmap and in busy chat channels.
+- Sorting and paging through large local replay collections in the native beta is faster.
+- The native beta releases map, mod and replay previews you have scrolled past, so long browsing uses less memory.
+- New notifications no longer make the native beta stutter while a large replay is open.
+- Marking replays as watched or changing tournament display options no longer pauses the native beta; closing it waits for these saves.
+- Settings, Diagnostics, "View latest" no longer freezes the native beta on a large log.
+- Moving the heatmap "Smoothing" slider in Replay Insights redraws faster in the native beta.
+- The News tab of the native beta loads faster.
+- The native beta starts and switches languages faster.
+- The native beta on Windows uses almost no processor time while it is minimized, hidden or idle.
+- The native beta decodes local and generated map previews in the background while you browse.
+- Sorting maps and favorite mods and updating your party are faster in the native beta.
+- Release builds of the native beta are optimized across all of their parts, for smoother drawing.
+- The native beta keeps up to 128 MB of downloaded images between sessions, so they show without downloading again.
+- The native beta loads the images you can see first and prepares nearby ones while you browse.
+- Chat in the native beta prepares each message's formatting once instead of on every redraw.
+- Chat, Contacts, Play and Leaderboard in the native beta share one player lookup instead of each building their own.
+- Matchmaking timers in the native beta stop redrawing the screen once the countdown ends.
+- The leaderboard and the tutorial list show what they showed last time at once and update when the new data arrives.
+- Player cards reuse the list of achievements for a day instead of downloading it every time.
+- The native beta's News tab shows the stories from your last visit at once and keeps them when it cannot reach the website.
+- The native beta keeps News and Training pictures only as large as they are shown, using about 100 MB less memory.
+- Hovering the navigation, new notifications and status bar updates no longer redraw the whole open tab in the native beta.
+- The native beta keeps downloaded unit icons across restarts until you clear the image cache or it needs space.
+- Returning to Events in the native beta within five minutes reuses the latest online calendar.

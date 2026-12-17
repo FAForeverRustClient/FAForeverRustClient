@@ -5,13 +5,14 @@ import { Modal } from "../../design-system/Modal";
 import { SectionTabs } from "../../design-system/SectionTabs";
 import { StatusNotice } from "../../design-system/StatusNotice";
 import { ipc } from "../../ipc/client";
-import type { LeaderboardMode } from "../../ipc/bindings";
+import type { LeaderboardMode, RatingQuery } from "../../ipc/bindings";
 import { useAppStore } from "../../store/store";
 import { LeagueLeaderboardPanel } from "./LeagueLeaderboardPanel";
 import { RatingLeaderboardPanel } from "./RatingLeaderboardPanel";
 import { RatingExplainerPanel } from "./RatingExplainer";
 import "./leaderboard.css";
 import { useTranslation } from "../../i18n/useTranslation";
+import { formatDateTime } from "../../shared/format/dates";
 import { plainError } from "../../shared/plainError";
 
 const setMode = (mode: LeaderboardMode) => ipc.send({
@@ -19,6 +20,11 @@ const setMode = (mode: LeaderboardMode) => ipc.send({
   command: { type: "setMode", payload: { mode } },
 });
 const loadCatalog = () => ipc.send({ kind: "Leaderboard", command: { type: "loadCatalog" } });
+
+const refreshPage = (query: RatingQuery) => ipc.send({
+  kind: "Leaderboard",
+  command: { type: "loadRatings", payload: { query } },
+});
 
 export function LeaderboardView() {
   const { t } = useTranslation();
@@ -30,7 +36,18 @@ export function LeaderboardView() {
   // The service ignores this once the catalogue is loaded or being loaded.
   useEffect(() => {
     void loadCatalog();
+    const current = useAppStore.getState().state.leaderboard;
+    if (current.mode === "ratings" && current.ratingsCachedAt != null) {
+      void refreshPage(current.ratingQuery);
+    }
   }, []);
+
+  const pageTime = state.mode === "ratings" ? state.ratingsCachedAt : null;
+  const cachedAt = Math.min(state.catalogCachedAt ?? Infinity, pageTime ?? Infinity);
+  function refreshCached() {
+    if (state.catalogCachedAt != null) void loadCatalog();
+    if (pageTime != null) void refreshPage(state.ratingQuery);
+  }
 
   return (
     <div className="leaderboard-view">
@@ -64,6 +81,11 @@ export function LeaderboardView() {
 
       {/* Loading is said in the status bar, the one place for it; a failure
           is said here, with the way to try again. */}
+      {Number.isFinite(cachedAt) && (
+        <StatusNotice tone="info" action={{ label: t("leaderboard.view.retry"), onClick: refreshCached }}>
+          {t("cache.stored", { date: formatDateTime(cachedAt * 1000) })}
+        </StatusNotice>
+      )}
       {state.catalogStatus.type === "failed" && (
         <StatusNotice
           tone="error"

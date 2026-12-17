@@ -807,6 +807,9 @@ pub(super) fn path_rule(command: &AppCommand) -> PathRule<'_> {
             | SettingsCommand::DeleteModPreset { name: _ }
             | SettingsCommand::SaveSearchPreset { preset: _ }
             | SettingsCommand::DeleteSearchPreset { list: _, name: _ }
+            // Remembered filters are search fields and choices, never paths.
+            | SettingsCommand::PatchRememberedFilters { changes: _ }
+            | SettingsCommand::ClearRememberedFilters
             | SettingsCommand::CheckInstalls
             | SettingsCommand::RefreshGameCache
             | SettingsCommand::ClearGameCache
