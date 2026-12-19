@@ -50,7 +50,7 @@ private const val CHOSEN_SIGNERS = "signers"
 private val KNOWN_ENGINES = listOf(
   // M3RT1N99's Android test builds of faf-re, which have the launcher contract.
   "io.github.m3rt1n99.fafre",
-  // The Android app of upstream scfa-re (Draiget/scfa-re), start screen only.
+  // scfa-re and its forks. Capabilities depend on the installed build.
   "dev.draiget.scfare",
 )
 
@@ -142,6 +142,43 @@ class GameAppPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(statusOf())
   }
 
+  @Command
+  fun previewLogs(invoke: Invoke) = logs(invoke, false)
+
+  @Command
+  fun shareLogs(invoke: Invoke) = logs(invoke, true)
+
+  private fun logs(invoke: Invoke, share: Boolean) {
+    // Binder calls and ZIP compression can take seconds. Never block the UI.
+    kotlin.concurrent.thread(name = "engine logs") {
+      try {
+        val name = trustedChoice() ?: throw IllegalStateException("Choose a trusted engine app first")
+        if (!hasProvider(name)) throw IllegalStateException("This engine app does not provide game logs")
+        val archive = EngineLogs.fetch(activity, name)
+        if (share) {
+          val chooser = EngineLogs.chooser(activity, archive)
+          activity.runOnUiThread {
+            try {
+              activity.startActivity(chooser)
+              invoke.resolve()
+            } catch (error: RuntimeException) {
+              invoke.reject("Could not open the share sheet", error)
+            }
+          }
+        } else {
+          val result = JSObject()
+          EngineLogs.preview(archive)?.let { (name, file) ->
+            result.put("name", name)
+            result.put("file", file.name)
+          }
+          invoke.resolve(result)
+        }
+      } catch (error: Exception) {
+        invoke.reject(error.message ?: "Could not read the engine logs", error)
+      }
+    }
+  }
+
   // An offline game: the chosen app's own start screen, as its icon opens it.
   // Answers at once; the game is the app's from then on.
   @Command
@@ -228,14 +265,17 @@ class GameAppPlugin(private val activity: Activity) : Plugin(activity) {
     // could answer whatever it likes.
     if (!trusted) return status
     status.put("startScreen", activity.packageManager.getLaunchIntentForPackage(name) != null)
-    if (!offersContract(name)) {
-      status.put("contract", "none")
-      return status
+    // A status-only provider can report installed versions without accepting PLAY.
+    val provider = hasProvider(name)
+    val data = if (provider) gameData(name) else null
+    val contract = when {
+      !provider || !hasPlay(name) -> "none"
+      data?.running == null -> "refused"
+      else -> "open"
     }
-    // A caller it does not allow gets the columns and no row.
-    val gameRunning = gameRunning(name)
-    status.put("contract", if (gameRunning == null) "refused" else "open")
-    status.put("gameRunning", gameRunning == true)
+    status.put("contract", contract)
+    status.put("gameRunning", data?.running == true)
+    data?.versions?.let { status.put("gameVersions", it) }
     return status
   }
 
@@ -324,24 +364,34 @@ class GameAppPlugin(private val activity: Activity) : Plugin(activity) {
 
   // Whether `name` offers the launcher contract under its own package name:
   // an activity for `<package>.action.PLAY` and the status provider.
-  private fun offersContract(name: String): Boolean {
-    val manager = activity.packageManager
-    @Suppress("DEPRECATION")
-    val play = manager.queryIntentActivities(Intent("$name.action.PLAY").setPackage(name), 0)
-    return play.isNotEmpty() && manager.resolveContentProvider("$name.status", 0) != null
-  }
+  private fun offersContract(name: String) = hasProvider(name) && hasPlay(name)
 
-  // The status provider's `game_running`, or null when it answered nothing
-  // (a caller it does not allow).
-  private fun gameRunning(name: String): Boolean? = try {
+  @Suppress("DEPRECATION")
+  private fun hasProvider(name: String): Boolean =
+    activity.packageManager.resolveContentProvider("$name.status", 0)?.packageName == name
+
+  @Suppress("DEPRECATION")
+  private fun hasPlay(name: String): Boolean = activity.packageManager
+    .queryIntentActivities(Intent("$name.action.PLAY").setPackage(name), 0).isNotEmpty()
+
+  private class GameData(val running: Boolean?, val versions: String?)
+
+  // The caller must be trusted before reading either column. An empty version
+  // string means no data installed. A missing column or row means unknown.
+  private fun gameData(name: String): GameData? = try {
     activity.contentResolver
       .query(Uri.parse("content://$name.status/game_data"), null, null, null, null)
       ?.use { cursor ->
         if (!cursor.moveToFirst()) return@use null
-        val column = cursor.getColumnIndex("game_running")
-        column >= 0 && cursor.getLong(column) == 1L
+        val running = cursor.getColumnIndex("game_running")
+        val versions = cursor.getColumnIndex("game_versions")
+        GameData(
+          if (running >= 0 && !cursor.isNull(running)) cursor.getLong(running) == 1L else null,
+          if (versions >= 0 && !cursor.isNull(versions)) cursor.getString(versions) else null,
+        )
       }
-  } catch (refused: SecurityException) {
+  } catch (unavailable: RuntimeException) {
+    // A third-party provider can reject the query or disappear during an update.
     null
   }
 

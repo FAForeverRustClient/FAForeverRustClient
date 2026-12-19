@@ -62,6 +62,13 @@ export function GameAppSettings() {
             {t("gameApp.version", { version: status.versionName })}
           </span>
         )}
+        {status?.gameVersions != null && (
+          <span className="settings-path-value">
+            {status.gameVersions.length === 0
+              ? t("gameApp.noVersions")
+              : t("gameApp.versions", { versions: status.gameVersions.join(", ") })}
+          </span>
+        )}
         <span className={`settings-path-status is-${tone}`}>{label}</span>
       </div>
       <div className="settings-path-actions">

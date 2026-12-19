@@ -25,6 +25,35 @@ Sources, as of 2026-12-17:
 - FAForever/uid#18 (faf-uid for Android), open. Not needed here: the
   Android client never opens a lobby session.
 
+## Android integration after 1.1.0
+
+The table below describes the **released** builds at the time of 1.1.0. Discover capabilities on each installed
+build. Both engine projects use the same calls, with the selected package substituted for `<id>`.
+
+| Request | scfa-re | faf-re |
+|---|---|---|
+| Status | `content://dev.draiget.scfare.status/game_data` | `content://io.github.m3rt1n99.fafre.status/game_data` |
+| Provider calls | `content://dev.draiget.scfare.status` | `content://io.github.m3rt1n99.fafre.status` |
+| Replay action | `dev.draiget.scfare.action.PLAY` | `io.github.m3rt1n99.fafre.action.PLAY` |
+| Log preview | `game.log`, then `game.previous.log` or `scfa_diag.log` | `game/engine.sclog` |
+
+- Query only the chosen app after the signing certificate check. The optional string column `game_versions`
+  lists installed FAF versions separated by commas. An empty string means none are ready. Hide the list when
+  missing, malformed or refused. `versionName` is the APK build. `newest_known` may refer to a download the
+  player has never installed. A status provider alone does not enable replays.
+- To start a replay use `play_token`, then PLAY for a result as described below. An engine can require
+  the matching game data and map to be present already. Offline launch still opens the app's start screen.
+- On **Settings → Diagnostics → Game logs**, both **View latest** and **Share logs ZIP** call `game_logs`
+  off the main thread. The engine returns a Bundle with a Parcelable `uri` and a temporary read grant,
+  or a string `message` on failure. A null answer means unavailable. Copy the granted archive before
+  asking again, as the next request can revoke the URI. The client verifies the provider belongs to
+  the chosen package and limits the ZIP and extracted log to 64 MiB each. Preview scans one named log,
+  removes the temporary copy and shows the last 512 KiB. Sharing opens Android's chooser for the
+  ZIP. It is a separate user action. Logs may contain personal data.
+- The release caller is `com.faforever.rustclient`. SHA-256 of the signer of the 1.1.0 release APK
+  is `01d2419f0b25b57c53dfaf214148f2574245690bf37a60774b7ac109b0c9d5a0`. The engine projects can
+  authorize that caller for status, replay and log access independently of any development tools.
+
 ## Which app is the engine app
 
 The player's choice. The client neither ships, downloads nor installs one,
@@ -161,7 +190,7 @@ From the game app's `android/README.md`. "Contract 1" is what 0.17.1 ships;
 The lobby gate of #784 is untouched: nothing here is behind a setting, and no
 type in this path can carry a lobby switch.
 
-## What the engine app has to do for replays
+## Engine requirements recorded for the original 1.1.0 release
 
 Offline games need nothing from the engine app. Replays need:
 
@@ -185,7 +214,7 @@ Offline games need nothing from the engine app. Replays need:
 5. **Sim mods.** A replay that needs sim mods plays without them until the
    client brings mods in (item 4).
 
-## Not verified
+## Checks outstanding when 1.1.0 shipped
 
 - Nothing here has run on a device or the emulator yet. The CI job
   "Android - debug APK" compiles the Kotlin and the Android-only Rust and
