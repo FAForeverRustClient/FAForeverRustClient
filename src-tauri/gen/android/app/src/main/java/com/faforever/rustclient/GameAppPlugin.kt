@@ -21,8 +21,7 @@ import app.tauri.plugin.Plugin
 import java.io.File
 import java.security.MessageDigest
 
-// The engine app: an Android port of the game (faf-re, scfa-re or a fork of
-// them) that the player downloads and installs themselves, and then chooses in
+// The engine app is scfa-re or a fork that the player installs and chooses in
 // Settings, at their own risk. The client never downloads or installs one, and
 // starts nothing in it but replays and offline games. The client's side of it
 // is in docs/notes/android-game-launch.md.
@@ -32,7 +31,7 @@ import java.security.MessageDigest
 //   signing certificates at that moment (trust on first use): an app of that
 //   package signed by anything else later is reported and never started;
 // - status: the chosen app, whether it is still the one chosen, and whether
-//   it takes replays from this client (the launcher contract of faf-re's
+//   it takes replays from this client (the launcher contract in scfa-re's
 //   android/README.md, under the app's own package name);
 // - open: an offline game, which is the app's own start screen: the player
 //   sets the skirmish up in the game's menus;
@@ -45,14 +44,9 @@ private const val PREFERENCES = "engine_app"
 private const val CHOSEN_PACKAGE = "package"
 private const val CHOSEN_SIGNERS = "signers"
 
-// Engine apps the picker lists first. Being listed here trusts nothing: the
-// player chooses, and the certificate is the one their app has then.
-private val KNOWN_ENGINES = listOf(
-  // M3RT1N99's Android test builds of faf-re, which have the launcher contract.
-  "io.github.m3rt1n99.fafre",
-  // scfa-re and its forks. Capabilities depend on the installed build.
-  "dev.draiget.scfare",
-)
+// Upstream and test builds share an id. Trust still depends on the signer
+// recorded when the player chose the installed build.
+private const val SCFA_RE = "dev.draiget.scfare"
 
 // A map folder name as the contract takes it (`ports::game_app::contract_map_name`).
 private val MAP_NAME = Regex("^[a-z0-9_.-]{1,64}$")
@@ -82,7 +76,7 @@ class GameAppPlugin(private val activity: Activity) : Plugin(activity) {
   private val preferences = activity.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
   // The apps the player can choose from: every app with a start screen (the
-  // manifest's <queries> makes them visible), the known engine apps first,
+  // manifest's <queries> makes them visible), scfa-re first,
   // and whether each offers the launcher contract.
   @Command
   fun engines(invoke: Invoke) {
@@ -91,7 +85,7 @@ class GameAppPlugin(private val activity: Activity) : Plugin(activity) {
     val launchable = manager
       .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
       .map { it.activityInfo.packageName }
-    val names = (KNOWN_ENGINES.filter { packageInfo(it) != null } + launchable)
+    val names = (listOf(SCFA_RE) + launchable)
       .distinct()
       .filter { it != activity.packageName }
     val apps = JSArray()
@@ -102,7 +96,7 @@ class GameAppPlugin(private val activity: Activity) : Plugin(activity) {
       app.put("label", label(name))
       app.put("versionName", info.versionName ?: "")
       app.put("contract", offersContract(name))
-      app.put("known", name in KNOWN_ENGINES)
+      app.put("known", name == SCFA_RE)
       apps.put(app)
     }
     val answer = JSObject()

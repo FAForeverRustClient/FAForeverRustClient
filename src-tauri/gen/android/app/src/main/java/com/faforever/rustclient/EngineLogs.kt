@@ -16,7 +16,7 @@ import java.util.zip.ZipFile
 // nor a ZIP entry name ever becomes a local filename.
 internal object EngineLogs {
   private const val LIMIT = 64L * 1024 * 1024
-  private val entries = listOf("game.log", "game/engine.sclog", "game.previous.log", "scfa_diag.log")
+  private val entries = listOf("game.log", "game.previous.log", "scfa_diag.log")
 
   private fun copy(input: InputStream, destination: File) {
     input.use {

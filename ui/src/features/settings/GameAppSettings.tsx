@@ -83,8 +83,8 @@ export function GameAppSettings() {
 }
 
 /**
- * The installed apps, the likely engine apps first, then the warning the
- * player has to accept before the choice is made.
+ * Offer scfa-re by default. A player with a differently packaged fork can
+ * still look for it under Show all apps.
  */
 function GameAppPicker({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
@@ -110,8 +110,8 @@ function GameAppPicker({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
-  const likely = apps?.filter((app) => app.known || app.contract) ?? [];
-  const shown = showAll || likely.length === 0 ? (apps ?? []) : likely;
+  const known = apps?.filter((app) => app.known) ?? [];
+  const shown = showAll ? (apps ?? []) : known;
 
   const pick = (app: GameAppCandidate) => {
     setPicked(app);
@@ -161,7 +161,7 @@ function GameAppPicker({ onClose }: { onClose: () => void }) {
                 ))}
               </ul>
             )}
-            {apps && likely.length > 0 && likely.length < apps.length && (
+            {apps && known.length < apps.length && (
               <label className="engine-app-check">
                 <input
                   type="checkbox"

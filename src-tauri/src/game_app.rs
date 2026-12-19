@@ -526,13 +526,11 @@ mod tests {
             assert!(engine_log_preview(&folder, json!({"file":bad})).is_err());
         }
         assert!(engine_log_preview(&folder, json!({})).unwrap().is_none());
-        let preview = engine_log_preview(
-            &folder,
-            json!({"name":"game/engine.sclog","file":"preview-123.log"}),
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(preview.file_name, "game/engine.sclog");
+        let preview =
+            engine_log_preview(&folder, json!({"name":"game.log","file":"preview-123.log"}))
+                .unwrap()
+                .unwrap();
+        assert_eq!(preview.file_name, "game.log");
         assert_eq!(preview.content, "info: Minimized true");
         assert_eq!(preview.issues.len(), 1);
         assert!(!file.exists());
@@ -544,7 +542,7 @@ mod tests {
         json!({
             "chosen": true, "packageName": "io.example.engine", "installed": true,
             "label": "Engine", "signerKnown": true, "contract": contract,
-            "versionName": "0.17.1",
+            "versionName": "aade4c8df",
         })
     }
 
@@ -583,7 +581,7 @@ mod tests {
                 state: GameAppState::Ready,
                 package_name: "io.example.engine".into(),
                 label: "Engine".into(),
-                version_name: "0.17.1".into(),
+                version_name: "aade4c8df".into(),
                 game_versions: None,
                 game_running: true,
             }

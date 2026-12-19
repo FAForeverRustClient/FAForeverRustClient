@@ -12,6 +12,7 @@ import { clearSettingsRequest, pendingSettingsRequest } from "./settingsNavigati
 
 const shell = vi.hoisted(() => ({
   gameAppStatus: vi.fn(),
+  gameAppCandidates: vi.fn(),
   shareGameLogs: vi.fn(),
   readLatestLog: vi.fn(),
 }));
@@ -30,6 +31,20 @@ it("targets Paths from the missing engine banner", async () => {
   expect(pendingSettingsRequest()).toBe("paths");
   expect(sentCommands()).toContainEqual({ kind: "Nav", command: { type: "select", payload: { tab: "settings" } } });
   clearSettingsRequest();
+});
+
+it.each([true, false])("only suggests scfa-re by default (installed: %s)", async (installed) => {
+  shell.gameAppStatus.mockResolvedValue({ state: "notChosen" });
+  const engine = { packageName: "dev.draiget.scfare", label: "SCFA", known: true, contract: false };
+  const other = { packageName: "org.example.other", label: "Other", known: false, contract: true };
+  shell.gameAppCandidates.mockResolvedValue(installed ? [engine, other] : [other]);
+  render(<GameAppSettings />);
+  await userEvent.click(await screen.findByRole("button", { name: en["gameApp.choose"] }));
+  const showAll = await screen.findByRole("checkbox", { name: en["gameApp.showAll"] });
+  expect(Boolean(screen.queryByText("SCFA"))).toBe(installed);
+  expect(screen.queryByText("Other")).toBeNull();
+  await userEvent.click(showAll);
+  expect(screen.getByText("Other")).toBeTruthy();
 });
 
 it("distinguishes the build from installed FAF versions", async () => {
