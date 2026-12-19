@@ -91,6 +91,8 @@ pub struct GameAppStatus {
     pub label: String,
     /// The chosen app's own version name; empty when it is not installed.
     pub version_name: String,
+    /// Installed FAF versions. None if unknown, an empty list if no version is ready.
+    pub game_versions: Option<Vec<u32>>,
     /// Whether a game runs in it now, as far as it says; false when it says
     /// nothing.
     pub game_running: bool,

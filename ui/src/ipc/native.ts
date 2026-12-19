@@ -312,6 +312,11 @@ export const native = {
     return invoke<GameAppStatus | null>("game_app_status");
   },
 
+  /** Fetch a fresh engine archive and let Android show the share sheet. */
+  shareGameLogs(): Promise<void> {
+    return invoke("share_game_logs");
+  },
+
   /** The installed apps the player can choose as the engine app. */
   gameAppCandidates(): Promise<GameAppCandidate[]> {
     return invoke<GameAppCandidate[]>("game_app_candidates");

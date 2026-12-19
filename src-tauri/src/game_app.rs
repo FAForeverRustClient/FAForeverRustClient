@@ -55,6 +55,22 @@ struct RawStatus {
     /// was when chosen.
     contract: String,
     game_running: bool,
+    game_versions: Option<String>,
+}
+
+/// A provider may omit this column or return an empty list. Never interpret
+/// the APK version or the newest known upstream version as installed data.
+fn installed_versions(value: &str) -> Option<Vec<u32>> {
+    if value.is_empty() {
+        return Some(Vec::new());
+    }
+    if value.len() > 4096 {
+        return None;
+    }
+    value
+        .split(',')
+        .map(|part| part.trim().parse::<u32>().ok().filter(|v| *v > 0))
+        .collect()
 }
 
 /// What `GameAppPlugin.status` answered, as the page shows it.
@@ -87,6 +103,11 @@ pub(crate) fn status_from(raw: serde_json::Value) -> Result<GameAppStatus, Strin
             raw.version_name
         } else {
             String::new()
+        },
+        game_versions: if installed && raw.signer_known && state != GameAppState::RefusesClient {
+            raw.game_versions.as_deref().and_then(installed_versions)
+        } else {
+            None
         },
         game_running: state == GameAppState::Ready && raw.game_running,
     })
@@ -224,6 +245,16 @@ impl<C: KotlinCalls> GameAppLauncher<C> {
             .await
             .map_err(|error| format!("could not ask the engine app: {error}"))?;
         status_from(raw)
+    }
+
+    /// The Kotlin plugin copies one whitelisted log into its own cache.
+    /// Read exactly that copy and discard it even if analysis fails.
+    pub(crate) async fn preview_logs(&self) -> Result<Option<faf_ipc::shell::LogPreview>, String> {
+        let raw = self.call("previewLogs", serde_json::Value::Null).await?;
+        let cache = self.replays.with_file_name("engine-logs");
+        tokio::task::spawn_blocking(move || engine_log_preview(&cache, raw))
+            .await
+            .map_err(|_| "engine log worker stopped".to_owned())?
     }
 
     /// The installed apps the player can choose as the engine app.
@@ -366,6 +397,48 @@ impl<C: KotlinCalls> GameAppPort for GameAppLauncher<C> {
     }
 }
 
+fn engine_log_preview(
+    folder: &Path,
+    raw: serde_json::Value,
+) -> Result<Option<faf_ipc::shell::LogPreview>, String> {
+    let Some(file) = raw["file"].as_str() else {
+        return Ok(None);
+    };
+    let valid = file
+        .strip_prefix("preview-")
+        .and_then(|s| s.strip_suffix(".log"))
+        .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+    if !valid {
+        return Err("invalid log preview filename".into());
+    }
+    let path = folder.join(file);
+    let analyzed = faf_app::infra::game_logs::analyzed_tail(&path, 512 * 1024);
+    let _ = std::fs::remove_file(path);
+    let (content, issues) = analyzed?;
+    Ok(Some(faf_ipc::shell::LogPreview {
+        file_name: raw["name"].as_str().unwrap_or("game.log").to_owned(),
+        content,
+        issues,
+    }))
+}
+
+/// Open the Android share sheet only on a separate, explicit user request.
+#[tauri::command]
+pub(crate) async fn share_game_logs(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::launcher(&app)?
+            .call("shareLogs", serde_json::Value::Null)
+            .await
+            .map(|_| ())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Err("the game app is only available on Android".into())
+    }
+}
+
 /// The engine app on this device, for Settings and the banner: `None` on
 /// the desktop, which has none.
 #[tauri::command]
@@ -443,12 +516,33 @@ mod tests {
     use serde_json::json;
     use std::sync::Mutex;
 
+    #[test]
+    fn only_a_private_preview_is_read_and_it_is_removed_after_analysis() {
+        let folder = std::env::temp_dir().join(format!("engine-logs-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("preview-123.log");
+        std::fs::write(&file, "info: Minimized true").unwrap();
+        for bad in ["../other", "preview-1/../other.log", "game.log"] {
+            assert!(engine_log_preview(&folder, json!({"file":bad})).is_err());
+        }
+        assert!(engine_log_preview(&folder, json!({})).unwrap().is_none());
+        let preview =
+            engine_log_preview(&folder, json!({"name":"game.log","file":"preview-123.log"}))
+                .unwrap()
+                .unwrap();
+        assert_eq!(preview.file_name, "game.log");
+        assert_eq!(preview.content, "info: Minimized true");
+        assert_eq!(preview.issues.len(), 1);
+        assert!(!file.exists());
+        std::fs::remove_dir(folder).unwrap();
+    }
+
     /// A chosen, installed app still signed as when chosen, with `contract`.
     fn chosen(contract: &str) -> serde_json::Value {
         json!({
             "chosen": true, "packageName": "io.example.engine", "installed": true,
             "label": "Engine", "signerKnown": true, "contract": contract,
-            "versionName": "0.17.1",
+            "versionName": "aade4c8df",
         })
     }
 
@@ -462,6 +556,7 @@ mod tests {
                 package_name: String::new(),
                 label: String::new(),
                 version_name: String::new(),
+                game_versions: None,
                 game_running: false,
             }
         );
@@ -486,10 +581,29 @@ mod tests {
                 state: GameAppState::Ready,
                 package_name: "io.example.engine".into(),
                 label: "Engine".into(),
-                version_name: "0.17.1".into(),
+                version_name: "aade4c8df".into(),
+                game_versions: None,
                 game_running: true,
             }
         );
+    }
+
+    #[test]
+    fn installed_versions_do_not_grant_replay_access() {
+        let mut raw = chosen("none");
+        raw["gameVersions"] = json!("3841,3845");
+        let status = status_from(raw.clone()).unwrap();
+        assert_eq!(status.game_versions, Some(vec![3841, 3845]));
+        assert_eq!(status.state, GameAppState::NoContract);
+        raw["contract"] = json!("refused");
+        assert_eq!(status_from(raw.clone()).unwrap().game_versions, None);
+        raw["contract"] = json!("open");
+        raw["signerKnown"] = json!(false);
+        assert_eq!(status_from(raw).unwrap().game_versions, None);
+        assert_eq!(installed_versions(""), Some(vec![]));
+        for malformed in ["3845,", "3845,0", "aade4c8df", "2026.12.004"] {
+            assert_eq!(installed_versions(malformed), None);
+        }
     }
 
     #[test]
