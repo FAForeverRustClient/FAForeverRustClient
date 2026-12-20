@@ -1724,6 +1724,7 @@ mod tests {
         ChatUser {
             name: name.into(),
             elevation: String::new(),
+            away: false,
         }
     }
 

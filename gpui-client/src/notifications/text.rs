@@ -18,6 +18,7 @@ pub fn cause_text(cause: FailureCause) -> String {
     let key = match cause {
         FailureCause::LobbyDisconnected => "errors.cause.lobbyDisconnected",
         FailureCause::LobbySendBusy => "errors.cause.lobbySendBusy",
+        FailureCause::LobbyNotInAndroidClient => "errors.cause.lobbyNotInAndroidClient",
     };
     t(key)
 }

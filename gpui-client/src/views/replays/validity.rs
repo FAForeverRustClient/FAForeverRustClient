@@ -163,6 +163,7 @@ mod tests {
             game_version: None,
             validity: validity.into(),
             victory_condition: String::new(),
+            leaderboard: String::new(),
         }))
     }
 

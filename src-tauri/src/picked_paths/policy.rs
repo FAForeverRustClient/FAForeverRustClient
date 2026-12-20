@@ -811,6 +811,7 @@ pub(super) fn path_rule(command: &AppCommand) -> PathRule<'_> {
             | SettingsCommand::PatchRememberedFilters { changes: _ }
             | SettingsCommand::ClearRememberedFilters
             | SettingsCommand::CheckInstalls
+            | SettingsCommand::MoveVaultToFallback
             | SettingsCommand::RefreshGameCache
             | SettingsCommand::ClearGameCache
             // Starts the stored entry by id: what it runs was confirmed when

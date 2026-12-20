@@ -1568,6 +1568,7 @@ mod tests {
             game_version: None,
             validity: "VALID".into(),
             victory_condition: String::new(),
+            leaderboard: String::new(),
         };
         let side = recent_game_side(&replay, "ada");
         assert_eq!(side.outcome, OutcomeKind::Draw);

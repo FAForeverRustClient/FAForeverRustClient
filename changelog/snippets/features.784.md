@@ -1,0 +1,1 @@
+- The client runs on Android as an APK, for watching replays and playing against the AI. It never connects to the FAF lobby, so matchmaking, custom games and hosting stay with the desktop client.

@@ -275,28 +275,8 @@ pub async fn handle(cmd: SettingsCommand, ctx: &ServiceCtx, out: &EventSink) {
         // *now*, not as the webview last saw it, and normalises after the
         // merge. That is the whole fix for two quick changes reverting each
         // other; see `preference_patch!` in the domain.
-        SettingsCommand::PatchPaths { patch } => {
-            merge(ctx, out, |settings| {
-                let mut next = settings.clone();
-                next.paths = patch.apply_to(next.paths);
-                let preferences = next.normalized().paths;
-                (SettingsEvent::PathsChanged { preferences }, ())
-            });
-            persist(ctx, out).await;
-            // Before anything else can look one up. The maps list in
-            // particular is read straight after this, and reading it out of
-            // the old directory would show the user their change did nothing.
-            sync_paths(ctx, out);
-            // Re-reports the resolved locations, which the overrides just
-            // moved: the tab shows those beside every field.
-            sync_installs(ctx, out);
-            // The Wine prefix is one of these paths and the launcher holds a
-            // copy of it, so changing it here has to reach the launcher too,
-            // or the next game runs in the prefix that was configured when the
-            // client started.
-            sync_launch_preferences(ctx, out);
-            refresh_content_after_path_change(ctx, out).await;
-        }
+        SettingsCommand::PatchPaths { patch } => apply_paths_patch(ctx, out, patch).await,
+        SettingsCommand::MoveVaultToFallback => move_vault_to_fallback(ctx, out).await,
         SettingsCommand::PatchGeneral { patch } => {
             merge(ctx, out, |settings| {
                 let preferences = patch.apply_to(settings.general.clone());
@@ -553,21 +533,26 @@ pub async fn handle(cmd: SettingsCommand, ctx: &ServiceCtx, out: &EventSink) {
             if patch.companions.take().is_some() {
                 tracing::warn!("ignored a companion list in a game settings change");
             }
-            let (old_lifetime, new_lifetime) = merge(ctx, out, |settings| {
+            let (old_lifetime, new_lifetime, arguments_changed) = merge(ctx, out, |settings| {
                 let mut next = settings.clone();
                 let old_lifetime = next.game.cache_lifetime_days;
                 next.game = patch.apply_to(next.game);
                 let next_game = next.normalized().game;
                 let new_lifetime = next_game.cache_lifetime_days;
+                let arguments_changed =
+                    next_game.additional_arguments != settings.game.additional_arguments;
                 (
                     SettingsEvent::GameChanged {
                         preferences: next_game,
                     },
-                    (old_lifetime, new_lifetime),
+                    (old_lifetime, new_lifetime, arguments_changed),
                 )
             });
             persist(ctx, out).await;
             sync_launch_preferences(ctx, out);
+            if arguments_changed {
+                follow_prefs_argument(ctx, out).await;
+            }
             sync_generator_instances(ctx, out);
             if old_lifetime != new_lifetime {
                 if let Some(days) = new_lifetime {
@@ -936,6 +921,105 @@ fn sync_debug_windows(ctx: &ServiceCtx, out: &EventSink) {
         .set_show_window(debug.map_generator_window);
 }
 
+/// Follow a change to the launch arguments to the `game.prefs` a `/prefs`
+/// among them names: Settings shows that path, and the Mods tab reads the
+/// active mods out of it, so a different file reloads the installed mods.
+async fn follow_prefs_argument(ctx: &ServiceCtx, out: &EventSink) {
+    let previous = out.with_state(|state| state.install.resolved.game_prefs_path.clone());
+    sync_paths(ctx, out);
+    sync_installs(ctx, out);
+    if out.with_state(|state| state.install.resolved.game_prefs_path != previous) {
+        crate::runtime::run_command(
+            faf_domain::state::ModsCommand::LoadInstalled.into(),
+            ctx,
+            out,
+        )
+        .await;
+    }
+}
+
+/// Merge a change to the path preferences and let everything that resolves a
+/// path see it.
+async fn apply_paths_patch(ctx: &ServiceCtx, out: &EventSink, patch: domain::PathPreferencesPatch) {
+    merge(ctx, out, |settings| {
+        let mut next = settings.clone();
+        next.paths = patch.apply_to(next.paths);
+        let preferences = next.normalized().paths;
+        (SettingsEvent::PathsChanged { preferences }, ())
+    });
+    persist(ctx, out).await;
+    // Before anything else can look one up. The maps list in particular is
+    // read straight after this, and reading it out of the old directory would
+    // show the user their change did nothing.
+    sync_paths(ctx, out);
+    // Re-reports the resolved locations, which the overrides just moved: the
+    // tab shows those beside every field.
+    sync_installs(ctx, out);
+    // The Wine prefix is one of these paths and the launcher holds a copy of
+    // it, so changing it here has to reach the launcher too, or the next game
+    // runs in the prefix that was configured when the client started.
+    sync_launch_preferences(ctx, out);
+    refresh_content_after_path_change(ctx, out).await;
+}
+
+/// Move the vault out of a folder the game cannot read and point the paths at
+/// its new place (#848).
+///
+/// The maps and mods move first, and the paths change only once both have
+/// arrived: a failure leaves the vault where it was, and says why. The vault
+/// then resolves its maps and mods under the new folder, so a maps or mods
+/// folder set on its own is cleared with it; that is the one the game could
+/// not read.
+async fn move_vault_to_fallback(ctx: &ServiceCtx, out: &EventSink) {
+    let failed = |reason: String| {
+        tracing::warn!(%reason, "the vault could not be moved");
+        notifications::add_required_failure(
+            out,
+            notifications::Text::new("notifications.msg.vaultMoveFailed"),
+            "Maps and mods were not moved",
+            reason,
+            Some(NotificationAction::OpenSettings {
+                section: Some("paths".to_string()),
+            }),
+        );
+    };
+    let Some(target) = ctx.ports.paths.fallback_vault_dir() else {
+        failed("this system has no fallback location for maps and mods".to_string());
+        return;
+    };
+    let resolved = ctx.ports.paths.resolved();
+    let paths = ctx.ports.paths.clone();
+    let (maps, mods, destination) = (resolved.maps_dir, resolved.mods_dir, target.clone());
+    let moved =
+        tokio::task::spawn_blocking(move || paths.move_vault_content(&maps, &mods, &destination))
+            .await
+            .unwrap_or_else(|_| Err("the move was interrupted".to_string()));
+    if let Err(reason) = moved {
+        failed(reason);
+        return;
+    }
+    apply_paths_patch(
+        ctx,
+        out,
+        domain::PathPreferencesPatch {
+            vault_dir: Some(target.clone()),
+            maps_dir: Some(String::new()),
+            mods_dir: Some(String::new()),
+            ..Default::default()
+        },
+    )
+    .await;
+    tracing::info!(%target, "moved the vault to the fallback location");
+    notifications::add_required_text(
+        out,
+        NotificationKind::GameInstall,
+        notifications::Text::new("notifications.msg.vaultMoved").with("path", &target),
+        "Maps and mods moved",
+        format!("Your maps and mods are now in {target}, where the game can read them."),
+        None,
+    );
+}
+
 /// Re-scan what the moved directories hold.
 ///
 /// A path change silently invalidates two lists the user is probably looking
@@ -1101,15 +1185,22 @@ fn redirect_live_install_pick(path: &str, ctx: &ServiceCtx, out: &EventSink) -> 
     target
 }
 
-/// Hand the configured directories to the path resolver.
+/// Hand the configured directories to the path resolver, and the launch
+/// arguments too: a `/prefs` among them changes which file the client reads
+/// and edits as `game.prefs`.
 ///
 /// Applied on load as well as on change, for the same reason as
 /// [`sync_connectivity`]: a directory chosen in a previous session has to be
 /// honoured from the first lookup, not the second.
 fn sync_paths(ctx: &ServiceCtx, out: &EventSink) {
-    ctx.ports
-        .paths
-        .set_overrides(out.with_state(|state| state.settings.paths.clone()));
+    let (paths, arguments) = out.with_state(|state| {
+        (
+            state.settings.paths.clone(),
+            state.settings.game.additional_arguments.clone(),
+        )
+    });
+    ctx.ports.paths.set_overrides(paths);
+    ctx.ports.paths.set_launch_arguments(&arguments);
 }
 
 /// Tell the connectivity port which backend to start next.

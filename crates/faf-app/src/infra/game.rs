@@ -37,7 +37,9 @@ use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, Notify};
 
 use crate::infra::companions::{Companions, LaunchId};
-use crate::ports::{DiscoveredInstallPaths, GameLaunchParams, InstallPresence, ProcessPort};
+#[cfg(not(target_os = "android"))]
+use crate::ports::GameLaunchParams;
+use crate::ports::{DiscoveredInstallPaths, InstallPresence, ProcessPort};
 use crate::sync::LockExt;
 
 const MANAGED_EXE: &str = "ForgedAlliance.exe";
@@ -174,7 +176,9 @@ pub struct GameProcess {
     replay_exited: Arc<Notify>,
     /// Kept alive for the duration of a live game so FA has somewhere to stream
     /// its replay. Replaced on the next launch, which drops and stops the
-    /// previous one.
+    /// previous one. Not in the Android client, which starts no online game:
+    /// an offline game streams no replay to anybody.
+    #[cfg(not(target_os = "android"))]
     replay_recorder: Mutex<Option<crate::infra::replay_recorder::ReplayRecorder>>,
     /// What the recorder needs to forward the stream on to FAF, so the game
     /// lands in the vault rather than only on this disk.
@@ -183,6 +187,7 @@ pub struct GameProcess {
     /// offline/dev wiring, which has no session to authenticate with. It is
     /// deliberately not fatal, here or at launch time, because a replay that
     /// only exists locally is still a replay.
+    #[cfg(not(target_os = "android"))]
     replay_relay: Option<crate::infra::replay_relay::ReplayRelayConfig>,
     /// Show each game on Steam while it runs; see `infra::steam_presence`.
     /// Off until Settings says otherwise, which is also its default there.
@@ -191,6 +196,9 @@ pub struct GameProcess {
     borderless_window: AtomicBool,
     /// Start the game through FAF's debugger; see `infra::fa_debugger`.
     faf_debugger: AtomicBool,
+    /// The account last signed in, for the name of a first `game.prefs`
+    /// profile. Kept after signing out: the player is the same one.
+    player_login: Mutex<Option<String>>,
     /// The player's own programs started alongside each launch; see
     /// `infra::companions`. Shared with the exit watchers, which close the
     /// ones that asked to go with the game.
@@ -215,11 +223,14 @@ impl GameProcess {
             multiple_instances: AtomicBool::new(false),
             exited: Arc::new(Notify::new()),
             replay_exited: Arc::new(Notify::new()),
+            #[cfg(not(target_os = "android"))]
             replay_recorder: Mutex::new(None),
+            #[cfg(not(target_os = "android"))]
             replay_relay: None,
             steam_presence: AtomicBool::new(false),
             borderless_window: AtomicBool::new(false),
             faf_debugger: AtomicBool::new(false),
+            player_login: Mutex::new(None),
             companions: Arc::new(Companions::system()),
             next_launch: AtomicU64::new(1),
             pending_replacement: Mutex::new(None),
@@ -236,6 +247,7 @@ impl GameProcess {
     /// Separate from [`Self::faf`] because the offline wiring uses the same
     /// real launcher (game paths are a local capability, not a network one) and
     /// has no session to upload with.
+    #[cfg(not(target_os = "android"))]
     pub fn uploading_replays(mut self, tokens: crate::infra::session::TokenStore) -> Self {
         self.replay_relay = Some(crate::infra::replay_relay::ReplayRelayConfig::faf(tokens));
         self
@@ -376,8 +388,9 @@ impl GameProcess {
         // which is how starting a replay ended the game somebody was in the
         // middle of joining, and that is what was reported. A second install
         // (Settings, Paths, replay install) makes both run side by side, with
-        // the `game.prefs` flag [`allow_second_instance`] sets before every
-        // launch: without it FA refuses a second copy of itself on its own.
+        // the `game.prefs` flag [`prepare_prefs_before_launch`] sets before
+        // every launch: without it FA refuses a second copy of itself on its
+        // own.
         //
         // Unless the player asked for exactly that, in Settings, Game: with
         // several copies allowed, one install runs as many as are started,
@@ -676,6 +689,16 @@ impl GameProcess {
             .any(|copy| copy.slot == slot)
     }
 
+    /// What a first `game.prefs` profile is called: what FAF's lobby would
+    /// call it, or the game's own name for a player it knows nothing about.
+    fn profile_name(&self, login: Option<&str>) -> String {
+        login
+            .filter(|login| !login.is_empty())
+            .map(str::to_owned)
+            .or_else(|| self.player_login.lock_or_recover().clone())
+            .map_or_else(|| "Player".to_owned(), |login| format!("FAF_{login}"))
+    }
+
     /// A single-player game on the live install, in the game slot or, with
     /// `beside`, as an extra copy; and where it was told to write its log.
     async fn offline(
@@ -688,7 +711,7 @@ impl GameProcess {
         let path = self.config.lock_or_recover().game_path.clone();
         crate::infra::game_prefs_backup::backup_if_due();
         let log_path = crate::infra::game_logs::next_path("offline", None)?;
-        allow_second_instance(&path).await;
+        prepare_prefs_before_launch(&path, &self.profile_name(None)).await;
         self.spawn(
             Slot::Game,
             &path,
@@ -771,8 +794,33 @@ impl GameProcess {
     }
 }
 
+/// An offline game in FAF's game app (Android): FAF's main menu, where the
+/// player sets up a skirmish against the AI. The game app's offline start
+/// takes no map and no featured mod but `faf`, so a launch that names a map
+/// (a lesson's, a tutorial's) or another mod is refused here, in words.
+async fn offline_in_game_app(
+    game_app: &dyn crate::ports::game_app::GameAppPort,
+    featured_mod: &str,
+    map: &str,
+) -> Result<(), String> {
+    use crate::ports::game_app::{GameAppStart, GAME_APP_FEATURED_MOD};
+    if !map.is_empty() {
+        return Err(
+            "the engine app opens FAF's menu alone, and cannot start a map from the client yet"
+                .into(),
+        );
+    }
+    if featured_mod != GAME_APP_FEATURED_MOD {
+        return Err(format!(
+            "the engine app plays FAF's own game alone, not {featured_mod}"
+        ));
+    }
+    crate::infra::game_app::start_checked(game_app, GameAppStart::offline()).await
+}
+
 #[async_trait]
 impl ProcessPort for GameProcess {
+    #[cfg(not(target_os = "android"))]
     fn supports_live_launch(&self) -> bool {
         true
     }
@@ -798,6 +846,10 @@ impl ProcessPort for GameProcess {
 
     fn multiple_instances(&self) -> bool {
         self.multiple_instances.load(Ordering::Relaxed)
+    }
+
+    fn game_is_an_app(&self) -> bool {
+        crate::infra::game_app::game_app().is_some()
     }
 
     fn supports_game_attention(&self) -> bool {
@@ -831,6 +883,7 @@ impl ProcessPort for GameProcess {
         }
     }
 
+    #[cfg(not(target_os = "android"))]
     fn replay_upload_pending(&self) -> bool {
         self.replay_recorder
             .lock_or_recover()
@@ -838,6 +891,7 @@ impl ProcessPort for GameProcess {
             .is_some_and(|recorder| !recorder.is_finished())
     }
 
+    #[cfg(not(target_os = "android"))]
     async fn launch_game(&self, params: GameLaunchParams) -> Result<(), String> {
         require_init_name(&params.featured_mod)?;
         let path = self.config.lock_or_recover().game_path.clone();
@@ -866,7 +920,7 @@ impl ProcessPort for GameProcess {
             .as_ref()
             .map(|recorder| recorder.savereplay_url(params.game_id, &params.player_login));
 
-        allow_second_instance(&path).await;
+        prepare_prefs_before_launch(&path, &self.profile_name(Some(&params.player_login))).await;
         let result = self.spawn(
             Slot::Game,
             &path,
@@ -891,6 +945,9 @@ impl ProcessPort for GameProcess {
     /// with several copies allowed they start beside whatever runs and leave
     /// the game slot to the launches that need it: a live game, a lesson.
     async fn launch_offline(&self, featured_mod: String, map: String) -> Result<(), String> {
+        if let Some(game_app) = crate::infra::game_app::game_app() {
+            return offline_in_game_app(game_app.as_ref(), &featured_mod, &map).await;
+        }
         let beside = self.multiple_instances.load(Ordering::Relaxed);
         self.offline(featured_mod, map, beside).await.map(|_| ())
     }
@@ -903,6 +960,11 @@ impl ProcessPort for GameProcess {
         featured_mod: String,
         map: String,
     ) -> Result<Option<PathBuf>, String> {
+        if let Some(game_app) = crate::infra::game_app::game_app() {
+            return offline_in_game_app(game_app.as_ref(), &featured_mod, &map)
+                .await
+                .map(|()| None);
+        }
         self.offline(featured_mod, map, false).await
     }
 
@@ -913,7 +975,7 @@ impl ProcessPort for GameProcess {
             self.end_previous(Slot::Replay).await;
         }
         let path = self.config.lock_or_recover().replay_game_path.clone();
-        allow_second_instance(&path).await;
+        prepare_prefs_before_launch(&path, &self.profile_name(None)).await;
         self.spawn(Slot::Replay, &path, &args, "replay", false)
     }
 
@@ -979,6 +1041,10 @@ impl ProcessPort for GameProcess {
 
     fn set_faf_debugger(&self, enabled: bool) {
         self.faf_debugger.store(enabled, Ordering::Relaxed);
+    }
+
+    fn set_player_login(&self, login: String) {
+        *self.player_login.lock_or_recover() = Some(login);
     }
 
     fn set_multiple_instances(&self, enabled: bool) {
@@ -1075,21 +1141,17 @@ fn end_launch(companions: Arc<Companions>, launch: LaunchId) {
     }
 }
 
-/// Set the `game.prefs` flag that lets this launch start next to a Forged
-/// Alliance that is already running: a replay watched from a lobby, or a game
-/// joined while a replay is open. See
-/// [`crate::infra::mods::allow_second_game_instance`].
+/// [`crate::infra::mods::prepare_game_prefs`] before launching `game_path`.
 ///
 /// Only for an executable that exists, since nothing starts otherwise and the
 /// launch fails on that in [`GameProcess::spawn`]. Not a reason to refuse the
-/// launch either: without the flag the game still starts, just not beside
-/// another copy.
-async fn allow_second_instance(game_path: &str) {
+/// launch either: without this write the game still attempts to start.
+async fn prepare_prefs_before_launch(game_path: &str, profile_name: &str) {
     if game_path.is_empty() || !Path::new(game_path).is_file() {
         return;
     }
-    if let Err(reason) = crate::infra::mods::allow_second_game_instance().await {
-        tracing::warn!(%reason, "could not let a second Forged Alliance start");
+    if let Err(reason) = crate::infra::mods::prepare_game_prefs(profile_name).await {
+        tracing::warn!(%reason, "could not prepare game.prefs before launch");
     }
 }
 
@@ -1609,10 +1671,7 @@ fn prefs_arguments(
     let Some(path) = configured else {
         return Vec::new();
     };
-    if additional
-        .iter()
-        .any(|argument| argument.eq_ignore_ascii_case("/prefs"))
-    {
+    if crate::infra::paths::PrefsArgument::is_present(additional) {
         return Vec::new();
     }
     match prefs_relative_to(prefs_dir, path, wrapped) {
@@ -1671,6 +1730,7 @@ fn prefs_relative_to(dir: &Path, file: &Path, wrapped: bool) -> Option<String> {
 /// local [`crate::infra::replay_recorder::ReplayRecorder`]; without it FA writes
 /// no replay for a networked game at all, which is why played games used to
 /// leave nothing in the local library.
+#[cfg(not(target_os = "android"))]
 fn build_arguments(
     params: &GameLaunchParams,
     log_path: &str,
@@ -1738,10 +1798,12 @@ pub struct FakeGame;
 
 #[async_trait]
 impl ProcessPort for FakeGame {
+    #[cfg(not(target_os = "android"))]
     fn supports_live_launch(&self) -> bool {
         false
     }
 
+    #[cfg(not(target_os = "android"))]
     async fn launch_game(&self, _params: GameLaunchParams) -> Result<(), String> {
         Ok(())
     }
@@ -1901,6 +1963,8 @@ mod tests {
         );
     }
 
+    // The online launch's arguments, which an Android build leaves out.
+    #[cfg(not(target_os = "android"))]
     fn params() -> GameLaunchParams {
         GameLaunchParams {
             game_id: 99,
@@ -1945,6 +2009,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(target_os = "android"))]
     #[test]
     fn builds_fa_command_line_in_order() {
         let args = build_arguments(&params(), "diagnostics/game-99.log", None);
@@ -1964,6 +2029,7 @@ mod tests {
         assert!(args[8].ends_with("game-99.log"));
     }
 
+    #[cfg(not(target_os = "android"))]
     #[test]
     fn the_debugger_gets_the_log_last() {
         let strings = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
@@ -1993,6 +2059,7 @@ mod tests {
         assert_eq!(log_last(&bare), bare);
     }
 
+    #[cfg(not(target_os = "android"))]
     #[test]
     fn savereplay_precedes_gpgnet_when_a_recorder_is_listening() {
         // Ordering matches `fa/play.py`, and the flag is what makes FA emit a
@@ -2005,6 +2072,7 @@ mod tests {
         assert!(save < args.iter().position(|a| a == "/gpgnet").unwrap());
     }
 
+    #[cfg(not(target_os = "android"))]
     #[test]
     fn no_recorder_means_no_savereplay_flag() {
         // A recorder that could not bind must not leave FA streaming at a dead

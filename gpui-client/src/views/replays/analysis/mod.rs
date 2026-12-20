@@ -3236,6 +3236,7 @@ mod tests {
                         game_version: Some(3820),
                         validity: "VALID".into(),
                         victory_condition: "DEMORALIZATION".into(),
+                        leaderboard: String::new(),
                     });
                     let target_for_fake = target.clone();
                     let teams_for_fake = teams.clone();

@@ -1982,6 +1982,7 @@ mod tests {
             game_version: None,
             validity: String::new(),
             victory_condition: String::new(),
+            leaderboard: String::new(),
         });
         let index = MapIndex::default();
         assert_eq!(replay.preview_data(&state, &index).label, "Prime Target");

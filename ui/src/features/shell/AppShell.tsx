@@ -10,6 +10,7 @@ import { findPlayer } from "../../store/reducer";
 import { useAppStore } from "../../store/store";
 import { ProfileAvatar } from "../../shared/components/ProfileAvatar";
 import { TabBar } from "../nav/TabBar";
+import { useNavigationInput } from "../nav/useNavigationInput";
 import { openTabForMode, TABS } from "../nav/tabs";
 import { ClientStatusBar } from "../status/ClientStatusBar";
 import { InstallBanner } from "./InstallBanner";
@@ -17,6 +18,7 @@ import { WebviewEngineBanner } from "./WebviewEngineBanner";
 import { UpdateNotice } from "../updates/UpdateNotice";
 import { UpdateGate } from "../updates/UpdateGate";
 import { WhatsNewDialog } from "../updates/WhatsNewDialog";
+import { VaultLocationDialog } from "./VaultLocationDialog";
 import { BrandMark } from "../../design-system/BrandMark";
 import { PlayerCardModal } from "../player-card/PlayerCardModal";
 import { ContactsDialog } from "../contacts/ContactsDialog";
@@ -68,6 +70,7 @@ export function AppShell() {
   const { t } = useTranslation();
   const [deferredUpdate, setDeferredUpdate] = useState<string | null>(null);
   const activeTab = useAppStore((s) => s.state.nav.activeTab);
+  useNavigationInput();
   const auth = useAppStore((s) => s.state.auth);
   const lobbyStatus = useAppStore((s) => s.state.lobby.status);
   // What the profile line says, from the lobby connection rather than the
@@ -307,6 +310,7 @@ export function AppShell() {
           game is up. Here, in the signed-in shell, so it is never shown over
           the login screen. */}
       <WhatsNewDialog />
+      <VaultLocationDialog />
       <ClientStatusBar />
       <ModReplacementDialog />
       <JoinWhileSearchingDialog />
