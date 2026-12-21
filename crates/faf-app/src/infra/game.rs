@@ -885,10 +885,14 @@ impl ProcessPort for GameProcess {
 
     #[cfg(not(target_os = "android"))]
     fn replay_upload_pending(&self) -> bool {
+        // Once the game is gone, only a recorder it reached has work left.
+        let game_running = self.game_child.lock_or_recover().is_some();
         self.replay_recorder
             .lock_or_recover()
             .as_ref()
-            .is_some_and(|recorder| !recorder.is_finished())
+            .is_some_and(|recorder| {
+                !recorder.is_finished() && (game_running || recorder.is_connected())
+            })
     }
 
     #[cfg(not(target_os = "android"))]
