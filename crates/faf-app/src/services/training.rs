@@ -542,12 +542,18 @@ async fn launch_lesson(resource_id: String, ctx: &ServiceCtx, out: &EventSink) {
         return;
     }
 
-    let log = match ctx
-        .ports
-        .process
-        .launch_offline_logged(LESSON_FEATURED_MOD.to_string(), lesson.folder.clone())
+    let Some(started) = cancel
+        .run_until_cancelled(
+            ctx.ports
+                .process
+                .launch_offline_logged(LESSON_FEATURED_MOD.to_string(), lesson.folder.clone()),
+        )
         .await
-    {
+    else {
+        out.emit(TrainingEvent::LessonLaunchCancelled);
+        return;
+    };
+    let log = match started {
         Ok(log) => log,
         Err(reason) => {
             fail(reason);

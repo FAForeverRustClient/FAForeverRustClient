@@ -194,6 +194,10 @@ pub trait ProcessPort: Send + Sync {
     /// which runs the separate replay install: a tutorial is a real game on
     /// the real install, it just has nobody to connect to. Mirrors the Java
     /// client's `launchOfflineGame`.
+    ///
+    /// Called off by being dropped, so starting the game is the last thing an
+    /// implementation does: one dropped while it waits, on Steam for example,
+    /// has started nothing.
     async fn launch_offline(&self, featured_mod: String, map: String) -> Result<(), String>;
 
     /// [`Self::launch_offline`], and where the game was told to write its log.
