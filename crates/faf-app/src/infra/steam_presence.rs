@@ -1,5 +1,5 @@
 //! Steam's "playing Supreme Commander: Forged Alliance", for exactly as long as
-//! a game runs (issue 364).
+//! a game runs (issue 364), and on Windows Steam's overlay inside that game.
 //!
 //! Steam counts a process as playing app N once that process has called
 //! `SteamAPI_Init` as app N through Valve's Steamworks API library, and stops
@@ -22,13 +22,25 @@
 //! * A helper that dies for any reason takes the status with it. A flag in this
 //!   process could outlive the game it was about.
 //!
+//! On Windows the helper also starts the game. Steam loads its overlay into the
+//! process that signs in, and from there into the programs that process starts,
+//! which is how the Java client's games come by it. A game started by the
+//! client, with the helper beside it, has the status and no overlay. So the
+//! helper signs in first ([`prepare`]) and is then handed the launch
+//! ([`Helper::launch`]). The client still watches and stops the game itself,
+//! by its own handle (`infra::windows_process`), and a helper that dies costs
+//! the status and not the game. Whatever goes wrong before the game has
+//! started, a helper that stops answering included, the client starts it
+//! directly, without Steam.
+//!
 //! Windows and Linux, the two desktop platforms this client is released for.
 //! Android has no Steam, so there the helper has nothing to load and says so.
 //! On Linux the game runs through Wine or Proton but the library is the native
 //! one, and it talks to the native Steam client, which does not mind that app
-//! 9420 is a Windows game: ownership is what it checks. The process watched
-//! there is the one the launch wrapper started, the same one the launcher
-//! already waits on to notice the game ending.
+//! 9420 is a Windows game: ownership is what it checks. The helper is started
+//! beside the game there and watches the process the launch wrapper started,
+//! the same one the launcher already waits on to notice the game ending. The
+//! overlay is not its business on Linux: `infra::linux_runtime` loads it.
 //!
 //! Off unless the player turns it on (`GamePreferences::steam_presence`), and
 //! quiet when it cannot work: no library in this build, Steam not running, or
@@ -149,23 +161,310 @@ fn log_end(ended: std::io::Result<std::process::Output>) {
     }
 }
 
-/// Show the game running as `game_pid` on Steam until it exits.
-///
-/// Returns at once. The helper ends by itself when the game does, so nothing
-/// has to stop it, and what it reported is logged when it has gone.
-pub(crate) fn start(game_pid: u32) {
-    let Some(mut command) = helper_command() else {
-        return;
-    };
-    let child = match command.arg(game_pid.to_string()).spawn() {
-        Ok(child) => child,
-        Err(error) => {
-            tracing::warn!(%error, "cannot start the Steam status helper");
-            return;
+#[cfg(not(windows))]
+pub(crate) use beside::{prepare, Helper};
+#[cfg(windows)]
+pub(crate) use relay::{prepare, Helper, Launch};
+
+/// Showing a game the client starts itself: the helper runs beside it.
+#[cfg(not(windows))]
+mod beside {
+    /// The helper for the next game. Not started before there is a game for it
+    /// to watch.
+    pub(crate) struct Helper;
+
+    /// Nothing has to be ready before the game, so there always is one.
+    pub(crate) async fn prepare() -> Option<Helper> {
+        Some(Helper)
+    }
+
+    impl Helper {
+        /// Show the game running as `game_pid` on Steam until it exits.
+        ///
+        /// Returns at once. The helper ends by itself when the game does, so
+        /// nothing has to stop it, and what it reported is logged when it has
+        /// gone.
+        pub(crate) fn show(self, game_pid: u32) {
+            let Some(mut command) = super::helper_command() else {
+                return;
+            };
+            let child = match command.arg(game_pid.to_string()).spawn() {
+                Ok(child) => child,
+                Err(error) => {
+                    tracing::warn!(%error, "cannot start the Steam status helper");
+                    return;
+                }
+            };
+            tracing::info!(game_pid, "Steam status helper started");
+            tokio::spawn(async move { super::log_end(child.wait_with_output().await) });
         }
-    };
-    tracing::info!(game_pid, "Steam status helper started");
-    tokio::spawn(async move { log_end(child.wait_with_output().await) });
+    }
+}
+
+/// Starting the game through the helper: what the two say to each other, and
+/// the client's end of it.
+///
+/// One JSON value to a line, over the helper's standard input and output. The
+/// helper says [`Reply::Ready`] once Steam has accepted it, the client sends one
+/// [`Request`], and the helper answers [`Reply::Started`] or
+/// [`Reply::Refused`].
+#[cfg(windows)]
+mod relay {
+    use std::ffi::OsString;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::os::windows::io::AsHandle as _;
+    use std::process::{ChildStdin, Stdio};
+    use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+    use std::time::Duration;
+
+    use serde::{Deserialize, Serialize};
+
+    use crate::infra::windows_process::{Process, PROCESS_TERMINATE};
+
+    /// How long a launch waits for Steam. Signing in takes a fraction of a
+    /// second; a Steam client that has not answered by now is not going to
+    /// hold up a game somebody is joining.
+    const READY_WITHIN: Duration = Duration::from_secs(5);
+    /// How long it waits for the helper to start the game. Longer than that,
+    /// because a virus scanner can hold a freshly patched game for seconds, and
+    /// limited at all because the launcher holds the game slot meanwhile.
+    const STARTED_WITHIN: Duration = Duration::from_secs(10);
+    /// How long a helper that was just ended may take to be gone.
+    const GONE_WITHIN: Duration = Duration::from_secs(1);
+
+    /// The game's command line, as `infra::game` put it together.
+    #[derive(Debug, Serialize, Deserialize)]
+    pub(super) struct Request {
+        program: OsString,
+        arguments: Vec<OsString>,
+        directory: Option<OsString>,
+        /// Set, or with no value removed, on top of the helper's own.
+        environment: Vec<(OsString, Option<OsString>)>,
+        /// Whether a console program gets no window; see
+        /// [`crate::infra::console_window`]. A command does not say, so it is
+        /// passed along beside it.
+        hide_console: bool,
+    }
+
+    impl Request {
+        pub(super) fn of(command: &std::process::Command, hide_console: bool) -> Self {
+            Self {
+                program: command.get_program().to_owned(),
+                arguments: command.get_args().map(ToOwned::to_owned).collect(),
+                directory: command.get_current_dir().map(|dir| dir.into()),
+                environment: command
+                    .get_envs()
+                    .map(|(name, value)| (name.to_owned(), value.map(ToOwned::to_owned)))
+                    .collect(),
+                hide_console,
+            }
+        }
+
+        pub(super) fn into_command(self) -> std::process::Command {
+            let mut command = tokio::process::Command::new(self.program);
+            command.args(self.arguments);
+            if let Some(directory) = self.directory {
+                command.current_dir(directory);
+            }
+            for (name, value) in self.environment {
+                match value {
+                    Some(value) => command.env(name, value),
+                    None => command.env_remove(name),
+                };
+            }
+            if self.hide_console {
+                crate::infra::hide_console(&mut command);
+            }
+            command.into_std()
+        }
+    }
+
+    #[derive(Debug, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(super) enum Reply {
+        /// Steam shows the status. `overlay` is whether Steam loaded its
+        /// overlay into the helper, without which the game gets none either.
+        Ready {
+            overlay: bool,
+        },
+        Started {
+            game_pid: u32,
+        },
+        /// Windows would not start the game, in its words.
+        Refused {
+            reason: String,
+        },
+    }
+
+    /// One value on a line of its own, whatever Valve's library left unfinished
+    /// on the one before.
+    pub(super) fn send(to: &mut impl Write, value: &impl Serialize) -> std::io::Result<()> {
+        let mut line = vec![b'\n'];
+        serde_json::to_writer(&mut line, value)?;
+        line.push(b'\n');
+        to.write_all(&line)?;
+        to.flush()
+    }
+
+    /// The next value, or `None` once the other side has gone. Lines that are
+    /// not one are skipped: Valve's library prints notes of its own.
+    pub(super) fn receive<T: for<'a> Deserialize<'a>>(from: &mut impl BufRead) -> Option<T> {
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            if from.read_until(b'\n', &mut line).ok()? == 0 {
+                return None;
+            }
+            if let Ok(value) = serde_json::from_slice(&line) {
+                return Some(value);
+            }
+        }
+    }
+
+    /// The replies on the helper's pipe, for as long as it is open. Read on a
+    /// thread, because a read from a pipe cannot be given up on, and waiting for
+    /// what the thread passes on can.
+    pub(super) fn replies(from: impl Read + Send + 'static) -> std::io::Result<Receiver<Reply>> {
+        let (passed_on, replies) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("fa-steam-replies".into())
+            .spawn(move || {
+                let mut from = BufReader::new(from);
+                while let Some(reply) = receive(&mut from) {
+                    let _ = passed_on.send(reply);
+                }
+            })?;
+        Ok(replies)
+    }
+
+    /// A helper Steam has accepted, waiting to be told which game to start.
+    /// Dropped without a launch, it takes the status back and exits.
+    pub(crate) struct Helper {
+        process: Process,
+        requests: ChildStdin,
+        replies: Receiver<Reply>,
+    }
+
+    /// What became of a launch handed to the helper.
+    #[derive(Debug)]
+    pub(crate) enum Launch {
+        Started(Process),
+        /// The game itself could not be started, and why. Starting it directly
+        /// would fail the same way.
+        Refused(String),
+        /// The helper went away before starting it, or had to be ended, which
+        /// is logged. The game is still to be started.
+        HelperGone,
+    }
+
+    /// Start a helper and wait until Steam has accepted it.
+    ///
+    /// `None` when it did not, whatever the reason: the reason is logged, and
+    /// the game is started without Steam.
+    pub(crate) async fn prepare() -> Option<Helper> {
+        let mut command = super::helper_command()?;
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        // The standard library's child from here on: the launch is handed over
+        // in the middle of `GameProcess::spawn`, which cannot wait on a future.
+        let command = command.into_std();
+        // All of it on a thread, which goes on when a launch called off drops
+        // this: a helper Steam never answers is still ended, and one it accepts
+        // exits with the [`Helper`] nobody took.
+        tokio::task::spawn_blocking(move || start(command))
+            .await
+            .ok()?
+    }
+
+    /// [`prepare`], on the thread that waits for Steam.
+    fn start(mut command: std::process::Command) -> Option<Helper> {
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                tracing::warn!(%error, "cannot start the Steam status helper");
+                return None;
+            }
+        };
+        let process = Process::from(child.as_handle().try_clone_to_owned().ok()?);
+        let requests = child.stdin.take()?;
+        let replies = replies(child.stdout.take()?)
+            .inspect_err(|error| tracing::warn!(%error, "cannot hear the Steam status helper"))
+            .ok()?;
+        let helper = match replies.recv_timeout(READY_WITHIN) {
+            Ok(Reply::Ready { overlay }) => {
+                tracing::info!(overlay, "Steam status helper ready to start the game");
+                Some(Helper {
+                    process,
+                    requests,
+                    replies,
+                })
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                tracing::warn!("Steam did not answer in time; going on without it");
+                let _ = child.kill();
+                None
+            }
+            // It has said why on its error output, which is logged below.
+            _ => None,
+        };
+        // A thread rather than a task: it waits for as long as the game runs.
+        let spawned = std::thread::Builder::new()
+            .name("fa-steam-status".into())
+            .spawn(move || super::log_end(child.wait_with_output()));
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "could not follow the Steam status helper");
+        }
+        helper
+    }
+
+    impl Helper {
+        /// Have the helper start `command`, as [`std::process::Command::spawn`]
+        /// would have here.
+        pub(crate) fn launch(
+            mut self,
+            command: &std::process::Command,
+            hide_console: bool,
+        ) -> Launch {
+            // A few kilobytes, which the pipe holds whether or not the helper
+            // is reading: this waits for nobody.
+            let request = Request::of(command, hide_console);
+            if let Err(error) = send(&mut self.requests, &request) {
+                tracing::warn!(%error, "the Steam status helper took no launch");
+                return Launch::HelperGone;
+            }
+            let mut answer = self.replies.recv_timeout(STARTED_WITHIN);
+            if matches!(answer, Err(RecvTimeoutError::Timeout)) {
+                tracing::warn!("the Steam status helper did not start the game in time");
+                // So that it cannot start the game after the client has. Its
+                // pipe closes with it, which ends the replies, with the answer
+                // if there was one after all.
+                let _ = self.process.end();
+                answer = self.replies.recv_timeout(GONE_WITHIN);
+            }
+            outcome(answer.ok())
+        }
+    }
+
+    /// What `answer` to a request says became of the launch; `None` is a helper
+    /// that went without one.
+    pub(super) fn outcome(answer: Option<Reply>) -> Launch {
+        match answer {
+            // The helper holds on to the game's process until it ends, so the
+            // id cannot have been given to another one meanwhile.
+            Some(Reply::Started { game_pid }) => {
+                match Process::open_with(game_pid, PROCESS_TERMINATE) {
+                    Ok(game) => Launch::Started(game),
+                    Err(error) => Launch::Refused(format!(
+                        "the game started, but the client cannot follow it: {error}"
+                    )),
+                }
+            }
+            Some(Reply::Refused { reason }) => Launch::Refused(reason),
+            Some(Reply::Ready { .. }) | None => {
+                tracing::warn!("the Steam status helper went away before starting the game");
+                Launch::HelperGone
+            }
+        }
+    }
 }
 
 /// Run as the helper if this process was started as one.
@@ -183,14 +482,15 @@ pub fn run_helper_if_asked(arguments: &[String]) -> Option<i32> {
 }
 
 /// What the helper's exit code says. Only [`Exit::GameEnded`] ever showed a
-/// status; the rest are the reasons it could not, each where it can happen.
+/// status for a game; the rest are the reasons it could not, each where it can
+/// happen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 enum Exit {
     GameEnded = 0,
     #[cfg(any(windows, target_os = "linux"))]
     Usage = 2,
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(target_os = "linux")]
     GameGone = 3,
     #[cfg(any(windows, target_os = "linux"))]
     NoLibrary = 4,
@@ -202,6 +502,12 @@ enum Exit {
     /// any the client is not released for.
     #[cfg(not(any(windows, target_os = "linux")))]
     Unsupported = 7,
+    /// The client went away, or refused the launch, before it named a game.
+    #[cfg(windows)]
+    NoGame = 8,
+    /// The client was told why, and the player by the client.
+    #[cfg(windows)]
+    GameRefused = 9,
 }
 
 fn report(message: &str) {
@@ -313,6 +619,7 @@ mod helper {
     }
 
     /// Watch a game the client has started.
+    #[cfg(target_os = "linux")]
     pub(super) fn run(arguments: &[String]) -> i32 {
         let (Some(path), Some(game_pid)) = (
             arguments.first(),
@@ -333,6 +640,57 @@ mod helper {
         }
         Exit::GameEnded as i32
     }
+
+    /// Start the game the client asks for, and watch it. Steam first, so that
+    /// its overlay is here for the game to inherit; see `relay` for the talk
+    /// with the client.
+    #[cfg(windows)]
+    pub(super) fn run(arguments: &[String]) -> i32 {
+        use super::relay::{receive, send, Reply, Request};
+
+        let Some(path) = arguments.first() else {
+            report("usage: --steam-presence <Steamworks library>");
+            return Exit::Usage as i32;
+        };
+        let steam = match Steam::sign_in(path) {
+            Ok(steam) => steam,
+            Err(exit) => return exit as i32,
+        };
+        let ready = Reply::Ready {
+            overlay: system::overlay_is_loaded(),
+        };
+        let request = match send(&mut std::io::stdout(), &ready) {
+            Ok(()) => receive::<Request>(&mut std::io::stdin().lock()),
+            Err(_) => None,
+        };
+        let Some(request) = request else {
+            report("the client started no game");
+            return Exit::NoGame as i32;
+        };
+
+        let mut replies = match system::release_standard_handles() {
+            Ok(replies) => replies,
+            Err(error) => {
+                report(&format!("cannot start the game: {error}"));
+                return Exit::NoGame as i32;
+            }
+        };
+        let game = match request.into_command().spawn() {
+            Ok(game) => game,
+            Err(error) => {
+                let reason = error.to_string();
+                let _ = send(&mut replies, &Reply::Refused { reason });
+                return Exit::GameRefused as i32;
+            }
+        };
+        let game = system::Game::from(std::os::windows::io::OwnedHandle::from(game));
+        let game_pid = game.id();
+        // A client that has gone meanwhile leaves the game running, as it does
+        // one it started itself, and the status is still about that game.
+        let _ = send(&mut replies, &Reply::Started { game_pid });
+        steam.show(&game);
+        Exit::GameEnded as i32
+    }
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
@@ -345,33 +703,62 @@ mod helper {
     }
 }
 
-/// The two things the helper needs from the operating system: a library loaded
-/// at runtime, and a process it did not start to watch.
+/// What the helper needs from the operating system: a library loaded at
+/// runtime, and a process to watch.
 #[cfg(windows)]
 mod system {
     use std::ffi::{c_char, c_void, CStr};
+    use std::fs::File;
+    use std::os::windows::io::AsHandle as _;
 
-    use crate::infra::windows_process::{wide, Process};
+    use crate::infra::windows_process::wide;
+    pub(super) use crate::infra::windows_process::Process as Game;
 
     type Handle = isize;
 
+    /// From `winbase.h`.
+    const STD_INPUT_HANDLE: u32 = -10i32 as u32;
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    const STD_ERROR_HANDLE: u32 = -12i32 as u32;
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+
     extern "system" {
         fn LoadLibraryW(file_name: *const u16) -> Handle;
+        fn GetModuleHandleW(module_name: *const u16) -> Handle;
         fn GetProcAddress(module: Handle, name: *const c_char) -> *mut c_void;
+        fn GetStdHandle(which: u32) -> Handle;
+        fn SetStdHandle(which: u32, handle: Handle) -> i32;
+        fn SetHandleInformation(handle: Handle, mask: u32, flags: u32) -> i32;
     }
 
-    /// The game, by handle. Holding the handle from the start means a process
-    /// id reused by something else later cannot keep the status alive.
-    pub(super) struct Game(Process);
+    /// Whether Steam loaded its overlay into this process, by the name its
+    /// 64-bit library goes by. The client is a 64-bit program.
+    pub(super) fn overlay_is_loaded() -> bool {
+        let name = wide("GameOverlayRenderer64.dll".as_ref());
+        // Sound: a nul-terminated name that outlives the call. The handle is
+        // only compared, never used.
+        unsafe { GetModuleHandleW(name.as_ptr()) != 0 }
+    }
 
-    impl Game {
-        pub(super) fn open(pid: u32) -> Option<Self> {
-            Process::open(pid).ok().map(Self)
+    /// Take this process's pipes to the client off its standard handles, and
+    /// return the one the replies go out on.
+    ///
+    /// The game would inherit them otherwise. A game the client starts itself
+    /// gets no standard handles, the client being a program without a console,
+    /// and a launch command that opens a console of its own writes to that
+    /// console only if it was not handed something else.
+    pub(super) fn release_standard_handles() -> std::io::Result<File> {
+        // A duplicate, which is not inherited.
+        let replies = std::io::stdout().as_handle().try_clone_to_owned()?;
+        for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            // Sound: plain values, and a handle this process was given at its
+            // start and does not close.
+            unsafe {
+                SetHandleInformation(GetStdHandle(which), HANDLE_FLAG_INHERIT, 0);
+                SetStdHandle(which, 0);
+            }
         }
-
-        pub(super) fn still_running_after(&self, milliseconds: u32) -> bool {
-            self.0.still_running_after(milliseconds)
-        }
+        Ok(File::from(replies))
     }
 
     /// A loaded library. Never unloaded: the process exits soon after.
@@ -507,7 +894,37 @@ mod tests {
         assert!(matches!(code, Some(code) if code != Exit::GameEnded as i32));
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    /// Steam closed, or a helper that crashed, must never be why a game does
+    /// not start; a game Windows refuses is not worth a second attempt.
+    #[cfg(windows)]
+    #[test]
+    fn a_lost_helper_is_not_a_game_that_would_not_start() {
+        use relay::{outcome, replies, send, Launch, Reply};
+
+        let told = |printed: Vec<u8>| {
+            let replies = replies(std::io::Cursor::new(printed)).unwrap();
+            outcome(replies.recv().ok())
+        };
+        let lost = told(Vec::new());
+        assert!(matches!(lost, Launch::HelperGone), "{lost:?}");
+
+        let mut answer = Vec::new();
+        let reason = "The requested operation requires elevation. (os error 740)";
+        send(
+            &mut answer,
+            &Reply::Refused {
+                reason: reason.into(),
+            },
+        )
+        .unwrap();
+        let refused = told(answer);
+        assert!(
+            matches!(&refused, Launch::Refused(told) if told == reason),
+            "{refused:?}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_helper_for_a_game_that_is_gone_says_so() {
         // Not a process id any system hands out: the largest a pid can be on

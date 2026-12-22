@@ -278,7 +278,8 @@ pub trait ProcessPort: Send + Sync {
     fn set_launch_wrapper(&self, _wrapper: String, _wine_prefix: String) {}
 
     /// Whether the next game should show on Steam as Forged Alliance being
-    /// played, for as long as it runs (issue 364).
+    /// played, for as long as it runs (issue 364), and on Windows have
+    /// Steam's overlay.
     ///
     /// Read at launch, so switching it during a game changes the next one.
     /// Defaulted to nothing, because a launcher that starts no process has no

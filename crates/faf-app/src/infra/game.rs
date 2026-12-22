@@ -37,6 +37,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, Notify};
 
 use crate::infra::companions::{Companions, LaunchId};
+use crate::infra::steam_presence;
 #[cfg(not(target_os = "android"))]
 use crate::ports::GameLaunchParams;
 use crate::ports::{DiscoveredInstallPaths, InstallPresence, ProcessPort};
@@ -88,10 +89,76 @@ impl GameConfig {
 /// is kept in [`install_key`] form, because "same install" is a question about
 /// the file, not about how the setting spells its path.
 struct Running {
-    child: Child,
+    child: GameHandle,
     exe: PathBuf,
     /// Which launch this is, for the companion programs it holds.
     launch: LaunchId,
+}
+
+/// The game's process, however it was started. With the methods of tokio's
+/// child that the launcher uses, so nothing past the launch has to know which.
+#[derive(Debug)]
+enum GameHandle {
+    Child(Box<Child>),
+    /// Started by the Steam status helper, which is therefore its parent; see
+    /// `infra::steam_presence`.
+    #[cfg(windows)]
+    Relayed(crate::infra::windows_process::Process),
+}
+
+impl GameHandle {
+    fn id(&self) -> Option<u32> {
+        match self {
+            Self::Child(child) => child.id(),
+            #[cfg(windows)]
+            Self::Relayed(game) => Some(game.id()),
+        }
+    }
+
+    /// `Some` once the game has ended.
+    fn try_wait(&mut self) -> std::io::Result<Option<()>> {
+        match self {
+            Self::Child(child) => Ok(child.try_wait()?.map(|_status| ())),
+            #[cfg(windows)]
+            Self::Relayed(game) => Ok((!game.still_running_after(0)).then_some(())),
+        }
+    }
+
+    fn start_kill(&mut self) -> std::io::Result<()> {
+        match self {
+            Self::Child(child) => child.start_kill(),
+            #[cfg(windows)]
+            Self::Relayed(game) => game.end(),
+        }
+    }
+}
+
+/// Start `command`, shown on Steam when there is a `steam` for it.
+/// `hide_console` is for a console program, which a GUI process like this one
+/// would otherwise give a black window of its own beside the game. The error is
+/// the system's own words.
+fn start_process(
+    command: &mut Command,
+    steam: Option<steam_presence::Helper>,
+    hide_console: bool,
+) -> Result<GameHandle, String> {
+    if hide_console {
+        crate::infra::hide_console(command);
+    }
+    #[cfg(windows)]
+    if let Some(steam) = steam {
+        match steam.launch(command.as_std(), hide_console) {
+            steam_presence::Launch::Started(game) => return Ok(GameHandle::Relayed(game)),
+            steam_presence::Launch::Refused(reason) => return Err(reason),
+            steam_presence::Launch::HelperGone => {}
+        }
+    }
+    let child = command.spawn().map_err(|error| error.to_string())?;
+    #[cfg(not(windows))]
+    if let (Some(steam), Some(game_pid)) = (steam, child.id()) {
+        steam.show(game_pid);
+    }
+    Ok(GameHandle::Child(Box::new(child)))
 }
 
 /// A Forged Alliance running beside the slots; see [`GameProcess::beside`].
@@ -341,6 +408,37 @@ impl GameProcess {
         tracing::warn!("the previous Forged Alliance process has not exited; launching anyway");
     }
 
+    /// What shows the next game on Steam, when the player wants that and Steam
+    /// accepts it. For live and offline games and lessons, which are Forged
+    /// Alliance being played; a replay is somebody watching one.
+    ///
+    /// An error is a launch [`Self::spawn`] would refuse. It is refused here
+    /// already, because signing in shows the player as playing, and can take
+    /// seconds. `spawn` asks again: a lot can start in those seconds.
+    async fn steam_helper(
+        &self,
+        game_path: &str,
+        beside: bool,
+    ) -> Result<Option<steam_presence::Helper>, String> {
+        if !self.steam_presence.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        {
+            let _launch = self.launching.lock_or_recover();
+            let multiple = self.multiple_instances.load(Ordering::Relaxed);
+            let mut current = self.slot(Slot::Game).lock_or_recover();
+            self.launchable(
+                Slot::Game,
+                &mut current,
+                game_path,
+                "game",
+                beside,
+                multiple,
+            )?;
+        }
+        Ok(steam_presence::prepare().await)
+    }
+
     /// The executable a launch starts and the folder it runs in, or why there
     /// is no launching it now.
     ///
@@ -421,7 +519,8 @@ impl GameProcess {
     /// `beside` starts the process as an extra copy, kept in
     /// [`Self::beside`] rather than in its slot: only ever asked for while
     /// the player allows several copies, and only for launches nothing waits
-    /// on (see [`ProcessPort::launch_offline`]).
+    /// on (see [`ProcessPort::launch_offline`]). `steam` is what
+    /// [`Self::steam_helper`] gave for it.
     fn spawn(
         &self,
         slot: Slot,
@@ -429,6 +528,7 @@ impl GameProcess {
         args: &[String],
         what: &str,
         beside: bool,
+        steam: Option<steam_presence::Helper>,
     ) -> Result<(), String> {
         let _launch = self.launching.lock_or_recover();
         let multiple = self.multiple_instances.load(Ordering::Relaxed);
@@ -524,11 +624,6 @@ impl GameProcess {
                     Some(debugger) => {
                         let mut command = Command::new(debugger);
                         command.arg(&exe);
-                        // A console program, which a GUI process like this
-                        // one would otherwise give a black window of its own
-                        // beside the game. What it has to say goes into the
-                        // game's log.
-                        crate::infra::console_window(&mut command, false);
                         command
                     }
                     None => Command::new(&exe),
@@ -565,7 +660,11 @@ impl GameProcess {
         self.companions
             .start_with(slot.companion_kind(), CompanionTiming::Before, launch);
 
-        let spawned = command.spawn();
+        // The debugger is a console program, and what it has to say goes into
+        // the game's log. A launch command of the player's own keeps whatever
+        // window it opens.
+        let hide_console = wrapper.is_empty() && debugger.is_some();
+        let spawned = start_process(&mut command, steam, hide_console);
         if spawned.is_err() {
             // The game will not exit, since it never started: let go of what
             // was started before it as if it had.
@@ -623,15 +722,6 @@ impl GameProcess {
             self.replay_exited.notify_waiters();
         }
 
-        // The game slot only: a live game or a tutorial is Forged Alliance
-        // being played, and a replay window is somebody watching one. Nothing
-        // to stop later, because the helper waits on this very process and
-        // ends when it does.
-        if slot == Slot::Game && self.steam_presence.load(Ordering::Relaxed) {
-            if let Some(game_pid) = game_pid {
-                crate::infra::steam_presence::start(game_pid);
-            }
-        }
         // Both slots: a replay is watched in the same window a game is
         // played in, and the player who wants one borderless wants the other
         // so too. Through a launch command or the debugger the started
@@ -732,12 +822,14 @@ impl GameProcess {
         crate::infra::game_prefs_backup::backup_if_due();
         let log_path = crate::infra::game_logs::next_path("offline", None)?;
         prepare_prefs_before_launch(&path, &self.profile_name(None)).await;
+        let steam = self.steam_helper(&path, beside).await?;
         self.spawn(
             Slot::Game,
             &path,
             &offline_arguments(&featured_mod, &map, &self.game_argument_path(&log_path)),
             "game",
             beside,
+            steam,
         )?;
         // The path this side of any Wine translation: the client reads it, the
         // game only writes it.
@@ -941,6 +1033,7 @@ impl ProcessPort for GameProcess {
             .map(|recorder| recorder.savereplay_url(params.game_id, &params.player_login));
 
         prepare_prefs_before_launch(&path, &self.profile_name(Some(&params.player_login))).await;
+        let steam = self.steam_helper(&path, false).await?;
         let result = self.spawn(
             Slot::Game,
             &path,
@@ -951,6 +1044,7 @@ impl ProcessPort for GameProcess {
             ),
             "game",
             false,
+            steam,
         );
 
         // Held for the game's lifetime: dropping the recorder aborts its
@@ -996,7 +1090,7 @@ impl ProcessPort for GameProcess {
         }
         let path = self.config.lock_or_recover().replay_game_path.clone();
         prepare_prefs_before_launch(&path, &self.profile_name(None)).await;
-        self.spawn(Slot::Replay, &path, &args, "replay", false)
+        self.spawn(Slot::Replay, &path, &args, "replay", false, None)
     }
 
     /// End the *game*, not whatever Forged Alliance happens to be running.
@@ -2234,7 +2328,7 @@ mod tests {
 
     /// A child that stays alive until it is killed, on both the platform this
     /// is developed on and the one CI runs.
-    fn a_process_that_keeps_running() -> Child {
+    fn a_process_that_keeps_running() -> GameHandle {
         let mut command = if cfg!(windows) {
             let mut command = Command::new("ping");
             command.args(["-n", "60", "127.0.0.1"]);
@@ -2252,7 +2346,36 @@ mod tests {
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true)
             .spawn()
+            .map(|child| GameHandle::Child(Box::new(child)))
             .expect("a long-running child")
+    }
+
+    /// The client is not the parent of such a game, only the holder of a
+    /// handle to it, and that handle has to be good for more than waiting.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_game_the_steam_helper_started_can_still_be_stopped() {
+        use crate::infra::windows_process::{Process, PROCESS_TERMINATE};
+
+        let process = GameProcess::new(GameConfig::default());
+        let mut game = a_process_that_keeps_running();
+        let relayed =
+            Process::open_with(game.id().unwrap(), PROCESS_TERMINATE).expect("a running process");
+        *process.game_child.lock().unwrap() = Some(Running {
+            child: GameHandle::Relayed(relayed),
+            exe: PathBuf::from("managed-game"),
+            launch: 0,
+        });
+
+        process.kill();
+
+        for _ in 0..100 {
+            if game.try_wait().unwrap().is_some() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the game was left running with nobody following it");
     }
 
     #[tokio::test]
@@ -2313,7 +2436,14 @@ mod tests {
         // A valid executable ensures refusal happens before any second spawn.
         let executable = std::env::current_exe().unwrap();
         let error = process
-            .spawn(Slot::Game, executable.to_str().unwrap(), &[], "game", false)
+            .spawn(
+                Slot::Game,
+                executable.to_str().unwrap(),
+                &[],
+                "game",
+                false,
+                None,
+            )
             .unwrap_err();
         assert!(error.contains("already running"));
         let mut slot = process.game_child.lock().unwrap();
@@ -2339,7 +2469,14 @@ mod tests {
 
         let executable = std::env::current_exe().unwrap();
         let error = process
-            .spawn(Slot::Game, executable.to_str().unwrap(), &[], "game", false)
+            .spawn(
+                Slot::Game,
+                executable.to_str().unwrap(),
+                &[],
+                "game",
+                false,
+                None,
+            )
             .unwrap_err();
         assert!(error.contains("already running"));
         assert!(process.game_slot_taken());

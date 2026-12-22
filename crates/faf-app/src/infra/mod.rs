@@ -30,7 +30,8 @@
 //!   chosen), `connectivity` (the connectivity check: relay probes, the
 //!   adapters on disk, the adapter log), `java_runtime`, `map_generator`, `galactic_war`, and
 //!   `client_update` (the installer), `steam_presence`, which is this
-//!   client's own executable started again to show a game on Steam, and
+//!   client's own executable started again to show a game on Steam (and, on
+//!   Windows, to start it with Steam's overlay), and
 //!   `companions`, the player's own programs started alongside the game.
 //!   `process_list` is the Windows process snapshot `companions` and
 //!   `borderless` read, and `windows_process` the handle everything here

@@ -1,9 +1,10 @@
 //! A Windows process held by its handle, and text the way Windows takes it.
 //!
 //! Shared by whatever has to follow a process it is not the parent of: the
-//! Steam status helper, the borderless window and the companion programs. By
-//! handle rather than by process id, because Windows hands the id of a process
-//! that has gone to another one, but not while a handle to the first is open.
+//! launcher, for a game the Steam status helper started, that helper, the
+//! borderless window and the companion programs. By handle rather than by
+//! process id, because Windows hands the id of a process that has gone to
+//! another one, but not while a handle to the first is open.
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt as _;
