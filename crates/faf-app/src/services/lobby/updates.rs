@@ -318,9 +318,6 @@ pub(super) async fn handle_update<'a>(
                 None,
             );
             if style == ServerNoticeStyle::Kill {
-                if background.launch.is_some() {
-                    launch.called_off = true;
-                }
                 terminate_game(ctx, out);
                 launch.session = None;
             } else if style == ServerNoticeStyle::Kick {

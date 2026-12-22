@@ -181,6 +181,8 @@ pub trait ProcessPort: Send + Sync {
     /// Launch an online game. Returns once the process has been spawned.
     /// Errors if the executable can't be resolved or started.
     ///
+    /// Called off by being dropped, as [`Self::launch_offline`] is.
+    ///
     /// Not in the Android client, which never connects to the lobby that
     /// orders one.
     #[cfg(not(target_os = "android"))]

@@ -592,7 +592,6 @@ pub(super) fn on_matchmaking<'a>(
     // future. The launch checks the flag at its step boundaries.
     if cancelled && was_launching && background.launch.is_some() {
         ctx.lobby.operations.cancel();
-        launch.called_off = true;
     }
     let terminate_cancelled_game = cancelled
         && was_launching
