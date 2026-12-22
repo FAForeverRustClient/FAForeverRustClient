@@ -498,7 +498,13 @@ impl ReplayDetail {
         actions
     }
 
-    fn copy_button(&self, action: CopyAction, value: String, cx: &mut Context<Self>) -> Button {
+    fn copy_button(
+        &self,
+        action: CopyAction,
+        value: String,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = tokens(cx).clone();
         let copied = self.copied[action as usize].is_some();
         let key = match (action, copied) {
             (CopyAction::Id, false) => "replays.detail.copyId",
@@ -514,34 +520,58 @@ impl ReplayDetail {
         } else {
             label.clone()
         };
-        // `.replay-card-icon-btn`: 22 px, the icon at 13.
-        crate::controls::button(("replay-copy", action as usize))
-            .xsmall()
-            .ghost()
-            .icon(
-                crate::theme::icon(if copied {
-                    "check"
-                } else if action == CopyAction::Link {
-                    "external"
-                } else {
-                    "copy"
-                })
-                .size(px(13.)),
-            )
-            .accessibility_label(label)
-            .tooltip(hint)
+        let icon_name = if copied {
+            "check"
+        } else if action == CopyAction::Link {
+            "external"
+        } else {
+            "copy"
+        };
+        let click_value = value.clone();
+        let key_value = value;
+        // `.replay-card-icon-btn`: 22 px, muted icon at 13 px brightening on hover.
+        div()
+            .id(("replay-copy", action as usize))
+            .role(Role::Button)
+            .aria_label(label)
+            .tab_index(0)
+            .flex_none()
+            .size(px(22.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(colors.radius("sm"))
+            .text_color(colors.muted)
+            .cursor_pointer()
+            .hover(move |button| button.bg(colors.surface_hover).text_color(colors.text))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
+            })
             .on_click(cx.listener(move |view, _, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
-                let index = action as usize;
-                view.copied[index] = Some(cx.spawn(async move |view, cx| {
-                    cx.background_executor().timer(Duration::from_secs(2)).await;
-                    let _ = view.update(cx, |view, cx| {
-                        view.copied[index] = None;
-                        cx.notify();
-                    });
-                }));
-                cx.notify();
+                view.trigger_copy(action, click_value.clone(), cx);
             }))
+            .on_key_down(cx.listener(move |view, event: &KeyDownEvent, _, cx| {
+                if !event.keystroke.modifiers.modified()
+                    && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                {
+                    view.trigger_copy(action, key_value.clone(), cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .child(crate::theme::icon(icon_name).size(px(13.)))
+    }
+
+    fn trigger_copy(&mut self, action: CopyAction, value: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(value));
+        let index = action as usize;
+        self.copied[index] = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let _ = view.update(cx, |view, cx| {
+                view.copied[index] = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     /// `.replay-detail-eyebrow`: the number people quote at each other, and
@@ -836,11 +866,34 @@ impl ReplayDetail {
                             .opacity(0.6)
                             .child(backdrop),
                     )
-                    .child(div().absolute().inset_0().bg(linear_gradient(
-                        90.,
-                        linear_color_stop(surface.opacity(0.94), 0.),
-                        linear_color_stop(surface.opacity(0.35), 1.),
-                    )))
+                    // Three-stop horizontal wash matching `.replay-detail-hero-backdrop::after`:
+                    // 94 % at 0 %, 80 % at 45 %, 35 % at 100 %.
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left_0()
+                            .w(relative(0.45))
+                            .bg(linear_gradient(
+                                90.,
+                                linear_color_stop(surface.opacity(0.94), 0.),
+                                linear_color_stop(surface.opacity(0.80), 1.),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(relative(0.45))
+                            .right_0()
+                            .bg(linear_gradient(
+                                90.,
+                                linear_color_stop(surface.opacity(0.80), 0.),
+                                linear_color_stop(surface.opacity(0.35), 1.),
+                            )),
+                    )
                     .child(div().absolute().inset_0().bg(linear_gradient(
                         0.,
                         linear_color_stop(surface.opacity(0.6), 0.),
@@ -1456,24 +1509,27 @@ fn tool(
 }
 
 /// `.replay-detail-facts`: one fact, its name in small capitals over its
-/// value, divided from the one before it by a rule.
+/// value, divided from the one before it by a rule when laid out in columns.
 fn fact(
     label: &'static str,
     value: AnyElement,
     first: bool,
     last: bool,
+    divided: bool,
     colors: &crate::theme::Tokens,
 ) -> Div {
     div()
-        .flex_1()
         .min_w_0()
         .flex()
         .flex_col()
         .gap(px(3.))
-        .px(colors.space(4))
-        .when(first, |cell| cell.pl_0())
-        .when(last, |cell| cell.pr_0())
-        .when(!first, |cell| cell.border_l_1().border_color(colors.border))
+        .when(divided, |cell| {
+            cell.px(colors.space(4))
+                .when(first, |cell| cell.pl_0())
+                .when(last, |cell| cell.pr_0())
+                .when(!first, |cell| cell.border_l_1().border_color(colors.border))
+        })
+        .when(!divided, |cell| cell.flex_1())
         .child(
             div()
                 .truncate()
@@ -1492,8 +1548,9 @@ fn fact(
         )
 }
 
-/// Five facts to a row, as `.replay-detail-facts-five` lays them out.
+/// Five facts to a row for replays (`.replay-detail-facts-five`); four for live games.
 const FACTS_PER_ROW: usize = 5;
+const LIVE_FACTS_PER_ROW: usize = 4;
 
 impl Render for ReplayDetail {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1598,7 +1655,7 @@ impl Render for ReplayDetail {
                 text(
                     self.item
                         .length()
-                        .map_or_else(|| t("common.notAvailable"), duration_text),
+                        .map_or_else(|| t("common.notAvailable"), format_duration),
                 ),
             ));
             fields.push((
@@ -1669,11 +1726,11 @@ impl Render for ReplayDetail {
             fields.extend([
                 (
                     "replays.detail.date",
-                    text(started.map_or_else(unknown, crate::datetime::short_date)),
+                    text(started.map_or_else(unknown, crate::datetime::date)),
                 ),
                 (
                     "replays.detail.realTime",
-                    text(real.map_or_else(unknown, duration_text)),
+                    text(real.map_or_else(unknown, format_duration)),
                 ),
                 (
                     "replays.detail.players",
@@ -1698,14 +1755,14 @@ impl Render for ReplayDetail {
                 ),
                 (
                     "replays.detail.gameTime",
-                    text(game.map_or_else(unknown, duration_text)),
+                    text(game.map_or_else(unknown, format_duration)),
                 ),
                 (
                     "replays.detail.featuredMod",
                     text(if self.item.mod_name().is_empty() {
                         unknown()
                     } else {
-                        live::mod_label(self.item.mod_name())
+                        self.item.mod_name().to_owned()
                     }),
                 ),
                 (
@@ -1715,48 +1772,116 @@ impl Render for ReplayDetail {
                 ("maps.vault.communityRating", rating),
             ]);
         }
-        let mut rows = Vec::new();
-        let mut fields = fields.into_iter().peekable();
-        while fields.peek().is_some() {
-            let row: Vec<_> = fields.by_ref().take(FACTS_PER_ROW).collect();
-            let count = row.len();
-            rows.push(div().flex().children(row.into_iter().enumerate().map(
-                |(ix, (label, value))| fact(label, value, ix == 0, ix + 1 == count, &colors),
-            )));
-        }
-        let facts = div()
-            .flex()
-            .flex_col()
-            .gap(colors.space(3))
-            .py(colors.space(4))
-            .border_b_1()
-            .border_color(colors.border)
-            .children(rows)
-            .when(!sim_mods.is_empty(), |facts| {
-                facts.child(
+        // Match `.replay-detail-facts` / `.replay-detail-facts-five`:
+        // centred `minmax(120px, max-content)` columns (140 px for live) with
+        // hairlines when wide, falling back to stretched rows when narrow.
+        let cols = if live {
+            LIVE_FACTS_PER_ROW
+        } else {
+            FACTS_PER_ROW
+        };
+        let centred_facts = if live {
+            dialog_width > 700.
+        } else {
+            dialog_width > 960.
+        };
+        let sim_mods_row = (!sim_mods.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight(650.))
+                        .text_color(colors.subtle)
+                        .child(t("replays.detail.simMods").to_uppercase()),
+                )
+                .child(div().flex().flex_wrap().gap(colors.space(1)).children(
+                    sim_mods.iter().enumerate().map(|(ix, name)| {
+                        crate::views::mods::vault_link(
+                            &self.core,
+                            ("replay-sim-mod", ix),
+                            name.clone(),
+                            true,
+                        )
+                    }),
+                ))
+        });
+        let facts = if centred_facts {
+            let col_min = if live { 140. } else { 120. };
+            let mut columns: Vec<Vec<(&'static str, AnyElement)>> =
+                (0..cols).map(|_| Vec::new()).collect();
+            for (ix, entry) in fields.into_iter().enumerate() {
+                columns[ix % cols].push(entry);
+            }
+            let active_cols = columns.iter().filter(|col| !col.is_empty()).count();
+            let grid = div().flex().items_start().children(
+                columns
+                    .into_iter()
+                    .take(active_cols)
+                    .enumerate()
+                    .map(|(col_ix, items)| {
+                        div()
+                            .flex_none()
+                            .min_w(px(col_min))
+                            .flex()
+                            .flex_col()
+                            .gap(colors.space(3))
+                            .children(items.into_iter().map(|(label, value)| {
+                                fact(
+                                    label,
+                                    value,
+                                    col_ix == 0,
+                                    col_ix + 1 == active_cols,
+                                    true,
+                                    &colors,
+                                )
+                            }))
+                    }),
+            );
+            div()
+                .flex()
+                .justify_center()
+                .py(colors.space(4))
+                .border_b_1()
+                .border_color(colors.border)
+                .child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(3.))
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .font_weight(FontWeight(650.))
-                                .text_color(colors.subtle)
-                                .child(t("replays.detail.simMods").to_uppercase()),
-                        )
-                        .child(div().flex().flex_wrap().gap(colors.space(1)).children(
-                            sim_mods.iter().enumerate().map(|(ix, name)| {
-                                crate::views::mods::vault_link(
-                                    &self.core,
-                                    ("replay-sim-mod", ix),
-                                    name.clone(),
-                                    true,
-                                )
-                            }),
-                        )),
+                        .gap(colors.space(3))
+                        .min_w_0()
+                        .child(grid)
+                        .children(sim_mods_row),
                 )
-            });
+        } else {
+            let narrow_cols = if dialog_width <= 700. {
+                2
+            } else {
+                ((dialog_width - 32. + 16.) / (140. + 16.)).floor().max(2.) as usize
+            };
+            let mut rows = Vec::new();
+            let mut fields = fields.into_iter().peekable();
+            while fields.peek().is_some() {
+                let row: Vec<_> = fields.by_ref().take(narrow_cols).collect();
+                let count = row.len();
+                rows.push(div().flex().gap(colors.space(4)).children(
+                    row.into_iter().enumerate().map(|(ix, (label, value))| {
+                        fact(label, value, ix == 0, ix + 1 == count, false, &colors)
+                    }),
+                ));
+            }
+            div()
+                .flex()
+                .flex_col()
+                .gap(colors.space(3))
+                .py(colors.space(4))
+                .border_b_1()
+                .border_color(colors.border)
+                .children(rows)
+                .children(sim_mods_row)
+        };
 
         let card_title = if self.item.title().is_empty() {
             preview.label.clone()

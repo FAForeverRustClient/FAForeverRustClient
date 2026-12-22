@@ -26,3 +26,4 @@
 - Hovering a player's map icon in the native beta chat roster no longer shifts chat or stretches the game card.
 - Replay detail windows in the native beta match the standard client's team headings, result switch, toolbar dividers and player menu.
 - Player avatars, flags and names in the native beta chat list match the standard client's spacing.
+- Replay detail windows in the native beta match the standard client's map banner, centered facts, duration format and team alignment.

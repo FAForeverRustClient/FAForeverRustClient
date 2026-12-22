@@ -797,6 +797,31 @@ fn duration_text(seconds: i32) -> String {
     }
 }
 
+/// Human-readable replay duration such as `1h 12m` or `32m 18s`, matching
+/// `formatDuration` in `ui/src/shared/format/durations.ts`.
+fn format_duration(seconds: i32) -> String {
+    let total = seconds.max(0);
+    let hours = total / 3600;
+    let minutes = (total % 3600) / 60;
+    if hours > 0 {
+        t_args(
+            "duration.hoursMinutes",
+            &[
+                ("hours", &hours.to_string()),
+                ("minutes", &minutes.to_string()),
+            ],
+        )
+    } else {
+        t_args(
+            "duration.minutesSeconds",
+            &[
+                ("minutes", &minutes.to_string()),
+                ("seconds", &format!("{:02}", total % 60)),
+            ],
+        )
+    }
+}
+
 fn incomplete_vault_map(map: &str) -> bool {
     let map = map.trim();
     let name = map.to_ascii_lowercase();

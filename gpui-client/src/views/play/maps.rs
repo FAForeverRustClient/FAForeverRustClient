@@ -575,18 +575,25 @@ impl PreviewCache {
         if let Some(art) = local {
             sources.push(art.source());
         }
-        if official.is_some() {
-            let stock = (stock_dir, folder.clone());
-            sources.push(ImageSource::from(
-                move |window: &mut Window, cx: &mut App| match window
-                    .use_asset::<StockPreview>(&stock, cx)?
-                {
+        let stock_source = official.map(|_| {
+            let stock = (stock_dir.clone(), folder.clone());
+            ImageSource::from(move |window: &mut Window, cx: &mut App| {
+                match window.use_asset::<StockPreview>(&stock, cx)? {
                     Some(image) => image.use_render_image(window, cx).map(Ok),
                     None => Some(Err(ImageCacheError::Asset(
                         "stock map preview unavailable".into(),
                     ))),
-                },
-            ));
+                }
+            })
+        });
+        // Small tiles lead with the original game's clean 256 px terrain preview;
+        // large previews prefer FAF's large preview service art (which carries
+        // mass, hydro and spawn markers) and fall back to stock art last,
+        // matching `mapThumbnailCandidates` in `ui/src/shared/mapPresentation.ts`.
+        if !large {
+            if let Some(source) = stock_source.clone() {
+                sources.push(source);
+            }
         }
         if generated {
             sources.push(ImageSource::from(generated_placeholder()));
@@ -634,11 +641,21 @@ impl PreviewCache {
                 }
             };
             push_url(custom_preferred, false);
-            push_url(custom_fallback, false);
-            push_url(preferred.map(String::as_str), false);
-            push_url(canonical.as_deref(), true);
+            if official.is_some() {
+                push_url(canonical.as_deref(), true);
+                push_url(preferred.map(String::as_str), false);
+            } else {
+                push_url(preferred.map(String::as_str), false);
+                push_url(canonical.as_deref(), true);
+            }
             push_url(fallback.map(String::as_str), false);
             push_url(alternate.as_deref(), true);
+            push_url(custom_fallback, false);
+        }
+        if large {
+            if let Some(source) = stock_source {
+                sources.push(source);
+            }
         }
 
         let colors = tokens(cx);

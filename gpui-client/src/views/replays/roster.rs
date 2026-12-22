@@ -1312,41 +1312,50 @@ fn render_detail(
             });
 
             let right_aligned = versus && ix == 0;
-            // `.replay-detail-team-heading`: sits above the team card.
-            let heading = div()
+            // `.replay-detail-team-heading`: sits above the team card. In a
+            // two-team matchup the first team's heading aligns to its right
+            // edge so both team names meet at the centre divider, with any
+            // outcome badge on the outer side.
+            let heading_text = div()
                 .flex()
-                .items_center()
-                .justify_start()
-                .when(right_aligned, |row| row.flex_row_reverse())
-                .gap(colors.space(3))
-                .min_h(px(38.))
-                .px(px(2.))
+                .flex_col()
+                .gap(px(3.))
+                .min_w_0()
+                .when(right_aligned, |col| col.items_end())
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .min_w_0()
-                        .when(right_aligned, |col| col.items_end())
-                        .child(
-                            div()
-                                .text_size(px(15.))
-                                .font_weight(FontWeight(650.))
-                                .line_height(relative(1.2))
-                                .text_color(colors.text)
-                                .child(label),
-                        )
-                        .children(combined.map(|rating| {
-                            labelled(
-                                SharedString::from(format!("team-rating-{team_id}")),
-                                rating,
-                                t("replays.roster.combinedRating"),
-                                colors,
-                            )
-                            .text_size(px(12.))
-                        })),
+                        .text_size(px(15.))
+                        .font_weight(FontWeight(650.))
+                        .line_height(relative(1.2))
+                        .text_color(colors.text)
+                        .child(label),
                 )
-                .children(outcome_badge);
+                .children(combined.map(|rating| {
+                    labelled(
+                        SharedString::from(format!("team-rating-{team_id}")),
+                        rating,
+                        t("replays.roster.combinedRating"),
+                        colors,
+                    )
+                    .text_size(px(12.))
+                }));
+            let heading = {
+                let row = div()
+                    .flex()
+                    .items_center()
+                    .gap(colors.space(3))
+                    .min_h(px(38.))
+                    .px(px(2.));
+                if right_aligned {
+                    row.justify_end()
+                        .children(outcome_badge)
+                        .child(heading_text)
+                } else {
+                    row.justify_start()
+                        .child(heading_text)
+                        .children(outcome_badge)
+                }
+            };
 
             let tint = (results && !observer && !ffa)
                 .then_some(outcome)
@@ -1394,7 +1403,6 @@ fn render_detail(
                             .max_w(px(420.))
                             .flex()
                             .flex_col()
-                            .gap(px(2.))
                             .children(left),
                     )
                     .child(
@@ -1404,11 +1412,10 @@ fn render_detail(
                             .max_w(px(420.))
                             .flex()
                             .flex_col()
-                            .gap(px(2.))
                             .children(right),
                     )
             } else {
-                div().flex().flex_col().gap(px(2.)).children(rows)
+                div().flex().flex_col().children(rows)
             };
 
             let card = div()
@@ -1693,8 +1700,8 @@ fn render_detail_member(
         .id(SharedString::from(format!("replay-detail-player-{key}")))
         .flex()
         .min_w_0()
-        .h(px(34.))
-        .px(px(8.))
+        .h(px(30.))
+        .px(px(6.))
         .items_center()
         .justify_between()
         .gap(colors.space(3))
