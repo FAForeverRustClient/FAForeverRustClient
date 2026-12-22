@@ -127,24 +127,36 @@ pub(crate) fn start(game_pid: u32) {
         }
     };
     tracing::info!(game_pid, "Steam status helper started");
-    tokio::spawn(async move {
-        match child.wait_with_output().await {
-            Ok(output) => {
-                let reason = String::from_utf8_lossy(&output.stderr);
-                match output.status.code() {
-                    Some(code) if code == Exit::GameEnded as i32 => {
-                        tracing::info!("Steam status cleared: the game ended")
-                    }
-                    code => tracing::info!(
-                        ?code,
-                        reason = %reason.trim(),
-                        "Steam status helper ended without showing a status"
-                    ),
+    tokio::spawn(async move { log_end(child.wait_with_output().await) });
+}
+
+/// What the helper starts each line of its error output with. Valve's library
+/// writes there too, the player's Steam id among other things, and the client's
+/// log goes into bug reports.
+const REPORT_PREFIX: &str = "steam-status: ";
+
+/// Log what the helper reported, once it has gone.
+fn log_end(ended: std::io::Result<std::process::Output>) {
+    match ended {
+        Ok(output) => {
+            let printed = String::from_utf8_lossy(&output.stderr);
+            let reason: Vec<_> = printed
+                .lines()
+                .filter_map(|line| line.strip_prefix(REPORT_PREFIX))
+                .collect();
+            match output.status.code() {
+                Some(code) if code == Exit::GameEnded as i32 => {
+                    tracing::info!("Steam status cleared: the game ended")
                 }
+                code => tracing::info!(
+                    ?code,
+                    reason = %reason.join(" "),
+                    "Steam status helper ended early"
+                ),
             }
-            Err(error) => tracing::warn!(%error, "lost track of the Steam status helper"),
         }
-    });
+        Err(error) => tracing::warn!(%error, "lost track of the Steam status helper"),
+    }
 }
 
 /// Run as the helper if this process was started as one.
@@ -187,7 +199,8 @@ fn report(message: &str) {
     use std::io::Write as _;
     // The client reads this from the pipe and logs it. There is no console to
     // write to otherwise, so a failed write has nowhere better to go either.
-    let _ = writeln!(std::io::stderr(), "{message}");
+    let message = message.replace(['\r', '\n'], " ");
+    let _ = writeln!(std::io::stderr(), "{REPORT_PREFIX}{message}");
 }
 
 #[cfg(any(windows, target_os = "linux"))]
