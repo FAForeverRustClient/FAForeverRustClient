@@ -339,8 +339,8 @@ pub fn note_head(
                     // `.changelog-external`: a 12 px label, so a child with
                     // its name given separately.
                     crate::controls::button("changelog-external")
-                        .outline()
                         .h(px(32.))
+                        .px(px(12.))
                         .icon(icon("external").size(px(14.)))
                         .accessibility_label(external_label.clone())
                         .child(div().text_size(px(12.)).child(external_label.clone()))

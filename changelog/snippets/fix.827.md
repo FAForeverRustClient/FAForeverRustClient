@@ -27,3 +27,4 @@
 - Replay detail windows in the native beta match the standard client's team headings, result switch, toolbar dividers and player menu.
 - Player avatars, flags and names in the native beta chat list match the standard client's spacing.
 - Replay detail windows in the native beta match the standard client's map banner, centered facts, duration format and team alignment.
+- Buttons and fields in the native beta match the standard client's text weight, subtle borders and transparent button fills.

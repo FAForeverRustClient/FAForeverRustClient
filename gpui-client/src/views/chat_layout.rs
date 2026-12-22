@@ -428,7 +428,7 @@ impl ChatView {
         let emoji_btn = if self.emoji_open {
             emoji_btn.secondary()
         } else {
-            emoji_btn.outline()
+            emoji_btn
         };
 
         div()

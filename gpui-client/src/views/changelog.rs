@@ -234,6 +234,7 @@ impl Render for ChangelogView {
                     .child(
                         crate::controls::button("changelog-archive")
                             .h(px(32.))
+                            .px(px(12.))
                             .icon(icon("search").size(px(15.)))
                             .label(t("changelog.archive.open"))
                             .on_click(cx.listener(|this, _, window, cx| {

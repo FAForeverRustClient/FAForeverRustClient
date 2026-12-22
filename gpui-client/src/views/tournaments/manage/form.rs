@@ -1014,7 +1014,7 @@ impl Form {
                 button(SharedString::from(id.clone()), choice_label.clone())
                     .h(px(34.))
                     .w_full()
-                    .outline()
+                    .bg(colors.bg)
                     .dropdown_caret(true)
                     .font_weight(FontWeight::NORMAL)
                     .accessibility_label(format!("{} ({})", label, choice_label))

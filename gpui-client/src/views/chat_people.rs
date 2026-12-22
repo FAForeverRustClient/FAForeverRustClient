@@ -475,7 +475,7 @@ impl ChatView {
         let filter_btn = if view_active || self.roster.options_open {
             filter_btn.secondary()
         } else {
-            filter_btn.outline()
+            filter_btn
         };
 
         panel

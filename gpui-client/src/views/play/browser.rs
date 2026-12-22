@@ -209,9 +209,11 @@ impl PlayView {
 
     fn toolbar(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let gap = tokens(cx).space(2);
+        let surface = tokens(cx).surface;
         let current_sort = self.preferences.sort;
         let sort_menu = crate::controls::button("game-sort")
             .h(px(34.))
+            .bg(surface)
             .accessibility_label(crate::i18n::label("lobby.toolbar.sortAria"))
             .label(t(SORTS
                 .iter()
@@ -299,6 +301,7 @@ impl PlayView {
             input(&self.search, "lobby.toolbar.searchAria")
                 .text_size(px(13.))
                 .min_h(px(34.))
+                .bg(surface)
                 .prefix(
                     crate::theme::icon("search")
                         .size(px(15.))
@@ -365,6 +368,7 @@ impl PlayView {
                 crate::controls::button("host-game")
                     .primary()
                     .h(px(34.))
+                    .px(px(12.))
                     .icon(crate::theme::icon("plus").size(px(16.)))
                     .label(crate::i18n::label("lobby.toolbar.hostGame"))
                     .disabled(self.status != LobbyStatus::Connected)
@@ -385,6 +389,7 @@ impl PlayView {
             .child(
                 crate::controls::button("manage-game-filters")
                     .h(px(34.))
+                    .px(px(12.))
                     .icon(crate::theme::icon("filter").size(px(15.)))
                     .label(filter_label)
                     .on_click(cx.listener(|this, _, window, cx| this.open_filters(window, cx))),

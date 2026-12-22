@@ -423,8 +423,8 @@ impl Tokens {
             theme.motion = motion;
             theme.background = palette.bg;
             theme.foreground = palette.text;
-            theme.border = palette.border_strong;
-            theme.input = palette.border_strong;
+            theme.border = palette.border;
+            theme.input = palette.border;
             theme.muted = palette.surface_raised;
             theme.muted_foreground = palette.muted;
             theme.accent = palette.surface_hover;
@@ -433,11 +433,13 @@ impl Tokens {
             theme.secondary_hover = palette.surface_hover;
             theme.secondary_active = palette.surface_raised;
             theme.secondary_foreground = palette.text;
-            theme.button = palette.surface;
+            // `.btn-ghost` in `ui/src/styles.css`: transparent fill,
+            // `--color-border` outline, `--color-surface-hover` on hover.
+            theme.button = gpui_kit::transparent_black();
             theme.button_hover = palette.surface_hover;
             theme.button_active = palette.surface_raised;
             theme.button_foreground = palette.text;
-            theme.button_secondary = palette.surface;
+            theme.button_secondary = palette.surface_raised;
             theme.button_secondary_hover = palette.surface_hover;
             theme.button_secondary_active = palette.surface_raised;
             theme.button_secondary_foreground = palette.text;

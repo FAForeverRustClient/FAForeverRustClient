@@ -385,7 +385,39 @@ impl DirectWriteState {
         for index in 0..total_number {
             let res = maybe!({
                 let font_face_ref = unsafe { font.GetFontFaceReference(index).log_err()? };
-                let font_face = unsafe { font_face_ref.CreateFontFace().log_err()? };
+                let mut font_face = unsafe { font_face_ref.CreateFontFace().log_err()? };
+                // FAForever native client: CSS Fonts Level 4 §5.2 resolves
+                // weight 500 down to 400 before jumping above 500 when a family
+                // has no Medium face (e.g. Windows Segoe UI ships 400 and 600,
+                // not 500). DirectWrite snaps 500 upward to 600 (Semibold),
+                // making every weight-500 button label look bold compared with
+                // Chromium. Keep 500 when the family actually has one.
+                if weight.0 > 400.0 && weight.0 <= 500.0 && unsafe { font_face.GetWeight().0 > 500 }
+                {
+                    if let Some(normal) = unsafe {
+                        fontset
+                            .GetMatchingFonts(
+                                &font_family_h,
+                                DWRITE_FONT_WEIGHT_NORMAL,
+                                DWRITE_FONT_STRETCH_NORMAL,
+                                font_style_to_dwrite(style),
+                            )
+                            .log_err()
+                    } {
+                        if unsafe { normal.GetFontCount() } > 0 {
+                            if let Some(normal_face) = unsafe {
+                                normal
+                                    .GetFontFaceReference(0)
+                                    .log_err()
+                                    .and_then(|r| r.CreateFontFace().log_err())
+                            } {
+                                if unsafe { normal_face.GetWeight().0 <= 500 } {
+                                    font_face = normal_face;
+                                }
+                            }
+                        }
+                    }
+                }
                 let direct_write_features =
                     unsafe { Self::generate_font_features(factory, features).log_err()? };
                 let fallbacks = fallbacks.as_ref().and_then(|fallbacks| {
