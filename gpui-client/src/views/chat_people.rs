@@ -965,7 +965,7 @@ impl ChatView {
                         .h_full()
                         .flex()
                         .items_center()
-                        .gap(px(4.0))
+                        .gap(px(6.0))
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                             if event.click_count() >= 2 {

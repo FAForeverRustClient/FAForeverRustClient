@@ -25,3 +25,4 @@
 - The patch notes scrollbar thumb in the native beta stays the same size while scrolling.
 - Hovering a player's map icon in the native beta chat roster no longer shifts chat or stretches the game card.
 - Replay detail windows in the native beta match the standard client's team headings, result switch, toolbar dividers and player menu.
+- Player avatars, flags and names in the native beta chat list match the standard client's spacing.
