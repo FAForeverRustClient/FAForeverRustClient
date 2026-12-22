@@ -341,21 +341,21 @@ impl GameProcess {
         tracing::warn!("the previous Forged Alliance process has not exited; launching anyway");
     }
 
-    /// `beside` starts the process as an extra copy, kept in
-    /// [`Self::beside`] rather than in its slot: only ever asked for while
-    /// the player allows several copies, and only for launches nothing waits
-    /// on (see [`ProcessPort::launch_offline`]).
-    fn spawn(
+    /// The executable a launch starts and the folder it runs in, or why there
+    /// is no launching it now.
+    ///
+    /// `current` is what `slot` holds. Only ever asked under
+    /// [`Self::launching`]: this looks into the other slot as well, and two
+    /// launches doing so from either side would wait for each other.
+    fn launchable(
         &self,
         slot: Slot,
+        current: &mut Option<Running>,
         game_path: &str,
-        args: &[String],
         what: &str,
         beside: bool,
-    ) -> Result<(), String> {
-        let _launch = self.launching.lock_or_recover();
-        let multiple = self.multiple_instances.load(Ordering::Relaxed);
-        let mut current = self.slot(slot).lock_or_recover();
+        multiple: bool,
+    ) -> Result<(PathBuf, PathBuf), String> {
         if slot == Slot::Game && !beside {
             if let Some(running) = current.as_mut() {
                 match running.child.try_wait() {
@@ -415,6 +415,26 @@ impl GameProcess {
                 crate::infra::game_updater::require_original_game(install_dir)?;
             }
         }
+        Ok((exe, work_dir))
+    }
+
+    /// `beside` starts the process as an extra copy, kept in
+    /// [`Self::beside`] rather than in its slot: only ever asked for while
+    /// the player allows several copies, and only for launches nothing waits
+    /// on (see [`ProcessPort::launch_offline`]).
+    fn spawn(
+        &self,
+        slot: Slot,
+        game_path: &str,
+        args: &[String],
+        what: &str,
+        beside: bool,
+    ) -> Result<(), String> {
+        let _launch = self.launching.lock_or_recover();
+        let multiple = self.multiple_instances.load(Ordering::Relaxed);
+        let mut current = self.slot(slot).lock_or_recover();
+        let (exe, work_dir) =
+            self.launchable(slot, &mut current, game_path, what, beside, multiple)?;
 
         let config = self.config.lock_or_recover();
         let wrapper = split_command(&config.launch_wrapper);
@@ -1144,8 +1164,8 @@ fn end_launch(companions: Arc<Companions>, launch: LaunchId) {
 /// [`crate::infra::mods::prepare_game_prefs`] before launching `game_path`.
 ///
 /// Only for an executable that exists, since nothing starts otherwise and the
-/// launch fails on that in [`GameProcess::spawn`]. Not a reason to refuse the
-/// launch either: without this write the game still attempts to start.
+/// launch fails on that in [`GameProcess::launchable`]. Not a reason to refuse
+/// the launch either: without this write the game still attempts to start.
 async fn prepare_prefs_before_launch(game_path: &str, profile_name: &str) {
     if game_path.is_empty() || !Path::new(game_path).is_file() {
         return;
