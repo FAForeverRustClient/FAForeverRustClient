@@ -302,49 +302,27 @@ mod helper {
 #[cfg(windows)]
 mod system {
     use std::ffi::{c_char, c_void, CStr};
-    use std::os::windows::ffi::OsStrExt as _;
-    use std::path::Path;
+
+    use crate::infra::windows_process::{wide, Process};
 
     type Handle = isize;
 
-    /// From `winnt.h`: the one right needed to wait on a process.
-    const SYNCHRONIZE: u32 = 0x0010_0000;
-    /// From `winbase.h`.
-    const WAIT_TIMEOUT: u32 = 0x0000_0102;
-
     extern "system" {
-        fn OpenProcess(access: u32, inherit: i32, process_id: u32) -> Handle;
-        fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
-        fn CloseHandle(handle: Handle) -> i32;
         fn LoadLibraryW(file_name: *const u16) -> Handle;
         fn GetProcAddress(module: Handle, name: *const c_char) -> *mut c_void;
     }
 
     /// The game, by handle. Holding the handle from the start means a process
     /// id reused by something else later cannot keep the status alive.
-    pub(super) struct Game(Handle);
+    pub(super) struct Game(Process);
 
     impl Game {
         pub(super) fn open(pid: u32) -> Option<Self> {
-            // Sound: plain integer arguments; a failure returns a null handle.
-            let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
-            (handle != 0).then_some(Self(handle))
+            Process::open(pid).ok().map(Self)
         }
 
-        /// Wait up to `milliseconds` for the game to end. Anything but a
-        /// timeout counts as ended: the game exited, or the handle stopped
-        /// being waitable, and either way there is no game left to show.
         pub(super) fn still_running_after(&self, milliseconds: u32) -> bool {
-            // Sound: an open process handle with `SYNCHRONIZE` access.
-            unsafe { WaitForSingleObject(self.0, milliseconds) == WAIT_TIMEOUT }
-        }
-    }
-
-    impl Drop for Game {
-        fn drop(&mut self) {
-            // Sound: the handle came from a successful `OpenProcess` and is
-            // closed exactly once, here.
-            unsafe { CloseHandle(self.0) };
+            self.0.still_running_after(milliseconds)
         }
     }
 
@@ -353,14 +331,9 @@ mod system {
 
     impl Library {
         pub(super) fn load(path: &str) -> Result<Self, String> {
-            let wide: Vec<u16> = Path::new(path)
-                .as_os_str()
-                .encode_wide()
-                .chain(std::iter::once(0))
-                .collect();
-            // Sound: `wide` is a nul-terminated UTF-16 path that outlives the
-            // call.
-            let module = unsafe { LoadLibraryW(wide.as_ptr()) };
+            let path = wide(path.as_ref());
+            // Sound: a nul-terminated UTF-16 path that outlives the call.
+            let module = unsafe { LoadLibraryW(path.as_ptr()) };
             if module == 0 {
                 return Err(std::io::Error::last_os_error().to_string());
             }

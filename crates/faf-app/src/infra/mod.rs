@@ -33,7 +33,8 @@
 //!   client's own executable started again to show a game on Steam, and
 //!   `companions`, the player's own programs started alongside the game.
 //!   `process_list` is the Windows process snapshot `companions` and
-//!   `borderless` read.
+//!   `borderless` read, and `windows_process` the handle everything here
+//!   follows somebody else's process by.
 //! * **Files on disk**: `settings_file`, `paths`, `vault_install` (archives),
 //!   `game_updater` and `updater` (patching; `updater` holds the port impl,
 //!   `game_updater` its cache and manifest logic), `game_logs`, `scmap`,
@@ -172,6 +173,8 @@ pub mod uploads;
 pub(crate) mod vault_install;
 pub(crate) mod vault_move;
 pub mod web_link;
+#[cfg(windows)]
+pub(crate) mod windows_process;
 pub use interrupted_work::recover_interrupted_work;
 
 pub use auth::FakeAuth;

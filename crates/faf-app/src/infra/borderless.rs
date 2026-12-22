@@ -86,6 +86,7 @@ pub fn game_attention(
 #[cfg(windows)]
 mod system {
     use crate::infra::process_list::all as all_processes;
+    use crate::infra::windows_process::Process;
 
     type Handle = isize;
     type Hwnd = isize;
@@ -107,10 +108,6 @@ mod system {
         flags: u32,
     }
 
-    /// From `winnt.h`: the one right needed to wait on a process.
-    const SYNCHRONIZE: u32 = 0x0010_0000;
-    /// From `winbase.h`.
-    const WAIT_TIMEOUT: u32 = 0x0000_0102;
     /// From `winuser.h`.
     const GWL_STYLE: i32 = -16;
     const GW_OWNER: u32 = 4;
@@ -128,13 +125,6 @@ mod system {
     const SWP_NOMOVE: u32 = 0x0002;
     const SW_MAXIMIZE: i32 = 3;
     const SW_RESTORE: i32 = 9;
-
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn OpenProcess(access: u32, inherit: i32, process_id: u32) -> Handle;
-        fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
-        fn CloseHandle(handle: Handle) -> i32;
-    }
 
     #[link(name = "user32")]
     extern "system" {
@@ -164,33 +154,8 @@ mod system {
         ) -> i32;
     }
 
-    /// The game, by handle, so a process id reused later cannot keep this
-    /// going after the game is gone. The same pattern as `steam_presence`.
-    struct Game(Handle);
-
-    impl Game {
-        fn open(pid: u32) -> Option<Self> {
-            // Sound: plain integer arguments; a failure returns a null handle.
-            let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
-            (handle != 0).then_some(Self(handle))
-        }
-
-        fn still_running_after(&self, milliseconds: u32) -> bool {
-            // Sound: an open process handle with `SYNCHRONIZE` access.
-            unsafe { WaitForSingleObject(self.0, milliseconds) == WAIT_TIMEOUT }
-        }
-    }
-
-    impl Drop for Game {
-        fn drop(&mut self) {
-            // Sound: the handle came from a successful `OpenProcess` and is
-            // closed exactly once, here.
-            unsafe { CloseHandle(self.0) };
-        }
-    }
-
     pub(super) fn keep_borderless(pid: u32, game_file: Option<&str>) {
-        let Some(game) = Game::open(pid) else {
+        let Ok(game) = Process::open(pid) else {
             tracing::warn!(
                 pid,
                 "could not open the game process to make its window borderless"
@@ -274,7 +239,7 @@ mod system {
         focus: bool,
         flash: bool,
     ) -> Result<bool, String> {
-        let game = Game::open(pid).ok_or("The game process has ended")?;
+        let game = Process::open(pid).map_err(|_| "The game process has ended")?;
         if !game.still_running_after(0) {
             return Err("The game process has ended".into());
         }
