@@ -85,8 +85,11 @@ export function GameAppSettings() {
 /**
  * Offer scfa-re by default. A player with a differently packaged fork can
  * still look for it under Show all apps.
+ *
+ * Also opened from the signed-out screen (#857), where Settings cannot be
+ * reached: offline games need the engine app before any sign-in.
  */
-function GameAppPicker({ onClose }: { onClose: () => void }) {
+export function GameAppPicker({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   // `undefined` while listing, `null` when the list failed.
   const [apps, setApps] = useState<GameAppCandidate[] | null | undefined>(undefined);

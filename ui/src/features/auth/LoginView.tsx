@@ -15,6 +15,7 @@ import { plainError } from "../../shared/plainError";
 import { gameAppNeedsSetup, gameAppStateKey, useGameAppStatus } from "../../shared/gameApp";
 import { runsOnAndroid } from "../../shared/platform";
 import { useTranslation } from "../../i18n/useTranslation";
+import { GameAppPicker } from "../settings/GameAppSettings";
 
 /**
  * The two things this screen starts that can come back as a failure. Both are
@@ -104,6 +105,7 @@ export function LoginView() {
   // On Android the game is an engine app instead, which the player installs
   // and chooses in Settings.
   const gameApp = useGameAppStatus();
+  const [choosingEngine, setChoosingEngine] = useState(false);
   const android = runsOnAndroid();
   const gameMissing = useAppStore(
     (s) => !android && s.state.install.checked && !s.state.install.gameReady,
@@ -224,11 +226,18 @@ export function LoginView() {
             {t(gamePending ? "auth.offlineSetupPending" : "auth.offlineSetupMissing")}
           </StatusNotice>
         )}
+        {/* Settings is not reachable signed out, so the picker opens from
+            here (#857): an offline game needs nothing else. */}
         {gameApp && gameAppNeedsSetup(gameApp.state) && (
-          <StatusNotice tone="info" className="login-offline-setup">
+          <StatusNotice
+            tone="info"
+            className="login-offline-setup"
+            action={{ label: t("gameApp.choose"), onClick: () => setChoosingEngine(true) }}
+          >
             {t(gameAppStateKey(gameApp.state))} {t("gameApp.installHint")}
           </StatusNotice>
         )}
+        {choosingEngine && <GameAppPicker onClose={() => setChoosingEngine(false)} />}
 
         {/* In a sentence a player can act on. The reason as it was sent
             ("Token request failed: error sending request for url (...)") is

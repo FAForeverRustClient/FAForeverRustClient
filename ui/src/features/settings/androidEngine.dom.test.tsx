@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { en } from "../../i18n/catalog/en";
 import { sentCommands } from "../../testing/mounted";
+import { LoginView } from "../auth/LoginView";
 import { InstallBanner } from "../shell/InstallBanner";
 import { DiagnosticsSettingsSection } from "./DiagnosticsSettingsSection";
 import { GameAppSettings } from "./GameAppSettings";
@@ -45,6 +46,14 @@ it.each([true, false])("only suggests scfa-re by default (installed: %s)", async
   expect(screen.queryByText("Other")).toBeNull();
   await userEvent.click(showAll);
   expect(screen.getByText("Other")).toBeTruthy();
+});
+
+it("opens the engine picker from the signed-out screen", async () => {
+  shell.gameAppStatus.mockResolvedValue({ state: "notChosen" });
+  shell.gameAppCandidates.mockResolvedValue([]);
+  render(<LoginView />);
+  await userEvent.click(await screen.findByRole("button", { name: en["gameApp.choose"] }));
+  expect(await screen.findByRole("dialog", { name: en["gameApp.pickTitle"] })).toBeTruthy();
 });
 
 it("distinguishes the build from installed FAF versions", async () => {
