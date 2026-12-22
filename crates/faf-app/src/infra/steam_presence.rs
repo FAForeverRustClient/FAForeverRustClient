@@ -87,29 +87,27 @@ pub(crate) fn library_path() -> Option<std::path::PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-/// Show the game running as `game_pid` on Steam until it exits.
-///
-/// Returns at once. The helper ends by itself when the game does, so nothing
-/// has to stop it, and what it reported is logged when it has gone.
-pub(crate) fn start(game_pid: u32) {
+/// The helper's command line up to the library, and the environment that tells
+/// the library which app it is. `None`, with the reason logged, when this build
+/// has no library or cannot say where its own executable is.
+fn helper_command() -> Option<tokio::process::Command> {
     use std::process::Stdio;
 
     let Some(library) = library_path() else {
         tracing::info!("Steam status is on, but this build carries no Steamworks library");
-        return;
+        return None;
     };
     let executable = match std::env::current_exe() {
         Ok(executable) => executable,
         Err(error) => {
             tracing::warn!(%error, "cannot start the Steam status helper");
-            return;
+            return None;
         }
     };
     let mut command = tokio::process::Command::new(executable);
     command
         .arg(HELPER_FLAG)
         .arg(&library)
-        .arg(game_pid.to_string())
         // How the library learns which app it is. Steam sets both for a game
         // it launches itself; `steam_appid.txt` is the other way, and would
         // have to be written into a working directory.
@@ -119,15 +117,7 @@ pub(crate) fn start(game_pid: u32) {
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     super::hide_console(&mut command);
-    let child = match command.spawn() {
-        Ok(child) => child,
-        Err(error) => {
-            tracing::warn!(%error, "cannot start the Steam status helper");
-            return;
-        }
-    };
-    tracing::info!(game_pid, "Steam status helper started");
-    tokio::spawn(async move { log_end(child.wait_with_output().await) });
+    Some(command)
 }
 
 /// What the helper starts each line of its error output with. Valve's library
@@ -159,6 +149,25 @@ fn log_end(ended: std::io::Result<std::process::Output>) {
     }
 }
 
+/// Show the game running as `game_pid` on Steam until it exits.
+///
+/// Returns at once. The helper ends by itself when the game does, so nothing
+/// has to stop it, and what it reported is logged when it has gone.
+pub(crate) fn start(game_pid: u32) {
+    let Some(mut command) = helper_command() else {
+        return;
+    };
+    let child = match command.arg(game_pid.to_string()).spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            tracing::warn!(%error, "cannot start the Steam status helper");
+            return;
+        }
+    };
+    tracing::info!(game_pid, "Steam status helper started");
+    tokio::spawn(async move { log_end(child.wait_with_output().await) });
+}
+
 /// Run as the helper if this process was started as one.
 ///
 /// `arguments` is the process's own, program name first. `None` means this is
@@ -170,7 +179,7 @@ pub fn run_helper_if_asked(arguments: &[String]) -> Option<i32> {
     if arguments.get(1).map(String::as_str) != Some(HELPER_FLAG) {
         return None;
     }
-    Some(helper::run(arguments.get(2), arguments.get(3)))
+    Some(helper::run(&arguments[2..]))
 }
 
 /// What the helper's exit code says. Only [`Exit::GameEnded`] ever showed a
@@ -225,10 +234,90 @@ mod helper {
     /// `SteamAPI_RunCallbacks` and `SteamAPI_Shutdown`.
     type Procedure = unsafe extern "C" fn();
 
-    pub(super) fn run(library: Option<&String>, game_pid: Option<&String>) -> i32 {
-        let (Some(path), Some(game_pid)) =
-            (library, game_pid.and_then(|pid| pid.parse::<u32>().ok()))
-        else {
+    /// This process signed in to Steam as Forged Alliance.
+    struct Steam {
+        run_callbacks: Option<Procedure>,
+        shutdown: Option<Procedure>,
+    }
+
+    impl Steam {
+        /// Load the library at `path` and sign in. Reports why it could not.
+        fn sign_in(path: &str) -> Result<Self, Exit> {
+            let library = system::Library::load(path).map_err(|reason| {
+                report(&format!("cannot load {path}: {reason}"));
+                Exit::NoLibrary
+            })?;
+
+            if let Some(init) = library.symbol(c"SteamAPI_InitFlat") {
+                // Sound: the export has this signature in every SDK that has it
+                // (`steam_api.h`, SDK 1.65).
+                let init = unsafe { std::mem::transmute::<*mut c_void, InitFlat>(init) };
+                let mut message: [c_char; ERROR_MESSAGE_LENGTH] = [0; ERROR_MESSAGE_LENGTH];
+                // Sound: the buffer is the size the SDK declares for it, and the
+                // library writes a nul-terminated message of at most that length.
+                let result = unsafe { init(message.as_mut_ptr()) };
+                if result != 0 {
+                    // Sound: zero-initialised and written nul-terminated, so a
+                    // terminator is always inside the buffer.
+                    let reason = unsafe { CStr::from_ptr(message.as_ptr()) };
+                    report(&format!(
+                        "Steam refused (result {result}): {}",
+                        reason.to_string_lossy()
+                    ));
+                    return Err(Exit::SteamRefused);
+                }
+            } else if let Some(init) = library.symbol(c"SteamAPI_Init") {
+                // Sound: the export has this signature in every SDK that has it.
+                let init = unsafe { std::mem::transmute::<*mut c_void, InitLegacy>(init) };
+                // Sound: no arguments; the library reports failure as `false`.
+                if !unsafe { init() } {
+                    report("Steam refused: it is not running, or Forged Alliance is not in this account's library");
+                    return Err(Exit::SteamRefused);
+                }
+            } else {
+                report(&format!("{path} exports no Steam API entry point"));
+                return Err(Exit::NoEntryPoint);
+            }
+
+            // Sound: the exports take no arguments and have this signature in
+            // every SDK; they are only called after a successful init.
+            let procedure = |name| {
+                library.symbol(name).map(|address| unsafe {
+                    std::mem::transmute::<*mut c_void, Procedure>(address)
+                })
+            };
+            Ok(Self {
+                run_callbacks: procedure(c"SteamAPI_RunCallbacks"),
+                shutdown: procedure(c"SteamAPI_Shutdown"),
+            })
+        }
+
+        /// Keep the status up until `game` ends.
+        fn show(&self, game: &system::Game) {
+            while game.still_running_after(POLL_MILLISECONDS) {
+                if let Some(run_callbacks) = self.run_callbacks {
+                    // Sound: see `sign_in`.
+                    unsafe { run_callbacks() };
+                }
+            }
+        }
+    }
+
+    impl Drop for Steam {
+        fn drop(&mut self) {
+            if let Some(shutdown) = self.shutdown {
+                // Sound: see `sign_in`; called once, after the last callback.
+                unsafe { shutdown() };
+            }
+        }
+    }
+
+    /// Watch a game the client has started.
+    pub(super) fn run(arguments: &[String]) -> i32 {
+        let (Some(path), Some(game_pid)) = (
+            arguments.first(),
+            arguments.get(1).and_then(|pid| pid.parse::<u32>().ok()),
+        ) else {
             report("usage: --steam-presence <Steamworks library> <game process id>");
             return Exit::Usage as i32;
         };
@@ -238,63 +327,9 @@ mod helper {
             report("the game is not running");
             return Exit::GameGone as i32;
         };
-        let library = match system::Library::load(path) {
-            Ok(library) => library,
-            Err(reason) => {
-                report(&format!("cannot load {path}: {reason}"));
-                return Exit::NoLibrary as i32;
-            }
-        };
-
-        if let Some(init) = library.symbol(c"SteamAPI_InitFlat") {
-            // Sound: the export has this signature in every SDK that has it
-            // (`steam_api.h`, SDK 1.65).
-            let init = unsafe { std::mem::transmute::<*mut c_void, InitFlat>(init) };
-            let mut message: [c_char; ERROR_MESSAGE_LENGTH] = [0; ERROR_MESSAGE_LENGTH];
-            // Sound: the buffer is the size the SDK declares for it, and the
-            // library writes a nul-terminated message of at most that length.
-            let result = unsafe { init(message.as_mut_ptr()) };
-            if result != 0 {
-                // Sound: zero-initialised and written nul-terminated, so a
-                // terminator is always inside the buffer.
-                let reason = unsafe { CStr::from_ptr(message.as_ptr()) };
-                report(&format!(
-                    "Steam refused (result {result}): {}",
-                    reason.to_string_lossy()
-                ));
-                return Exit::SteamRefused as i32;
-            }
-        } else if let Some(init) = library.symbol(c"SteamAPI_Init") {
-            // Sound: the export has this signature in every SDK that has it.
-            let init = unsafe { std::mem::transmute::<*mut c_void, InitLegacy>(init) };
-            // Sound: no arguments; the library reports failure as `false`.
-            if !unsafe { init() } {
-                report("Steam refused: it is not running, or Forged Alliance is not in this account's library");
-                return Exit::SteamRefused as i32;
-            }
-        } else {
-            report(&format!("{path} exports no Steam API entry point"));
-            return Exit::NoEntryPoint as i32;
-        }
-
-        // Sound, for both: the exports take no arguments and have this
-        // signature in every SDK; they are only called after a successful init.
-        let run_callbacks = library
-            .symbol(c"SteamAPI_RunCallbacks")
-            .map(|address| unsafe { std::mem::transmute::<*mut c_void, Procedure>(address) });
-        let shutdown = library
-            .symbol(c"SteamAPI_Shutdown")
-            .map(|address| unsafe { std::mem::transmute::<*mut c_void, Procedure>(address) });
-
-        while game.still_running_after(POLL_MILLISECONDS) {
-            if let Some(run_callbacks) = run_callbacks {
-                // Sound: see above.
-                unsafe { run_callbacks() };
-            }
-        }
-        if let Some(shutdown) = shutdown {
-            // Sound: see above; called once, after the last callback.
-            unsafe { shutdown() };
+        match Steam::sign_in(path) {
+            Ok(steam) => steam.show(&game),
+            Err(exit) => return exit as i32,
         }
         Exit::GameEnded as i32
     }
@@ -304,7 +339,7 @@ mod helper {
 mod helper {
     use super::{report, Exit};
 
-    pub(super) fn run(_library: Option<&String>, _game_pid: Option<&String>) -> i32 {
+    pub(super) fn run(_arguments: &[String]) -> i32 {
         report("Steam status is only available on Windows and Linux");
         Exit::Unsupported as i32
     }
