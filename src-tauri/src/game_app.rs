@@ -251,7 +251,7 @@ impl<C: KotlinCalls> GameAppLauncher<C> {
     /// Read exactly that copy and discard it even if analysis fails.
     pub(crate) async fn preview_logs(&self) -> Result<Option<faf_ipc::shell::LogPreview>, String> {
         let raw = self.call("previewLogs", serde_json::Value::Null).await?;
-        let cache = self.replays.with_file_name("engine-logs");
+        let cache = self.replays.with_file_name(ENGINE_LOGS);
         tokio::task::spawn_blocking(move || engine_log_preview(&cache, raw))
             .await
             .map_err(|_| "engine log worker stopped".to_owned())?
@@ -396,6 +396,12 @@ impl<C: KotlinCalls> GameAppPort for GameAppLauncher<C> {
         Box::pin(self.start_in_game_app(start))
     }
 }
+
+/// The folder of the app's cache `EngineLogs.kt` copies the engine's logs
+/// into (`File(context.cacheDir, "engine-logs")`). It sits beside the replay
+/// folder, which is in the same cache: Tauri's `app_cache_dir` on Android is
+/// the context's `cacheDir`. Renamed on one side, renamed on both.
+const ENGINE_LOGS: &str = "engine-logs";
 
 fn engine_log_preview(
     folder: &Path,

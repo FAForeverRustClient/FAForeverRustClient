@@ -50,6 +50,7 @@ internal object EngineLogs {
       providers?.any { it.authority == uri.authority && it.packageName == name } != true) {
       throw IOException("The game logs must come from the chosen engine app")
     }
+    // Rust reads the preview from here: `ENGINE_LOGS` in src-tauri/src/game_app.rs.
     val folder = File(context.cacheDir, "engine-logs")
     folder.mkdirs()
     val expired = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
