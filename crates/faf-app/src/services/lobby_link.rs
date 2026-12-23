@@ -11,9 +11,13 @@
 //! the game's `lua/ui/lobby/customlobby/client/CustomLobbyClientFeatures.lua`.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use faf_domain::protocol::lobby_link::{LinkMessage, VERSION};
-use faf_domain::state::{PlayerCardCommand, SettingsEvent, SocialEvent};
+use faf_domain::state::{
+    ChangelogCommand, ChangelogEvent, ChangelogSection, NavCommand, PlayerCardCommand,
+    SettingsEvent, SocialEvent, Tab,
+};
 use faf_domain::{AppEvent, AppState};
 use serde_json::{json, Value};
 use tokio::sync::broadcast::error::RecvError;
@@ -24,7 +28,10 @@ use crate::runtime::{run_command, EventSink, ServiceCtx};
 use crate::sync::LockExt;
 
 /// The types this client understands, besides `Hello` and `Goodbye`.
-const UNDERSTOOD: [&str; 1] = ["OpenProfile"];
+const UNDERSTOOD: [&str; 2] = ["OpenProfile", "OpenPatchnotes"];
+
+/// How long the patchnotes wait for the list of the releases.
+const RELEASES_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Where the launcher hands over the link to the game it started.
 pub struct LobbyLinkContext {
@@ -178,6 +185,47 @@ fn answer(said: LinkMessage, ctx: &Arc<ServiceCtx>, sink: &EventSink) {
             let (ctx, sink) = (ctx.clone(), sink.clone());
             tokio::spawn(async move { run_command(command.into(), &ctx, &sink).await });
         }
+        "OpenPatchnotes" => {
+            let Some(version) = said.payload.get("version").and_then(Value::as_i64) else {
+                tracing::warn!("the lobby asked for patchnotes without a version");
+                return;
+            };
+            let (ctx, sink) = (ctx.clone(), sink.clone());
+            tokio::spawn(async move { open_patchnotes(version.to_string(), &ctx, &sink).await });
+        }
         kind => tracing::debug!(kind, "the lobby sent something this client doesn't know"),
     }
+}
+
+/// Go to the Changelog tab and open the notes of a game version there.
+async fn open_patchnotes(id: String, ctx: &Arc<ServiceCtx>, sink: &EventSink) {
+    let mut events = sink.subscribe();
+    let tab = NavCommand::Select {
+        tab: Tab::Changelog,
+    };
+    let section = NavCommand::SelectChangelogSection {
+        section: ChangelogSection::Game,
+    };
+    run_command(section.into(), ctx, sink).await;
+    run_command(tab.into(), ctx, sink).await;
+
+    let listed = || sink.with_state(|state| state.changelog.release(&id).is_some());
+    if !listed() {
+        run_command(ChangelogCommand::Load.into(), ctx, sink).await;
+        // The tab loads the list as well when it opens, and only one of the two
+        // loads runs. If that one isn't ours, its end is still to come.
+        let loaded = async {
+            while !listed() {
+                match events.recv().await {
+                    Ok(AppEvent::Changelog(
+                        ChangelogEvent::Loaded { .. } | ChangelogEvent::LoadFailed { .. },
+                    ))
+                    | Err(RecvError::Closed) => return,
+                    _ => {}
+                }
+            }
+        };
+        let _ = tokio::time::timeout(RELEASES_TIMEOUT, loaded).await;
+    }
+    run_command(ChangelogCommand::Select { id }.into(), ctx, sink).await;
 }

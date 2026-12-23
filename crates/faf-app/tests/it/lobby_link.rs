@@ -15,7 +15,8 @@ use faf_app::ports::{
 use faf_app::Ports;
 use faf_domain::protocol::lobby_link::{LinkMessage, LAUNCH_ARGUMENT};
 use faf_domain::state::{
-    AuthCommand, LobbyCommand, LobbyEvent, Player, PlayerCardEvent, SettingsCommand, Theme,
+    AuthCommand, ChangelogEvent, LobbyCommand, LobbyEvent, NavEvent, Player, PlayerCardEvent,
+    SettingsCommand, Tab, Theme,
 };
 use faf_domain::AppEvent;
 use serde_json::json;
@@ -196,7 +197,10 @@ async fn the_lobby_is_answered_kept_up_to_date_and_can_open_a_profile() {
     .unwrap();
     let hello = hear(&mut heard).await;
     assert_eq!(hello.kind, "Hello");
-    assert_eq!(hello.payload["features"], json!(["OpenProfile"]));
+    assert_eq!(
+        hello.payload["features"],
+        json!(["OpenProfile", "OpenPatchnotes"])
+    );
     assert_eq!(
         hear(&mut heard).await,
         LinkMessage::new("Theme", json!({ "theme": "javaClient" }))
@@ -233,6 +237,32 @@ async fn the_lobby_is_answered_kept_up_to_date_and_can_open_a_profile() {
     })
     .await
     .expect("the profile never opened");
+
+    say.send(LinkMessage::new(
+        "OpenPatchnotes",
+        json!({ "version": 3605 }),
+    ))
+    .await
+    .unwrap();
+    let mut on_the_tab = false;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match events.recv().await {
+                Ok(AppEvent::Nav(NavEvent::TabSelected { tab })) => {
+                    on_the_tab = tab == Tab::Changelog;
+                }
+                Ok(AppEvent::Changelog(ChangelogEvent::EntryLoadFailed { reason })) => {
+                    // Offline there are only the notes bundled with the client.
+                    assert!(reason.contains("3605"), "{reason}");
+                    return;
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the patchnotes never opened");
+    assert!(on_the_tab, "the patchnotes are on a tab of their own");
 
     // The game started: nobody there takes a message now.
     say.send(LinkMessage::new("Goodbye", json!({})))
