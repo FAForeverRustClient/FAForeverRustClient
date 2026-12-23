@@ -6,8 +6,10 @@
 //! - the lobby sends the GPGNet command [`COMMAND`] with the JSON as its one
 //!   argument. It is for this client alone and must not go on to the adapter,
 //!   which would pass it to the server;
-//! - the client sends `ConnectToPeer(COMMAND, <json>, 0)`, the one command with
-//!   a text in it that the engine hands to the lobby while that is open.
+//! - the client sends `ConnectToPeer(COMMAND, <json>, <left>)`, the one command
+//!   with a text in it that the engine hands to the lobby while that is open. The
+//!   game reads into a buffer of 4096 bytes and drops the connection over what
+//!   doesn't fit, so a long text goes in parts, each saying how many are left.
 //!
 //! The lobby only opens the link in a game started with [`LAUNCH_ARGUMENT`],
 //! with a `Hello`, and the client only speaks once it has heard that `Hello`.
@@ -30,6 +32,10 @@ pub const LAUNCH_ARGUMENT: &str = "/lobbylink";
 /// types it understands in its `Hello`.
 pub const VERSION: u32 = 1;
 
+/// The most of a text in one command. Commands of 2.5 kB still broke the game's
+/// connection when several came at once, whole hundreds of 2 kB did not.
+const MAX_PART_BYTES: usize = 1_000;
+
 /// One message, in either direction.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LinkMessage {
@@ -47,17 +53,37 @@ impl LinkMessage {
         }
     }
 
-    /// The GPGNet message that carries this one to the lobby.
-    pub fn to_gpgnet(&self) -> GpgMessage {
-        let json = serde_json::json!({ "type": self.kind, "payload": self.payload });
-        GpgMessage::new(
-            "ConnectToPeer",
-            vec![
-                GpgArg::Str(COMMAND.into()),
-                GpgArg::Str(json.to_string()),
-                GpgArg::Int(0),
-            ],
-        )
+    /// The GPGNet messages that carry this one to the lobby, to be sent in a row.
+    pub fn to_gpgnet(&self) -> Vec<GpgMessage> {
+        let json = serde_json::json!({ "type": self.kind, "payload": self.payload }).to_string();
+        let mut parts = Vec::new();
+        let mut rest = json.as_str();
+        while rest.len() > MAX_PART_BYTES {
+            // A part is read as a text of its own, so no character is cut.
+            let mut end = MAX_PART_BYTES;
+            while !rest.is_char_boundary(end) {
+                end -= 1;
+            }
+            let (part, after) = rest.split_at(end);
+            parts.push(part);
+            rest = after;
+        }
+        parts.push(rest);
+        let last = parts.len() - 1;
+        parts
+            .into_iter()
+            .enumerate()
+            .map(|(index, part)| {
+                GpgMessage::new(
+                    "ConnectToPeer",
+                    vec![
+                        GpgArg::Str(COMMAND.into()),
+                        GpgArg::Str(part.into()),
+                        GpgArg::Int((last - index) as i32),
+                    ],
+                )
+            })
+            .collect()
     }
 
     /// What the lobby said in a GPGNet message with the command [`COMMAND`].
@@ -76,7 +102,10 @@ mod tests {
 
     #[test]
     fn a_message_to_the_lobby_travels_as_a_peer_with_the_links_name() {
-        let message = LinkMessage::new("Theme", json!({ "theme": "forgeDark" })).to_gpgnet();
+        let messages = LinkMessage::new("Theme", json!({ "theme": "forgeDark" })).to_gpgnet();
+        let [message] = messages.as_slice() else {
+            panic!("a short one is not cut");
+        };
         assert_eq!(message.command, "ConnectToPeer");
         assert_eq!(message.args[0], GpgArg::Str("LobbyLink".into()));
         assert_eq!(message.args[2], GpgArg::Int(0));
@@ -86,6 +115,27 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<Value>(text).unwrap(),
             json!({ "type": "Theme", "payload": { "theme": "forgeDark" } })
+        );
+    }
+
+    #[test]
+    fn a_long_message_goes_in_parts_the_game_can_take() {
+        let friends = vec!["Jürgen"; 2_000];
+        let message = LinkMessage::new("Relations", json!({ "friends": friends }));
+        let parts = message.to_gpgnet();
+        let mut whole = String::new();
+        for (index, part) in parts.iter().enumerate() {
+            assert!(super::super::gpgnet::encode(part).len() <= 2048);
+            assert_eq!(part.args[2], GpgArg::Int((parts.len() - 1 - index) as i32));
+            let GpgArg::Str(text) = &part.args[1] else {
+                panic!("a part is a text");
+            };
+            whole.push_str(text);
+        }
+        assert!(parts.len() > 1);
+        assert_eq!(
+            serde_json::from_str::<LinkMessage>(&whole).unwrap(),
+            message
         );
     }
 

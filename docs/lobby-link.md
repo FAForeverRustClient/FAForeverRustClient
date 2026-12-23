@@ -25,6 +25,10 @@ A client that knows the link starts a custom game with `/lobbylink`, and says
 nothing before the lobby's `Hello`. An older lobby or client therefore never gets
 a message it would misread.
 
+The game reads its GPGNet connection into a buffer of 4096 bytes and drops it over
+what doesn't fit. A long message to the lobby therefore goes in small parts
+(`LinkMessage::to_gpgnet`).
+
 ## Where it is
 
 | Part | File |

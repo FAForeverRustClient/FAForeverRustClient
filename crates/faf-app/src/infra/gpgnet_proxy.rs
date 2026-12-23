@@ -273,7 +273,9 @@ async fn adapter_to_game(
         let read = tokio::select! {
             read = adapter.read(&mut chunk) => read?,
             Some(message) = to_lobby.recv(), if !frames.unreadable => {
-                game.write_all(&gpgnet::encode(&message.to_gpgnet())).await?;
+                for part in message.to_gpgnet() {
+                    game.write_all(&gpgnet::encode(&part)).await?;
+                }
                 continue;
             }
         };
@@ -439,7 +441,7 @@ mod tests {
         adapter.write_all(&bytes[..10]).await.unwrap();
         tokio::time::sleep(Duration::from_millis(30)).await;
         link.to_lobby.send(ours.clone()).await.unwrap();
-        assert_eq!(next_message(&mut game).await, ours.to_gpgnet());
+        assert_eq!([next_message(&mut game).await], ours.to_gpgnet()[..]);
         adapter.write_all(&bytes[10..]).await.unwrap();
         assert_eq!(next_message(&mut game).await, host);
     }
