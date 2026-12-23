@@ -20,6 +20,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use faf_domain::protocol::lobby_link::LAUNCH_ARGUMENT;
 use faf_domain::state::{
     Game, GameLaunch, HostGameConfig, LobbyEvent, NotificationKind, PlayerProfile,
     PreparationPhase as DomainPreparationPhase, ReplayEvent,
@@ -207,7 +208,14 @@ pub async fn start(
         return abandon(ctx, out, launch.uid);
     }
 
-    // 3. Launch the game pointed at the adapter's GPGNet port.
+    // 3. Launch the game pointed at the adapter's GPGNet port. The lobby of a
+    //    custom game is told when there is a link to this client; a
+    //    matchmaker game has no lobby to speak of.
+    let lobby_link = ctx.ports.ice.take_lobby_link().filter(|_| init_mode == 0);
+    let mut args = launch_arguments(launch, player_profile.as_ref());
+    if lobby_link.is_some() {
+        args.push(LAUNCH_ARGUMENT.into());
+    }
     let game_params = GameLaunchParams {
         game_id: launch.uid,
         game_port: session.game_port,
@@ -215,7 +223,7 @@ pub async fn start(
         featured_mod: launch.mod_name.clone(),
         player_id: player.id,
         player_login: player.name.clone(),
-        args: launch_arguments(launch, player_profile.as_ref()),
+        args,
         replay: replay_metadata(launch, &player.name, ctx, out),
     };
     if let Err(e) = ctx.ports.process.launch_game(game_params).await {
@@ -229,6 +237,9 @@ pub async fn start(
         milliseconds = started.elapsed().as_millis() as u64,
         "launch: the game is started"
     );
+    if let Some(link) = lobby_link {
+        ctx.lobby_link.follow(link);
+    }
     let late_failure = session.late_failure;
     // Java cancels delayed replay actions as soon as GameRunner becomes active.
     // Do the same so auto-watch can never replace a game the user just launched.

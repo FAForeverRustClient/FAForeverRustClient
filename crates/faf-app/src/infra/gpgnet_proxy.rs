@@ -15,18 +15,32 @@
 //! means nothing here has to.
 //!
 //! Loopback only, so no firewall prompt, and the bytes are passed through
-//! untouched: GPGNet is the adapter's protocol, not this client's.
+//! untouched: GPGNet is the adapter's protocol, not this client's. The one
+//! exception is the link to the lobby (`faf_domain::protocol::lobby_link`),
+//! which uses the same connection: its messages are taken out on the way to the
+//! adapter and put in, between two others, on the way to the game.
 
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use faf_domain::protocol::gpgnet::{self, Decoded, GpgMessage};
+use faf_domain::protocol::lobby_link::{self, LinkMessage};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio::task::{AbortHandle, JoinSet};
+
+use crate::ports::LobbyLink;
+use crate::sync::LockExt;
 
 /// How long a connection the game made before the adapter was up waits,
 /// once joined to the adapter, before anything goes through. Enough for the
 /// adapter to record the new connection; see `pass_through`.
 const ADAPTER_SETTLE: Duration = Duration::from_millis(100);
+
+/// How many messages of the link wait for the other side. More than a lobby
+/// says in a burst; what doesn't fit is dropped rather than holding up GPGNet.
+const LINK_QUEUE: usize = 64;
 
 /// A GPGNet port open for one game. Dropping it closes the port and every
 /// connection through it.
@@ -34,6 +48,15 @@ pub(crate) struct GpgNetProxy {
     port: u16,
     adapter: watch::Sender<Option<u16>>,
     serving: AbortHandle,
+    lobby_link: Mutex<Option<LobbyLink>>,
+}
+
+/// The proxy's ends of the link to the lobby, shared by the connections the
+/// game makes, of which there is one at a time.
+#[derive(Clone)]
+struct LinkEnds {
+    from_lobby: mpsc::Sender<LinkMessage>,
+    to_lobby: Arc<tokio::sync::Mutex<mpsc::Receiver<LinkMessage>>>,
 }
 
 impl GpgNetProxy {
@@ -42,17 +65,33 @@ impl GpgNetProxy {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let port = listener.local_addr()?.port();
         let (adapter, adapter_port) = watch::channel(None);
-        let serving = tokio::spawn(serve(listener, adapter_port, Instant::now())).abort_handle();
+        let (from_lobby, link_from) = mpsc::channel(LINK_QUEUE);
+        let (link_to, to_lobby) = mpsc::channel(LINK_QUEUE);
+        let link = LinkEnds {
+            from_lobby,
+            to_lobby: Arc::new(tokio::sync::Mutex::new(to_lobby)),
+        };
+        let serving =
+            tokio::spawn(serve(listener, adapter_port, link, Instant::now())).abort_handle();
         Ok(Self {
             port,
             adapter,
             serving,
+            lobby_link: Mutex::new(Some(LobbyLink {
+                from_lobby: link_from,
+                to_lobby: link_to,
+            })),
         })
     }
 
     /// The port the game is launched with.
     pub(crate) fn port(&self) -> u16 {
         self.port
+    }
+
+    /// The link to the lobby of the game that connects here, once.
+    pub(crate) fn take_lobby_link(&self) -> Option<LobbyLink> {
+        self.lobby_link.lock_or_recover().take()
     }
 
     /// Where to say which port the adapter's GPGNet server listens on, once
@@ -72,7 +111,12 @@ impl Drop for GpgNetProxy {
 ///
 /// The connections live in a `JoinSet` owned by this task, so stopping the
 /// task closes them too.
-async fn serve(listener: TcpListener, adapter_port: watch::Receiver<Option<u16>>, opened: Instant) {
+async fn serve(
+    listener: TcpListener,
+    adapter_port: watch::Receiver<Option<u16>>,
+    link: LinkEnds,
+    opened: Instant,
+) {
     let mut connections = JoinSet::new();
     loop {
         let accepted = tokio::select! {
@@ -87,7 +131,7 @@ async fn serve(listener: TcpListener, adapter_port: watch::Receiver<Option<u16>>
             }
         };
         let adapter_port = adapter_port.clone();
-        connections.spawn(pass_through(game, adapter_port, opened));
+        connections.spawn(pass_through(game, adapter_port, link.clone(), opened));
     }
 }
 
@@ -96,6 +140,7 @@ async fn serve(listener: TcpListener, adapter_port: watch::Receiver<Option<u16>>
 async fn pass_through(
     mut game: TcpStream,
     mut adapter_port: watch::Receiver<Option<u16>>,
+    link: LinkEnds,
     opened: Instant,
 ) {
     let connected = Instant::now();
@@ -132,15 +177,121 @@ async fn pass_through(
     if ahead_of_the_adapter {
         tokio::time::sleep(ADAPTER_SETTLE).await;
     }
-    if let Err(error) = tokio::io::copy_bidirectional(&mut game, &mut adapter).await {
+    let (from_game, to_game) = game.split();
+    let (from_adapter, to_adapter) = adapter.split();
+    let mut to_lobby = link.to_lobby.lock().await;
+    if let Err(error) = tokio::try_join!(
+        game_to_adapter(from_game, to_adapter, &link.from_lobby),
+        adapter_to_game(from_adapter, to_game, &mut to_lobby),
+    ) {
         tracing::debug!(%error, "the GPGNet connection ended");
     }
+}
+
+/// Cuts a GPGNet stream into its messages.
+#[derive(Default)]
+struct Frames {
+    buffer: Vec<u8>,
+    /// The stream is not GPGNet after all. It goes through as it is from
+    /// there on: judging it is the adapter's business.
+    unreadable: bool,
+}
+
+impl Frames {
+    /// Adds what was read and gives back the bytes that can go on: all whole
+    /// messages but those `taken` says it took.
+    fn read(&mut self, bytes: &[u8], mut taken: impl FnMut(&GpgMessage) -> bool) -> Vec<u8> {
+        self.buffer.extend_from_slice(bytes);
+        let mut onward = Vec::with_capacity(self.buffer.len());
+        let mut position = 0;
+        while !self.unreadable {
+            match gpgnet::decode(&self.buffer[position..]) {
+                Decoded::Complete(message, length) => {
+                    if !taken(&message) {
+                        onward.extend_from_slice(&self.buffer[position..position + length]);
+                    }
+                    position += length;
+                }
+                Decoded::Incomplete => break,
+                Decoded::Invalid(reason) => {
+                    tracing::warn!(reason, "unreadable GPGNet; it goes through as it is");
+                    self.unreadable = true;
+                }
+            }
+        }
+        self.buffer.drain(..position);
+        if self.unreadable {
+            onward.append(&mut self.buffer);
+        }
+        onward
+    }
+}
+
+/// Everything the game says, but for what the lobby says to this client.
+async fn game_to_adapter(
+    mut game: impl AsyncRead + Unpin,
+    mut adapter: impl AsyncWrite + Unpin,
+    from_lobby: &mpsc::Sender<LinkMessage>,
+) -> std::io::Result<()> {
+    let mut frames = Frames::default();
+    let mut chunk = vec![0; 8 * 1024];
+    loop {
+        let read = game.read(&mut chunk).await?;
+        if read == 0 {
+            break;
+        }
+        let onward = frames.read(&chunk[..read], |message| {
+            if message.command != lobby_link::COMMAND {
+                return false;
+            }
+            match LinkMessage::from_gpgnet(message) {
+                Ok(message) => {
+                    if from_lobby.try_send(message).is_err() {
+                        tracing::debug!("nobody takes the lobby's messages; one was dropped");
+                    }
+                }
+                Err(reason) => tracing::warn!(%reason, "unreadable message from the lobby"),
+            }
+            true
+        });
+        adapter.write_all(&onward).await?;
+    }
+    adapter.write_all(&frames.buffer).await?;
+    adapter.shutdown().await
+}
+
+/// Everything the adapter says, and between its messages those to the lobby.
+async fn adapter_to_game(
+    mut adapter: impl AsyncRead + Unpin,
+    mut game: impl AsyncWrite + Unpin,
+    to_lobby: &mut mpsc::Receiver<LinkMessage>,
+) -> std::io::Result<()> {
+    let mut frames = Frames::default();
+    let mut chunk = vec![0; 8 * 1024];
+    loop {
+        // Both can be given up half-way without losing anything.
+        let read = tokio::select! {
+            read = adapter.read(&mut chunk) => read?,
+            Some(message) = to_lobby.recv(), if !frames.unreadable => {
+                game.write_all(&gpgnet::encode(&message.to_gpgnet())).await?;
+                continue;
+            }
+        };
+        if read == 0 {
+            break;
+        }
+        game.write_all(&frames.read(&chunk[..read], |_| false))
+            .await?;
+    }
+    game.write_all(&frames.buffer).await?;
+    game.shutdown().await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use faf_domain::protocol::gpgnet::GpgArg;
+    use serde_json::json;
 
     /// The adapter's side: answers what it reads with `reply`.
     async fn adapter_answering(reply: &'static [u8]) -> (u16, tokio::task::JoinHandle<Vec<u8>>) {
@@ -233,6 +384,64 @@ mod tests {
             .unwrap();
         assert_eq!(answer, b"ok");
         assert_eq!(adapter.await.unwrap(), b"Idle");
+    }
+
+    /// Reads one message, however the bytes arrive.
+    async fn next_message(stream: &mut TcpStream) -> GpgMessage {
+        let mut buffer = Vec::new();
+        loop {
+            if let Decoded::Complete(message, length) = gpgnet::decode(&buffer) {
+                assert_eq!(length, buffer.len(), "one message at a time");
+                return message;
+            }
+            buffer.push(stream.read_u8().await.unwrap());
+        }
+    }
+
+    #[tokio::test]
+    async fn the_lobbys_messages_stay_here_and_ours_reach_it_between_the_adapters() {
+        let proxy = GpgNetProxy::open().await.unwrap();
+        let mut link = proxy.take_lobby_link().expect("the first to ask gets it");
+        assert!(proxy.take_lobby_link().is_none(), "and nobody after them");
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        proxy.adapter_port().send(Some(port)).unwrap();
+        let mut game = TcpStream::connect(("127.0.0.1", proxy.port()))
+            .await
+            .unwrap();
+        let (mut adapter, _) = listener.accept().await.unwrap();
+
+        let state = |state: &str| GpgMessage::new("GameState", vec![GpgArg::Str(state.into())]);
+        let hello = r#"{"type":"Hello","payload":{"version":1}}"#;
+        let mut said = gpgnet::encode(&state("Idle"));
+        said.extend(gpgnet::encode(&GpgMessage::new(
+            lobby_link::COMMAND,
+            vec![GpgArg::Str(hello.into())],
+        )));
+        said.extend(gpgnet::encode(&state("Lobby")));
+        // cut in the middle of the lobby's message
+        let (first, second) = said.split_at(60);
+        game.write_all(first).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        game.write_all(second).await.unwrap();
+
+        assert_eq!(next_message(&mut adapter).await, state("Idle"));
+        assert_eq!(next_message(&mut adapter).await, state("Lobby"));
+        assert_eq!(
+            link.from_lobby.recv().await,
+            Some(LinkMessage::new("Hello", json!({ "version": 1 })))
+        );
+
+        // half a message of the adapter's is no place for one of ours
+        let host = GpgMessage::new("HostGame", vec![GpgArg::Str("scmp_009".into())]);
+        let ours = LinkMessage::new("Theme", json!({ "theme": "forgeDark" }));
+        let bytes = gpgnet::encode(&host);
+        adapter.write_all(&bytes[..10]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        link.to_lobby.send(ours.clone()).await.unwrap();
+        assert_eq!(next_message(&mut game).await, ours.to_gpgnet());
+        adapter.write_all(&bytes[10..]).await.unwrap();
+        assert_eq!(next_message(&mut game).await, host);
     }
 
     #[tokio::test]

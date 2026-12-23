@@ -8,6 +8,7 @@
 //! ICE-server poll) lives behind this seam, so the launcher is backend-neutral.
 
 use async_trait::async_trait;
+use faf_domain::protocol::lobby_link::LinkMessage;
 use faf_domain::state::RelayStatus;
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
@@ -56,6 +57,13 @@ pub struct ConnectivitySession {
     pub late_failure: Option<oneshot::Receiver<String>>,
 }
 
+/// The two ends of the link to the lobby of a running game
+/// (`faf_domain::protocol::lobby_link`).
+pub struct LobbyLink {
+    pub from_lobby: mpsc::Receiver<LinkMessage>,
+    pub to_lobby: mpsc::Sender<LinkMessage>,
+}
+
 /// Which of the Java adapter's diagnostic surfaces the next launch shows.
 ///
 /// A struct rather than three booleans in a row: they are independent, and at a
@@ -78,6 +86,13 @@ pub trait IcePort: Send + Sync {
 
     /// Stop the adapter, if running. Idempotent.
     fn stop(&self);
+
+    /// The link to the lobby of the game that was just started. The backend has
+    /// it because the game's GPGNet connection is its own. `None` for one that
+    /// doesn't see that connection, and once it was taken.
+    fn take_lobby_link(&self) -> Option<LobbyLink> {
+        None
+    }
 
     /// Choose which connectivity backend future launches use.
     ///

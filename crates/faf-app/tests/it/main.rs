@@ -61,6 +61,7 @@ mod leaderboard_catalog;
 mod live_lookups;
 mod live_replay_delay;
 mod lobby;
+mod lobby_link;
 mod lobby_operations;
 mod r#loop;
 mod map_generator_presets;
