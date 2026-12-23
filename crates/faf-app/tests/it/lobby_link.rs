@@ -10,14 +10,17 @@ use async_trait::async_trait;
 use faf_app::infra::{fake_ports, FakeAuth, FakeLobby};
 use faf_app::ports::{
     ConnectivitySession, GameLaunchParams, IceParams, IcePort, InstallPresence, LobbyLink,
-    ProcessPort, RelayMsg,
+    MapSearchPage, MapsPort, ProcessPort, RelayMsg,
 };
 use faf_app::{App, Ports};
 use faf_domain::protocol::lobby_link::{LinkMessage, LAUNCH_ARGUMENT};
+use faf_domain::protocol::map_reclaim::{MapReclaim, PropValue};
+use faf_domain::protocol::vault_query::MapVaultQuery;
 use faf_domain::state::settings::PreferenceList;
 use faf_domain::state::{
-    AuthCommand, ChangelogEvent, HostGameConfig, LobbyCommand, LobbyEvent, LobbyPreset, NavEvent,
-    Player, PlayerCardEvent, SettingsCommand, Tab, Theme,
+    AuthCommand, ChangelogEvent, HostGameConfig, InstalledMap, LobbyCommand, LobbyEvent,
+    LobbyPreset, MatchmakerMapPool, NavEvent, Player, PlayerCardEvent, SettingsCommand, Tab, Theme,
+    VaultMap,
 };
 use faf_domain::AppEvent;
 use serde_json::json;
@@ -92,6 +95,56 @@ impl IcePort for LinkedAdapter {
     }
 }
 
+/// A maps folder with one map in it.
+struct OneMap;
+
+#[async_trait]
+impl MapsPort for OneMap {
+    async fn list_vault(&self) -> Result<Vec<VaultMap>, String> {
+        Err("no vault".into())
+    }
+    async fn search_vault(&self, _query: MapVaultQuery) -> Result<MapSearchPage, String> {
+        Err("no vault".into())
+    }
+    async fn list_installed(&self) -> Result<Vec<InstalledMap>, String> {
+        Ok(Vec::new())
+    }
+    async fn list_matchmaker_pools(
+        &self,
+        _queue_name: String,
+    ) -> Result<Vec<MatchmakerMapPool>, String> {
+        Err("no pools".into())
+    }
+    async fn install_map(
+        &self,
+        _folder_name: String,
+        _download_url: String,
+    ) -> Result<Vec<InstalledMap>, String> {
+        Err("no vault".into())
+    }
+    async fn uninstall_map(&self, _folder_name: String) -> Result<Vec<InstalledMap>, String> {
+        Err("no vault".into())
+    }
+    async fn set_map_version_hidden(&self, _version_id: i32, _hidden: bool) -> Result<(), String> {
+        Err("no vault".into())
+    }
+    async fn reclaim(&self, folder_name: String, _game_path: String) -> Result<MapReclaim, String> {
+        if folder_name != "scmp_009" {
+            return Err("the map is not installed".into());
+        }
+        Ok(MapReclaim {
+            props: PropValue {
+                mass: 37_525.34,
+                energy: 333_853.7,
+            },
+            wrecks: PropValue {
+                mass: 11_631.3,
+                energy: 0.0,
+            },
+        })
+    }
+}
+
 /// The next message the lobby hears.
 async fn hear(lobby: &mut mpsc::Receiver<LinkMessage>) -> LinkMessage {
     tokio::time::timeout(Duration::from_secs(5), lobby.recv())
@@ -148,6 +201,7 @@ async fn linked_client(
             })),
             to_lobby: Mutex::default(),
         }),
+        maps: Arc::new(OneMap),
         ..fake_ports()
     };
     let app = support::start(ports);
@@ -334,7 +388,8 @@ async fn the_lobby_is_answered_kept_up_to_date_and_can_open_a_profile() {
             "OpenPatchnotes",
             "SetFavorite",
             "SavePreset",
-            "DeletePreset"
+            "DeletePreset",
+            "GetMapReclaim"
         ])
     );
     assert_eq!(
@@ -399,6 +454,26 @@ async fn the_lobby_is_answered_kept_up_to_date_and_can_open_a_profile() {
     .await
     .expect("the patchnotes never opened");
     assert!(on_the_tab, "the patchnotes are on a tab of their own");
+
+    let ask = |map: &str| LinkMessage::new("GetMapReclaim", json!({ "map": map }));
+    say.send(ask("scmp_009")).await.unwrap();
+    assert_eq!(
+        hear(&mut heard).await,
+        LinkMessage::new(
+            "MapReclaim",
+            json!({
+                "map": "scmp_009",
+                "props": { "mass": 37525.0, "energy": 333854.0 },
+                "wrecks": { "mass": 11631.0, "energy": 0.0 },
+            })
+        )
+    );
+    // An answer all the same, so the lobby can say that it is unknown.
+    say.send(ask("not_here")).await.unwrap();
+    assert_eq!(
+        hear(&mut heard).await,
+        LinkMessage::new("MapReclaim", json!({ "map": "not_here" }))
+    );
 
     // The game started: nobody there takes a message now.
     say.send(LinkMessage::new("Goodbye", json!({})))

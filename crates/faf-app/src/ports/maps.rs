@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
+use faf_domain::protocol::map_reclaim::MapReclaim;
 use faf_domain::protocol::vault_query::MapVaultQuery;
 use faf_domain::state::{InstalledMap, LocalMapPreview, MatchmakerMapPool, VaultMap};
 
@@ -102,6 +103,16 @@ pub trait MapsPort: Send + Sync {
     /// simply comes back empty, which is also how "we looked" is recorded.
     async fn local_previews(&self, _folder_names: &[String]) -> BTreeMap<String, LocalMapPreview> {
         BTreeMap::new()
+    }
+
+    /// What there is to reclaim on an installed map, or one of the original
+    /// game's, at the start of a game played with the install at `game_path`.
+    async fn reclaim(
+        &self,
+        _folder_name: String,
+        _game_path: String,
+    ) -> Result<MapReclaim, String> {
+        Err("the maps' files are unavailable".into())
     }
 
     /// The vault's record for each named map folder, hidden versions included.

@@ -7,23 +7,29 @@
 //! `map_reclaim` adds up what the props are worth, from their blueprints in
 //! the game's `env` archives. This reads the files and draws the results, one
 //! picture per layer and one for the reclaim, each the size of the map.
+//!
+//! [`map_reclaim`] is the reclaim alone, as two sums, for the game's lobby.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use faf_domain::native::{MapAnalysis, MapLayerPicture, ReclaimPicture};
-use faf_domain::protocol::blueprint::parse_blueprint;
-use faf_domain::protocol::map_reclaim::{prop_key, prop_value, summarize_reclaim, PropValue};
+use faf_domain::protocol::blueprint::{parse_blueprint, LuaTable};
+use faf_domain::protocol::map_reclaim::{
+    prop_key, prop_value, summarize_reclaim, wreck_value, wrecks, MapReclaim, PropValue, Wreck,
+};
 use faf_domain::protocol::navigation::{self, Area, NavGrid, Resource};
-use faf_domain::protocol::scmap::parse_scmap;
+use faf_domain::protocol::scmap::{parse_scmap, ScmapTerrain};
+
+use super::game_updater::is_base_game_map;
 
 /// The largest `.scmap` read. An 81 km map is a few hundred megabytes; more
 /// is not a map.
 const MAX_SCMAP_BYTES: u64 = 768 * 1024 * 1024;
-/// A prop blueprint is a few kilobytes.
-const MAX_PROP_BYTES: u64 = 256 * 1024;
+/// A prop blueprint is a few kilobytes, a unit's a few dozen.
+const MAX_BLUEPRINT_BYTES: u64 = 256 * 1024;
 /// The pictures are at most this many pixels a side: one per ogrid up to a
 /// 20 km map, and every second or fourth ogrid on larger ones.
 const MAX_PICTURE_SIDE: u32 = 1024;
@@ -32,16 +38,7 @@ const MAX_PICTURE_SIDE: u32 = 1024;
 /// (whose `env` archives hold the props' values).
 pub fn map_analysis(folder_name: &str, game_path: &str) -> Result<MapAnalysis, String> {
     let map = super::map_markers::installed_map(&super::maps::maps_dir(), folder_name)?;
-    let size = std::fs::metadata(&map.scmap)
-        .map_err(|error| format!("could not read the map file: {error}"))?
-        .len();
-    if size > MAX_SCMAP_BYTES {
-        return Err("the map file is implausibly large".into());
-    }
-    let bytes = std::fs::read(&map.scmap)
-        .map_err(|error| format!("could not read the map file: {error}"))?;
-    let terrain = parse_scmap(&bytes)?;
-    drop(bytes);
+    let terrain = read_terrain(&map.scmap)?;
 
     let markers = super::map_markers::parse_markers(&map.save);
     let resources: Vec<Resource> = markers
@@ -87,6 +84,87 @@ pub fn map_analysis(folder_name: &str, game_path: &str) -> Result<MapAnalysis, S
         layers,
         reclaim,
     })
+}
+
+fn read_terrain(scmap: &Path) -> Result<ScmapTerrain, String> {
+    let size = std::fs::metadata(scmap)
+        .map_err(|error| format!("could not read the map file: {error}"))?
+        .len();
+    if size > MAX_SCMAP_BYTES {
+        return Err("the map file is implausibly large".into());
+    }
+    let bytes =
+        std::fs::read(scmap).map_err(|error| format!("could not read the map file: {error}"))?;
+    parse_scmap(&bytes)
+}
+
+/// What there is to reclaim on `folder_name` when a game starts: its props and
+/// its wrecks. The map is a player's own or one of the original game's.
+pub fn map_reclaim(folder_name: &str, game_path: &str) -> Result<MapReclaim, String> {
+    let map = if is_base_game_map(folder_name) {
+        let game = super::game_updater::find_retail_install()
+            .ok_or_else(|| "the original game was not found".to_string())?;
+        // The game ships these folders in upper case.
+        let folder = folder_name.to_ascii_uppercase();
+        super::map_markers::installed_map(&game.join("maps"), &folder)?
+    } else {
+        super::map_markers::installed_map(&super::maps::maps_dir(), folder_name)?
+    };
+    let terrain = read_terrain(&map.scmap)?;
+
+    let values = prop_values(game_path);
+    let side = terrain.width.max(terrain.height);
+    let props = summarize_reclaim(&terrain.props, terrain.width, terrain.height, side, |key| {
+        values.get(key).copied()
+    });
+    Ok(MapReclaim {
+        props: PropValue {
+            mass: props.mass as f32,
+            energy: props.energy as f32,
+        },
+        wrecks: wreck_reclaim(&wrecks(&map.save), &terrain, game_path),
+    })
+}
+
+fn wreck_reclaim(wrecks: &[Wreck], terrain: &ScmapTerrain, game_path: &str) -> PropValue {
+    let mut total = PropValue::default();
+    if wrecks.is_empty() {
+        return total;
+    }
+    let keys: HashSet<String> = wrecks.iter().map(|wreck| unit_key(&wreck.unit)).collect();
+    let mut units = HashMap::new();
+    for archive in archives(game_path, "units") {
+        let read = read_blueprints(
+            &archive,
+            |key| keys.contains(key),
+            |key, unit| {
+                units.insert(key, unit);
+            },
+        );
+        if let Err(error) = read {
+            tracing::warn!(archive = %archive.display(), %error, "could not read the wrecks' units");
+        }
+    }
+    for wreck in wrecks {
+        let Some(unit) = units.get(&unit_key(&wreck.unit)) else {
+            tracing::debug!(unit = wreck.unit, "a wreck of a unit the game doesn't have");
+            continue;
+        };
+        let ground = terrain.height_at(
+            (wreck.x.max(0.0) as u32).min(terrain.width),
+            (wreck.z.max(0.0) as u32).min(terrain.height),
+        );
+        let in_water = terrain.water_elevation.is_some_and(|water| water > ground);
+        let worth = wreck_value(unit, in_water);
+        total.mass += worth.mass;
+        total.energy += worth.energy;
+    }
+    total
+}
+
+/// A unit's blueprint in the `units` archives, by the unit's id in lower case.
+fn unit_key(id: &str) -> String {
+    format!("units/{id}/{id}_unit.bp")
 }
 
 /// `type = 'skirmish',` in the scenario file.
@@ -198,18 +276,16 @@ fn prop_values(game_path: &str) -> Arc<HashMap<String, PropValue>> {
             return values.clone();
         }
     }
-    let retail = super::game_updater::find_retail_install();
-    let install = super::unit_icons::install_dir_of(game_path);
     let mut values = HashMap::new();
-    // The base game first, then FAF's copies over it.
-    for archive in [
-        retail.map(|dir| dir.join("gamedata").join("env.scd")),
-        install.map(|dir| dir.join("gamedata").join("env.nx2")),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if let Err(error) = read_prop_archive(&archive, &mut values) {
+    for archive in archives(game_path, "env") {
+        let read = read_blueprints(
+            &archive,
+            |key| key.ends_with("_prop.bp"),
+            |key, prop| {
+                values.insert(key, prop_value(&prop));
+            },
+        );
+        if let Err(error) = read {
             tracing::warn!(archive = %archive.display(), %error, "could not read prop values");
         }
     }
@@ -218,21 +294,46 @@ fn prop_values(game_path: &str) -> Arc<HashMap<String, PropValue>> {
     values
 }
 
-fn read_prop_archive(
+/// The game's archives called `name`: the base game's first, then FAF's, whose
+/// copies go over it.
+fn archives(game_path: &str, name: &str) -> impl Iterator<Item = PathBuf> {
+    let retail = super::game_updater::find_retail_install();
+    let install = super::unit_icons::install_dir_of(game_path);
+    [
+        retail.map(|dir| dir.join("gamedata").join(format!("{name}.scd"))),
+        install.map(|dir| dir.join("gamedata").join(format!("{name}.nx2"))),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+/// Hands every blueprint in the archive whose key (see [`prop_key`]) is `wanted`
+/// to `take`.
+fn read_blueprints(
     archive: &Path,
-    values: &mut HashMap<String, PropValue>,
+    wanted: impl Fn(&str) -> bool,
+    mut take: impl FnMut(String, LuaTable),
 ) -> Result<(), String> {
     let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
-    let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|e| e.to_string())?;
+    // Left to detect where the archive starts, `zip` searches the whole gigabyte
+    // for it, which takes seconds.
+    let config = zip::read::Config {
+        archive_offset: zip::read::ArchiveOffset::Known(0),
+    };
+    let mut zip = zip::ZipArchive::with_config(config, std::io::BufReader::new(file))
+        .map_err(|e| e.to_string())?;
     for index in 0..zip.len() {
-        let Ok(mut entry) = zip.by_index(index) else {
-            continue;
-        };
-        let Ok(name) = entry.name() else {
+        let Some(Ok(name)) = zip.name_for_index(index) else {
             continue;
         };
         let key = prop_key(&name);
-        if !key.ends_with("_prop.bp") || entry.size() > MAX_PROP_BYTES {
+        if !wanted(&key) {
+            continue;
+        }
+        let Ok(mut entry) = zip.by_index(index) else {
+            continue;
+        };
+        if entry.size() > MAX_BLUEPRINT_BYTES {
             continue;
         }
         let mut bytes = Vec::new();
@@ -240,7 +341,7 @@ fn read_prop_archive(
             continue;
         }
         if let Ok(blueprint) = parse_blueprint(&String::from_utf8_lossy(&bytes)) {
-            values.insert(key, prop_value(&blueprint));
+            take(key, blueprint);
         }
     }
     Ok(())

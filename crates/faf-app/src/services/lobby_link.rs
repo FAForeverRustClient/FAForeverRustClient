@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use faf_domain::protocol::lobby_link::{LinkMessage, VERSION};
+use faf_domain::protocol::map_reclaim::PropValue;
 use faf_domain::state::settings::PreferenceList;
 use faf_domain::state::{
     ChangelogCommand, ChangelogEvent, ChangelogSection, LobbyPreset, NavCommand, PlayerCardCommand,
@@ -30,12 +31,13 @@ use crate::runtime::{run_command, EventSink, ServiceCtx};
 use crate::sync::LockExt;
 
 /// The types this client understands, besides `Hello` and `Goodbye`.
-const UNDERSTOOD: [&str; 5] = [
+const UNDERSTOOD: [&str; 6] = [
     "OpenProfile",
     "OpenPatchnotes",
     "SetFavorite",
     "SavePreset",
     "DeletePreset",
+    "GetMapReclaim",
 ];
 
 /// How long the patchnotes wait for the list of the releases.
@@ -181,7 +183,7 @@ async fn talk(mut link: LobbyLink, ctx: &Arc<ServiceCtx>, sink: &EventSink) {
                     &[]
                 }
                 Some(said) => {
-                    answer(said, &changes, ctx, sink);
+                    answer(said, &link.to_lobby, &changes, ctx, sink);
                     &[]
                 }
             },
@@ -242,6 +244,7 @@ fn features(hello: &Value) -> Vec<String> {
 /// Do what the lobby asks for.
 fn answer(
     said: LinkMessage,
+    to_lobby: &mpsc::Sender<LinkMessage>,
     changes: &mpsc::UnboundedSender<SettingsCommand>,
     ctx: &Arc<ServiceCtx>,
     sink: &EventSink,
@@ -302,6 +305,26 @@ fn answer(
                 return;
             };
             let _ = changes.send(SettingsCommand::DeleteLobbyPreset { name });
+        }
+        "GetMapReclaim" => {
+            let Some(map) = text("map") else {
+                tracing::warn!("the lobby asked for the reclaim of no map");
+                return;
+            };
+            let (ctx, to_lobby) = (ctx.clone(), to_lobby.clone());
+            let game_path = sink.with_state(|state| state.settings.game_path.clone());
+            tokio::spawn(async move {
+                let mut payload = json!({ "map": map });
+                match ctx.ports.maps.reclaim(map, game_path).await {
+                    Ok(reclaim) => {
+                        let amounts = |value: PropValue| json!({ "mass": value.mass.round(), "energy": value.energy.round() });
+                        payload["props"] = amounts(reclaim.props);
+                        payload["wrecks"] = amounts(reclaim.wrecks);
+                    }
+                    Err(error) => tracing::info!(%error, "no reclaim of the lobby's map"),
+                }
+                let _ = to_lobby.send(LinkMessage::new("MapReclaim", payload)).await;
+            });
         }
         kind => tracing::debug!(kind, "the lobby sent something this client doesn't know"),
     }
