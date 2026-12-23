@@ -361,7 +361,7 @@ impl Render for FfaEditor {
                         row.child(div().flex_1().child(name.clone())).child(
                             div()
                                 .w(px(96.))
-                                .child(Input::new(input).aria_label(name.clone())),
+                                .child(Input::new(input).bg(colors.bg).aria_label(name.clone())),
                         )
                     })
                     .when(input.is_none(), |row| {

@@ -16,6 +16,26 @@ pub fn button(id: impl Into<ElementId>) -> Button {
     Button::new(id).font_weight(FontWeight::MEDIUM)
 }
 
+/// A button label sized to the active body density (14 px Comfortable, 13 px
+/// Compact), bypassing the kit's fixed `text_sm` (14 px) label wrapper.
+pub trait ControlLabel: Sized {
+    fn body_label(self, label: impl Into<SharedString>) -> Self;
+}
+
+impl ControlLabel for Button {
+    fn body_label(self, label: impl Into<SharedString>) -> Self {
+        let label = label.into();
+        self.accessibility_label(label.clone()).child(
+            div()
+                .min_w_0()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(crate::text_scale::body())
+                .child(label),
+        )
+    }
+}
+
 /// The web client's disabled primary button: the same white block at 60 %
 /// (`.btn-primary:disabled { opacity: 0.6 }`). The kit's own disabled
 /// primary is a faint tint with grey text, which reads as a different button.

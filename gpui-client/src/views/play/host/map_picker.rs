@@ -376,8 +376,13 @@ impl HostEditor {
                     .child(
                         div().min_w_0().flex_1().child(
                             input(&self.search, "lobby.host.searchMapsAria")
+                                .gap(px(8.))
                                 .bg(colors.bg)
-                                .prefix(crate::theme::icon("search").size(px(13.))),
+                                .prefix(
+                                    crate::theme::icon("search")
+                                        .size(px(13.))
+                                        .text_color(colors.muted),
+                                ),
                         ),
                     )
                     .child(
@@ -633,19 +638,26 @@ impl HostEditor {
                                     .flex()
                                     .gap(colors.space(1))
                                     .child(div().flex_1().min_w_0().child(
-                                        Input::new(&range.low).h(px(32.)).aria_label(format!(
-                                            "{} {}",
-                                            t(label),
-                                            t("lobby.host.minRatingPlaceholder")
-                                        )),
+                                        Input::new(&range.low).h(px(32.)).bg(colors.bg).aria_label(
+                                            format!(
+                                                "{} {}",
+                                                t(label),
+                                                t("lobby.host.minRatingPlaceholder")
+                                            ),
+                                        ),
                                     ))
-                                    .child(div().flex_1().min_w_0().child(
-                                        Input::new(&range.high).h(px(32.)).aria_label(format!(
-                                            "{} {}",
-                                            t(label),
-                                            t("lobby.host.maxRatingPlaceholder")
-                                        )),
-                                    )),
+                                    .child(
+                                        div().flex_1().min_w_0().child(
+                                            Input::new(&range.high)
+                                                .h(px(32.))
+                                                .bg(colors.bg)
+                                                .aria_label(format!(
+                                                    "{} {}",
+                                                    t(label),
+                                                    t("lobby.host.maxRatingPlaceholder")
+                                                )),
+                                        ),
+                                    ),
                             )
                     }),
             )

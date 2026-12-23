@@ -1022,10 +1022,12 @@ impl MapsView {
             );
         }
         secondary.push(
-            vault::button("maps-more-filters", "designSystem.searchPanel.more")
+            vault::button_text("maps-more-filters", label)
                 .icon(crate::theme::icon("filter").size(px(15.)))
-                .label(label)
                 .selected(self.advanced)
+                .when(self.advanced, |button| {
+                    button.border_color(tokens(cx).border_strong)
+                })
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.advanced = !view.advanced;
                     cx.notify();

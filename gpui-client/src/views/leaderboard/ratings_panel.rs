@@ -463,15 +463,17 @@ impl LeaderboardView {
                         .aria_label(player_label),
                 ),
             )
-            .child(
+            .child({
+                use crate::controls::ControlLabel;
                 crate::controls::button("leaderboard-search")
                     .primary()
                     .h(px(34.))
+                    .px(px(12.))
                     .icon(crate::theme::icon("search").size(px(15.)))
-                    .label(crate::i18n::label("designSystem.searchPanel.search"))
+                    .body_label(crate::i18n::label("designSystem.searchPanel.search"))
                     .disabled(loading)
-                    .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx))),
-            )
+                    .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx)))
+            })
             .child(
                 Checkbox::new("leaderboard-former-names")
                     .text_label(cx, t("leaderboard.ratings.includeFormerNames"))
@@ -489,9 +491,11 @@ impl LeaderboardView {
             .aria_label(crate::i18n::label("leaderboard.ratings.whichPlayers"))
             .flex()
             .children([true, false].into_iter().map(|only| {
+                use crate::controls::ControlLabel;
                 crate::controls::button(("leaderboard-activity", usize::from(only)))
-                    .h(px(34.))
-                    .label(t(if only {
+                    .h(px(32.))
+                    .px(px(12.))
+                    .body_label(t(if only {
                         "leaderboard.ratings.activeThisMonth"
                     } else {
                         "leaderboard.ratings.allPlayers"
@@ -512,25 +516,32 @@ impl LeaderboardView {
                     .flex()
                     .items_center()
                     .gap(colors.space(2))
-                    .child(
+                    .child({
+                        use crate::controls::ControlLabel;
                         crate::controls::button("leaderboard-more-filters")
-                            .h(px(34.))
+                            .h(px(32.))
+                            .px(px(12.))
                             .icon(crate::theme::icon("filter").size(px(15.)))
-                            .label(toggle_label)
+                            .body_label(toggle_label)
                             .selected(ratings.filters_open)
+                            .when(ratings.filters_open, |button| {
+                                button.border_color(colors.border_strong)
+                            })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.ratings.filters_open = !this.ratings.filters_open;
                                 cx.notify();
-                            })),
-                    )
-                    .child(
+                            }))
+                    })
+                    .child({
+                        use crate::controls::ControlLabel;
                         crate::controls::button("leaderboard-clear")
-                            .h(px(34.))
-                            .label(crate::i18n::label("leaderboard.ratings.clear"))
+                            .h(px(32.))
+                            .px(px(12.))
+                            .body_label(crate::i18n::label("leaderboard.ratings.clear"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.clear_filters(window, cx)),
-                            ),
-                    ),
+                            )
+                    }),
             );
         panel(cx)
             .flex()

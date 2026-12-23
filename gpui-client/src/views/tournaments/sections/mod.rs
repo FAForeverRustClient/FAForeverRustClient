@@ -302,7 +302,11 @@ fn actions(colors: &Tokens) -> Div {
 }
 
 fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    crate::controls::button(id).label(label).h(px(32.))
+    use crate::controls::ControlLabel;
+    crate::controls::button(id)
+        .h(px(32.))
+        .px(px(12.))
+        .body_label(label)
 }
 
 fn write(

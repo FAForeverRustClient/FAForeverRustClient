@@ -10,13 +10,14 @@ use faf_domain::state::changelog::ChangelogSearchState;
 use faf_domain::state::{ChangelogCommand, ChangelogStatus};
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{Disableable, WindowExt};
+use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use super::text::{historical_kind_key, iso_day, release_label};
 use super::widgets::{self, Tone};
 use super::ChangelogView;
+use crate::controls::PrimaryDisabled;
 use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::{t, t_args};
 use crate::theme::tokens;
@@ -45,9 +46,6 @@ pub fn open(
             .child(search.clone())
     });
 }
-
-/// One result: the head line, 4 px, the excerpt, 12 px above and below.
-const ROW_HEIGHT: f32 = 70.;
 
 /// Every place the query occurs in `text`, ignoring case, as byte ranges.
 pub fn match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
@@ -82,7 +80,7 @@ pub struct ArchiveSearch {
     input: Entity<InputState>,
     state: ChangelogSearchState,
     releases: Vec<ChangelogRelease>,
-    list: UniformListScrollHandle,
+    list: ListState,
     _subscriptions: [Subscription; 2],
 }
 
@@ -113,7 +111,7 @@ impl ArchiveSearch {
             input,
             state: ChangelogSearchState::default(),
             releases: Vec::new(),
-            list: UniformListScrollHandle::new(),
+            list: ListState::new(0, ListAlignment::Top, px(200.)),
             _subscriptions: [input_subscription, core_subscription],
         };
         search.refresh(cx);
@@ -121,14 +119,19 @@ impl ArchiveSearch {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        let mut matches_changed = false;
         self.core.read(cx).read(|state| {
             if self.state != state.changelog.search {
+                matches_changed = self.state.matches != state.changelog.search.matches;
                 self.state = state.changelog.search.clone();
             }
             if self.releases != state.changelog.releases {
                 self.releases = state.changelog.releases.clone();
             }
         });
+        if matches_changed || self.list.item_count() != self.state.matches.len() {
+            self.list.reset(self.state.matches.len());
+        }
         cx.notify();
     }
 
@@ -194,139 +197,133 @@ impl ArchiveSearch {
         }
     }
 
-    fn render_results(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_result(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let colors = tokens(cx).clone();
         let query = self.state.query.clone();
-        range
-            .filter_map(|ix| {
-                let found = self.state.matches.get(ix)?.clone();
-                let release = self
-                    .releases
-                    .iter()
-                    .find(|release| release.id == found.release_id);
-                let historical = release
-                    .and_then(|release| historical_kind_key(&release.kind))
-                    .map(t);
-                let date = release
-                    .map(|release| crate::datetime::short_date_of(iso_day(&release.date), ""))
-                    .unwrap_or_default();
-                let occurrences = t_args(
-                    "changelog.archive.occurrences",
-                    &[("count", &found.occurrences.to_string())],
-                );
-                let label = release_label(&found.release_id);
-                let highlights: Vec<(Range<usize>, HighlightStyle)> =
-                    match_ranges(&found.excerpt, &query)
-                        .into_iter()
-                        .map(|range| {
-                            (
-                                range,
-                                HighlightStyle {
-                                    background_color: Some(colors.surface_hover),
-                                    color: Some(colors.text),
-                                    font_weight: Some(FontWeight::SEMIBOLD),
-                                    ..Default::default()
-                                },
-                            )
-                        })
-                        .collect();
-                let aria = [
-                    label.clone(),
-                    historical.clone().unwrap_or_default(),
-                    date.clone(),
-                    occurrences.clone(),
-                ]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join(", ");
-                let excerpt = found.excerpt.clone();
-                Some(
-                    div()
-                        .id(("changelog-archive-result", ix))
-                        .role(Role::Button)
-                        .aria_label(aria)
-                        .aria_description(excerpt.clone())
-                        // `.changelog-archive-result`: a borderless row, 12 by 8 px
-                        // inside, rounded where the pointer lights it.
-                        .h(px(ROW_HEIGHT))
-                        .w_full()
-                        .flex()
-                        .flex_col()
-                        .justify_center()
-                        .gap(colors.space(1))
-                        .px(colors.space(2))
-                        .rounded(colors.radius("sm"))
-                        .cursor_pointer()
-                        .hover(|row| row.bg(colors.surface_hover))
-                        .focusable()
-                        .focus_visible(|row| {
-                            row.bg(colors.surface_hover)
-                                .border_1()
-                                .border_color(colors.accent)
-                        })
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(colors.space(2))
-                                .text_size(px(12.))
-                                .text_color(colors.muted)
-                                .child(
-                                    div()
-                                        .text_size(px(14.))
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(colors.text)
-                                        .child(label),
-                                )
-                                .when_some(historical, |line, kind| {
-                                    line.child(
-                                        div()
-                                            .text_size(px(12.))
-                                            .text_color(colors.muted)
-                                            .child(kind),
-                                    )
-                                })
-                                .when(!date.is_empty(), |line| {
-                                    line.child(
-                                        div()
-                                            .text_size(px(12.))
-                                            .text_color(colors.muted)
-                                            .child(date),
-                                    )
-                                })
-                                .child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .text_color(colors.muted)
-                                        .child(occurrences),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(14.))
-                                .text_color(colors.text)
-                                .truncate()
-                                .child(StyledText::new(excerpt).with_highlights(highlights)),
-                        )
-                        .on_click({
-                            let found = found.clone();
-                            cx.listener(move |this, _, window, cx| {
-                                this.choose(found.clone(), window, cx)
-                            })
-                        })
-                        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                            if matches!(event.keystroke.key.as_str(), "enter" | "space")
-                                && !event.keystroke.modifiers.modified()
-                            {
-                                this.choose(found.clone(), window, cx);
-                                cx.stop_propagation();
-                            }
-                        }))
-                        .into_any_element(),
+        let Some(found) = self.state.matches.get(ix).cloned() else {
+            return div().into_any_element();
+        };
+        let release = self
+            .releases
+            .iter()
+            .find(|release| release.id == found.release_id);
+        let historical = release
+            .and_then(|release| historical_kind_key(&release.kind))
+            .map(t);
+        let date = release
+            .map(|release| crate::datetime::short_date_of(iso_day(&release.date), ""))
+            .unwrap_or_default();
+        let occurrences = t_args(
+            "changelog.archive.occurrences",
+            &[("count", &found.occurrences.to_string())],
+        );
+        let label = release_label(&found.release_id);
+        let highlights: Vec<(Range<usize>, HighlightStyle)> = match_ranges(&found.excerpt, &query)
+            .into_iter()
+            .map(|range| {
+                (
+                    range,
+                    HighlightStyle {
+                        background_color: Some(colors.surface_hover),
+                        color: Some(colors.text),
+                        font_weight: Some(FontWeight(650.)),
+                        ..Default::default()
+                    },
                 )
             })
-            .collect()
+            .collect();
+        let aria = [
+            label.clone(),
+            historical.clone().unwrap_or_default(),
+            date.clone(),
+            occurrences.clone(),
+        ]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+        let excerpt = found.excerpt.clone();
+        div()
+            .id(("changelog-archive-result", ix))
+            .role(Role::Button)
+            .aria_label(aria)
+            .aria_description(excerpt.clone())
+            // `.changelog-archive-result`: 12 by 8 px inside, bottom rule.
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(colors.space(1))
+            .py(colors.space(3))
+            .px(colors.space(2))
+            .border_b_1()
+            .border_color(colors.border)
+            .rounded(colors.radius("sm"))
+            .cursor_pointer()
+            .hover(|row| row.bg(colors.surface_hover))
+            .focusable()
+            .focus_visible(|row| {
+                row.bg(colors.surface_hover)
+                    .border_1()
+                    .border_color(colors.accent)
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_baseline()
+                    .gap(colors.space(2))
+                    .text_size(px(12.))
+                    .text_color(colors.muted)
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(colors.text)
+                            .child(label),
+                    )
+                    .when_some(historical, |line, kind| {
+                        line.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(colors.muted)
+                                .child(kind),
+                        )
+                    })
+                    .when(!date.is_empty(), |line| {
+                        line.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(colors.muted)
+                                .child(date),
+                        )
+                    })
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(colors.muted)
+                            .child(occurrences),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .line_height(px(21.7))
+                    .text_color(colors.text)
+                    .child(StyledText::new(excerpt).with_highlights(highlights)),
+            )
+            .on_click({
+                let found = found.clone();
+                cx.listener(move |this, _, window, cx| this.choose(found.clone(), window, cx))
+            })
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                if matches!(event.keystroke.key.as_str(), "enter" | "space")
+                    && !event.keystroke.modifiers.modified()
+                {
+                    this.choose(found.clone(), window, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .into_any_element()
     }
 }
 
@@ -351,23 +348,31 @@ impl Render for ArchiveSearch {
                     .flex_wrap()
                     .items_center()
                     .gap(colors.space(2))
-                    .child(div().flex_1().min_w(px(200.)).child(widgets::search_field(
-                        &self.input,
-                        "changelog.archive.open",
-                        &colors,
-                    )))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(220.))
+                            .child(widgets::search_field_with_icon(
+                                &self.input,
+                                "changelog.archive.open",
+                                16.,
+                                &colors,
+                            )),
+                    )
                     .child(
                         crate::controls::button("changelog-archive-submit")
                             .primary()
                             .h(px(32.))
+                            .px(px(12.))
                             .label(t("changelog.archive.submit"))
-                            .disabled(query.trim().is_empty())
+                            .primary_disabled(query.trim().is_empty(), cx)
                             .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
                     )
                     .when(loading, |row| {
                         row.child(
                             crate::controls::button("changelog-archive-cancel")
                                 .h(px(32.))
+                                .px(px(12.))
                                 .label(t("changelog.archive.cancel"))
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.search(String::new(), cx)),
@@ -451,20 +456,16 @@ impl Render for ArchiveSearch {
                         .id("changelog-archive-results")
                         .role(Role::List)
                         .aria_label(t("changelog.archive.open"))
-                        .h(px((count as f32 * ROW_HEIGHT).min(380.)))
+                        .h(px((count as f32 * 82.).min(380.)))
                         .overflow_hidden()
                         .child(
-                            crate::scrollbars::uniform(
-                                uniform_list(
-                                    "changelog-archive-rows",
-                                    count,
-                                    cx.processor(|this, range, _, cx| {
-                                        this.render_results(range, cx)
-                                    }),
+                            crate::scrollbars::variable(
+                                self.list.clone(),
+                                list(
+                                    self.list.clone(),
+                                    cx.processor(|this, ix, _, cx| this.render_result(ix, cx)),
                                 )
-                                .track_scroll(&self.list)
                                 .size_full(),
-                                Some(&self.list),
                             )
                             .with_gutter(),
                         ),

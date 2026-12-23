@@ -421,12 +421,21 @@ impl Tokens {
             theme.mono_font_family = mono_font_family;
             theme.mono_font_size = mono_font_size;
             theme.motion = motion;
+            // The web client keeps buttons and inputs flat; floating popovers
+            // and dialogs apply their own explicit elevation shadows.
+            theme.shadow = false;
             theme.background = palette.bg;
             theme.foreground = palette.text;
             theme.border = palette.border;
             theme.input = palette.border;
             theme.muted = palette.surface_raised;
-            theme.muted_foreground = palette.muted;
+            // Kit inputs paint placeholders with `muted_foreground`. Blend
+            // `--color-muted` toward the page background so empty fields read
+            // as quiet placeholders (~#757575 in dark themes, matching WebView2)
+            // instead of full-brightness muted labels. Views read `tokens.muted`
+            // directly.
+            let placeholder_weight = if palette.is_dark() { 0.68 } else { 0.78 };
+            theme.muted_foreground = palette.bg.blend(palette.muted.opacity(placeholder_weight));
             theme.accent = palette.surface_hover;
             theme.accent_foreground = palette.text;
             theme.secondary = palette.surface;

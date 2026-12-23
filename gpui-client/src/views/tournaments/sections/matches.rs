@@ -2291,6 +2291,7 @@ impl ReportEditor {
                 Input::new(input)
                     .small()
                     .min_h(px(32.))
+                    .bg(colors.bg)
                     .text_size(crate::text_scale::body())
                     .aria_label(t(key)),
             )
@@ -2424,6 +2425,7 @@ impl Render for ReportEditor {
                     Input::new(&self.fields[i])
                         .small()
                         .min_h(px(32.))
+                        .bg(colors.bg)
                         .text_size(crate::text_scale::body())
                         .aria_label(format!(
                             "{}: {}",
@@ -2468,6 +2470,7 @@ impl Render for ReportEditor {
                             Input::new(field)
                                 .small()
                                 .min_h(px(32.))
+                                .bg(colors.bg)
                                 .text_size(crate::text_scale::body())
                                 .aria_label(t_args(
                                     "tournaments.submit.replayFor",

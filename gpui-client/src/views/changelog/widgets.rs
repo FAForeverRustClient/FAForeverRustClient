@@ -28,9 +28,41 @@ pub fn is_stacked(window: &Window) -> bool {
     f32::from(window.viewport_size().width) <= STACK_BELOW
 }
 
+/// Whether the window is in the compact stacked height band
+/// (`@media (max-width: 900px) and (max-height: 600px)` in `changelog.css`).
+pub fn is_compact_height(window: &Window) -> bool {
+    let size = window.viewport_size();
+    f32::from(size.width) <= STACK_BELOW && f32::from(size.height) <= 600.
+}
+
 /// The workspace's width in this window, beside the rail as the shell drew it.
 pub fn workspace_width(window: &Window, cx: &App) -> f32 {
     (f32::from(window.viewport_size().width) - crate::shell::rail_width(window, cx)).max(200.)
+}
+
+/// The note surface's inline width, matching `@container changelog-note`.
+pub fn note_width(window: &Window, cx: &App) -> f32 {
+    let workspace = workspace_width(window, cx);
+    let pad = f32::from(crate::theme::page_padding(cx)) * 2.;
+    if is_stacked(window) {
+        (workspace - pad).max(200.)
+    } else {
+        let gap = f32::from(tokens(cx).space(4));
+        (workspace - pad - SIDEBAR_WIDTH - gap).max(200.)
+    }
+}
+
+/// `amount` of `other` mixed into `base`, in sRGB like CSS `color-mix`.
+pub fn mix_srgb(base: Hsla, other: Hsla, amount: f32) -> Hsla {
+    let a = Rgba::from(base);
+    let b = Rgba::from(other);
+    let channel = |x: f32, y: f32| x + (y - x) * amount;
+    Hsla::from(Rgba {
+        r: channel(a.r, b.r),
+        g: channel(a.g, b.g),
+        b: channel(a.b, b.b),
+        a: channel(a.a, b.a),
+    })
 }
 
 /// A bordered surface, as the web client's `surface-panel`.
@@ -47,14 +79,26 @@ pub fn panel(colors: &Tokens) -> Div {
         .rounded(colors.radius("lg"))
 }
 
-/// A search field with its accessible label.
+/// A search field with its accessible label (13 px icon for sidebar search).
 pub fn search_field(state: &Entity<InputState>, aria_key: &str, colors: &Tokens) -> Input {
+    search_field_with_icon(state, aria_key, 13., colors)
+}
+
+/// A search field with a custom leading icon size (e.g. 16 px in archive modal).
+pub fn search_field_with_icon(
+    state: &Entity<InputState>,
+    aria_key: &str,
+    icon_size: f32,
+    colors: &Tokens,
+) -> Input {
     Input::new(state)
         .small()
-        .min_h(px(35.))
+        .min_h(px(34.))
+        .px(px(10.))
+        .gap(px(8.))
         .text_size(px(13.))
         .bg(colors.surface)
-        .prefix(icon("search").size(px(14.)).text_color(colors.muted))
+        .prefix(icon("search").size(px(icon_size)).text_color(colors.muted))
         .aria_label(t(aria_key))
 }
 
@@ -186,14 +230,31 @@ pub fn notice(
         .into_any_element()
 }
 
-/// A small button in a notice or an empty state.
-/// The web notice action: 12 px on a 28 px button.
+/// A small button in a notice: 12 px on a 28 px button.
 pub fn action_button(id: impl Into<ElementId>, label: String) -> Button {
     crate::controls::button(id)
         .xsmall()
         .h(px(28.))
         .px(px(10.))
         .label(label)
+}
+
+/// A standard 32 px button for an empty state's primary action.
+pub fn empty_action_button(id: impl Into<ElementId>, label: String) -> Button {
+    crate::controls::button(id)
+        .h(px(32.))
+        .px(px(12.))
+        .label(label)
+}
+
+/// A muted list status line (`.changelog-list-note`: 13 px, 12 px by 8 px).
+pub fn list_note(text: String, colors: &Tokens) -> Div {
+    div()
+        .py(colors.space(3))
+        .px(colors.space(2))
+        .text_size(px(13.))
+        .text_color(colors.muted)
+        .child(text)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -203,38 +264,54 @@ pub enum BadgeTone {
     Accent,
 }
 
-/// A badge, as the web client's `vault-badge`.
+/// A badge, matching `.vault-badge` in `vault.css`.
 pub fn badge(text: String, tone: BadgeTone, colors: &Tokens) -> Div {
-    let (fg, border) = match tone {
-        BadgeTone::Neutral => (colors.muted, colors.border),
-        BadgeTone::Ok => (colors.color("ok-text"), colors.ok.opacity(0.5)),
-        BadgeTone::Accent => (colors.text, colors.border_strong),
+    let (fg, bg, border) = match tone {
+        BadgeTone::Neutral => (colors.muted, colors.surface_raised, colors.border),
+        BadgeTone::Ok => (
+            colors.color("ok-text"),
+            colors.ok.opacity(0.12),
+            colors.ok.opacity(0.25),
+        ),
+        BadgeTone::Accent => (
+            colors.accent,
+            colors.accent.opacity(0.12),
+            colors.accent.opacity(0.25),
+        ),
     };
     div()
         .flex_none()
-        .px(colors.space(2))
-        .py(px(1.))
-        .rounded(colors.radius("pill"))
+        .px(px(6.))
+        .py(px(2.))
+        .rounded(colors.radius("sm"))
+        .bg(bg)
         .border_1()
         .border_color(border)
         .text_size(px(11.))
+        .font_weight(FontWeight(650.))
+        .line_height(px(13.2))
         .text_color(fg)
-        .child(text)
+        .child(text.to_uppercase())
 }
 
-/// Placeholder bars while a header or a note loads.
-pub fn skeleton(widths: &[f32], height: f32, colors: &Tokens) -> Div {
+/// Placeholder bars while a note loads, matching `.changelog-skeleton`.
+pub fn note_skeleton(colors: &Tokens) -> Div {
+    let bar = |width: f32, height: f32, mb: f32| {
+        div()
+            .h(px(height))
+            .w(relative(width))
+            .when(mb > 0., |bar| bar.mb(px(mb)))
+            .rounded(colors.radius("sm"))
+            .bg(colors.surface_raised)
+    };
     div()
         .flex()
         .flex_col()
-        .gap(colors.space(2))
-        .children(widths.iter().map(|width| {
-            div()
-                .h(px(height))
-                .w(relative(*width))
-                .rounded(colors.radius("sm"))
-                .bg(colors.surface_raised)
-        }))
+        .gap(px(12.))
+        .child(bar(0.4, 16., 6.))
+        .child(bar(1.0, 12., 0.))
+        .child(bar(1.0, 12., 0.))
+        .child(bar(0.6, 12., 0.))
 }
 
 /// What a step button does when pressed.
@@ -256,17 +333,44 @@ pub fn note_head(
     meta: Vec<AnyElement>,
     steps: [(Step, StepAction); 2],
     external: (String, Option<String>),
+    compact: bool,
     colors: &Tokens,
 ) -> AnyElement {
     let (external_label, external_url) = external;
+    let external_btn = crate::controls::button("changelog-external")
+        .h(px(32.))
+        .when(compact, |btn| btn.w(px(32.)).p(px(0.)))
+        .when(!compact, |btn| btn.px(px(12.)))
+        .accessibility_label(external_label.clone())
+        .tooltip(external_label.clone())
+        .disabled(external_url.is_none())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(6.))
+                .child(icon("external").size(px(13.)))
+                .when(!compact, |row| {
+                    row.child(div().text_size(px(12.)).child(external_label))
+                }),
+        )
+        .when_some(external_url, |button, url| {
+            button.on_click(move |_, _, cx| cx.open_url(&url))
+        });
+
     div()
         .flex()
         .flex_wrap()
         .items_start()
-        .gap(colors.space(3))
-        .px(px(24.))
-        .pt(px(18.))
-        .pb(colors.space(4))
+        .justify_between()
+        .gap(if compact {
+            colors.space(2)
+        } else {
+            colors.space(4)
+        })
+        .when(compact, |head| head.px(px(14.)).py(px(12.)))
+        .when(!compact, |head| head.px(px(24.)).pt(px(18.)).pb(px(16.)))
         .border_b_1()
         .border_color(colors.border)
         .child(
@@ -274,16 +378,17 @@ pub fn note_head(
                 .flex()
                 .flex_col()
                 .flex_1()
-                .min_w(px(200.))
-                .gap(colors.space(1))
+                .min_w(px(180.))
+                .gap(px(6.))
                 .child(
                     div()
                         .id("changelog-note-title")
                         .role(Role::Heading)
                         .aria_level(1)
                         .aria_label(title.clone())
-                        .text_size(px(20.))
+                        .text_size(px(if compact { 18. } else { 20. }))
                         .font_weight(FontWeight::BOLD)
+                        .line_height(px(if compact { 22.5 } else { 25. }))
                         .text_color(colors.text)
                         .child(title),
                 )
@@ -292,7 +397,9 @@ pub fn note_head(
                         .flex()
                         .flex_wrap()
                         .items_center()
-                        .gap(colors.space(2))
+                        .min_h(px(18.))
+                        .gap_x(colors.space(3))
+                        .gap_y(px(6.))
                         .text_size(px(12.))
                         .text_color(colors.muted)
                         .children(meta),
@@ -301,6 +408,7 @@ pub fn note_head(
         .child(
             div()
                 .flex()
+                .flex_none()
                 .items_center()
                 .gap(colors.space(2))
                 .child(
@@ -327,7 +435,7 @@ pub fn note_head(
                                         .when(index > 0, |button| {
                                             button.border_l_1().border_color(colors.border)
                                         })
-                                        .icon(step.icon)
+                                        .icon(step.icon.size(px(15.)))
                                         .tooltip(step.tooltip)
                                         .accessibility_label(step.label)
                                         .disabled(!step.enabled)
@@ -335,34 +443,42 @@ pub fn note_head(
                                 }),
                         ),
                 )
-                .child(
-                    // `.changelog-external`: a 12 px label, so a child with
-                    // its name given separately.
-                    crate::controls::button("changelog-external")
-                        .h(px(32.))
-                        .px(px(12.))
-                        .icon(icon("external").size(px(14.)))
-                        .accessibility_label(external_label.clone())
-                        .child(div().text_size(px(12.)).child(external_label.clone()))
-                        .tooltip(external_label)
-                        .disabled(external_url.is_none())
-                        .when_some(external_url, |button, url| {
-                            button.on_click(move |_, _, cx| cx.open_url(&url))
-                        }),
-                ),
+                .child(external_btn),
         )
         .into_any_element()
 }
 
 /// The header's shape while nothing is selected yet, so the reading area
-/// does not move down when the first note arrives.
+/// does not move down when the first note arrives (`.changelog-head-skeleton`).
 pub fn head_skeleton(colors: &Tokens) -> AnyElement {
     div()
         .px(px(24.))
-        .py(colors.space(4))
+        .pt(px(18.))
+        .pb(px(16.))
         .border_b_1()
         .border_color(colors.border)
-        .child(div().w(px(320.)).child(skeleton(&[0.7, 0.4], 14., colors)))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .justify_center()
+                .min_h(px(49.))
+                .gap(px(6.))
+                .child(
+                    div()
+                        .w(px(220.))
+                        .h(px(25.))
+                        .rounded(colors.radius("sm"))
+                        .bg(colors.surface_raised),
+                )
+                .child(
+                    div()
+                        .w(px(140.))
+                        .h(px(18.))
+                        .rounded(colors.radius("sm"))
+                        .bg(colors.surface_raised),
+                ),
+        )
         .into_any_element()
 }
 
@@ -380,7 +496,7 @@ pub fn list_row(
         .aria_label(label)
         .aria_selected(selected)
         .track_focus(focus)
-        .h(px(LIST_ROW))
+        .min_h(px(30.))
         .w_full()
         .flex()
         .items_center()
@@ -397,7 +513,9 @@ pub fn list_row(
         })
         .when(selected, |row| row.bg(colors.surface_raised))
         .text_color(if selected { colors.text } else { colors.muted })
-        .hover(|row| row.bg(colors.surface_hover).text_color(colors.text))
+        .when(!selected, |row| {
+            row.hover(|row| row.bg(colors.surface_hover).text_color(colors.text))
+        })
         .focus_visible(|row| {
             row.bg(colors.surface_hover)
                 .border_1()

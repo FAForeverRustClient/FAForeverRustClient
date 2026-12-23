@@ -183,6 +183,7 @@ pub struct ChartColors {
     pub label: Hsla,
     pub baseline: Hsla,
     pub hover: Hsla,
+    pub surface: Hsla,
 }
 
 /// The chart itself, as a canvas filling its parent's width.
@@ -259,8 +260,11 @@ fn paint(
             cx,
         );
     };
-    let hline = |at: Pixels, color: Hsla, window: &mut Window| {
+    let hline = |at: Pixels, color: Hsla, dash: &[Pixels], window: &mut Window| {
         let mut builder = PathBuilder::stroke(px(1.));
+        if !dash.is_empty() {
+            builder = builder.dash_array(dash);
+        }
         builder.move_to(point(origin.x + px(LEFT), at));
         builder.line_to(point(right, at));
         if let Ok(path) = builder.build() {
@@ -274,11 +278,12 @@ fn paint(
                 point(x(index), origin.y + px(TOP)),
                 size(px(step), px(HEIGHT - TOP - BOTTOM)),
             ),
-            colors.hover,
+            colors.hover.opacity(0.6),
         ));
     }
+    let grid_dash = [px(2.), px(4.)];
     for tick in nice_ticks(min, max, 5) {
-        hline(y(tick), colors.grid, window);
+        hline(y(tick), colors.grid, &grid_dash, window);
         text(
             (data.format)(tick),
             point(origin.x + px(LEFT - 8.), y(tick) - px(7.)),
@@ -289,9 +294,9 @@ fn paint(
         );
     }
     if let Some(baseline) = data.baseline {
-        hline(y(baseline), colors.baseline, window);
+        hline(y(baseline), colors.baseline, &[px(4.), px(4.)], window);
     }
-    hline(origin.y + px(HEIGHT - BOTTOM), colors.axis, window);
+    hline(origin.y + px(HEIGHT - BOTTOM), colors.axis, &[], window);
     // Release labels thin out to about one per 70 pixels.
     let every = ((70. / step).ceil() as usize).max(1);
     for (index, (id, _)) in data.releases.iter().enumerate() {
@@ -308,7 +313,7 @@ fn paint(
     }
     for series in &data.series {
         for run in step_runs(&series.values) {
-            let mut builder = PathBuilder::stroke(px(2.));
+            let mut builder = PathBuilder::stroke(px(2.25));
             if !series.dash.is_empty() {
                 let dash: Vec<Pixels> = series.dash.iter().map(|length| px(*length)).collect();
                 builder = builder.dash_array(&dash);
@@ -325,9 +330,17 @@ fn paint(
                 window.paint_path(path, series.color);
             }
         }
-        // A dot where a value changed, so a small step is findable.
+        // A dot where a value changed, ringed in the surface colour so a small
+        // step stands out from its line (`.unit-history-change`).
         for (index, value) in change_points(&series.values) {
             let center = point(x(index), y(value));
+            window.paint_quad(
+                fill(
+                    Bounds::new(center - point(px(6.), px(6.)), size(px(12.), px(12.))),
+                    colors.surface,
+                )
+                .corner_radii(px(6.)),
+            );
             window.paint_quad(
                 fill(
                     Bounds::new(center - point(px(4.), px(4.)), size(px(8.), px(8.))),

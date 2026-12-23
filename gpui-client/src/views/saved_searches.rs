@@ -99,8 +99,7 @@ pub(in crate::views) fn trigger(
     list: &str,
     cx: &App,
 ) -> gpui_kit::component::button::Button {
-    vault::button(id, "replays.search.presets")
-        .label(label(core, list, cx))
+    vault::button_text(id, label(core, list, cx))
         .icon(icon("star").size(px(15.)))
         .tooltip(crate::i18n::label("replays.search.presetsHint"))
 }
@@ -291,6 +290,7 @@ impl Render for SavedSearches {
                     Input::new(&self.name)
                         .small()
                         .min_h(px(32.))
+                        .bg(colors.bg)
                         .text_size(crate::text_scale::body())
                         .aria_label(t("replays.search.presetsNameAria")),
                 ),
@@ -410,6 +410,7 @@ impl Render for SavedSearches {
                         Input::new(&self.filter)
                             .small()
                             .min_h(px(32.))
+                            .bg(colors.bg)
                             .text_size(crate::text_scale::body())
                             .aria_label(t("replays.search.presetsFilter")),
                     )

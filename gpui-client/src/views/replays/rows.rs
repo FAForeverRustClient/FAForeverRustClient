@@ -1257,19 +1257,18 @@ impl ReplaysView {
     }
 
     fn watched_filter(&self, cx: &mut Context<Self>) -> AnyElement {
-        vault::button("local-watched-only", "replays.local.watchedOnly")
-            .icon(crate::theme::icon("eye").size(px(14.)))
-            .label(crate::i18n::t_count(
-                "replays.local.watchedOnly",
-                self.local_watched_count as i64,
-            ))
-            .tooltip(crate::i18n::label("replays.local.watchedOnlyHint"))
-            .selected(self.local_watched_only)
-            .on_click(cx.listener(|view, _, _, cx| {
-                view.local_watched_only = !view.local_watched_only;
-                view.local_page(0, cx);
-            }))
-            .into_any_element()
+        vault::button_text(
+            "local-watched-only",
+            crate::i18n::t_count("replays.local.watchedOnly", self.local_watched_count as i64),
+        )
+        .icon(crate::theme::icon("eye").size(px(14.)))
+        .tooltip(crate::i18n::label("replays.local.watchedOnlyHint"))
+        .selected(self.local_watched_only)
+        .on_click(cx.listener(|view, _, _, cx| {
+            view.local_watched_only = !view.local_watched_only;
+            view.local_page(0, cx);
+        }))
+        .into_any_element()
     }
 
     pub(super) fn body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -1632,14 +1631,13 @@ impl ReplaysView {
                             |node| {
                                 let more = live::BATCH.min(self.matching - self.displayed.len());
                                 node.child(
-                                    vault::button(
+                                    vault::button_text(
                                         "show-more-live-replays",
-                                        "replays.live.showMore",
+                                        t_args(
+                                            "replays.live.showMore",
+                                            &[("count", &more.to_string())],
+                                        ),
                                     )
-                                    .label(t_args(
-                                        "replays.live.showMore",
-                                        &[("count", &more.to_string())],
-                                    ))
                                     .on_click(cx.listener(
                                         |view, _, _, cx| {
                                             view.live.limit += live::BATCH;

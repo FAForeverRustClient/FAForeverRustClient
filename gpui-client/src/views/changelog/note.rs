@@ -17,8 +17,9 @@ use faf_domain::protocol::changelog::{
     ChangelogBlock, ChangelogChange, ChangelogListItem, ChangelogSpan,
 };
 use faf_domain::state::ChangelogCommand;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{ActiveTheme, Disableable, Sizable};
+use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::ActiveTheme;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -34,7 +35,6 @@ pub const NOTE_MEASURE: f32 = 760.;
 pub const CONTENTS_WIDTH: f32 = 220.;
 /// The note surface's width from which the contents column fits beside it.
 pub const CONTENTS_FROM: f32 = 900.;
-const CONTENTS_ROW: f32 = 30.;
 
 /// A section of the open note, as the contents and the jump row name it.
 #[derive(Debug, Clone, PartialEq)]
@@ -324,7 +324,7 @@ pub trait ReaderHost: Sized + 'static {
 pub struct NoteReader {
     prefix: &'static str,
     pub list: ListState,
-    toc: UniformListScrollHandle,
+    toc: ListState,
     toc_focus: Rc<[FocusHandle]>,
     blocks: Rc<Vec<ChangelogBlock>>,
     skip_first: bool,
@@ -338,6 +338,7 @@ pub struct NoteReader {
     scrolled: Rc<Cell<bool>>,
     shown_active: Option<usize>,
     copied: Option<usize>,
+    copied_timer: Option<Task<()>>,
 }
 
 impl NoteReader {
@@ -351,7 +352,7 @@ impl NoteReader {
         Self {
             prefix,
             list,
-            toc: UniformListScrollHandle::new(),
+            toc: ListState::new(0, ListAlignment::Top, px(200.)),
             toc_focus: Rc::default(),
             blocks: Rc::new(Vec::new()),
             skip_first: false,
@@ -364,6 +365,7 @@ impl NoteReader {
             scrolled,
             shown_active: None,
             copied: None,
+            copied_timer: None,
         }
     }
 
@@ -401,14 +403,19 @@ impl NoteReader {
         self.toc_focus = sections.iter().map(|_| cx.focus_handle()).collect();
         // Reset invalidates all cached heights, including on a branch refresh.
         let top = self.list.logical_scroll_top();
+        let toc_top = self.toc.logical_scroll_top();
         self.list.reset(rows.len());
+        self.toc.reset(sections.len());
         if same_selection {
             self.list.scroll_to(top);
+            if toc_top.item_ix < sections.len() {
+                self.toc.scroll_to(toc_top);
+            }
         } else {
             self.pinned = None;
             self.shown_active = None;
             self.copied = None;
-            self.toc.scroll_to_item(0, ScrollStrategy::Top);
+            self.copied_timer = None;
         }
         self.rows = rows;
         self.row_of = row_of;
@@ -425,6 +432,7 @@ impl NoteReader {
             return;
         }
         self.list.reset(1);
+        self.toc.reset(0);
         self.rows = vec![Row::Lead];
         self.row_of.clear();
         self.sections.clear();
@@ -434,6 +442,7 @@ impl NoteReader {
         self.selection = selection.to_string();
         self.pinned = None;
         self.copied = None;
+        self.copied_timer = None;
     }
 
     /// The lead row's content changed.
@@ -511,14 +520,39 @@ impl NoteReader {
     fn keep_contents_in_view(&mut self, active: Option<usize>) {
         if active != self.shown_active {
             if let Some(index) = active {
-                self.toc.scroll_to_item(index, ScrollStrategy::Nearest);
+                self.toc.scroll_to_reveal_item(index);
             }
             self.shown_active = active;
         }
     }
 }
 
-/// The note's list, filling its column.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PrevKind {
+    None,
+    Heading,
+    List,
+    Other,
+}
+
+fn prev_block_kind(rows: &[Row], blocks: &[ChangelogBlock], ix: usize) -> PrevKind {
+    let Some(prev) = ix.checked_sub(1).and_then(|i| rows.get(i)) else {
+        return PrevKind::None;
+    };
+    match prev {
+        Row::Lead => PrevKind::None,
+        Row::HistoricalHead { .. } => PrevKind::Heading,
+        Row::Block { path, .. } => match block_at(blocks, path) {
+            Some(ChangelogBlock::Heading { .. }) => PrevKind::Heading,
+            Some(ChangelogBlock::List { .. }) => PrevKind::List,
+            Some(_) => PrevKind::Other,
+            None => PrevKind::None,
+        },
+    }
+}
+
+/// The note's list, filling its column. Its scrollbar lives on the outer
+/// `note_body` so it sits on the panel's right edge, past the contents column.
 pub fn note_list<V: ReaderHost>(this: &V, cx: &mut Context<V>) -> impl IntoElement {
     let prefix = this.reader().prefix;
     div()
@@ -530,15 +564,21 @@ pub fn note_list<V: ReaderHost>(this: &V, cx: &mut Context<V>) -> impl IntoEleme
         .flex()
         .flex_col()
         .child(
-            crate::scrollbars::measured(
-                this.reader().list.clone(),
-                list(this.reader().list.clone(), cx.processor(render_row::<V>))
-                    .flex_1()
-                    .min_h_0()
-                    .w_full(),
-            )
-            .with_gutter(),
+            list(this.reader().list.clone(), cx.processor(render_row::<V>))
+                .flex_1()
+                .min_h_0()
+                .w_full(),
         )
+}
+
+fn note_padding(window: &Window, cx: &App) -> (f32, f32, f32) {
+    if super::widgets::is_compact_height(window) {
+        (12., 14., 24.)
+    } else if super::widgets::note_width(window, cx) <= 560. {
+        (18., 18., 32.)
+    } else {
+        (24., 28., 48.)
+    }
 }
 
 fn render_row<V: ReaderHost>(
@@ -547,12 +587,13 @@ fn render_row<V: ReaderHost>(
     window: &mut Window,
     cx: &mut Context<V>,
 ) -> AnyElement {
+    let (pad_top, pad_x, pad_bottom) = note_padding(window, cx);
     if ix == 0 {
         return div()
             .w_full()
             .max_w(px(NOTE_MEASURE))
-            .px(px(28.))
-            .pt(px(24.))
+            .px(px(pad_x))
+            .pt(px(pad_top))
             .child(this.render_lead(window, cx))
             .into_any_element();
     }
@@ -561,6 +602,7 @@ fn render_row<V: ReaderHost>(
         return div().into_any_element();
     };
     let blocks = reader.blocks.clone();
+    let prev = prev_block_kind(&reader.rows, &blocks, ix);
     let colors = tokens(cx).clone();
     let first = ix == 1;
     let body = match &row {
@@ -583,7 +625,7 @@ fn render_row<V: ReaderHost>(
             _ => div().into_any_element(),
         },
         Row::Block { path, offset } => match block_at(&blocks, path) {
-            Some(block) => render_block(this, ix, block, *offset, first, &colors, cx),
+            Some(block) => render_block(this, ix, block, *offset, first, prev, &colors, cx),
             None => div().into_any_element(),
         },
     };
@@ -591,8 +633,8 @@ fn render_row<V: ReaderHost>(
     div()
         .w_full()
         .max_w(px(NOTE_MEASURE))
-        .px(px(28.))
-        .when(last, |row| row.pb(px(48.)))
+        .px(px(pad_x))
+        .when(last, |row| row.pb(px(pad_bottom)))
         .child(body)
         .into_any_element()
 }
@@ -619,7 +661,7 @@ fn heading(level: u8, text: String, first: bool, colors: &Tokens) -> Div {
         .pt(px(top))
         .pb(px(10.))
         .text_size(px(heading_size(level)))
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_weight(FontWeight(650.))
         .text_color(if level >= 4 {
             colors.muted
         } else {
@@ -628,12 +670,14 @@ fn heading(level: u8, text: String, first: bool, colors: &Tokens) -> Div {
         .child(text)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_block<V: ReaderHost>(
     this: &mut V,
     ix: usize,
     block: &ChangelogBlock,
     offset: u8,
     first: bool,
+    prev: PrevKind,
     colors: &Tokens,
     cx: &mut Context<V>,
 ) -> AnyElement {
@@ -656,40 +700,63 @@ fn render_block<V: ReaderHost>(
             .aria_label(spans_text(spans))
             .pb(px(12.))
             .text_size(px(14.))
-            .line_height(px(22.))
+            .line_height(px(23.))
             .text_color(colors.text)
             .child(rich_text(id("text"), spans, colors))
             .into_any_element(),
-        ChangelogBlock::Unit { units, name } => div()
-            .id(id("unit"))
-            .role(Role::Heading)
-            .aria_level((4 + offset).min(6) as usize)
-            .aria_label(name.clone())
-            .pt(px(if first { 0. } else { 24. }))
-            .pb(px(8.))
-            .flex()
-            .items_center()
-            .gap(colors.space(3))
-            .child(div().flex().flex_none().gap(colors.space(1)).children(
-                units.iter().enumerate().filter_map(|(index, unit)| {
-                    openable_link(&unit.icon_url).map(|url| unit_icon(url, index, colors))
-                }),
-            ))
-            .child(
-                div()
-                    .min_w_0()
-                    .text_size(px(17.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(colors.text)
-                    .child(name.clone()),
-            )
-            .into_any_element(),
+        ChangelogBlock::Unit { units, name } => {
+            // `.changelog-unit`: separated from a previous unit's list by a
+            // top hairline; directly after a heading or jump bar, no rule.
+            let after_heading = first || prev == PrevKind::Heading;
+            div()
+                .id(id("unit"))
+                .role(Role::Heading)
+                .aria_level((4 + offset).min(6) as usize)
+                .aria_label(name.clone())
+                .when(after_heading, |row| row.pt(px(if first { 0. } else { 8. })))
+                .when(!after_heading, |row| {
+                    row.mt(px(24.))
+                        .pt(px(16.))
+                        .border_t_1()
+                        .border_color(colors.border)
+                })
+                .pb(px(8.))
+                .flex()
+                .items_center()
+                .gap(colors.space(3))
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .flex_wrap()
+                        .gap(colors.space(1))
+                        .children(units.iter().enumerate().filter_map(|(index, unit)| {
+                            openable_link(&unit.icon_url).map(|url| unit_icon(url, index, colors))
+                        })),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_size(px(17.))
+                        .font_weight(FontWeight(650.))
+                        .text_color(colors.text)
+                        .child(name.clone()),
+                )
+                .into_any_element()
+        }
         ChangelogBlock::List { items } => div()
             .id(id("list"))
             .role(Role::List)
+            .when(prev == PrevKind::List, |el| {
+                el.mt(px(12.))
+                    .pt(colors.space(4))
+                    .border_t_1()
+                    .border_color(colors.border)
+            })
             .pb(px(12.))
+            .pl(px(4.))
             .text_size(px(14.))
-            .line_height(px(22.))
+            .line_height(px(23.))
             .text_color(colors.text)
             .child(list_items(&format!("note-{ix}"), items, None, colors))
             .into_any_element(),
@@ -697,33 +764,33 @@ fn render_block<V: ReaderHost>(
         ChangelogBlock::Provenance {
             source_url,
             evidence_url,
-        } => div()
-            .id(id("provenance"))
-            .pt(colors.space(4))
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(colors.space(2))
-            .text_size(px(12.))
-            .text_color(colors.muted)
-            .child(link_button(
-                id("source"),
-                t("changelog.provenance.source"),
-                source_url,
-            ))
-            .when(!evidence_url.is_empty(), |row| {
-                row.child(link_button(
-                    id("evidence"),
-                    t("changelog.provenance.evidence"),
-                    evidence_url,
-                ))
-            })
-            .child(
-                div()
-                    .w_full()
-                    .child(crate::i18n::label("changelog.provenance.editorial")),
-            )
-            .into_any_element(),
+        } => {
+            let mut spans = vec![ChangelogSpan::Link {
+                text: t("changelog.provenance.source"),
+                url: source_url.clone(),
+            }];
+            if !evidence_url.is_empty() {
+                spans.push(ChangelogSpan::Text(" \u{b7} ".into()));
+                spans.push(ChangelogSpan::Link {
+                    text: t("changelog.provenance.evidence"),
+                    url: evidence_url.clone(),
+                });
+            }
+            div()
+                .id(id("provenance"))
+                .mt(colors.space(4))
+                .pt(colors.space(3))
+                .border_t_1()
+                .border_color(colors.border)
+                .flex()
+                .flex_col()
+                .text_size(px(12.))
+                .line_height(px(19.2))
+                .text_color(colors.muted)
+                .child(rich_text(id("provenance-links"), &spans, colors))
+                .child(crate::i18n::label("changelog.provenance.editorial"))
+                .into_any_element()
+        }
         // Drawn through its rows: `Row::HistoricalHead` and its blocks.
         ChangelogBlock::HistoricalBalance { .. } => div().into_any_element(),
     }
@@ -745,6 +812,7 @@ fn unit_icon(url: String, index: usize, colors: &Tokens) -> AnyElement {
                 move |bounds, window, cx| {
                     let mut image = crate::http::pictures::img(SharedString::from(url))
                         .size(px(48.))
+                        .object_fit(ObjectFit::Contain)
                         .with_fallback(move || div().size(px(48.)).bg(tile).into_any_element())
                         .into_any_element();
                     image.layout_as_root(bounds.size.map(AvailableSpace::Definite), window, cx);
@@ -756,21 +824,6 @@ fn unit_icon(url: String, index: usize, colors: &Tokens) -> AnyElement {
             .size_full(),
         )
         .into_any_element()
-}
-
-/// A link inside the note's chrome: provenance, original sources.
-fn link_button(id: SharedString, label: String, url: &str) -> Button {
-    let target = openable_link(url);
-    crate::controls::button(id)
-        .link()
-        .small()
-        .label(label)
-        .disabled(target.is_none())
-        .when_some(target, |button, target| {
-            button
-                .tooltip(target.clone())
-                .on_click(move |_, _, cx| cx.open_url(&target))
-        })
 }
 
 /// A run of text with its strong, code, link and issue spans styled, and the
@@ -790,7 +843,7 @@ pub fn rich_text(id: SharedString, spans: &[ChangelogSpan], colors: &Tokens) -> 
             ChangelogSpan::Strong(_) => highlights.push((
                 range,
                 HighlightStyle {
-                    font_weight: Some(FontWeight::SEMIBOLD),
+                    font_weight: Some(FontWeight::BOLD),
                     ..Default::default()
                 },
             )),
@@ -835,63 +888,47 @@ pub fn rich_text(id: SharedString, spans: &[ChangelogSpan], colors: &Tokens) -> 
 
 /// `Label: old → new`, the old value struck through and the new one in the
 /// buff or nerf colour when its effect on the unit is known. Drawn as the
-/// web's `.changelog-change` (`changelog-blocks.css`): the label and the new
-/// value semibold, with the old value and arrow muted.
-fn change_text_with_verdict(
+/// web's `.changelog-change` (`changelog-blocks.css`): 6 px gap, semibold
+/// label and new value, muted struck-through old value, subtle 12 px arrow.
+fn change_row_with_verdict(
     change: &ChangelogChange,
     verdict: Option<Verdict>,
     colors: &Tokens,
-) -> StyledText {
-    let label = format!("{}: ", change.label);
-    let arrow = " \u{2192} ";
-    let text = format!("{label}{}{arrow}{}", change.old, change.new);
-    let old = label.len()..label.len() + change.old.len();
-    let arrow_range = old.end..old.end + arrow.len();
-    let new = arrow_range.end..text.len();
+) -> AnyElement {
     let new_color = match verdict {
         Some(Verdict::Buff) => colors.color("ok-text"),
         Some(Verdict::Nerf) => colors.color("error-text"),
         None => colors.text,
     };
-    let mut highlights = vec![(
-        0..label.len(),
-        HighlightStyle {
-            color: Some(colors.text),
-            font_weight: Some(FontWeight::SEMIBOLD),
-            ..Default::default()
-        },
-    )];
-    if !old.is_empty() {
-        highlights.push((
-            old,
-            HighlightStyle {
-                color: Some(colors.muted),
-                strikethrough: Some(StrikethroughStyle {
-                    thickness: px(1.),
-                    color: Some(colors.muted),
-                }),
-                ..Default::default()
-            },
-        ));
-    }
-    highlights.push((
-        arrow_range,
-        HighlightStyle {
-            color: Some(colors.muted),
-            ..Default::default()
-        },
-    ));
-    if !new.is_empty() {
-        highlights.push((
-            new,
-            HighlightStyle {
-                color: Some(new_color),
-                font_weight: Some(FontWeight::SEMIBOLD),
-                ..Default::default()
-            },
-        ));
-    }
-    StyledText::new(text).with_highlights(highlights)
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(6.))
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.text)
+                .child(format!("{}:", change.label)),
+        )
+        .when(!change.old.is_empty(), |row| {
+            row.child(
+                div()
+                    .text_color(colors.muted)
+                    .line_through()
+                    .child(change.old.clone()),
+            )
+        })
+        .child(icon("arrowRight").size(px(12.)).text_color(colors.subtle))
+        .when(!change.new.is_empty(), |row| {
+            row.child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(new_color)
+                    .child(change.new.clone()),
+            )
+        })
+        .into_any_element()
 }
 
 fn change_description_with_verdict(change: &ChangelogChange, verdict: Option<Verdict>) -> String {
@@ -927,7 +964,7 @@ fn list_items(
                     let verdict = changelog_verdict(change, context);
                     (
                         change_description_with_verdict(change, verdict),
-                        change_text_with_verdict(change, verdict, colors).into_any_element(),
+                        change_row_with_verdict(change, verdict, colors),
                     )
                 }
                 None => (
@@ -984,6 +1021,13 @@ fn code_block<V: ReaderHost>(
     });
     let mono = cx.theme().mono_font_family.clone();
     let content = text.to_string();
+    let copy_icon = if copied {
+        icon("check")
+            .size(px(16.))
+            .text_color(colors.color("ok-text"))
+    } else {
+        icon("copy").size(px(16.))
+    };
     div()
         .id(SharedString::from(format!("note-{ix}-code")))
         .role(Role::Group)
@@ -991,32 +1035,47 @@ fn code_block<V: ReaderHost>(
         .mb(colors.space(4))
         .flex()
         .items_start()
-        .gap(colors.space(2))
-        .p(colors.space(3))
         .bg(colors.surface_raised)
         .border_1()
         .border_color(colors.border)
-        .rounded(colors.radius("md"))
+        .rounded(colors.radius("sm"))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
+                .p(colors.space(4))
                 .font_family(mono)
                 .text_size(px(13.))
-                .line_height(px(20.))
+                .line_height(px(20.8))
                 .text_color(colors.text)
                 .child(text.to_string()),
         )
         .child(
             crate::controls::button(SharedString::from(format!("note-{ix}-copy")))
                 .ghost()
-                .small()
-                .icon(if copied { icon("check") } else { icon("copy") })
+                .w(px(32.))
+                .h(px(32.))
+                .mt(colors.space(2))
+                .mr(colors.space(2))
+                .bg(colors.surface)
+                .icon(copy_icon)
                 .tooltip(label.clone())
                 .accessibility_label(label)
                 .on_click(cx.listener(move |this: &mut V, _, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(content.clone()));
                     this.reader_mut().copied = Some(ix);
+                    let timer = cx.spawn(async move |this, cx| {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_secs(2))
+                            .await;
+                        let _ = this.update(cx, |this, cx| {
+                            if this.reader().copied == Some(ix) {
+                                this.reader_mut().copied = None;
+                                cx.notify();
+                            }
+                        });
+                    });
+                    this.reader_mut().copied_timer = Some(timer);
                     cx.notify();
                 })),
         )
@@ -1034,12 +1093,20 @@ fn historical_head(
 ) -> AnyElement {
     let title = t("changelog.historicalBalance");
     let patch = patch_id.to_string();
+    let source_spans = [ChangelogSpan::Link {
+        text: t("changelog.historicalBalanceSource"),
+        url: source_url.to_string(),
+    }];
     div()
         .id(SharedString::from(format!("note-{ix}-historical")))
-        .pt(px(if first { 0. } else { 32. }))
+        .when(!first, |el| {
+            el.mt(px(32.))
+                .pt(colors.space(2))
+                .border_t_1()
+                .border_color(colors.border)
+        })
         .flex()
         .flex_col()
-        .gap(colors.space(2))
         .pb(px(12.))
         .child(
             div()
@@ -1047,23 +1114,33 @@ fn historical_head(
                 .role(Role::Heading)
                 .aria_level(2)
                 .aria_label(title.clone())
+                .pt(px(if first { 0. } else { 24. }))
+                .pb(px(10.))
                 .text_size(px(20.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight(650.))
                 .text_color(colors.text)
                 .child(title),
         )
-        .child(div().child(link_button(
-            SharedString::from(format!("note-{ix}-historical-source")),
-            t("changelog.historicalBalanceSource"),
-            source_url,
-        )))
+        .child(
+            div()
+                .pb(px(12.))
+                .text_size(px(14.))
+                .line_height(px(23.))
+                .child(rich_text(
+                    SharedString::from(format!("note-{ix}-historical-source")),
+                    &source_spans,
+                    colors,
+                )),
+        )
         .when(unavailable, |head| {
             head.child(
                 div()
                     .id(SharedString::from(format!("note-{ix}-historical-status")))
                     .role(Role::Status)
                     .aria_label(crate::i18n::label("changelog.historicalBalanceUnavailable"))
+                    .pb(px(12.))
                     .text_size(px(14.))
+                    .line_height(px(23.))
                     .text_color(colors.muted)
                     .child(crate::i18n::label("changelog.historicalBalanceUnavailable")),
             )
@@ -1072,7 +1149,8 @@ fn historical_head(
                     crate::controls::button(SharedString::from(format!(
                         "note-{ix}-historical-retry"
                     )))
-                    .small()
+                    .h(px(32.))
+                    .px(px(12.))
                     .label(crate::i18n::label("changelog.retry"))
                     .on_click(move |_, _, cx| {
                         core.read(cx)
@@ -1084,51 +1162,45 @@ fn historical_head(
         .into_any_element()
 }
 
-/// The contents column beside the note.
+/// The contents column beside the note (`.changelog-toc`).
 pub fn contents_column<V: ReaderHost>(this: &mut V, cx: &mut Context<V>) -> AnyElement {
     let active = this.reader_mut().active_section();
     this.reader_mut().keep_contents_in_view(active);
     let colors = tokens(cx).clone();
     let reader = this.reader();
     let prefix = reader.prefix;
-    let count = reader.sections.len();
+    let toc_list = reader.toc.clone();
     div()
         .id(SharedString::from(format!("{prefix}-contents")))
         .role(Role::Navigation)
         .aria_label(crate::i18n::label("changelog.contents"))
         .w(px(CONTENTS_WIDTH))
+        .mr(px(22.))
         .flex_none()
         .flex()
         .flex_col()
         .min_h_0()
-        .py(px(16.))
+        .py(px(24.))
         .gap(colors.space(2))
         .child(
             // Align the title with the first level of entries.
             div()
                 .pl(px(13.))
                 .text_size(px(12.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight(650.))
                 .text_color(colors.muted)
                 .child(crate::i18n::label("changelog.contents")),
         )
         .child(
-            crate::scrollbars::uniform(
-                uniform_list(
-                    SharedString::from(format!("{prefix}-contents-rows")),
-                    count,
-                    cx.processor(move |this: &mut V, range: Range<usize>, _, cx| {
-                        range
-                            .map(|index| contents_row(this, index, active, cx))
-                            .collect::<Vec<_>>()
-                    }),
-                )
-                .track_scroll(&reader.toc)
-                .flex_1()
-                .min_h_0(),
-                Some(&reader.toc),
+            list(
+                toc_list,
+                cx.processor(move |this: &mut V, index: usize, _, cx| {
+                    contents_row(this, index, active, cx)
+                }),
             )
-            .with_gutter(),
+            .flex_1()
+            .min_h_0()
+            .w_full(),
         )
         .into_any_element()
 }
@@ -1149,18 +1221,26 @@ fn contents_row<V: ReaderHost>(
     let focus = reader.toc_focus[index].clone().tab_stop(tab_stop);
     let handles = reader.toc_focus.clone();
     let count = handles.len();
-    // `.changelog-toc-item`: 12 px of indent per level, a top-level
-    // entry at 13 px in the muted colour and a nested one at 12 px in the
-    // subtle colour; an entry with entries under it is a semibold group.
+    // `.changelog-toc-item`: 12 px of indent per level, a 1 px left rail that
+    // turns to `colors.text` for the active section (no background fill),
+    // top-level entries at 13 px muted, nested entries at 12 px subtle, and
+    // group parents semibold with an 8 px top spacer (except the first entry).
     let nested = section.depth > 1;
     let group = reader
         .sections
         .get(index + 1)
         .is_some_and(|next| next.depth > section.depth);
     let indent = 12. * f32::from(section.depth.max(1));
-    let rest = if nested { colors.subtle } else { colors.muted };
+    let rest = if group {
+        colors.muted
+    } else if nested {
+        colors.subtle
+    } else {
+        colors.muted
+    };
     let icon = section.icon_url.as_deref().and_then(openable_link);
-    div()
+    let has_icon = icon.is_some();
+    let item = div()
         .id(SharedString::from(format!(
             "{}-contents-{index}",
             reader.prefix
@@ -1169,16 +1249,16 @@ fn contents_row<V: ReaderHost>(
         .aria_label(section.text.clone())
         .aria_selected(current)
         .track_focus(&focus)
-        .h(px(CONTENTS_ROW))
         .w_full()
         .flex()
         .items_center()
         .gap(colors.space(2))
         .pl(px(indent))
-        // A selected entry reads as navigation, even beside the note thumb.
-        .rounded(colors.radius("sm"))
-        .when(current, |row| row.bg(colors.surface_raised))
+        .py(px(if has_icon { 3. } else { 4. }))
+        .border_l_1()
+        .border_color(if current { colors.text } else { colors.border })
         .text_size(px(if nested { 12. } else { 13. }))
+        .line_height(px(if nested { 16.2 } else { 17.55 }))
         .text_color(if current { colors.text } else { rest })
         .when(current || group, |row| {
             row.font_weight(FontWeight::SEMIBOLD)
@@ -1189,17 +1269,24 @@ fn contents_row<V: ReaderHost>(
         .when_some(icon, |row, url| {
             let tile = colors.surface_raised;
             row.child(
-                crate::http::pictures::img(SharedString::from(url))
+                div()
                     .size(px(24.))
                     .flex_none()
-                    .with_fallback(move || div().size(px(24.)).bg(tile).into_any_element()),
+                    .rounded(px(3.))
+                    .overflow_hidden()
+                    .child(
+                        crate::http::pictures::img(SharedString::from(url))
+                            .size(px(24.))
+                            .object_fit(ObjectFit::Contain)
+                            .with_fallback(move || div().size(px(24.)).bg(tile).into_any_element()),
+                    ),
             )
         })
         .child(
             div()
                 .min_w_0()
                 .flex_1()
-                .truncate()
+                .when(nested, |el| el.truncate())
                 .child(section.text.clone()),
         )
         .on_click(cx.listener(move |this: &mut V, _, _, cx| {
@@ -1224,14 +1311,28 @@ fn contents_row<V: ReaderHost>(
                     }
                     _ => return,
                 };
-                this.reader()
-                    .toc
-                    .scroll_to_item(next, ScrollStrategy::Nearest);
+                this.reader().toc.scroll_to_reveal_item(next);
                 handles[next].focus(window, cx);
                 cx.stop_propagation();
             }),
-        )
-        .into_any_element()
+        );
+    if group && index > 0 {
+        // Keep the 1 px vertical rail unbroken across the 8 px group gap.
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .h(colors.space(2))
+                    .border_l_1()
+                    .border_color(colors.border),
+            )
+            .child(item)
+            .into_any_element()
+    } else {
+        item.into_any_element()
+    }
 }
 
 /// The top-level sections as a row of jump links, for a surface too narrow
@@ -1286,18 +1387,26 @@ pub fn jump_row<V: ReaderHost>(this: &V, cx: &mut Context<V>) -> Option<AnyEleme
     )
 }
 
-/// The note surface: the list, and the contents beside it when it has room.
+/// The note surface: the list, the contents beside it when it has room, and
+/// one scrollbar on the panel's right edge (past the contents column).
 pub fn note_body<V: ReaderHost>(this: &mut V, wide: bool, cx: &mut Context<V>) -> AnyElement {
     let contents = wide && shows_contents(&this.reader().sections);
+    let prefix = this.reader().prefix;
+    let handle = this.reader().list.clone();
     div()
+        .id(SharedString::from(format!("{prefix}-note-body")))
+        .relative()
         .flex()
         .flex_1()
         .min_h_0()
         .min_w_0()
+        .overflow_hidden()
+        .pr(crate::scrollbars::GUTTER)
         .child(note_list(this, cx))
         .when(contents, |body| {
-            body.gap(px(8.)).child(contents_column(this, cx))
+            body.gap(px(20.)).child(contents_column(this, cx))
         })
+        .vertical_scrollbar(&handle)
         .into_any_element()
 }
 

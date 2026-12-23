@@ -735,23 +735,22 @@ fn starter_controls(
             let draft = template_draft(&template);
             content = content.child(
                 actions(&colors).child(
-                    button("apply-tournament-template", t("tournaments.create.fill"))
-                        .disabled(busy)
-                        .label(t_args(
-                            "tournaments.create.filled",
-                            &[("name", &template.name)],
-                        ))
-                        .on_click(move |_, window, cx| {
-                            replace_create(
-                                &core,
-                                view.clone(),
-                                draft.clone(),
-                                proposal_only,
-                                can_propose,
-                                window,
-                                cx,
-                            )
-                        }),
+                    button(
+                        "apply-tournament-template",
+                        t_args("tournaments.create.filled", &[("name", &template.name)]),
+                    )
+                    .disabled(busy)
+                    .on_click(move |_, window, cx| {
+                        replace_create(
+                            &core,
+                            view.clone(),
+                            draft.clone(),
+                            proposal_only,
+                            can_propose,
+                            window,
+                            cx,
+                        )
+                    }),
                 ),
             );
         }

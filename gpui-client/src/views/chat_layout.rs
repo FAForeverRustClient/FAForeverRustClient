@@ -362,6 +362,7 @@ impl ChatView {
                 div().flex_1().min_w_0().child(
                     Input::new(&self.search)
                         .small()
+                        .gap(px(8.))
                         .bg(theme.bg)
                         .prefix(icon("search").size(px(14.0)).text_color(theme.muted))
                         .aria_label(crate::i18n::label("chat.search.placeholder")),
@@ -622,6 +623,8 @@ impl ChatView {
                     Input::new(&self.emoji_search)
                         .small()
                         .min_h(px(32.))
+                        .px(px(10.))
+                        .gap(px(8.))
                         .text_size(crate::text_scale::body())
                         .bg(theme.surface)
                         .border_color(theme.border)

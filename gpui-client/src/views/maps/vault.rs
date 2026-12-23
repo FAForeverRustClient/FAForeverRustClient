@@ -432,9 +432,18 @@ pub(in crate::views) fn grow(node: Div, cx: &App) -> Div {
 }
 
 pub(in crate::views) fn button(id: impl Into<ElementId>, key: &'static str) -> Button {
+    button_text(id, crate::i18n::label(key))
+}
+
+pub(in crate::views) fn button_text(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+) -> Button {
+    use crate::controls::ControlLabel;
     crate::controls::button(id)
         .h(CONTROL_HEIGHT)
-        .label(crate::i18n::label(key))
+        .px(px(12.))
+        .body_label(label)
 }
 
 /// A search panel's select (`.search-panel-control`): as tall as the inputs
@@ -519,7 +528,14 @@ fn multi_select_trigger(
 }
 
 pub(in crate::views) fn submit(id: impl Into<ElementId>) -> Button {
-    button(id, "designSystem.searchPanel.search")
+    submit_text(id, crate::i18n::label("designSystem.searchPanel.search"))
+}
+
+pub(in crate::views) fn submit_text(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+) -> Button {
+    button_text(id, label)
         .h(FIELD_HEIGHT)
         .primary()
         .icon(crate::theme::icon("search").size(px(15.)))

@@ -104,6 +104,7 @@ impl SitePages {
                                 .child(
                                     div().flex_1().min_w(px(150.)).child(
                                         Input::new(&self.series_name)
+                                            .bg(colors.bg)
                                             .aria_label(t("tournaments.series.name")),
                                     ),
                                 )
@@ -246,8 +247,6 @@ impl SitePages {
         .h_auto()
         .px(colors.space(3))
         .py(colors.space(2))
-        .ghost()
-        .outline()
         .bg(colors.surface)
         .rounded(colors.radius("md"))
         .child(
@@ -459,7 +458,9 @@ impl SitePages {
             .child(heading(t("tournaments.seriesPage.manage")))
             .child(field(
                 t("tournaments.series.name"),
-                Input::new(&fields.name).aria_label(t("tournaments.series.name")),
+                Input::new(&fields.name)
+                    .bg(colors.bg)
+                    .aria_label(t("tournaments.series.name")),
                 &colors,
             ))
             .child(field(
@@ -503,7 +504,9 @@ impl SitePages {
             ))
             .child(field(
                 t("tournaments.series.description"),
-                Textarea::new(&fields.description).aria_label(t("tournaments.series.description")),
+                Textarea::new(&fields.description)
+                    .bg(colors.bg)
+                    .aria_label(t("tournaments.series.description")),
                 &colors,
             ))
             .child(

@@ -146,6 +146,8 @@ impl ChangelogView {
             .flex_wrap()
             .flex_1()
             .gap(px(4.))
+            .border_b_1()
+            .border_color(colors.border)
             .children(SECTIONS.iter().enumerate().map(|(index, &(section, key))| {
                 let active = self.section == section;
                 let label = t(key);
@@ -222,25 +224,24 @@ impl Render for ChangelogView {
             .text_size(px(13.))
             .text_color(colors.text)
             .child(
-                // The trigger sits on the tabs' rule (`.changelog-subnav`,
-                // `align-items: flex-end`), a 32 px button like any other.
+                // `.vault-subnav.changelog-subnav`: the tabs carry the bottom
+                // rule; the archive button sits beside them at the bottom edge.
                 div()
                     .flex()
                     .items_end()
-                    .gap(colors.space(3))
-                    .border_b_1()
-                    .border_color(colors.border)
+                    .gap(colors.space(2))
                     .child(self.section_tabs(cx))
-                    .child(
+                    .child({
+                        use crate::controls::ControlLabel;
                         crate::controls::button("changelog-archive")
                             .h(px(32.))
                             .px(px(12.))
-                            .icon(icon("search").size(px(15.)))
-                            .label(t("changelog.archive.open"))
+                            .icon(icon("search").size(px(16.)))
+                            .body_label(t("changelog.archive.open"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 search::open(this.core.clone(), cx.weak_entity(), window, cx)
-                            })),
-                    ),
+                            }))
+                    }),
             )
             .child(
                 div()

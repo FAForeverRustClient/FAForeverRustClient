@@ -842,8 +842,9 @@ impl LeaderboardView {
                     t("leaderboard.leagues.findPlayer"),
                     Input::new(&self.league.search)
                         .small()
-                        .min_h(px(32.))
-                        .text_size(crate::text_scale::body())
+                        .min_h(px(34.))
+                        .bg(colors.bg)
+                        .text_size(px(13.))
                         .aria_label(crate::i18n::label("leaderboard.leagues.findPlayer")),
                     cx,
                 )),

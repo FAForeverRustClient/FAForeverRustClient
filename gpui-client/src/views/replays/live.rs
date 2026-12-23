@@ -371,23 +371,25 @@ impl ReplaysView {
         } else {
             "replays.search.ascending"
         });
-        vault::button("replay-live-sort", current.key())
-            .label(format!("{} \u{b7} {direction}", t(current.key())))
-            .dropdown_caret(true)
-            .font_weight(FontWeight::NORMAL)
-            .accessible_menu(move |menu, _, _| {
-                Sort::ALL.into_iter().fold(menu, |menu, sort| {
-                    let weak = weak.clone();
-                    menu.item(
-                        PopupMenuItem::new(t(sort.key()))
-                            .checked(sort == current)
-                            .on_click(move |_, _, cx| {
-                                let _ = weak.update(cx, |view, cx| view.live_sort(sort, cx));
-                            }),
-                    )
-                })
+        vault::button_text(
+            "replay-live-sort",
+            format!("{} \u{b7} {direction}", t(current.key())),
+        )
+        .dropdown_caret(true)
+        .font_weight(FontWeight::NORMAL)
+        .accessible_menu(move |menu, _, _| {
+            Sort::ALL.into_iter().fold(menu, |menu, sort| {
+                let weak = weak.clone();
+                menu.item(
+                    PopupMenuItem::new(t(sort.key()))
+                        .checked(sort == current)
+                        .on_click(move |_, _, cx| {
+                            let _ = weak.update(cx, |view, cx| view.live_sort(sort, cx));
+                        }),
+                )
             })
-            .into_any_element()
+        })
+        .into_any_element()
     }
 
     pub(super) fn live_panel(&self, cx: &mut Context<Self>) -> Div {
@@ -409,7 +411,10 @@ impl ReplaysView {
                 Input::new(&self.live.search)
                     .small()
                     .min_h(px(34.))
-                    .text_size(crate::text_scale::body())
+                    .px(px(10.))
+                    .gap(px(8.))
+                    .text_size(px(13.))
+                    .bg(colors.surface)
                     .prefix(
                         crate::theme::icon("search")
                             .size(px(15.))
@@ -443,22 +448,24 @@ impl ReplaysView {
             })
             .collect();
         actions.push(
-            vault::button("replays-live-filters", "replays.live.filters")
-                .icon(crate::theme::icon("filter").size(px(15.)))
-                .label(if count == 0 {
+            vault::button_text(
+                "replays-live-filters",
+                if count == 0 {
                     t("replays.live.filters")
                 } else {
                     t_args(
                         "replays.live.filtersCount",
                         &[("count", &count.to_string())],
                     )
-                })
-                .selected(self.live.open)
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.live.open = !view.live.open;
-                    cx.notify();
-                }))
-                .into_any_element(),
+                },
+            )
+            .icon(crate::theme::icon("filter").size(px(15.)))
+            .selected(self.live.open)
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.live.open = !view.live.open;
+                cx.notify();
+            }))
+            .into_any_element(),
         );
         if count > 0 {
             actions.push(

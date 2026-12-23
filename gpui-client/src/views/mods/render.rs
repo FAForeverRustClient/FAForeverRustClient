@@ -266,7 +266,7 @@ impl ModsView {
                     || !self.fields.before.read(cx).value().is_empty(),
             );
         secondary.push(
-            more("mods-advanced-toggle", self.advanced, hidden)
+            more("mods-advanced-toggle", self.advanced, hidden, cx)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.advanced = !this.advanced;
                     cx.notify();
@@ -437,7 +437,7 @@ impl ModsView {
             );
         secondary.push(div().flex_1().into_any_element());
         secondary.push(
-            more("installed-mod-advanced", self.library_advanced, hidden)
+            more("installed-mod-advanced", self.library_advanced, hidden, cx)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.library_advanced = !this.library_advanced;
                     cx.notify();
@@ -2718,7 +2718,7 @@ fn rating_fields(min: &Entity<InputState>, max: &Entity<InputState>, cx: &App) -
     )
 }
 
-fn more(id: &'static str, expanded: bool, count: usize) -> Button {
+fn more(id: &'static str, expanded: bool, count: usize, cx: &App) -> Button {
     let label = if expanded {
         t("designSystem.searchPanel.fewer")
     } else if count != 0 {
@@ -2729,10 +2729,12 @@ fn more(id: &'static str, expanded: bool, count: usize) -> Button {
     } else {
         t("designSystem.searchPanel.more")
     };
-    crate::controls::button(id)
-        .h(px(34.))
+    vault::button_text(id, label)
         .icon(crate::theme::icon("filter").size(px(15.)))
-        .label(label)
+        .selected(expanded)
+        .when(expanded, |button| {
+            button.border_color(tokens(cx).border_strong)
+        })
         .aria_expanded(expanded)
 }
 

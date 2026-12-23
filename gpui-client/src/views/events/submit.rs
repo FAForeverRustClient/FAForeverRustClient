@@ -160,10 +160,11 @@ fn field(label: String, control: impl IntoElement, wide: bool, cx: &App) -> Div 
         .child(control)
 }
 
-fn input(state: &Entity<InputState>, label: &str) -> Input {
+fn input(state: &Entity<InputState>, label: &str, bg: Hsla) -> Input {
     Input::new(state)
         .small()
         .min_h(px(32.))
+        .bg(bg)
         .text_size(crate::text_scale::body())
         .aria_label(label.to_string())
 }
@@ -250,45 +251,62 @@ impl Render for SubmitForm {
             .flex()
             .flex_wrap()
             .gap(colors.space(3))
-            .child(field(name.clone(), input(&self.title, &name), true, cx))
+            .child(field(
+                name.clone(),
+                input(&self.title, &name, colors.bg),
+                true,
+                cx,
+            ))
             .child(field(
                 day.clone(),
                 crate::views::date_input::date_input(
                     "event-submit-day",
                     &self.day,
-                    input(&self.day, &day),
+                    input(&self.day, &day, colors.bg),
                     false,
                     cx,
                 ),
                 false,
                 cx,
             ))
-            .child(field(start.clone(), input(&self.time, &start), false, cx))
+            .child(field(
+                start.clone(),
+                input(&self.time, &start, colors.bg),
+                false,
+                cx,
+            ))
             .child(field(
                 end.clone(),
-                input(&self.end_time, &end).disabled(untimed),
+                input(&self.end_time, &end, colors.bg).disabled(untimed),
                 false,
                 cx,
             ))
             .child(field(t("events.submit.category"), category, false, cx))
             .child(field(t("events.submit.origin"), origin, false, cx))
             .child(field(t("events.submit.recurrence"), recurrence, false, cx))
-            .child(field(host.clone(), input(&self.host, &host), false, cx))
+            .child(field(
+                host.clone(),
+                input(&self.host, &host, colors.bg),
+                false,
+                cx,
+            ))
             .child(field(
                 summary.clone(),
-                Textarea::new(&self.summary).aria_label(summary),
+                Textarea::new(&self.summary)
+                    .bg(colors.bg)
+                    .aria_label(summary),
                 true,
                 cx,
             ))
             .child(field(
                 link_label.clone(),
-                input(&self.link_label, &link_label),
+                input(&self.link_label, &link_label, colors.bg),
                 false,
                 cx,
             ))
             .child(field(
                 link_url.clone(),
-                input(&self.link_url, &link_url),
+                input(&self.link_url, &link_url, colors.bg),
                 true,
                 cx,
             ));

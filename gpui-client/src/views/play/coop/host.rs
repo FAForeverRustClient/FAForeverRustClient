@@ -644,8 +644,9 @@ impl HostCoopEditor {
             )
             .child(
                 input(&self.mission_search, "lobby.coop.searchMissionsAria")
+                    .gap(px(8.))
                     .bg(colors.bg)
-                    .prefix(icon("search").size(px(13.))),
+                    .prefix(icon("search").size(px(13.)).text_color(colors.muted)),
             )
             .child(
                 div()
@@ -1044,8 +1045,9 @@ impl HostCoopEditor {
                     .child(
                         div().flex_1().min_w_0().child(
                             input(&self.mod_search, "lobby.host.searchModsAria")
+                                .gap(px(8.))
                                 .bg(colors.bg)
-                                .prefix(icon("search").size(px(13.))),
+                                .prefix(icon("search").size(px(13.)).text_color(colors.muted)),
                         ),
                     )
                     .child(

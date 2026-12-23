@@ -305,7 +305,11 @@ fn busy(core: &Entity<Core>, cx: &App) -> bool {
 }
 
 fn button(id: impl Into<ElementId>, label: String) -> Button {
-    crate::controls::button(id).h(px(32.)).label(label)
+    use crate::controls::ControlLabel;
+    crate::controls::button(id)
+        .h(px(32.))
+        .px(px(12.))
+        .body_label(label)
 }
 
 fn scoped_id(scope: &str, id: &str) -> SharedString {

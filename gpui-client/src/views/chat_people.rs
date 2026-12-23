@@ -494,6 +494,7 @@ impl ChatView {
                             Input::new(&self.roster.filter)
                                 .small()
                                 .min_h(px(30.0))
+                                .gap(px(8.))
                                 .bg(theme.bg)
                                 .text_size(px(13.0))
                                 .prefix(icon("search").size(px(14.0)).text_color(theme.muted))
@@ -1400,6 +1401,7 @@ impl ChatView {
                 div().flex_1().min_w(theme.space(4) * 7.).child(
                     Input::new(&self.password_input)
                         .small()
+                        .bg(theme.bg)
                         .aria_label(crate::i18n::label("lobby.private.placeholder")),
                 ),
             )

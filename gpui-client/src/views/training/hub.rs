@@ -2,8 +2,9 @@
 //! recommendations are based on, the recommended rail and "learn the basics"
 //! (`TrainingHero.tsx` and the hub in `TrainingView.tsx`).
 
-use faf_domain::state::training::{official_map_name, TrainingCommand};
+use faf_domain::state::training::TrainingCommand;
 use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::tooltip::Tooltip;
 
 use super::model::{self, Reason};
 use super::*;
@@ -14,7 +15,7 @@ use crate::theme::Tokens;
 const HERO_INSET: f32 = 32.;
 
 impl TrainingView {
-    pub(super) fn hub(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn hub(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
         div()
             .flex()
@@ -27,7 +28,7 @@ impl TrainingView {
             .child(self.basics(&colors, cx))
     }
 
-    fn hero(&self, colors: &Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+    fn hero(&mut self, colors: &Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let links = &self.training.links;
         let discord = links.discord_url.clone();
         let reviews = if links.replay_review_channel.is_empty() {
@@ -127,13 +128,13 @@ impl TrainingView {
                             .children(actions),
                     ),
             )
-            .child(self.basis(colors))
+            .child(self.basis(colors, cx))
     }
 
     /// What the client knows about the player, which is what makes the rail
     /// more than a random list: the web `training-basis`, a heading line,
     /// the facts strip and the recent maps under it.
-    fn basis(&self, colors: &Tokens) -> impl IntoElement {
+    fn basis(&mut self, colors: &Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let profile = &self.training.profile;
         let unknown = t("training.profile.unknown");
         // (label, value, known)
@@ -170,12 +171,7 @@ impl TrainingView {
                 true,
             )
         });
-        let maps: Vec<String> = profile
-            .maps
-            .iter()
-            .take(3)
-            .map(|map| official_map_name(map).unwrap_or(map).to_string())
-            .collect();
+        let recent_map_folders: Vec<String> = profile.maps.iter().take(3).cloned().collect();
         let basis = if profile.games_seen == 0 {
             t("training.profile.noGames")
         } else {
@@ -236,29 +232,62 @@ impl TrainingView {
             .items_start()
             .gap(px(6.))
             .child(label(t("training.profile.maps")).mb(px(0.)))
-            .child(if maps.is_empty() {
+            .child(if recent_map_folders.is_empty() {
                 div()
                     .text_size(px(13.))
                     .text_color(colors.muted)
                     .child(unknown)
             } else {
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(colors.space(2))
-                    .children(maps.into_iter().map(|map| {
+                let items: Vec<AnyElement> = recent_map_folders
+                    .iter()
+                    .enumerate()
+                    .map(|(index, raw)| {
+                        let name = self.map_index.display_name(raw).to_owned();
+                        let tooltip = name.clone();
+                        let thumb =
+                            self.map_previews
+                                .image(&self.core, &self.map_index, raw, false, cx);
                         div()
+                            .id(("training-recent-map", index))
+                            .flex()
+                            .items_center()
+                            .gap(colors.space(2))
+                            .min_w_0()
                             .max_w(px(260.))
-                            .px(px(10.))
+                            .pl(px(3.))
+                            .pr(px(10.))
                             .py(px(3.))
-                            .truncate()
-                            .text_size(px(13.))
                             .bg(colors.surface_raised)
                             .border_1()
                             .border_color(colors.border)
                             .rounded(colors.radius("md"))
-                            .child(map)
-                    }))
+                            .tooltip(move |window, cx| {
+                                Tooltip::new(tooltip.clone()).build(window, cx)
+                            })
+                            .child(
+                                div()
+                                    .size(px(26.))
+                                    .flex_none()
+                                    .overflow_hidden()
+                                    .rounded(colors.radius("sm"))
+                                    .child(thumb),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(13.))
+                                    .text_color(colors.text)
+                                    .child(name),
+                            )
+                            .into_any_element()
+                    })
+                    .collect();
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(colors.space(2))
+                    .children(items)
             });
         div()
             .flex()

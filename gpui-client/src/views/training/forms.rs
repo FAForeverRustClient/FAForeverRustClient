@@ -599,7 +599,9 @@ impl Render for ReviewForm {
             .child(field(
                 t("training.review.replay"),
                 false,
-                Input::new(&self.replay).aria_label(crate::i18n::label("training.review.replay")),
+                Input::new(&self.replay)
+                    .bg(colors.bg)
+                    .aria_label(crate::i18n::label("training.review.replay")),
                 &colors,
             ))
             .child(
@@ -612,7 +614,7 @@ impl Render for ReviewForm {
                         field(
                             label.clone(),
                             false,
-                            Input::new(input).aria_label(label),
+                            Input::new(input).bg(colors.bg).aria_label(label),
                             &colors,
                         )
                     })),
@@ -620,13 +622,16 @@ impl Render for ReviewForm {
             .child(field(
                 t("training.review.goal"),
                 true,
-                Textarea::new(&self.goal).aria_label(crate::i18n::label("training.review.goal")),
+                Textarea::new(&self.goal)
+                    .bg(colors.bg)
+                    .aria_label(crate::i18n::label("training.review.goal")),
                 &colors,
             ))
             .child(field(
                 t("training.review.struggle"),
                 false,
                 Textarea::new(&self.struggle)
+                    .bg(colors.bg)
                     .aria_label(crate::i18n::label("training.review.struggle")),
                 &colors,
             ))
@@ -830,7 +835,9 @@ impl Render for RejectForm {
             .child(field(
                 t("training.reject.note"),
                 false,
-                Textarea::new(&self.note).aria_label(crate::i18n::label("training.reject.note")),
+                Textarea::new(&self.note)
+                    .bg(colors.bg)
+                    .aria_label(crate::i18n::label("training.reject.note")),
                 &colors,
             ))
             .child(
@@ -1495,6 +1502,7 @@ impl ContributeForm {
                 Input::new(self.input(line))
                     .small()
                     .min_h(px(32.))
+                    .bg(colors.bg)
                     .text_size(crate::text_scale::body())
                     .aria_label(label),
                 colors,
@@ -1559,6 +1567,7 @@ impl ContributeForm {
 
         let form_weak = cx.weak_entity();
         let body_area = Textarea::new(&self.body)
+            .bg(colors.bg)
             .aria_label(crate::i18n::label("training.contribute.body"))
             .on_paste(move |clipboard, window, cx| {
                 let Some(image) = clipboard.entries().iter().find_map(|entry| match entry {
@@ -1607,6 +1616,7 @@ impl ContributeForm {
                             Input::new(&self.caption_input)
                                 .small()
                                 .min_h(px(30.))
+                                .bg(colors.bg)
                                 .text_size(crate::text_scale::body())
                                 .aria_label(crate::i18n::label("training.editor.caption")),
                         ),

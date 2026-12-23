@@ -388,7 +388,7 @@ fn form_panel(
                 .child(
                     field(
                         "clan.field.name",
-                        Input::new(&name).small().disabled(busy),
+                        Input::new(&name).small().bg(colors.bg).disabled(busy),
                         cx,
                     )
                     .flex_1(),
@@ -396,7 +396,7 @@ fn form_panel(
                 .child(
                     field(
                         "clan.field.tag",
-                        Input::new(&tag).small().disabled(busy),
+                        Input::new(&tag).small().bg(colors.bg).disabled(busy),
                         cx,
                     )
                     .w(px(90.))
@@ -405,7 +405,7 @@ fn form_panel(
         )
         .child(field(
             "clan.field.description",
-            Textarea::new(&description).disabled(busy),
+            Textarea::new(&description).bg(colors.bg).disabled(busy),
             cx,
         ))
         .child(
@@ -460,7 +460,7 @@ fn join_panel(
     section("clan.join.title", Some("clan.join.hint"), cx)
         .child(field(
             "clan.join.token",
-            Textarea::new(&token).disabled(busy),
+            Textarea::new(&token).bg(colors.bg).disabled(busy),
             cx,
         ))
         .child(
@@ -578,20 +578,22 @@ fn invite_panel(
             .bg(colors.bg)
             .text_size(px(12.))
             .child(t_args("clan.invite.ready", &[("name", &invitation.login)]))
-            .child(Textarea::new(&view).readonly(true))
+            .child(Textarea::new(&view).bg(colors.bg).readonly(true))
             .child(
                 div()
                     .flex()
                     .gap(colors.space(2))
-                    .child(
+                    .child({
+                        use crate::controls::ControlLabel;
                         crate::controls::button("clan-invitation-copy")
-                            .small()
+                            .h(px(28.))
+                            .px(px(10.))
                             .icon(Icon::new(if copied {
                                 IconName::Check
                             } else {
                                 IconName::Copy
                             }))
-                            .label(t(if copied {
+                            .body_label(t(if copied {
                                 "clan.invite.copied"
                             } else {
                                 "clan.invite.copy"
@@ -608,22 +610,24 @@ fn invite_panel(
                                     });
                                 })
                                 .detach();
-                            })),
-                    )
-                    .child(
+                            }))
+                    })
+                    .child({
+                        use crate::controls::ControlLabel;
                         crate::controls::button("clan-invitation-done")
-                            .small()
-                            .label(crate::i18n::label("clan.invite.done"))
+                            .h(px(28.))
+                            .px(px(10.))
+                            .body_label(crate::i18n::label("clan.invite.done"))
                             .on_click(cx.listener(|card, _, _, cx| {
                                 card.send(ClanCommand::ClearInvitation, cx);
-                            })),
-                    ),
+                            }))
+                    }),
             )
     });
     section("clan.invite.title", Some("clan.invite.hint"), cx)
         .child(field(
             "clan.invite.search",
-            Input::new(&query).small().disabled(busy),
+            Input::new(&query).small().bg(colors.bg).disabled(busy),
             cx,
         ))
         .when(!candidates.is_empty(), |this| {

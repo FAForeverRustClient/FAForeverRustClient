@@ -27,4 +27,7 @@
 - Replay detail windows in the native beta match the standard client's team headings, result switch, toolbar dividers and player menu.
 - Player avatars, flags and names in the native beta chat list match the standard client's spacing.
 - Replay detail windows in the native beta match the standard client's map banner, centered facts, duration format and team alignment.
-- Buttons and fields in the native beta match the standard client's text weight, subtle borders and transparent button fills.
+- Buttons, search fields and sliders in the native beta match the standard client's density font size, padding, placeholder contrast and thumb styling.
+- The Changelog window in the native beta matches the standard client across game patches, client updates, archive search and unit history.
+- Recent maps in the native beta Training overview show map preview thumbnails and display names instead of raw folder names.
+- Local replay search controls in the native beta stay on one row beside the sort direction and Search button.

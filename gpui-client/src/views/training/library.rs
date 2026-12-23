@@ -302,8 +302,11 @@ impl TrainingView {
                     div().w(px(260.)).child(
                         Input::new(&self.search)
                             .small()
-                            .min_h(px(32.))
-                            .text_size(crate::text_scale::body())
+                            .min_h(px(34.))
+                            .px(px(10.))
+                            .gap(px(8.))
+                            .bg(colors.surface)
+                            .text_size(px(13.))
                             .prefix(ui::icon("search", 15.))
                             .cleanable(true)
                             .aria_label(crate::i18n::label("training.filter.search")),
@@ -575,7 +578,8 @@ impl TrainingView {
                             Input::new(&self.map_filter)
                                 .small()
                                 .min_h(px(32.))
-                                .text_size(crate::text_scale::body())
+                                .bg(colors.bg)
+                                .text_size(px(13.))
                                 .cleanable(true)
                                 .aria_label(crate::i18n::label("training.filter.map")),
                         ),

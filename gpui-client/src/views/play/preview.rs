@@ -521,10 +521,10 @@ impl Render for Preview {
                     .flex()
                     .flex_col()
                     .gap(colors.space(2))
-                    .child(input(
-                        &self.preset_name,
-                        "maps.generate.presetNamePlaceholder",
-                    ))
+                    .child(
+                        input(&self.preset_name, "maps.generate.presetNamePlaceholder")
+                            .bg(colors.bg),
+                    )
                     .when(self.preset_failed, |section| {
                         section.child(
                             div()

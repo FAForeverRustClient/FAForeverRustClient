@@ -989,6 +989,7 @@ impl PlayerCard {
                 Input::new(&self.lookup)
                     .small()
                     .h(px(30.))
+                    .gap(px(8.))
                     .bg(colors.bg)
                     .border_color(colors.border_strong)
                     .rounded(colors.radius("md"))

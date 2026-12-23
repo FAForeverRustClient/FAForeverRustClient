@@ -912,7 +912,7 @@ fn note_card(
                     .text_color(colors.muted)
                     .child(label.clone()),
             )
-            .child(Textarea::new(&editor.input).aria_label(label))
+            .child(Textarea::new(&editor.input).bg(colors.bg).aria_label(label))
             .child(footer)
             .into_any_element(),
     )

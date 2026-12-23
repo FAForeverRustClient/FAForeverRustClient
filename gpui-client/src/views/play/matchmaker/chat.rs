@@ -277,6 +277,7 @@ impl MatchmakerView {
                             Input::new(&self.party_chat.composer)
                                 .small()
                                 .min_h(px(32.))
+                                .bg(colors.bg)
                                 .text_size(crate::text_scale::body())
                                 .disabled(!can_send)
                                 .aria_label(t_args(
@@ -285,16 +286,18 @@ impl MatchmakerView {
                                 )),
                         ),
                     )
-                    .child(
+                    .child({
+                        use crate::controls::ControlLabel;
                         crate::controls::button("party-chat-send")
                             .primary()
                             .h(px(32.))
-                            .label(t("chat.send"))
+                            .px(px(12.))
+                            .body_label(t("chat.send"))
                             .disabled(!can_send)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.send_party_chat(window, cx);
-                            })),
-                    ),
+                            }))
+                    }),
             )
     }
 

@@ -134,6 +134,7 @@ impl Render for RenameMod {
                     .aria_label(t("mods.rename.newName"))
                     .small()
                     .min_h(px(34.))
+                    .bg(colors.bg)
                     .text_size(crate::text_scale::body()),
                 cx,
             ))

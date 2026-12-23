@@ -18,34 +18,34 @@ use crate::theme::tokens;
 
 /// The web client's usual checkbox label size.
 const LABEL_SIZE: f32 = 12.;
-/// The search panels' checkbox label size.
-const SEARCH_PANEL_LABEL_SIZE: f32 = 13.;
+/// The search panels' checkbox label size (`.search-panel-check`).
+const SEARCH_PANEL_LABEL_SIZE: f32 = 12.;
 
 pub trait CheckboxText {
     /// The visible label, which is also what a screen reader announces, as
     /// with `Checkbox::label`: 12 px, muted.
     fn text_label(self, cx: &App, label: impl Into<SharedString>) -> Self;
 
-    /// A label in a vault or replay search panel: 13 px, muted.
+    /// A label in a vault or replay search panel: 12 px, text colour.
     fn search_panel_label(self, cx: &App, label: impl Into<SharedString>) -> Self;
 }
 
 impl CheckboxText for Checkbox {
     fn text_label(self, cx: &App, label: impl Into<SharedString>) -> Self {
-        labelled(self, cx, label.into(), LABEL_SIZE)
+        labelled(self, label.into(), LABEL_SIZE, tokens(cx).muted)
     }
 
     fn search_panel_label(self, cx: &App, label: impl Into<SharedString>) -> Self {
-        labelled(self, cx, label.into(), SEARCH_PANEL_LABEL_SIZE)
+        labelled(self, label.into(), SEARCH_PANEL_LABEL_SIZE, tokens(cx).text)
     }
 }
 
-fn labelled(checkbox: Checkbox, cx: &App, label: SharedString, size: f32) -> Checkbox {
+fn labelled(checkbox: Checkbox, label: SharedString, size: f32, color: Hsla) -> Checkbox {
     checkbox.accessibility_label(label.clone()).child(
         div()
             .text_size(px(size))
             .line_height(relative(1.35))
-            .text_color(tokens(cx).muted)
+            .text_color(color)
             .child(label),
     )
 }

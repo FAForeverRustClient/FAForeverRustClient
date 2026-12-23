@@ -8,9 +8,10 @@
 
 use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
 use std::rc::Rc;
+use std::sync::Arc;
 
-use crate::checkbox::CheckboxText;
 use faf_domain::protocol::unit_history::{
     UnitChange, UnitHistory, UnitSource, UnitSummary, UnitValueKey,
 };
@@ -18,12 +19,11 @@ use faf_domain::state::{
     ChangelogCommand, ChangelogSection, NavCommand, UnitHistoryCommand, UnitHistoryStatus,
     UnitListStatus, MAX_SELECTED,
 };
-use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Disableable, Selectable, Sizable};
+use gpui_kit::component::{Disableable, Icon};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -31,7 +31,7 @@ use super::chart::{self, ChartColors, ChartData, ChartGeometry, ChartSeries, DAS
 use super::text::{format_number, iso_day, openable_link};
 use super::units_model::*;
 use super::verdict::{value_verdict, Verdict};
-use super::widgets::{self, Tone};
+use super::widgets::{self, mix_srgb, Tone};
 use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::{t, t_args, t_count};
 use crate::theme::{icon, tokens, Tokens};
@@ -39,6 +39,82 @@ use crate::theme::{icon, tokens, Tokens};
 const SEARCH_KEY: &str = "changelog.units.search";
 const FACTION_KEY: &str = "changelog.units.faction";
 const TECH_KEY: &str = "changelog.units.tech";
+const PICKER_WIDTH: f32 = 360.;
+
+/// Official faction emblem SVG bytes filled with `currentColor`, matching
+/// `ui/src/shared/components/FactionIcon.tsx`.
+fn faction_emblem_svg(faction: &str) -> Option<&'static [u8]> {
+    const UEF: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 1.5 45 55" fill="currentColor"><path d="M9 34.5 3.4 28.9 9 23.3l5.6 5.6L9 34.5Zm6.7 6.7-5.6-5.6 5.6-5.6 5.6 5.6-5.6 5.6Zm6.7 6.7-5.6-5.6 5.6-5.6 5.6 5.6-5.6 5.6Zm6.7-6.7-5.6-5.6 5.6-5.6 5.6 5.6-5.6 5.6Zm6.7-6.7-5.6-5.6 5.6-5.6 5.6 5.6-5.6 5.6ZM22.4 34.5 10.1 22.3 22.4 10l12.3 12.3-12.3 12.2Z"/></svg>"#;
+    const AEON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 1 47 56" fill="currentColor"><path d="M23.2 28.7c-3.4 0-6.1-4.9-6.1-10.9 0-3.6 1-6.8 2.5-8.8C13.5 11.6 9 20.5 9 31.1h.4c5.3 0 9.7 3.7 10.7 8.7.4-3.4 1.7-5.9 3.1-5.9s2.7 2.5 3.1 5.9c1-5 5.4-8.7 10.7-8.7h.4c0-10.6-4.5-19.5-10.6-22.1 1.5 2 2.5 5.2 2.5 8.8 0 6-2.7 10.9-6.1 10.9Zm0 7.8c-1 0-1.9 2.7-1.9 6.1s.8 6.1 1.9 6.1 1.9-2.7 1.9-6.1-.9-6.1-1.9-6.1Z"/></svg>"#;
+    const CYBRAN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 2.75 25 27" fill="currentColor"><path d="m12.4 14.9-2.5 4.3h5l-2.5-4.3Zm4.3 4.8 6.5 3.7-3.3-5.6-.7.4-1-1.8 1.7-3h-3.5l-1-1.8.8-.4-3.3-5.7v7.5l3.8 6.7Zm-8.2.9L2 24.3h6.5v-.8h2.1l1.8 3 1.7-3h2.1v.8h6.5l-6.5-3.7H8.5Zm3.3-7.6V5.5l-3.2 5.7.7.4-1 1.8H4.8l1.7 3-1 1.8-.8-.4-3.2 5.6L8 19.7l3.8-6.7Z"/></svg>"#;
+    const SERAPHIM: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 2.75 48 56" fill="currentColor"><path d="M18.7 35.7c1.1-1.9 3-3.1 5-3.1s3.9 1.2 5 3.1c-.9-3.7-2.8-6.3-5-6.3s-4.1 2.6-5 6.3Zm10.2 5.3c0-3.6-2.3-6.6-5.2-6.6s-5.1 3-5.1 6.6 2.3 6.6 5.1 6.6 5.2-3 5.2-6.6Zm-1 6.3c1.5-1.5 2.5-3.9 2.5-6.5 0-.9-.1-1.8-.3-2.6 0-.7.2-2.2-.4-4.4-.6-2.2-2-3.8-2.8-4.7 1.3-.3 2.4-1.4 3.2-2.7.8-1.4 1.7-3.5 2-7.1.3-3.6-.7-8.3-1.2-10 1.2 1.5 2.9 4.4 4 7.2 1.1 2.7 2.3 7 2.7 10 .5 3 .6 4.9.2 6.9-1.4-.8-2.3-.2-2.7.1-.4.3-1.2 1.2-1.6 2.3-.4 1.1-.6 2.7-.4 3.9.2 1.2.7 1.5 1.1 1.5s1.1-.2 2.6-2c1.5-1.7 2.6-3.8 3-4.9.4-1.1 1-2.8 1.5-4.7.4 3.5-.3 6.9-1.2 9.2-.9 2.4-2.2 4.8-5 7.8-2.7 3.1-5.6 4.9-8.6 5.6.4-.6.8-1.5 1-2.3.3-.9.3-1.8.4-2.6Zm-8.3 0c-1.5-1.5-2.6-3.9-2.6-6.5 0-1 .2-2 .4-2.9-.1-1.3 0-2.1.2-3.2.2-1.1.7-2.4 1.1-3.2-2.5-.8-3.7-2.3-4.4-4-.7-1.6-.9-4.3-.8-6.6.1-2.4.5-4 1-5.5-1.4 1.7-3 4.4-3.7 6-.7 1.7-1.4 4.3-1.6 6.2-.2 1.9-.2 3.7.4 5.8 1.5-.9 2.4-.2 2.7.1.4.3 1.2 1.3 1.7 2.5.4 1.3.5 2.5.3 3.7-.2 1.1-.7 1.4-1.1 1.4s-1.1-.2-2.6-1.9c-1.5-1.8-2.6-3.9-3-5-.4-1-.9-2.5-1.3-4.5-.5 3.4 0 6.1 1 9 1.1 2.9 3.3 5.8 5 7.8 1.7 2 4.6 4.5 8.6 5.6-.5-.9-.7-1.5-1-2.5-.2-.9-.3-1.7-.3-2.4Z"/></svg>"#;
+    match faction.to_ascii_lowercase().as_str() {
+        "uef" => Some(UEF),
+        "aeon" => Some(AEON),
+        "cybran" => Some(CYBRAN),
+        "seraphim" => Some(SERAPHIM),
+        _ => None,
+    }
+}
+
+/// Loads local installed-game unit build icons (`unit-<ID>`) and tinted
+/// strategic icons (`strategic-<faction>-<name>`) off the UI thread.
+struct UnitGameIconAsset;
+
+impl Asset for UnitGameIconAsset {
+    type Source = (String, String);
+    type Output = Option<Arc<Image>>;
+
+    #[allow(clippy::manual_async_fn)]
+    fn load(
+        (game_path, address): Self::Source,
+        _: &mut App,
+    ) -> impl Future<Output = Self::Output> + Send + 'static {
+        async move {
+            let png = faf_app::infra::unit_icons::icon_png_for(&game_path, &address)?;
+            Some(Arc::new(Image::from_bytes(ImageFormat::Png, png)))
+        }
+    }
+}
+
+fn game_icon_source(game_path: String, address: String) -> ImageSource {
+    let key = (game_path, address);
+    ImageSource::from(move |window: &mut Window, cx: &mut App| {
+        match window.use_asset::<UnitGameIconAsset>(&key, cx)? {
+            Some(image) => image.use_render_image(window, cx).map(Ok),
+            None => Some(Err(ImageCacheError::Asset("unit icon unavailable".into()))),
+        }
+    })
+}
+
+/// Faction tile fill under the 27% dark veil matching `.unit-history-icon`.
+fn faction_tile_fill(faction: &str, colors: &Tokens) -> Hsla {
+    let lower = faction.to_ascii_lowercase();
+    let tile = if lower.is_empty() {
+        colors.surface_raised
+    } else {
+        colors.color(&format!("unitdb-{lower}-tile"))
+    };
+    mix_srgb(tile, hsla(0., 0., 0., 1.), 0.27)
+}
+
+fn faction_tile_edge(faction: &str, colors: &Tokens) -> Hsla {
+    let lower = faction.to_ascii_lowercase();
+    if lower.is_empty() {
+        colors.border_strong
+    } else {
+        colors.color(&format!("unitdb-{lower}-edge"))
+    }
+}
+
+fn faction_unitdb_color(faction: &str, colors: &Tokens) -> Hsla {
+    let lower = faction.to_ascii_lowercase();
+    if lower.is_empty() {
+        colors.border_strong
+    } else {
+        colors.color(&format!("unitdb-{lower}"))
+    }
+}
 
 /// A row of the unit grid.
 #[derive(Clone)]
@@ -60,6 +136,7 @@ struct Ticked {
 
 pub struct UnitsPanel {
     core: Entity<Core>,
+    game_path: String,
     search: Entity<InputState>,
     query: String,
     faction: String,
@@ -111,12 +188,13 @@ impl UnitsPanel {
         });
         let core_subscription =
             cx.subscribe_in(&core, window, |this, _, event: &StateChanged, _, cx| {
-                if event.touches(Slice::UnitHistory) {
+                if event.touches(Slice::UnitHistory) || event.touches(Slice::Settings) {
                     this.refresh(cx);
                 }
             });
         let mut panel = Self {
             core,
+            game_path: String::new(),
             search,
             query,
             faction,
@@ -151,6 +229,7 @@ impl UnitsPanel {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let units_changed = self.core.read(cx).read(|state| {
+            self.game_path = state.settings.game_path.clone();
             let history = &state.unit_history;
             self.list_status = history.list_status.clone();
             self.selected = history.selected.clone();
@@ -215,7 +294,7 @@ impl UnitsPanel {
         }
         let ticked = match ready.as_slice() {
             [] => Vec::new(),
-            [single] => default_stat_keys(single, CHART_COLORS)
+            [single] => default_stat_keys(single, 6)
                 .iter()
                 .enumerate()
                 .map(|(index, key)| Ticked {
@@ -315,34 +394,89 @@ impl UnitsPanel {
 
     fn filters(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let faction_buttons = std::iter::once(("".to_string(), t("changelog.units.all")))
-            .chain(
-                UNIT_FACTIONS
-                    .iter()
-                    .map(|name| (name.to_string(), name.to_string())),
-            )
-            .enumerate()
-            .map(|(index, (value, label))| {
-                let active = self.faction == value;
-                let color = (!value.is_empty())
-                    .then(|| colors.color(&format!("faction-{}", value.to_lowercase())));
-                crate::controls::button(("unit-faction", index))
-                    .ghost()
-                    .small()
-                    .selected(active)
-                    .label(label)
-                    .when_some(color.filter(|_| !active), |button, color| {
-                        button.text_color(color)
+        let all_faction_active = self.faction.is_empty();
+        let faction_all = div()
+            .id("unit-faction-0")
+            .role(Role::Button)
+            .aria_label(t("changelog.units.all"))
+            .aria_toggled(all_faction_active.into())
+            .flex_1()
+            .min_w_0()
+            .h(px(28.))
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(colors.radius("sm"))
+            .text_size(px(12.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .cursor_pointer()
+            .when(all_faction_active, |btn| {
+                btn.bg(colors.surface_hover).text_color(colors.text)
+            })
+            .when(!all_faction_active, |btn| {
+                btn.text_color(colors.muted)
+                    .hover(|btn| btn.text_color(colors.text))
+            })
+            .child(t("changelog.units.all"))
+            .on_click(cx.listener(|this, _, _, cx| this.set_faction("", cx)))
+            .into_any_element();
+
+        let faction_buttons = std::iter::once(faction_all).chain(
+            UNIT_FACTIONS.iter().enumerate().map(|(index, &name)| {
+                let value = name.to_string();
+                let active = self.faction == name;
+                let faction_color = colors.color(&format!("faction-{}", name.to_lowercase()));
+                let tile_bg = faction_tile_fill(name, &colors);
+                let tile_edge = faction_tile_edge(name, &colors);
+                let group_id = SharedString::from(format!("unit-faction-choice-{index}"));
+                let emblem = faction_emblem_svg(name);
+                div()
+                    .id(("unit-faction", index + 1))
+                    .group(group_id.clone())
+                    .role(Role::Button)
+                    .aria_label(name.to_string())
+                    .aria_toggled(active.into())
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(28.))
+                    .px(px(6.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(colors.radius("sm"))
+                    .cursor_pointer()
+                    .when(active, |btn| {
+                        btn.bg(tile_bg).border_1().border_color(tile_edge)
+                    })
+                    .tooltip(move |window, cx| Tooltip::new(name).build(window, cx))
+                    .when_some(emblem, |btn, bytes| {
+                        btn.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_color(if active {
+                                    faction_color
+                                } else {
+                                    colors.muted.opacity(0.55)
+                                })
+                                .group_hover(group_id, |el| el.text_color(faction_color))
+                                .child(Icon::default().data(bytes).size(px(15.))),
+                        )
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let next = if this.faction == value || value.is_empty() {
+                        let next = if this.faction == value {
                             String::new()
                         } else {
                             value.clone()
                         };
                         this.set_faction(&next, cx)
                     }))
-            });
+                    .into_any_element()
+            }),
+        );
+
         let tech_buttons = std::iter::once(None)
             .chain((1..=4).map(Some))
             .enumerate()
@@ -352,31 +486,60 @@ impl UnitsPanel {
                     None => t("changelog.units.all"),
                     Some(level) => tier_short(Some(level)),
                 };
-                crate::controls::button(("unit-tech", index))
-                    .ghost()
-                    .small()
-                    .selected(active)
-                    .label(label)
-                    .when_some(level, |button, level| {
-                        button.tooltip(tier_title(Some(level)))
+                div()
+                    .id(("unit-tech", index))
+                    .role(Role::Button)
+                    .aria_label(
+                        level
+                            .map(|lvl| tier_title(Some(lvl)))
+                            .unwrap_or_else(|| label.clone()),
+                    )
+                    .aria_toggled(active.into())
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(28.))
+                    .px(px(6.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(colors.radius("sm"))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .cursor_pointer()
+                    .when(active, |btn| {
+                        btn.bg(colors.surface_hover).text_color(colors.text)
                     })
+                    .when(!active, |btn| {
+                        btn.text_color(colors.muted)
+                            .hover(|btn| btn.text_color(colors.text))
+                    })
+                    .when_some(level, |btn, lvl| {
+                        let title = tier_title(Some(lvl));
+                        btn.tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
+                    })
+                    .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let next = if this.tech == level { None } else { level };
                         this.set_tech(next, cx)
                     }))
             });
+
         div()
             .flex()
             .flex_col()
-            .gap(colors.space(1))
+            .gap(colors.space(2))
             .child(
                 div()
                     .id("unit-faction-filter")
                     .role(Role::Group)
                     .aria_label(crate::i18n::label("changelog.units.faction"))
                     .flex()
-                    .flex_wrap()
-                    .gap(px(2.))
+                    .w_full()
+                    .p(px(2.))
+                    .bg(colors.surface_raised)
+                    .border_1()
+                    .border_color(colors.border)
+                    .rounded(colors.radius("md"))
                     .children(faction_buttons),
             )
             .child(
@@ -385,8 +548,12 @@ impl UnitsPanel {
                     .role(Role::Group)
                     .aria_label(crate::i18n::label("changelog.units.tech"))
                     .flex()
-                    .flex_wrap()
-                    .gap(px(2.))
+                    .w_full()
+                    .p(px(2.))
+                    .bg(colors.surface_raised)
+                    .border_1()
+                    .border_color(colors.border)
+                    .rounded(colors.radius("md"))
                     .children(tech_buttons),
             )
     }
@@ -403,29 +570,70 @@ impl UnitsPanel {
         };
         match row {
             GridRow::Faction(faction) => {
-                let color = colors.color(&format!("faction-{}", faction.to_lowercase()));
+                let unitdb = faction_unitdb_color(&faction, &colors);
+                let faction_color = colors.color(&format!("faction-{}", faction.to_lowercase()));
+                let band_start = mix_srgb(colors.surface, unitdb, 0.22);
                 div()
                     .id(("unit-grid-faction", ix))
                     .role(Role::Heading)
                     .aria_level(3)
                     .aria_label(faction.clone())
-                    .pt(px(if ix == 0 { 0. } else { 12. }))
-                    .pb(colors.space(1))
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(color)
-                    .child(faction)
+                    .w_full()
+                    .pt(px(if ix == 0 { 0. } else { 16. }))
+                    .pb(colors.space(2))
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .py(px(7.))
+                            .px(colors.space(2))
+                            .bg(linear_gradient(
+                                90.,
+                                linear_color_stop(band_start, 0.),
+                                linear_color_stop(colors.surface, 0.8),
+                            ))
+                            .border_l_2()
+                            .border_color(unitdb)
+                            .rounded(colors.radius("sm"))
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(colors.text)
+                            .when_some(faction_emblem_svg(&faction), |row, bytes| {
+                                row.child(
+                                    Icon::default()
+                                        .data(bytes)
+                                        .size(px(14.))
+                                        .text_color(faction_color),
+                                )
+                            })
+                            .child(faction.to_uppercase()),
+                    )
                     .into_any_element()
             }
             GridRow::Kind(key) => div()
-                .pt(colors.space(1))
-                .text_size(px(11.))
-                .text_color(colors.muted)
-                .child(t(key))
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(colors.space(2))
+                .pt(px(4.))
+                .pb(px(6.))
+                .pl(colors.space(1))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight(650.))
+                        .text_color(colors.subtle)
+                        .child(t(key).to_uppercase()),
+                )
+                .child(div().flex_1().h(px(1.)).bg(colors.border))
                 .into_any_element(),
             GridRow::Tier { tech, units } => {
                 let unit_colors = self.unit_colors(&colors);
                 let full = self.selected.len() >= MAX_SELECTED;
+                let game_path = self.game_path.clone();
                 let tab_target = self
                     .selected
                     .iter()
@@ -439,29 +647,49 @@ impl UnitsPanel {
                         let focus = self
                             .tile_focus(&unit.id, cx)
                             .tab_stop(tab_target.as_deref() == Some(unit.id.as_str()));
-                        unit_tile(unit, color, color.is_none() && full, &focus, &colors, cx)
+                        unit_tile(
+                            unit,
+                            color,
+                            color.is_none() && full,
+                            &game_path,
+                            &focus,
+                            &colors,
+                            cx,
+                        )
                     })
                     .collect();
                 div()
+                    .w_full()
                     .flex()
                     .items_start()
-                    .gap(colors.space(2))
-                    .py(px(2.))
+                    .gap(px(4.))
+                    .pb(px(4.))
                     .child(
                         div()
                             .id(("unit-grid-tier", ix))
                             .w(px(30.))
-                            .pt(px(14.))
+                            .pt(px(15.))
                             .flex_none()
+                            .flex()
+                            .justify_end()
                             .text_size(px(11.))
-                            .text_color(colors.muted)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.subtle)
                             .tooltip({
                                 let title = tier_title(tech);
                                 move |window, cx| Tooltip::new(title.clone()).build(window, cx)
                             })
                             .child(tier_short(tech)),
                     )
-                    .child(div().flex().flex_wrap().gap(px(4.)).children(tiles))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .gap(px(4.))
+                            .children(tiles),
+                    )
                     .into_any_element()
             }
         }
@@ -508,7 +736,8 @@ impl UnitsPanel {
         let loading = self.list_status == UnitListStatus::Loading && self.units.is_empty();
         let no_match = self.list_status == UnitListStatus::Ready && self.grid.is_empty();
         widgets::panel(&colors)
-            .p(colors.space(2))
+            .flex_1()
+            .p(colors.space(3))
             .gap(colors.space(2))
             .child(widgets::search_field(
                 &self.search,
@@ -517,10 +746,13 @@ impl UnitsPanel {
             ))
             .child(self.filters(cx))
             .when(loading, |side| {
-                side.child(widgets::muted_line(t("changelog.units.listLoading"), cx))
+                side.child(widgets::list_note(
+                    t("changelog.units.listLoading"),
+                    &colors,
+                ))
             })
             .when(no_match, |side| {
-                side.child(widgets::muted_line(t("changelog.units.noMatch"), cx))
+                side.child(widgets::list_note(t("changelog.units.noMatch"), &colors))
             })
             .child(
                 div()
@@ -530,6 +762,7 @@ impl UnitsPanel {
                     .flex()
                     .flex_col()
                     .flex_1()
+                    .mr(-colors.space(3))
                     .min_h_0()
                     .child(
                         crate::scrollbars::variable(
@@ -545,7 +778,7 @@ impl UnitsPanel {
             .into_any_element()
     }
 
-    fn detail(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn detail(&mut self, detail_width: f32, cx: &mut Context<Self>) -> AnyElement {
         let colors = tokens(cx).clone();
         if self.selected.is_empty() {
             return widgets::empty_state(
@@ -569,7 +802,9 @@ impl UnitsPanel {
             .flex()
             .flex_col()
             .gap(colors.space(4))
-            .p(colors.space(4));
+            .pt(colors.space(4))
+            .px(px(24.))
+            .pb(px(32.));
         body = if single && self.unit(&self.selected[0]).is_some() {
             let unit = self.unit(&self.selected[0]).cloned().unwrap();
             body.child(self.hero(&unit, ready.first(), cx))
@@ -595,12 +830,14 @@ impl UnitsPanel {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(colors.space(1))
-                            .child(div().child(text.clone()))
+                            .gap(px(4.))
+                            .child(div().text_size(px(13.)).child(text.clone()))
                             .child(
-                                Progress::new(("unit-progress", index))
-                                    .value(value)
-                                    .accessibility_label(text),
+                                div().max_w(px(420.)).child(
+                                    Progress::new(("unit-progress", index))
+                                        .value(value)
+                                        .accessibility_label(text),
+                                ),
                             ),
                     );
                 }
@@ -630,10 +867,15 @@ impl UnitsPanel {
             body = body.child(widgets::muted_line(t("changelog.units.loadingHint"), cx));
         }
         if !single && !ready.is_empty() {
-            body = body.child(compare_table(&ready, &unit_colors, &colors));
+            body = body.child(compare_table(
+                &ready,
+                &unit_colors,
+                &self.game_path,
+                &colors,
+            ));
         }
         if !ready.is_empty() {
-            body = body.child(self.value_chart(&ready, &unit_colors, cx));
+            body = body.child(self.value_chart(&ready, &unit_colors, detail_width, cx));
             body = body.child(self.change_list(&ready, cx));
         }
         div()
@@ -696,37 +938,46 @@ impl UnitsPanel {
         let selected = self.selected.clone();
         let remove_id = unit.id.clone();
         let core = self.core.clone();
-        let faction_color = unit
-            .faction
-            .as_deref()
-            .map(|faction| colors.color(&format!("faction-{}", faction.to_lowercase())))
-            .unwrap_or(colors.border);
+        let faction_name = unit.faction.as_deref().unwrap_or("");
+        let faction_unitdb = faction_unitdb_color(faction_name, &colors);
+        let strip_bg = mix_srgb(colors.surface, colors.bg, 0.45);
+        let patch_color = colors.color("event-patch");
         div()
             .id("unit-hero")
             .flex()
             .flex_col()
-            .gap(colors.space(3))
-            .p(colors.space(4))
-            .bg(colors.surface)
+            .overflow_hidden()
+            .bg(colors.surface_raised)
             .border_1()
-            .border_color(colors.border)
-            .border_t_2()
-            .border_color(faction_color)
-            .rounded(colors.radius("lg"))
+            .border_color(colors.border_strong)
+            .rounded(colors.radius("md"))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
-                    .items_start()
+                    .items_center()
                     .gap(colors.space(4))
-                    .child(unit_picture(unit, 64., &colors))
+                    .p(colors.space(4))
+                    .bg(linear_gradient(
+                        90.,
+                        linear_color_stop(faction_unitdb.opacity(0.18), 0.),
+                        linear_color_stop(faction_unitdb.opacity(0.), 0.6),
+                    ))
+                    .child(unit_tile_picture(
+                        unit,
+                        76.,
+                        64.,
+                        Some(4.),
+                        &self.game_path,
+                        &colors,
+                    ))
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .flex_1()
                             .min_w(px(180.))
-                            .gap(colors.space(1))
+                            .gap(px(3.))
                             .child(
                                 div()
                                     .id("unit-hero-name")
@@ -734,7 +985,8 @@ impl UnitsPanel {
                                     .aria_level(2)
                                     .aria_label(name.clone())
                                     .text_size(px(22.))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(FontWeight::BOLD)
+                                    .line_height(px(25.3))
                                     .child(name.clone()),
                             )
                             .when_some(
@@ -748,24 +1000,25 @@ impl UnitsPanel {
                                     )
                                 },
                             )
-                            .child(unit_meta(unit, &colors)),
+                            .child(unit_meta(unit, true, &colors, cx)),
                     )
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .items_end()
-                            .gap(colors.space(1))
+                            .gap(px(4.))
                             .when_some(history, |side, history| {
                                 side.child(
                                     div()
                                         .flex()
                                         .items_baseline()
-                                        .gap(colors.space(2))
+                                        .gap(px(6.))
                                         .child(
                                             div()
                                                 .text_size(px(20.))
-                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(colors.text)
                                                 .child(history.changes.len().to_string()),
                                         )
                                         .child(
@@ -783,7 +1036,7 @@ impl UnitsPanel {
                                 side.child(
                                     div()
                                         .flex()
-                                        .gap(colors.space(2))
+                                        .gap(colors.space(3))
                                         .when(buffs > 0, |row| {
                                             row.child(verdict_mark(
                                                 ReleaseVerdict::Buff,
@@ -802,14 +1055,19 @@ impl UnitsPanel {
                             })
                             .when_some(newest, |side, release| {
                                 let core = core.clone();
+                                let label =
+                                    t_args("changelog.units.lastChanged", &[("release", &release)]);
                                 side.child(
-                                    crate::controls::button("unit-last-changed")
-                                        .link()
-                                        .small()
-                                        .label(t_args(
-                                            "changelog.units.lastChanged",
-                                            &[("release", &release)],
-                                        ))
+                                    div()
+                                        .id("unit-last-changed")
+                                        .role(Role::Link)
+                                        .aria_label(label.clone())
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(patch_color)
+                                        .cursor_pointer()
+                                        .hover(|el| el.underline())
+                                        .child(label)
                                         .on_click(move |_, _, cx| {
                                             Self::open_release(&core, &release, cx)
                                         }),
@@ -817,23 +1075,26 @@ impl UnitsPanel {
                             }),
                     )
                     .child(
-                        crate::controls::button("unit-hero-remove")
-                            .ghost()
-                            .small()
-                            .icon(icon("close"))
-                            .tooltip(t_args("changelog.units.remove", &[("name", &name)]))
-                            .accessibility_label(t_args(
-                                "changelog.units.remove",
-                                &[("name", &name)],
-                            ))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let ids = selected
-                                    .iter()
-                                    .filter(|id| **id != remove_id)
-                                    .cloned()
-                                    .collect();
-                                this.set_selection(ids, cx)
-                            })),
+                        div().self_start().child(
+                            crate::controls::button("unit-hero-remove")
+                                .w(px(32.))
+                                .h(px(32.))
+                                .p(px(0.))
+                                .icon(icon("close").size(px(14.)))
+                                .tooltip(t_args("changelog.units.remove", &[("name", &name)]))
+                                .accessibility_label(t_args(
+                                    "changelog.units.remove",
+                                    &[("name", &name)],
+                                ))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let ids = selected
+                                        .iter()
+                                        .filter(|id| **id != remove_id)
+                                        .cloned()
+                                        .collect();
+                                    this.set_selection(ids, cx)
+                                })),
+                        ),
                     ),
             )
             .when(shown > 0, |hero| {
@@ -843,40 +1104,53 @@ impl UnitsPanel {
                 );
                 let history = history.expect("facts come from a history");
                 hero.child(
+                    // `.unit-history-facts.facts-strip`
                     div()
                         .id("unit-facts")
                         .role(Role::List)
                         .aria_label(caption.clone())
+                        .bg(strip_bg)
+                        .border_t_1()
+                        .border_color(colors.border)
+                        .py(px(14.))
+                        .px(colors.space(4))
                         .grid()
                         .grid_cols(columns as u16)
-                        .gap(colors.space(2))
+                        .gap_y(colors.space(3))
                         .children(facts.iter().take(shown).enumerate().map(|(index, fact)| {
                             let label = value_label(&fact.key, history);
                             let value = format_value(&fact.key, Some(fact.now));
+                            let col = index % columns;
                             div()
                                 .id(("unit-fact", index))
                                 .role(Role::ListItem)
                                 .aria_label(format!("{label}: {value}"))
+                                .min_w_0()
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.))
-                                .p(colors.space(2))
-                                .bg(colors.surface_raised)
-                                .rounded(colors.radius("md"))
+                                .pr(colors.space(3))
+                                .when(col > 0, |cell| {
+                                    cell.pl(colors.space(3))
+                                        .border_l_1()
+                                        .border_color(colors.border)
+                                })
                                 .child(
                                     div()
+                                        .mb(px(3.))
                                         .text_size(px(11.))
-                                        .text_color(colors.muted)
-                                        .truncate()
-                                        .child(label),
+                                        .font_weight(FontWeight(650.))
+                                        .text_color(colors.subtle)
+                                        .child(label.to_uppercase()),
                                 )
                                 .child(
                                     div()
                                         .flex()
+                                        .flex_wrap()
                                         .items_center()
-                                        .gap(colors.space(2))
+                                        .gap(px(6.))
                                         .text_size(px(15.))
                                         .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(colors.text)
                                         .child(value)
                                         .children(delta(
                                             &fact.key,
@@ -890,8 +1164,11 @@ impl UnitsPanel {
                 .when(first_release.is_some(), |hero| {
                     hero.child(
                         div()
-                            .text_size(px(12.))
-                            .text_color(colors.muted)
+                            .bg(strip_bg)
+                            .px(colors.space(4))
+                            .pb(px(10.))
+                            .text_size(px(11.))
+                            .text_color(colors.subtle)
                             .child(caption),
                     )
                 })
@@ -912,92 +1189,141 @@ impl UnitsPanel {
             .gap(colors.space(2))
             .child(
                 div()
-                    .id("unit-cards")
-                    .role(Role::List)
-                    .aria_label(crate::i18n::label("changelog.units.selected"))
-                    .flex()
-                    .flex_wrap()
-                    .gap(colors.space(2))
-                    .children(self.selected.iter().enumerate().map(|(index, id)| {
-                        let unit = self.unit(id);
-                        let name = unit.map_or(id.clone(), |unit| unit_title(unit).to_string());
-                        let remove = id.clone();
-                        let ids = self.selected.clone();
-                        div()
-                            .id(("unit-card", index))
-                            .role(Role::ListItem)
-                            .aria_label(name.clone())
-                            .flex()
-                            .items_center()
-                            .gap(colors.space(2))
-                            .min_w(px(220.))
-                            .flex_1()
-                            .p(colors.space(2))
-                            .bg(colors.surface)
-                            .border_1()
-                            .border_color(colors.border)
-                            .border_t_2()
-                            .border_color(unit_colors.get(id).copied().unwrap_or(colors.border))
-                            .rounded(colors.radius("md"))
-                            .children(unit.map(|unit| unit_picture(unit, 36., &colors)))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(
-                                        div()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .truncate()
-                                            .child(name.clone()),
-                                    )
-                                    .children(unit.map(|unit| unit_meta(unit, &colors))),
-                            )
-                            .child(
-                                crate::controls::button(("unit-card-remove", index))
-                                    .ghost()
-                                    .small()
-                                    .icon(icon("close"))
-                                    .tooltip(t_args("changelog.units.remove", &[("name", &name)]))
-                                    .accessibility_label(t_args(
-                                        "changelog.units.remove",
-                                        &[("name", &name)],
-                                    ))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let next = ids
-                                            .iter()
-                                            .filter(|other| **other != remove)
-                                            .cloned()
-                                            .collect();
-                                        this.set_selection(next, cx)
-                                    })),
-                            )
-                    })),
-            )
-            .child(
-                div()
                     .flex()
                     .items_center()
                     .gap(colors.space(3))
                     .child(
+                        div()
+                            .id("unit-cards")
+                            .role(Role::List)
+                            .aria_label(crate::i18n::label("changelog.units.selected"))
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_wrap()
+                            .gap(colors.space(2))
+                            .children(self.selected.iter().enumerate().map(|(index, id)| {
+                                let unit = self.unit(id);
+                                let name =
+                                    unit.map_or(id.clone(), |unit| unit_title(unit).to_string());
+                                let remove = id.clone();
+                                let ids = self.selected.clone();
+                                let bar_color =
+                                    unit_colors.get(id).copied().unwrap_or(colors.border_strong);
+                                div()
+                                    .id(("unit-card", index))
+                                    .role(Role::ListItem)
+                                    .aria_label(name.clone())
+                                    .flex()
+                                    .flex_col()
+                                    .min_w(px(220.))
+                                    .flex_1()
+                                    .overflow_hidden()
+                                    .bg(colors.surface_raised)
+                                    .border_1()
+                                    .border_color(colors.border_strong)
+                                    .rounded(colors.radius("sm"))
+                                    .child(div().h(px(3.)).w_full().bg(bar_color))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(10.))
+                                            .py(px(10.))
+                                            .pl(px(10.))
+                                            .pr(px(8.))
+                                            .children(unit.map(|unit| {
+                                                unit_tile_picture(
+                                                    unit,
+                                                    42.,
+                                                    36.,
+                                                    None,
+                                                    &self.game_path,
+                                                    &colors,
+                                                )
+                                            }))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .gap(px(2.))
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(14.))
+                                                            .font_weight(FontWeight::BOLD)
+                                                            .truncate()
+                                                            .child(name.clone()),
+                                                    )
+                                                    .children(unit.map(|unit| {
+                                                        unit_meta(unit, false, &colors, cx)
+                                                    })),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id(("unit-card-remove", index))
+                                                    .role(Role::Button)
+                                                    .aria_label(t_args(
+                                                        "changelog.units.remove",
+                                                        &[("name", &name)],
+                                                    ))
+                                                    .size(px(24.))
+                                                    .flex_none()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .rounded(colors.radius("sm"))
+                                                    .text_color(colors.muted)
+                                                    .cursor_pointer()
+                                                    .hover(|btn| {
+                                                        btn.bg(colors.surface_hover)
+                                                            .text_color(colors.text)
+                                                    })
+                                                    .tooltip({
+                                                        let label = t_args(
+                                                            "changelog.units.remove",
+                                                            &[("name", &name)],
+                                                        );
+                                                        move |window, cx| {
+                                                            Tooltip::new(label.clone())
+                                                                .build(window, cx)
+                                                        }
+                                                    })
+                                                    .child(icon("close").size(px(12.)))
+                                                    .on_click(cx.listener(
+                                                        move |this, _, _, cx| {
+                                                            let next = ids
+                                                                .iter()
+                                                                .filter(|other| **other != remove)
+                                                                .cloned()
+                                                                .collect();
+                                                            this.set_selection(next, cx)
+                                                        },
+                                                    )),
+                                            ),
+                                    )
+                            })),
+                    )
+                    .child(
                         crate::controls::button("unit-clear")
-                            .small()
+                            .h(px(32.))
+                            .px(px(12.))
                             .label(crate::i18n::label("changelog.units.clear"))
                             .on_click(
                                 cx.listener(|this, _, _, cx| this.set_selection(Vec::new(), cx)),
                             ),
-                    )
-                    .when(full, |row| {
-                        row.child(widgets::muted_line(
-                            t_args(
-                                "changelog.units.full",
-                                &[("count", &MAX_SELECTED.to_string())],
-                            ),
-                            cx,
-                        ))
-                    }),
+                    ),
             )
+            .when(full, |head| {
+                head.child(widgets::muted_line(
+                    t_args(
+                        "changelog.units.full",
+                        &[("count", &MAX_SELECTED.to_string())],
+                    ),
+                    cx,
+                ))
+            })
             .into_any_element()
     }
 
@@ -1023,6 +1349,7 @@ impl UnitsPanel {
         &mut self,
         histories: &[UnitHistory],
         unit_colors: &HashMap<String, Hsla>,
+        detail_width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = tokens(cx).clone();
@@ -1148,120 +1475,161 @@ impl UnitsPanel {
         let plot = self.plot(data, cx);
         let groups = value_groups(&keys, first);
         let ticked = self.ticked.clone();
-        div()
-            .id("unit-chart-card")
-            .role(Role::Group)
-            .aria_label(crate::i18n::label("changelog.units.chart.title"))
-            .flex()
-            .flex_col()
-            .gap(colors.space(3))
-            .p(colors.space(4))
-            .bg(colors.surface)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(colors.radius("lg"))
-            .child(card_title(
-                "unit-chart-title",
-                t("changelog.units.chart.title"),
-                &colors,
-            ))
-            .children(subtitle.map(|text| widgets::muted_line(text, cx)))
-            .when(!lacking.is_empty(), |card| {
-                card.child(widgets::muted_line(
-                    t_args(
-                        "changelog.units.lacksValue",
-                        &[("names", &lacking.join(", "))],
-                    ),
-                    cx,
-                ))
-            })
-            .child(if self.ticked.is_empty() {
-                widgets::muted_line(t("changelog.units.chart.tickValue"), cx).into_any_element()
-            } else {
-                plot
-            })
+        let side_by_side = detail_width > 760.;
+        let values_panel =
+            div()
+                .id("unit-chart-values")
+                .role(Role::Group)
+                .aria_label(crate::i18n::label("changelog.units.chart.values"))
+                .flex()
+                .flex_col()
+                .gap(colors.space(3))
+                .p(colors.space(3))
+                .when(side_by_side, |panel| {
+                    panel
+                        .w(px(220.))
+                        .flex_none()
+                        .border_l_1()
+                        .border_color(colors.border)
+                })
+                .when(!side_by_side, |panel| {
+                    panel.border_t_1().border_color(colors.border)
+                })
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight(650.))
+                        .text_color(colors.subtle)
+                        .child(t("changelog.units.chart.values").to_uppercase()),
+                )
+                .children(groups.into_iter().enumerate().map(
+                    |(group_index, (title, group_keys))| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.))
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .mb(px(2.))
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight(650.))
+                                    .text_color(colors.muted)
+                                    .truncate()
+                                    .child(title),
+                            )
+                            .children(group_keys.into_iter().enumerate().map(|(key_index, key)| {
+                                let id = value_key_id(&key);
+                                let position = ticked.iter().position(|value| value.id == id);
+                                let shown = position.map(|position| &ticked[position]);
+                                let (sample_color, sample_dash) = match (shown, single) {
+                                    (Some(value), true) => {
+                                        (colors.color(&format!("chart-{}", value.color)), DASHES[0])
+                                    }
+                                    (Some(_), false) => (
+                                        colors.border_strong,
+                                        DASHES[position.unwrap_or(0).min(DASHES.len() - 1)],
+                                    ),
+                                    (None, _) => (colors.border_strong, DASHES[0]),
+                                };
+                                let disabled = shown.is_none() && ticked.len() >= limit;
+                                let stat_name = stat_label(&key);
+                                let label_color = if shown.is_some() {
+                                    colors.text
+                                } else {
+                                    colors.muted
+                                };
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .py(px(3.))
+                                    .px(px(6.))
+                                    .rounded(colors.radius("sm"))
+                                    .hover(|row| row.bg(colors.surface_hover))
+                                    .child(
+                                        div().flex_1().min_w_0().overflow_hidden().child(
+                                            Checkbox::new(SharedString::from(format!(
+                                                "unit-value-{group_index}-{key_index}"
+                                            )))
+                                            .accessibility_label(stat_name.clone())
+                                            .checked(shown.is_some())
+                                            .disabled(disabled)
+                                            .child(
+                                                div()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .text_size(px(12.))
+                                                    .line_height(px(16.2))
+                                                    .text_color(label_color)
+                                                    .child(stat_name),
+                                            )
+                                            .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                                                this.toggle_value(&id, limit);
+                                                cx.notify();
+                                            })),
+                                        ),
+                                    )
+                                    .child(chart::line_sample(sample_color, sample_dash))
+                            }))
+                    },
+                ));
+        section_card("unit-chart-card", "changelog.units.chart.title", &colors)
             .child(
-                div()
-                    .id("unit-chart-values")
-                    .role(Role::Group)
-                    .aria_label(crate::i18n::label("changelog.units.chart.values"))
-                    .flex()
-                    .flex_col()
-                    .gap(colors.space(2))
-                    .child(
+                section_card_head(
+                    "unit-chart-title",
+                    t("changelog.units.chart.title"),
+                    &colors,
+                )
+                .when_some(subtitle, |head, text| {
+                    head.child(
                         div()
                             .text_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(colors.muted)
-                            .child(crate::i18n::label("changelog.units.chart.values")),
+                            .child(text),
                     )
+                }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .when(!side_by_side, |body| body.flex_col())
+                    .min_w_0()
                     .child(
-                        div().flex().flex_wrap().gap(colors.space(4)).children(
-                            groups.into_iter().enumerate().map(
-                                |(group_index, (title, group_keys))| {
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .pt(colors.space(3))
+                            .pr(colors.space(3))
+                            .pb(colors.space(2))
+                            .when(!lacking.is_empty(), |col| {
+                                col.child(
                                     div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(colors.space(1))
-                                        .min_w(px(180.))
-                                        .child(
-                                            div()
-                                                .text_size(px(12.))
-                                                .text_color(colors.muted)
-                                                .child(title),
-                                        )
-                                        .children(group_keys.into_iter().enumerate().map(
-                                            |(key_index, key)| {
-                                                let id = value_key_id(&key);
-                                                let position =
-                                                    ticked.iter().position(|value| value.id == id);
-                                                let shown =
-                                                    position.map(|position| &ticked[position]);
-                                                let sample = match (shown, single) {
-                                                    (Some(value), true) => Some((
-                                                        colors.color(&format!(
-                                                            "chart-{}",
-                                                            value.color
-                                                        )),
-                                                        DASHES[0],
-                                                    )),
-                                                    (Some(_), false) => Some((
-                                                        colors.text,
-                                                        DASHES[position
-                                                            .unwrap_or(0)
-                                                            .min(DASHES.len() - 1)],
-                                                    )),
-                                                    (None, _) => None,
-                                                };
-                                                let disabled =
-                                                    shown.is_none() && ticked.len() >= limit;
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(colors.space(2))
-                                                    .child(
-                                                        Checkbox::new(SharedString::from(format!(
-                                                            "unit-value-{group_index}-{key_index}"
-                                                        )))
-                                                        .text_label(cx, stat_label(&key))
-                                                        .checked(shown.is_some())
-                                                        .disabled(disabled)
-                                                        .on_click(cx.listener(
-                                                            move |this, _: &bool, _, cx| {
-                                                                this.toggle_value(&id, limit);
-                                                                cx.notify();
-                                                            },
-                                                        )),
-                                                    )
-                                                    .children(sample.map(|(color, dash)| {
-                                                        chart::line_sample(color, dash)
-                                                    }))
-                                            },
-                                        ))
-                                },
-                            ),
-                        ),
-                    ),
+                                        .ml(colors.space(4))
+                                        .mb(colors.space(2))
+                                        .text_size(px(12.))
+                                        .text_color(colors.muted)
+                                        .child(t_args(
+                                            "changelog.units.lacksValue",
+                                            &[("names", &lacking.join(", "))],
+                                        )),
+                                )
+                            })
+                            .child(if self.ticked.is_empty() {
+                                div()
+                                    .ml(colors.space(4))
+                                    .py(colors.space(4))
+                                    .text_size(px(13.))
+                                    .text_color(colors.muted)
+                                    .child(t("changelog.units.chart.tickValue"))
+                                    .into_any_element()
+                            } else {
+                                plot
+                            }),
+                    )
+                    .child(values_panel),
             )
             .into_any_element()
     }
@@ -1271,7 +1639,13 @@ impl UnitsPanel {
         if data.releases.is_empty()
             || chart::value_extent(&data.series, data.floor, data.baseline).is_none()
         {
-            return widgets::muted_line(t("changelog.units.chart.empty"), cx).into_any_element();
+            return div()
+                .ml(colors.space(4))
+                .py(colors.space(4))
+                .text_size(px(13.))
+                .text_color(colors.muted)
+                .child(t("changelog.units.chart.empty"))
+                .into_any_element();
         }
         let count = data.releases.len();
         let geometry = self.geometry.clone();
@@ -1299,20 +1673,27 @@ impl UnitsPanel {
             Some(
                 div()
                     .absolute()
-                    .top(px(8.))
+                    .top(px(16.))
                     .when(on_left, |tip| tip.right(px(width - x + 8.)))
                     .when(!on_left, |tip| tip.left(px(x + step + 8.)))
-                    .max_w(px(320.))
+                    .max_w(px(340.))
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .p(colors.space(2))
+                    .py(colors.space(2))
+                    .px(colors.space(3))
                     .bg(colors.surface_raised)
                     .border_1()
                     .border_color(colors.border_strong)
                     .rounded(colors.radius("md"))
+                    .shadow_md()
                     .text_size(px(12.))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(release))
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::BOLD)
+                            .child(release),
+                    )
                     .when(!iso_day(&date).is_empty(), |tip| {
                         tip.child(
                             div()
@@ -1324,7 +1705,7 @@ impl UnitsPanel {
                         div()
                             .flex()
                             .items_center()
-                            .gap(colors.space(2))
+                            .gap(px(6.))
                             .child(chart::line_sample(color, dash))
                             .child(
                                 div()
@@ -1334,7 +1715,7 @@ impl UnitsPanel {
                                     .text_color(colors.muted)
                                     .child(label),
                             )
-                            .child(div().child(text))
+                            .child(div().flex_none().child(text))
                     }))
                     .child(
                         div()
@@ -1352,9 +1733,10 @@ impl UnitsPanel {
         let chart_colors = ChartColors {
             grid: colors.border,
             axis: colors.border_strong,
-            label: colors.muted,
-            baseline: colors.subtle,
+            label: colors.subtle,
+            baseline: colors.border_strong,
             hover: colors.surface_hover,
+            surface: colors.surface,
         };
         let move_geometry = geometry.clone();
         let click_geometry = geometry.clone();
@@ -1425,146 +1807,217 @@ impl UnitsPanel {
             .collect();
         let several = histories.len() > 1;
         let core = self.core.clone();
-        let mut card = div()
-            .id("unit-changes")
-            .role(Role::Group)
-            .aria_label(crate::i18n::label("changelog.units.changes"))
-            .flex()
-            .flex_col()
-            .gap(colors.space(3))
-            .p(colors.space(4))
-            .bg(colors.surface)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(colors.radius("lg"))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(colors.space(3))
-                    .child(card_title(
-                        "unit-changes-title",
-                        t("changelog.units.changes"),
-                        &colors,
-                    ))
-                    .when(!rows.is_empty(), |head| {
-                        head.child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(colors.muted)
-                                .child(rows.len().to_string()),
-                        )
-                    })
-                    .when(verdicts.iter().any(Option::is_some), |head| {
-                        head.child(
-                            div()
-                                .flex()
-                                .gap(colors.space(3))
-                                .child(verdict_mark(ReleaseVerdict::Buff, None, &colors))
-                                .child(verdict_mark(ReleaseVerdict::Nerf, None, &colors))
-                                .child(verdict_mark(ReleaseVerdict::Mixed, None, &colors)),
-                        )
-                    }),
-            );
-        if rows.is_empty() {
-            card = card.child(widgets::muted_line(t("changelog.units.noChanges"), cx));
-        }
-        for (index, (row, verdict)) in rows.iter().zip(&verdicts).enumerate() {
-            let release = row.release.clone();
-            let core = core.clone();
-            let node = verdict.map_or(colors.border_strong, |verdict| {
-                verdict_color(verdict, &colors)
+        let patch_color = colors.color("event-patch");
+        let total = rows.len();
+
+        let head = section_card_head("unit-changes-title", t("changelog.units.changes"), &colors)
+            .when(!rows.is_empty(), |head| {
+                head.child(
+                    div()
+                        .px(px(6.))
+                        .rounded(px(4.))
+                        .bg(colors.surface)
+                        .border_1()
+                        .border_color(colors.border)
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .line_height(px(18.))
+                        .text_color(colors.muted)
+                        .child(rows.len().to_string()),
+                )
+            })
+            .when(verdicts.iter().any(Option::is_some), |head| {
+                head.child(
+                    div()
+                        .ml_auto()
+                        .flex()
+                        .flex_wrap()
+                        .gap_x(colors.space(3))
+                        .gap_y(px(4.))
+                        .child(verdict_mark(ReleaseVerdict::Buff, None, &colors))
+                        .child(verdict_mark(ReleaseVerdict::Nerf, None, &colors))
+                        .child(verdict_mark(ReleaseVerdict::Mixed, None, &colors)),
+                )
             });
+
+        let mut card = section_card("unit-changes", "changelog.units.changes", &colors).child(head);
+        if rows.is_empty() {
             card = card.child(
                 div()
-                    .id(("unit-change-row", index))
-                    .flex()
-                    .gap(colors.space(3))
-                    .pt(colors.space(2))
-                    .border_t_1()
-                    .border_color(colors.border)
-                    .child(
-                        div()
-                            .id(("unit-change-node", index))
-                            .when_some(*verdict, |node, verdict| {
-                                node.role(Role::Image)
-                                    .aria_label(t(release_verdict_key(verdict)))
-                            })
-                            .mt(px(6.))
-                            .size(px(10.))
-                            .flex_none()
-                            .rounded(colors.radius("pill"))
-                            .bg(node),
-                    )
-                    .child(
-                        div()
-                            .w(px(96.))
-                            .flex_none()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                crate::controls::button(("unit-change-release", index))
-                                    .link()
-                                    .small()
-                                    .label(release.clone())
-                                    .on_click(move |_, _, cx| {
-                                        Self::open_release(&core, &release, cx)
-                                    }),
-                            )
-                            .when(!iso_day(&row.date).is_empty(), |cell| {
-                                cell.child(
-                                    div().text_size(px(11.)).text_color(colors.muted).child(
-                                        crate::datetime::short_date_of(iso_day(&row.date), ""),
-                                    ),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(colors.space(2))
-                            .children(row.entries.iter().map(|(history, changes)| {
-                                let base_game = history.releases.iter().any(|release| {
-                                    release.release == row.release
-                                        && release.source == UnitSource::BaseGame
-                                });
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.))
-                                    .when(several, |unit| {
-                                        unit.child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .gap(colors.space(2))
-                                                .child(unit_picture(&history.unit, 24., &colors))
-                                                .child(
-                                                    div().font_weight(FontWeight::MEDIUM).child(
-                                                        unit_title(&history.unit).to_string(),
-                                                    ),
-                                                ),
-                                        )
-                                    })
-                                    .when(base_game, |unit| {
-                                        unit.child(widgets::badge(
-                                            t("changelog.units.baseGame"),
-                                            widgets::BadgeTone::Neutral,
-                                            &colors,
-                                        ))
-                                    })
-                                    .children(
-                                        changes
-                                            .iter()
-                                            .map(|change| change_line(change, history, &colors)),
-                                    )
-                            })),
-                    ),
+                    .py(colors.space(3))
+                    .px(colors.space(4))
+                    .text_size(px(12.))
+                    .text_color(colors.muted)
+                    .child(t("changelog.units.noChanges")),
             );
+        } else {
+            let mut timeline = div()
+                .flex()
+                .flex_col()
+                .py(colors.space(2))
+                .px(colors.space(4));
+            for (index, (row, verdict)) in rows.iter().zip(&verdicts).enumerate() {
+                let release = row.release.clone();
+                let core = core.clone();
+                let first_row = index == 0;
+                let last_row = index + 1 == total;
+                // Continuous vertical timeline rule: starts at first node (18 px),
+                // ends at last node (18 px), spans full row height in between.
+                let line = (total > 1).then(|| {
+                    let mut seg = div().absolute().left(px(18.)).w(px(1.)).bg(colors.border);
+                    if first_row {
+                        seg = seg.top(px(18.)).bottom(px(0.));
+                    } else if last_row {
+                        seg = seg.top(px(0.)).h(px(18.));
+                    } else {
+                        seg = seg.top(px(0.)).bottom(px(0.));
+                    }
+                    seg
+                });
+                let node_el = {
+                    let base = div()
+                        .id(("unit-change-node", index))
+                        .when_some(*verdict, |node, verdict| {
+                            node.role(Role::Image)
+                                .aria_label(t(release_verdict_key(verdict)))
+                        })
+                        .absolute()
+                        .top(px(13.))
+                        .left(px(13.))
+                        .size(px(11.))
+                        .rounded(px(2.))
+                        .border_2();
+                    match verdict {
+                        Some(ReleaseVerdict::Buff) => base.bg(colors.ok).border_color(colors.ok),
+                        Some(ReleaseVerdict::Nerf) => {
+                            base.bg(colors.error).border_color(colors.error)
+                        }
+                        Some(ReleaseVerdict::Mixed) => base
+                            .bg(linear_gradient(
+                                135.,
+                                linear_color_stop(colors.ok, 0.5),
+                                linear_color_stop(colors.error, 0.5),
+                            ))
+                            .border_color(colors.warn),
+                        None => base.bg(colors.surface).border_color(patch_color),
+                    }
+                };
+                timeline = timeline.child(
+                    div()
+                        .id(("unit-change-row", index))
+                        .flex()
+                        .items_stretch()
+                        .pr(colors.space(2))
+                        .rounded(colors.radius("sm"))
+                        .hover(|r| r.bg(colors.surface_hover.opacity(0.55)))
+                        .child(
+                            // Left column: right-aligned release id + date (6.5rem = 104px)
+                            div()
+                                .w(px(104.))
+                                .flex_none()
+                                .py(px(8.))
+                                .flex()
+                                .flex_col()
+                                .items_end()
+                                .gap(px(1.))
+                                .child(
+                                    div()
+                                        .id(("unit-change-release", index))
+                                        .role(Role::Link)
+                                        .aria_label(release.clone())
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(patch_color)
+                                        .cursor_pointer()
+                                        .hover(|el| el.underline())
+                                        .child(release.clone())
+                                        .on_click(move |_, _, cx| {
+                                            Self::open_release(&core, &release, cx)
+                                        }),
+                                )
+                                .when(!iso_day(&row.date).is_empty(), |cell| {
+                                    cell.child(
+                                        div().text_size(px(11.)).text_color(colors.subtle).child(
+                                            crate::datetime::short_date_of(iso_day(&row.date), ""),
+                                        ),
+                                    )
+                                }),
+                        )
+                        .child(
+                            // Middle track: 36 px wide vertical line + 11x11 square node
+                            div()
+                                .w(px(36.))
+                                .flex_none()
+                                .relative()
+                                .children(line)
+                                .child(node_el),
+                        )
+                        .child(
+                            // Right column: units and aligned change lines
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .py(px(8.))
+                                .gap(colors.space(2))
+                                .children(row.entries.iter().map(|(history, changes)| {
+                                    let base_game = history.releases.iter().any(|release| {
+                                        release.release == row.release
+                                            && release.source == UnitSource::BaseGame
+                                    });
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .items_start()
+                                        .gap(px(4.))
+                                        .when(several, |unit| {
+                                            unit.child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(px(8.))
+                                                    .text_size(px(13.))
+                                                    .font_weight(FontWeight(650.))
+                                                    .child(unit_tile_picture(
+                                                        &history.unit,
+                                                        28.,
+                                                        24.,
+                                                        None,
+                                                        &self.game_path,
+                                                        &colors,
+                                                    ))
+                                                    .child(unit_title(&history.unit).to_string()),
+                                            )
+                                        })
+                                        .when(base_game, |unit| {
+                                            unit.child(
+                                                div()
+                                                    .px(px(5.))
+                                                    .rounded(px(4.))
+                                                    .border_1()
+                                                    .border_color(colors.border_strong)
+                                                    .text_size(px(11.))
+                                                    .text_color(colors.muted)
+                                                    .child(t("changelog.units.baseGame")),
+                                            )
+                                        })
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .flex()
+                                                .flex_col()
+                                                .gap(px(3.))
+                                                .text_size(px(13.))
+                                                .children(changes.iter().map(|change| {
+                                                    change_line(change, history, &colors)
+                                                })),
+                                        )
+                                })),
+                        ),
+                );
+            }
+            card = card.child(timeline);
         }
         for history in histories {
             let unavailable: Vec<&str> = history
@@ -1605,6 +2058,8 @@ impl UnitsPanel {
                     .role(Role::Label)
                     .aria_label(text.clone())
                     .aria_description(reason)
+                    .py(colors.space(3))
+                    .px(colors.space(4))
                     .text_size(px(12.))
                     .text_color(colors.muted)
                     .child(text),
@@ -1618,42 +2073,28 @@ impl UnitsPanel {
 fn shade(base: Hsla, place: usize, colors: &Tokens) -> Hsla {
     match place % 6 {
         0 => base,
-        1 => mix(base, colors.text, 0.38),
-        2 => mix(base, colors.bg, 0.38),
-        3 => mix(base, colors.text, 0.65),
-        4 => mix(base, colors.bg, 0.60),
-        _ => mix(base, colors.text, 0.18),
+        1 => mix_srgb(base, colors.text, 0.38),
+        2 => mix_srgb(base, colors.bg, 0.38),
+        3 => mix_srgb(base, colors.text, 0.65),
+        4 => mix_srgb(base, colors.bg, 0.60),
+        _ => mix_srgb(base, colors.text, 0.18),
     }
-}
-
-/// `amount` of `other` mixed into `base`, in sRGB like CSS `color-mix`.
-fn mix(base: Hsla, other: Hsla, amount: f32) -> Hsla {
-    let a = Rgba::from(base);
-    let b = Rgba::from(other);
-    let channel = |x: f32, y: f32| x + (y - x) * amount;
-    Hsla::from(Rgba {
-        r: channel(a.r, b.r),
-        g: channel(a.g, b.g),
-        b: channel(a.b, b.b),
-        a: channel(a.a, b.a),
-    })
 }
 
 fn verdict_color(verdict: ReleaseVerdict, colors: &Tokens) -> Hsla {
     match verdict {
-        ReleaseVerdict::Buff => colors.color("ok-text"),
-        ReleaseVerdict::Nerf => colors.color("error-text"),
+        ReleaseVerdict::Buff => colors.ok,
+        ReleaseVerdict::Nerf => colors.error,
         ReleaseVerdict::Mixed => colors.warn,
     }
 }
 
-/// A buff, a nerf or both, as a square in its colour and a word.
+/// A buff, a nerf or both, as an 8x8 square in its colour and an 11 px word.
 fn verdict_mark(
     verdict: ReleaseVerdict,
     count: Option<usize>,
     colors: &Tokens,
 ) -> impl IntoElement {
-    // A count reads "3 buffs"; without one the mark is a legend entry.
     let text = match (count, verdict) {
         (Some(count), ReleaseVerdict::Buff) => t_count("changelog.units.buffCount", count as i64),
         (Some(count), ReleaseVerdict::Nerf) => t_count("changelog.units.nerfCount", count as i64),
@@ -1662,55 +2103,170 @@ fn verdict_mark(
     div()
         .flex()
         .items_center()
-        .gap(colors.space(1))
-        .text_size(px(12.))
+        .gap(px(5.))
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
         .text_color(colors.muted)
         .child(
             div()
                 .size(px(8.))
+                .flex_none()
                 .rounded(px(2.))
                 .bg(verdict_color(verdict, colors)),
         )
         .child(text)
 }
 
-fn card_title(id: &'static str, text: String, colors: &Tokens) -> impl IntoElement {
+/// A `.unit-history-card` container.
+fn section_card(id: &'static str, aria_key: &'static str, colors: &Tokens) -> Stateful<Div> {
     div()
         .id(id)
-        .role(Role::Heading)
-        .aria_level(2)
-        .aria_label(text.clone())
-        .text_size(px(15.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(colors.text)
-        .child(text)
+        .role(Role::Group)
+        .aria_label(crate::i18n::label(aria_key))
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .overflow_hidden()
+        .bg(colors.surface)
+        .border_1()
+        .border_color(colors.border_strong)
+        .rounded(colors.radius("md"))
 }
 
-/// The unit's build icon in its faction's tile.
-fn unit_picture(unit: &UnitSummary, size: f32, colors: &Tokens) -> AnyElement {
-    let faction = unit.faction.as_deref().unwrap_or("").to_lowercase();
-    let tile = if faction.is_empty() {
-        colors.surface_raised
-    } else {
-        colors.color(&format!("unitdb-{faction}-tile"))
-    };
-    let fallback = colors.surface_raised;
+/// A raised `.unit-history-card-head` strip.
+fn section_card_head(id: &'static str, title: String, colors: &Tokens) -> Div {
     div()
-        .size(px(size))
-        .flex_none()
-        .rounded(colors.radius("sm"))
-        .overflow_hidden()
-        .bg(tile)
-        .children(openable_link(&unit.icon_url).map(|url| {
-            crate::http::pictures::img(SharedString::from(url))
-                .size(px(size))
-                .with_fallback(move || div().size(px(size)).bg(fallback).into_any_element())
-        }))
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(colors.space(3))
+        .gap_y(px(4.))
+        .py(px(10.))
+        .px(colors.space(4))
+        .bg(colors.surface_raised)
+        .border_b_1()
+        .border_color(colors.border)
+        .child(
+            div()
+                .id(id)
+                .role(Role::Heading)
+                .aria_level(2)
+                .aria_label(title.clone())
+                .text_size(px(13.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(colors.text)
+                .child(title),
+        )
+}
+
+/// A unit's build picture: local installed game icon first, then remote
+/// patchnotes icon, then unit id fallback.
+fn unit_picture_raw(
+    unit: &UnitSummary,
+    icon_size: f32,
+    game_path: &str,
+    colors: &Tokens,
+) -> AnyElement {
+    let remote = openable_link(&unit.icon_url);
+    let unit_id = unit.id.clone();
+    let muted = colors.muted;
+    let id_fallback = move || {
+        div()
+            .size(px(icon_size))
+            .flex()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .text_size(px(11.))
+            .text_color(muted)
+            .child(unit_id.clone())
+            .into_any_element()
+    };
+    let remote_or_id = move || match remote.clone() {
+        Some(url) => crate::http::pictures::img(SharedString::from(url))
+            .size(px(icon_size))
+            .object_fit(ObjectFit::Contain)
+            .with_fallback(id_fallback.clone())
+            .into_any_element(),
+        None => id_fallback(),
+    };
+    let local = game_icon_source(game_path.to_owned(), format!("unit-{}", unit.id));
+    img(local)
+        .size(px(icon_size))
+        .object_fit(ObjectFit::Contain)
+        .with_fallback(remote_or_id)
         .into_any_element()
 }
 
-/// "UEF · Tech 1 · Land", and the blueprint id.
-fn unit_meta(unit: &UnitSummary, colors: &Tokens) -> impl IntoElement {
+/// Optional top-left strategic icon overlay from local game files.
+fn strategic_overlay(unit: &UnitSummary, inset: f32, game_path: &str) -> Option<AnyElement> {
+    let strategic = unit.strategic_icon.as_deref()?;
+    let faction = unit.faction.as_deref()?.to_ascii_lowercase();
+    if strategic.is_empty() || faction.is_empty() {
+        return None;
+    }
+    let source = game_icon_source(
+        game_path.to_owned(),
+        format!("strategic-{faction}-{strategic}"),
+    );
+    Some(
+        div()
+            .absolute()
+            .top(px(inset))
+            .left(px(inset))
+            .size(px(20.))
+            .flex()
+            .items_start()
+            .justify_start()
+            .child(
+                img(source)
+                    .max_w(px(20.))
+                    .max_h(px(20.))
+                    .object_fit(ObjectFit::ScaleDown)
+                    .with_fallback(|| div().into_any_element()),
+            )
+            .into_any_element(),
+    )
+}
+
+/// A unit's picture inside its faction tile (`.unit-history-hero-picture`,
+/// `.unit-history-card-picture`, `.unit-history-change-picture`).
+fn unit_tile_picture(
+    unit: &UnitSummary,
+    box_size: f32,
+    icon_size: f32,
+    strategic_inset: Option<f32>,
+    game_path: &str,
+    colors: &Tokens,
+) -> AnyElement {
+    let faction = unit.faction.as_deref().unwrap_or("");
+    let fill = faction_tile_fill(faction, colors);
+    let edge = faction_tile_edge(faction, colors);
+    div()
+        .relative()
+        .size(px(box_size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(5.))
+        .overflow_hidden()
+        .bg(fill)
+        .border_1()
+        .border_color(edge)
+        .child(unit_picture_raw(unit, icon_size, game_path, colors))
+        .children(strategic_inset.and_then(|inset| strategic_overlay(unit, inset, game_path)))
+        .into_any_element()
+}
+
+/// "UEF · Tech 1 · Land", with faction emblem and optional mono blueprint id.
+fn unit_meta(unit: &UnitSummary, show_code: bool, colors: &Tokens, cx: &App) -> impl IntoElement {
+    let faction_name = unit.faction.as_deref().unwrap_or("");
+    let faction_color = if faction_name.is_empty() {
+        colors.subtle
+    } else {
+        colors.color(&format!("faction-{}", faction_name.to_lowercase()))
+    };
     let parts: Vec<String> = [
         unit.faction.clone(),
         Some(tier_title(unit.tech)),
@@ -1720,24 +2276,50 @@ fn unit_meta(unit: &UnitSummary, colors: &Tokens) -> impl IntoElement {
     .flatten()
     .filter(|part| !part.is_empty())
     .collect();
+    let mono = gpui_kit::component::ActiveTheme::theme(cx)
+        .mono_font_family
+        .clone();
     div()
         .flex()
-        .flex_wrap()
+        .when(show_code, |row| row.flex_wrap())
         .items_center()
-        .gap(colors.space(2))
+        .min_w_0()
+        .gap(px(6.))
         .text_size(px(12.))
-        .text_color(colors.muted)
-        .child(parts.join(" \u{b7} "))
+        .text_color(colors.subtle)
+        .when_some(faction_emblem_svg(faction_name), |row, bytes| {
+            row.child(
+                Icon::default()
+                    .data(bytes)
+                    .size(px(13.))
+                    .text_color(faction_color),
+            )
+        })
         .child(
             div()
-                .px(px(4.))
-                .rounded(colors.radius("sm"))
-                .bg(colors.surface_raised)
-                .child(unit.id.clone()),
+                .min_w_0()
+                .when(!show_code, |el| el.truncate())
+                .child(parts.join(" \u{b7} ")),
         )
+        .when(show_code, |row| {
+            row.child(
+                div()
+                    .px(px(5.))
+                    .py(px(1.))
+                    .rounded(px(4.))
+                    .bg(colors.surface)
+                    .border_1()
+                    .border_color(colors.border)
+                    .font_family(mono)
+                    .text_size(px(11.))
+                    .text_color(colors.muted)
+                    .child(unit.id.clone()),
+            )
+        })
 }
 
-/// How far a value moved, as a tag in green for a buff and red for a nerf.
+/// How far a value moved, as a boxed tag in green for a buff and red for a
+/// nerf (`.unit-history-delta`).
 fn delta(
     key: &UnitValueKey,
     before: Option<f64>,
@@ -1745,16 +2327,31 @@ fn delta(
     colors: &Tokens,
 ) -> Option<AnyElement> {
     let change = change_percent(before, after)?;
-    let color = match value_verdict(key, before, after) {
-        Some(Verdict::Buff) => colors.color("ok-text"),
-        Some(Verdict::Nerf) => colors.color("error-text"),
-        None => colors.muted,
+    let (fg, bg, border) = match value_verdict(key, before, after) {
+        Some(Verdict::Buff) => (
+            colors.color("ok-text"),
+            mix_srgb(colors.surface, colors.ok, 0.12),
+            colors.ok.opacity(0.45),
+        ),
+        Some(Verdict::Nerf) => (
+            colors.color("error-text"),
+            mix_srgb(colors.surface, colors.error, 0.12),
+            colors.error.opacity(0.45),
+        ),
+        None => (colors.muted, colors.surface, colors.border_strong),
     };
     Some(
         div()
+            .flex_none()
+            .px(px(4.))
+            .rounded(px(4.))
+            .bg(bg)
+            .border_1()
+            .border_color(border)
             .text_size(px(11.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(color)
+            .font_weight(FontWeight::SEMIBOLD)
+            .line_height(px(16.))
+            .text_color(fg)
             .child(change)
             .into_any_element(),
     )
@@ -1764,106 +2361,120 @@ fn delta(
 fn compare_table(
     histories: &[UnitHistory],
     unit_colors: &HashMap<String, Hsla>,
+    game_path: &str,
     colors: &Tokens,
 ) -> AnyElement {
     let first = &histories[0];
     let keys = headline_keys(first, 10);
     let columns = histories.len() as u16 + 1;
-    let header = std::iter::once(
+    let header_row = div()
+        .grid()
+        .grid_cols(columns)
+        .border_b_1()
+        .border_color(colors.border)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .py(px(7.))
+                .px(colors.space(4))
+                .text_size(px(11.))
+                .font_weight(FontWeight(650.))
+                .text_color(colors.subtle)
+                .child(t("changelog.units.value").to_uppercase()),
+        )
+        .children(histories.iter().map(|history| {
+            let accent = unit_colors
+                .get(&history.unit.id)
+                .copied()
+                .unwrap_or(colors.border);
+            div()
+                .flex()
+                .flex_col()
+                .child(div().h(px(2.)).w_full().bg(accent))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .py(px(7.))
+                        .px(colors.space(4))
+                        .child(unit_picture_raw(&history.unit, 22., game_path, colors))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight(650.))
+                                .text_color(colors.text)
+                                .child(unit_title(&history.unit).to_string()),
+                        ),
+                )
+        }));
+    let row_count = keys.len();
+    let body_rows = keys.iter().enumerate().map(|(row_ix, key)| {
+        let last = row_ix + 1 == row_count;
         div()
-            .text_size(px(12.))
-            .text_color(colors.muted)
-            .child(crate::i18n::label("changelog.units.value"))
-            .into_any_element(),
-    )
-    .chain(histories.iter().map(|history| {
-        div()
-            .flex()
-            .items_center()
-            .gap(colors.space(1))
-            .pt(px(4.))
-            .border_t_2()
-            .border_color(
-                unit_colors
-                    .get(&history.unit.id)
-                    .copied()
-                    .unwrap_or(colors.border),
-            )
-            .child(unit_picture(&history.unit, 22., colors))
+            .grid()
+            .grid_cols(columns)
+            .when(!last, |row| row.border_b_1().border_color(colors.border))
             .child(
                 div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(12.))
-                    .child(unit_title(&history.unit).to_string()),
-            )
-            .into_any_element()
-    }));
-    let cells = keys.iter().flat_map(|key| {
-        // A weapon value by its stat alone: each column takes it from its
-        // own weapon, and those are named differently.
-        std::iter::once(
-            div()
-                .text_color(colors.muted)
-                .child(stat_label(key))
-                .into_any_element(),
-        )
-        .chain(histories.iter().map(move |history| {
-            let own = comparable_key(history, key);
-            let span = own
-                .as_ref()
-                .and_then(|own| value_span(&aligned_values(history, own, &release_ids(history))));
-            match (own, span) {
-                (Some(own), Some((first, now))) => div()
                     .flex()
                     .items_center()
-                    .gap(colors.space(1))
-                    .child(format_value(&own, Some(now)))
-                    .children(delta(&own, Some(first), Some(now), colors))
-                    .into_any_element(),
-                _ => div()
-                    .text_color(colors.muted)
-                    .child(crate::i18n::label("common.notAvailable"))
-                    .into_any_element(),
-            }
-        }))
+                    .py(px(7.))
+                    .px(colors.space(4))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight(650.))
+                    .text_color(colors.subtle)
+                    .child(stat_label(key).to_uppercase()),
+            )
+            .children(histories.iter().map(move |history| {
+                let own = comparable_key(history, key);
+                let span = own.as_ref().and_then(|own| {
+                    value_span(&aligned_values(history, own, &release_ids(history)))
+                });
+                let cell = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .py(px(7.))
+                    .px(colors.space(4))
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD);
+                match (own, span) {
+                    (Some(own), Some((first, now))) => cell
+                        .child(format_value(&own, Some(now)))
+                        .children(delta(&own, Some(first), Some(now), colors)),
+                    _ => cell.text_color(colors.muted).child("\u{2013}"),
+                }
+            }))
     });
-    let cells: Vec<AnyElement> = header.chain(cells).collect();
-    div()
-        .id("unit-compare")
+    section_card("unit-compare", "changelog.units.compare", colors)
         .role(Role::Table)
-        .aria_label(crate::i18n::label("changelog.units.compare"))
-        .flex()
-        .flex_col()
-        .gap(colors.space(3))
-        .p(colors.space(4))
-        .bg(colors.surface)
-        .border_1()
-        .border_color(colors.border)
-        .rounded(colors.radius("lg"))
-        .child(card_title(
+        .child(section_card_head(
             "unit-compare-title",
             t("changelog.units.compare"),
             colors,
         ))
         .child(
             div()
-                .grid()
-                .grid_cols(columns)
-                .gap_x(colors.space(3))
-                .gap_y(colors.space(2))
-                .text_size(px(13.))
-                .children(cells),
+                .flex()
+                .flex_col()
+                .child(header_row)
+                .children(body_rows),
         )
         .into_any_element()
 }
 
-/// One change of one release: old and new values with the move tag.
+/// One change of one release: label in a fixed column, old and new values
+/// after it with the move tag (`.unit-history-change-line`).
 fn change_line(change: &UnitChange, history: &UnitHistory, colors: &Tokens) -> AnyElement {
     let ok = colors.color("ok-text");
     let error = colors.color("error-text");
     match change {
         UnitChange::Added => div()
+            .font_weight(FontWeight::SEMIBOLD)
             .text_color(ok)
             .child(crate::i18n::label("changelog.units.added"))
             .into_any_element(),
@@ -1874,59 +2485,88 @@ fn change_line(change: &UnitChange, history: &UnitHistory, colors: &Tokens) -> A
             .into_any_element(),
         UnitChange::Categories { added, removed } => div()
             .flex()
-            .flex_wrap()
-            .gap(colors.space(2))
+            .items_baseline()
+            .gap(colors.space(3))
             .child(
                 div()
+                    .w(px(180.))
+                    .flex_none()
                     .text_color(colors.muted)
                     .child(crate::i18n::label("changelog.units.categories")),
             )
-            .children(removed.iter().map(|category| {
+            .child(
                 div()
-                    .text_color(error)
-                    .line_through()
-                    .child(category.clone())
-            }))
-            .children(
-                added
-                    .iter()
-                    .map(|category| div().text_color(ok).child(category.clone())),
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.))
+                    .children(removed.iter().map(|category| {
+                        div()
+                            .text_color(error)
+                            .line_through()
+                            .child(category.clone())
+                    }))
+                    .children(added.iter().map(|category| {
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(ok)
+                            .child(category.clone())
+                    })),
             )
             .into_any_element(),
         UnitChange::Value { key, before, after } => div()
             .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(colors.space(2))
+            .items_baseline()
+            .gap(colors.space(3))
             .child(
                 div()
+                    .w(px(180.))
+                    .flex_none()
                     .text_color(colors.muted)
                     .child(value_label(key, history)),
             )
-            .when_some(*before, |line, before| {
-                line.child(
-                    div()
-                        .text_color(colors.muted)
-                        .line_through()
-                        .child(format_value(key, Some(before))),
-                )
-            })
-            .when(before.is_some() && after.is_some(), |line| {
-                line.child(div().text_color(colors.subtle).child("\u{2192}"))
-            })
-            .when_some(*after, |line, after| {
-                line.child(div().child(format_value(key, Some(after))))
-            })
-            .children(delta(key, *before, *after, colors))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.))
+                    .when_some(*before, |line, before| {
+                        line.child(
+                            div()
+                                .text_color(colors.subtle)
+                                .line_through()
+                                .child(format_value(key, Some(before))),
+                        )
+                    })
+                    .when(before.is_some() && after.is_some(), |line| {
+                        line.child(icon("arrowRight").size(px(12.)).text_color(colors.subtle))
+                    })
+                    .when_some(*after, |line, after| {
+                        line.child(
+                            div()
+                                .font_weight(FontWeight(650.))
+                                .text_color(colors.text)
+                                .child(format_value(key, Some(after))),
+                        )
+                    })
+                    .children(delta(key, *before, *after, colors)),
+            )
             .into_any_element(),
     }
 }
 
-/// A unit in the grid: its build icon, outlined in its colour while picked.
+/// A unit in the grid (`.unit-history-icon`): 46x46 faction tile with 40x40
+/// build picture, 20x20 strategic icon overlay, and coloured selection ring.
 fn unit_tile(
     unit: &UnitSummary,
     color: Option<Hsla>,
     disabled: bool,
+    game_path: &str,
     focus: &FocusHandle,
     colors: &Tokens,
     cx: &mut Context<UnitsPanel>,
@@ -1941,34 +2581,40 @@ fn unit_tile(
     .flatten()
     .collect::<Vec<_>>()
     .join(" \u{b7} ");
-    let faction = unit.faction.as_deref().unwrap_or("").to_lowercase();
-    let edge = if faction.is_empty() {
-        colors.border
-    } else {
-        colors.color(&format!("unitdb-{faction}-edge"))
-    };
+    let faction = unit.faction.as_deref().unwrap_or("");
+    let fill = faction_tile_fill(faction, colors);
+    let hover_fill = mix_srgb(fill, hsla(0., 0., 1., 1.), 0.12);
+    let edge = faction_tile_edge(faction, colors);
+    let selected = color.is_some();
     let id = unit.id.clone();
     let key_id = unit.id.clone();
     div()
         .id(SharedString::from(format!("unit-tile-{}", unit.id)))
         .role(Role::Button)
         .aria_label(label.clone())
-        .aria_toggled(color.is_some().into())
+        .aria_toggled(selected.into())
         .track_focus(focus)
+        .relative()
         .size(px(46.))
         .flex_none()
-        .p(px(2.))
-        .rounded(colors.radius("sm"))
-        .border_2()
-        .border_color(color.unwrap_or(edge.opacity(0.4)))
-        .when(disabled, |tile| tile.opacity(0.4))
-        .when(!disabled, |tile| {
-            tile.cursor_pointer()
-                .hover(|tile| tile.bg(colors.surface_hover))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(5.))
+        .overflow_hidden()
+        .bg(if selected { hover_fill } else { fill })
+        .when(selected, |tile| {
+            tile.border_2().border_color(color.unwrap_or(edge))
         })
-        .focus_visible(|tile| tile.border_color(colors.accent))
+        .when(!selected, |tile| tile.border_1().border_color(edge))
+        .when(disabled, |tile| tile.opacity(0.45))
+        .when(!disabled, |tile| {
+            tile.cursor_pointer().hover(|tile| tile.bg(hover_fill))
+        })
+        .focus_visible(|tile| tile.border_2().border_color(colors.accent))
         .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
-        .child(unit_picture(unit, 38., colors))
+        .child(unit_picture_raw(unit, 40., game_path, colors))
+        .children(strategic_overlay(unit, 2., game_path))
         .when(!disabled, |tile| {
             tile.on_click(cx.listener(move |this, _, _, cx| this.toggle_unit(&id, cx)))
         })
@@ -1994,10 +2640,13 @@ impl Render for UnitsPanel {
                                 .into_any_element(),
                         ),
                         Some(
-                            widgets::action_button("units-failed-retry", t("changelog.retry"))
-                                .on_click(move |_, _, cx| {
-                                    core.read(cx).dispatch(UnitHistoryCommand::LoadList)
-                                }),
+                            widgets::empty_action_button(
+                                "units-failed-retry",
+                                t("changelog.retry"),
+                            )
+                            .on_click(move |_, _, cx| {
+                                core.read(cx).dispatch(UnitHistoryCommand::LoadList)
+                            }),
                         ),
                         &colors,
                     ))
@@ -2005,8 +2654,16 @@ impl Render for UnitsPanel {
             }
         }
         let stacked = widgets::is_stacked(window);
+        let workspace = widgets::workspace_width(window, cx);
+        let pad = f32::from(crate::theme::page_padding(cx)) * 2.;
+        let gap = f32::from(colors.space(4));
+        let detail_width = if stacked {
+            (workspace - pad).max(200.)
+        } else {
+            (workspace - pad - PICKER_WIDTH - gap).max(200.)
+        };
         let picker = self.picker(cx);
-        let detail = self.detail(cx);
+        let detail = self.detail(detail_width, cx);
         let busy = self.selected.iter().any(|id| {
             matches!(
                 self.histories.get(id),
@@ -2019,14 +2676,14 @@ impl Render for UnitsPanel {
             .flex_1()
             .min_h_0()
             .min_w_0()
-            .gap(colors.space(3))
+            .gap(colors.space(4))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .min_h_0()
                     .when(stacked, |side| side.h(relative(0.4)).w_full())
-                    .when(!stacked, |side| side.w(px(360.)).flex_none())
+                    .when(!stacked, |side| side.w(px(PICKER_WIDTH)).flex_none())
                     .child(picker),
             )
             .child(

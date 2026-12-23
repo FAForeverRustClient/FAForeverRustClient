@@ -784,7 +784,10 @@ impl SettingsView {
                     Input::new(&self.search_input)
                         .small()
                         .min_h(px(34.))
+                        .px(px(10.))
+                        .gap(px(7.))
                         .text_size(px(13.))
+                        .bg(colors.surface)
                         .prefix(icon("search").size(px(14.)).text_color(colors.muted))
                         .aria_label(t("settings.search.placeholder")),
                 ),

@@ -96,6 +96,7 @@ impl GeneratorDialog {
                 Input::new(&self.reproduce_input)
                     .small()
                     .min_h(CONTROL_HEIGHT)
+                    .bg(tokens(cx).bg)
                     .text_size(px(13.))
                     .aria_label(crate::i18n::label("maps.generate.mapNameSeed")),
                 cx,
@@ -321,6 +322,7 @@ impl GeneratorDialog {
             Input::new(&self.count_input)
                 .small()
                 .min_h(CONTROL_HEIGHT)
+                .bg(tokens(cx).bg)
                 .text_size(px(13.))
                 .disabled(count_disabled)
                 .aria_label(crate::i18n::label("maps.generate.count")),
@@ -722,6 +724,7 @@ impl GeneratorDialog {
                 Input::new(&self.seed_input)
                     .small()
                     .min_h(CONTROL_HEIGHT)
+                    .bg(tokens(cx).bg)
                     .text_size(px(13.))
                     .disabled(reproducing)
                     .aria_label(crate::i18n::label("maps.generate.seed")),
@@ -763,6 +766,7 @@ impl GeneratorDialog {
                 Input::new(&self.output_path_input)
                     .small()
                     .min_h(CONTROL_HEIGHT)
+                    .bg(tokens(cx).bg)
                     .text_size(px(13.))
                     .disabled(reproducing)
                     .aria_label(crate::i18n::label("maps.generate.outputPath")),
@@ -802,6 +806,7 @@ impl GeneratorDialog {
             Input::new(&self.raw_args_input)
                 .small()
                 .min_h(CONTROL_HEIGHT)
+                .bg(tokens(cx).bg)
                 .text_size(px(13.))
                 .disabled(reproducing)
                 .aria_label(crate::i18n::label("maps.generate.rawArguments")),
@@ -1117,6 +1122,7 @@ impl GeneratorDialog {
                                                             Input::new(&rename_input)
                                                                 .small()
                                                                 .min_h(px(28.))
+                                                                .bg(colors.bg)
                                                                 .text_size(crate::text_scale::body())
                                                                 .aria_label(format!(
                                                                     "{}: {}",

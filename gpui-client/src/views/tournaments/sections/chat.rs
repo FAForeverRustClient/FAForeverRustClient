@@ -687,10 +687,11 @@ impl Render for Room {
                 body = body.child(
                     actions(&colors)
                         .child(
-                            div()
-                                .flex_1()
-                                .min_w(px(100.))
-                                .child(Input::new(input).aria_label(t("chat.search.placeholder"))),
+                            div().flex_1().min_w(px(100.)).child(
+                                Input::new(input)
+                                    .bg(colors.bg)
+                                    .aria_label(t("chat.search.placeholder")),
+                            ),
                         )
                         .child(muted(counter, &colors))
                         .child(
@@ -912,7 +913,7 @@ impl Room {
                                 ))
                                 .build(window, cx)
                             })
-                            .child(Input::new(input).aria_label(label)),
+                            .child(Input::new(input).bg(colors.bg).aria_label(label)),
                     )
                     .when(!room.organiser, |p| {
                         p.child(

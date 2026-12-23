@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use faf_domain::state::tourney::{Article, HallOfFame, HallPlayer};
-use gpui_kit::component::Disableable;
+use gpui_kit::component::{Disableable, Sizable};
 
 use super::super::shared::entrant_name;
 use super::*;
@@ -34,7 +34,12 @@ impl SitePages {
                 row.child(
                     div().w(px(220.)).max_w_full().child(
                         Input::new(&self.hall_search)
-                            .h(px(34.))
+                            .small()
+                            .min_h(px(34.))
+                            .px(px(10.))
+                            .gap(px(8.))
+                            .text_size(px(13.))
+                            .bg(colors.surface)
                             .prefix(
                                 crate::theme::icon("search")
                                     .size(px(13.))

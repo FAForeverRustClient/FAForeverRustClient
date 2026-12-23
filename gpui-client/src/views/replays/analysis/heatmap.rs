@@ -12,7 +12,7 @@ use faf_domain::protocol::map_generator::{is_generated_map, parse_generated_map_
 use faf_domain::state::{GeneratorStatus, MapGeneratorCommand, ReplayAnalysis, ReplayPoint};
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState, SliderValue};
+use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::Disableable;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -580,10 +580,11 @@ impl ReplayInsightsDialog {
             )
             .child(
                 div().w(px(120.)).h(px(22.)).flex().items_center().child(
-                    Slider::new(&self.heatmap.smoothing_slider)
-                        .horizontal()
-                        .w_full()
-                        .accessibility_label(t("replays.insights.smoothing")),
+                    crate::views::replays::slider::ReplaySlider::single(
+                        self.heatmap.smoothing_slider.clone(),
+                        t("replays.insights.smoothing"),
+                    )
+                    .height(px(22.)),
                 ),
             );
 
@@ -603,10 +604,11 @@ impl ReplayInsightsDialog {
             )
             .child(
                 div().w(px(140.)).h(px(22.)).flex().items_center().child(
-                    Slider::new(&self.heatmap.from_slider)
-                        .horizontal()
-                        .w_full()
-                        .accessibility_label(from_label),
+                    crate::views::replays::slider::ReplaySlider::single(
+                        self.heatmap.from_slider.clone(),
+                        from_label,
+                    )
+                    .height(px(22.)),
                 ),
             );
 
@@ -626,10 +628,11 @@ impl ReplayInsightsDialog {
             )
             .child(
                 div().w(px(140.)).h(px(22.)).flex().items_center().child(
-                    Slider::new(&self.heatmap.to_slider)
-                        .horizontal()
-                        .w_full()
-                        .accessibility_label(to_label),
+                    crate::views::replays::slider::ReplaySlider::single(
+                        self.heatmap.to_slider.clone(),
+                        to_label,
+                    )
+                    .height(px(22.)),
                 ),
             );
 

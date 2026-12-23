@@ -103,6 +103,7 @@ pub fn pager<V: 'static>(
                     Input::new(jump)
                         .small()
                         .min_h(px(32.))
+                        .bg(colors.surface)
                         .text_size(crate::text_scale::body())
                         .aria_label(t("designSystem.pagination.goTo")),
                 ),

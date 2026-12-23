@@ -1073,7 +1073,7 @@ impl Render for PlayerNoteDialog {
                     .text_color(colors.text)
                     .child(title.clone()),
             )
-            .child(Textarea::new(&self.input).aria_label(title))
+            .child(Textarea::new(&self.input).bg(colors.bg).aria_label(title))
             .child(
                 div()
                     .flex()

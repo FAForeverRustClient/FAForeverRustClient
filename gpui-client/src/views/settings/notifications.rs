@@ -19,7 +19,7 @@ use faf_domain::state::{
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -736,9 +736,11 @@ pub fn render_notifications_panels(
         .gap(colors.space(3))
         .child(
             div().w(px(140.)).child(
-                Slider::new(&view.notifications_ui.volume_slider)
-                    .disabled(mute)
-                    .accessibility_label(t("settings.notifications.volumeAria")),
+                crate::views::replays::slider::ReplaySlider::single(
+                    view.notifications_ui.volume_slider.clone(),
+                    t("settings.notifications.volumeAria"),
+                )
+                .disabled(mute),
             ),
         )
         .child(
@@ -1005,6 +1007,7 @@ pub fn render_notifications_panels(
                     Input::new(&view.notifications_ui.desktop_monitor_input)
                         .small()
                         .min_h(px(32.))
+                        .bg(colors.bg)
                         .text_size(crate::text_scale::body())
                         .disabled(desktop_off)
                         .aria_label(t("settings.notifications.desktopMonitor")),

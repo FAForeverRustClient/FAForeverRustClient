@@ -690,6 +690,7 @@ impl ReplayInsightsDialog {
                 Input::new(&self.option_filter_input)
                     .small()
                     .min_h(px(32.))
+                    .bg(colors.bg)
                     .text_size(crate::text_scale::body())
                     .aria_label(crate::i18n::label("replays.detail.filterOptions")),
             ),
@@ -952,6 +953,7 @@ impl ReplayInsightsDialog {
                 Input::new(&self.chat_search_input)
                     .small()
                     .min_h(px(32.))
+                    .bg(colors.bg)
                     .text_size(crate::text_scale::body())
                     .aria_label(crate::i18n::label("replays.insights.searchChat")),
             ),

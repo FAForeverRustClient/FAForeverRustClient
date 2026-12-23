@@ -347,6 +347,7 @@ impl ReplayDetail {
                 Input::new(&self.comment)
                     .small()
                     .min_h(px(32.))
+                    .bg(colors.bg)
                     .text_size(crate::text_scale::body())
                     .aria_label(crate::i18n::label("replays.notes.comment")),
                 cx,
@@ -356,6 +357,7 @@ impl ReplayDetail {
                 Input::new(&self.tags)
                     .small()
                     .min_h(px(32.))
+                    .bg(colors.bg)
                     .text_size(crate::text_scale::body())
                     .aria_label(crate::i18n::label("replays.notes.tags")),
                 cx,

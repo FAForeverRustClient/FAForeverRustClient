@@ -703,6 +703,7 @@ pub fn render_game_panels(
                 Input::new(&view.game_ui.wrapper_input)
                     .small()
                     .min_h(px(34.))
+                    .bg(colors.bg)
                     .text_size(crate::text_scale::body())
                     .aria_label(t("settings.game.launchWrapperLabel")),
             )
@@ -1460,6 +1461,7 @@ fn render_companions_group(
                 Input::new(&draft.name)
                     .small()
                     .min_h(px(32.))
+                    .bg(colors.bg)
                     .text_size(crate::text_scale::body())
                     .aria_label(t("settings.game.companions.name")),
                 colors,
@@ -1475,6 +1477,7 @@ fn render_companions_group(
                             Input::new(&draft.program)
                                 .small()
                                 .min_h(px(32.))
+                                .bg(colors.bg)
                                 .text_size(crate::text_scale::body())
                                 .aria_label(t("settings.game.companions.program")),
                         ),
@@ -1493,6 +1496,7 @@ fn render_companions_group(
                 Input::new(&draft.arguments)
                     .small()
                     .min_h(px(32.))
+                    .bg(colors.bg)
                     .text_size(crate::text_scale::body())
                     .aria_label(t("settings.game.companions.arguments")),
                 colors,
@@ -1508,6 +1512,7 @@ fn render_companions_group(
                             Input::new(&draft.working_dir)
                                 .small()
                                 .min_h(px(32.))
+                                .bg(colors.bg)
                                 .text_size(crate::text_scale::body())
                                 .aria_label(t("settings.game.companions.workingDir")),
                         ),
@@ -1528,6 +1533,7 @@ fn render_companions_group(
                 Input::new(&draft.skip_if_running)
                     .small()
                     .min_h(px(32.))
+                    .bg(colors.bg)
                     .text_size(crate::text_scale::body())
                     .aria_label(t("settings.game.companions.skipIfRunning")),
                 colors,

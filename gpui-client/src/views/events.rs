@@ -675,6 +675,8 @@ impl EventsView {
                     Input::new(&self.search)
                         .small()
                         .min_h(px(32.))
+                        .px(px(10.))
+                        .gap(px(8.))
                         .text_size(px(13.))
                         .bg(colors.surface)
                         .prefix(

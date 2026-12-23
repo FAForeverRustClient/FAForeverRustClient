@@ -131,8 +131,6 @@ pub(in crate::views::tournaments) fn render(
             .child(
                 actions(colors).child(
                     button(Group::Home.label(), t(Group::Home.label()))
-                        .ghost()
-                        .outline()
                         .icon(IconName::ChevronLeft)
                         .on_click(change_group(Group::Home)),
                 ),
@@ -156,8 +154,6 @@ pub(in crate::views::tournaments) fn render(
                 let label = t(group.label());
                 tile_column(
                     crate::controls::button(group.label())
-                        .ghost()
-                        .outline()
                         .accessibility_label(label.clone())
                         .h(px(48.))
                         .px(colors.space(4))
@@ -387,7 +383,11 @@ fn admin(tournament_id: String, change: TourneyAdmin) -> TourneyWrite {
 }
 
 fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    crate::controls::button(id).label(label).h(px(32.))
+    use crate::controls::ControlLabel;
+    crate::controls::button(id)
+        .h(px(32.))
+        .px(px(12.))
+        .body_label(label)
 }
 
 fn stack(colors: &Tokens) -> Div {

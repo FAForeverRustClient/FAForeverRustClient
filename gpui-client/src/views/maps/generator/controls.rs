@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::slider::{Slider, SliderState};
+use gpui_kit::component::slider::SliderState;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -267,16 +267,12 @@ pub(super) fn density_slider(
                 .mx(px(4.))
                 .flex()
                 .items_center()
-                .child(
-                    Slider::new(slider)
-                        .horizontal()
-                        .w_full()
-                        // Unbounded, the kit's fill would cover the whole
-                        // track: draw it in the rail's strong border colour,
-                        // as `.range-slider.is-unbounded` drops the fill.
-                        .when(unbounded, |slider| slider.bg(colors.border_strong))
-                        .disabled(disabled)
-                        .accessibility_label(label),
-                ),
+                .child(crate::views::replays::slider::UiSlider {
+                    state: slider.clone(),
+                    label: label.to_string(),
+                    unbounded,
+                    disabled,
+                    height: CONTROL_HEIGHT,
+                }),
         )
 }

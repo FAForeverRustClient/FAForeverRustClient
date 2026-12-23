@@ -112,7 +112,7 @@ impl PlayView {
                         div()
                             .w_full()
                             .max_w(px(360.))
-                            .child(input(&secret, "lobby.private.placeholder")),
+                            .child(input(&secret, "lobby.private.placeholder").bg(colors.bg)),
                     )
                     .child(
                         dialog::footer(&colors)

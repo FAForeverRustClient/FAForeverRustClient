@@ -562,7 +562,11 @@ impl Render for FreeAgentTeam {
                 },
             ))
             .child(div().child(label.clone()))
-            .child(gpui_kit::component::input::Input::new(&self.name).aria_label(label))
+            .child(
+                gpui_kit::component::input::Input::new(&self.name)
+                    .bg(colors.bg)
+                    .aria_label(label),
+            )
             .child(
                 actions(&colors)
                     .justify_end()

@@ -202,6 +202,7 @@ impl Render for TagsDialog {
                     Input::new(&self.draft)
                         .small()
                         .min_h(px(32.))
+                        .bg(colors.bg)
                         .text_size(crate::text_scale::body())
                         .aria_label(t_args("replays.tags.renameAria", &[("tag", &tag)]))
                         .into_any_element()

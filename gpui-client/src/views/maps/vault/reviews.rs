@@ -289,6 +289,7 @@ impl Reviews {
             .child(
                 Textarea::new(&self.text)
                     .h(px(92.))
+                    .bg(tokens(cx).bg)
                     .aria_label(crate::i18n::label("reviews.placeholder"))
                     .readonly(saving),
             )

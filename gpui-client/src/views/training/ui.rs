@@ -54,7 +54,11 @@ pub fn pressable(
 
 /// A compact button with a label, the size the rest of the client uses.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    crate::controls::button(id).h(px(32.)).label(label)
+    use crate::controls::ControlLabel;
+    crate::controls::button(id)
+        .h(px(32.))
+        .px(px(12.))
+        .body_label(label)
 }
 
 /// An icon-only button, labelled for screen readers and with a tooltip.

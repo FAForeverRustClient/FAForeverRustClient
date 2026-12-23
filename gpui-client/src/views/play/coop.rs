@@ -423,10 +423,11 @@ impl CoopView {
         let gap = tokens(cx).space(2);
         let surface = tokens(cx).surface;
         let current_sort = self.preferences.sort;
+        use crate::controls::ControlLabel;
         let sort_menu = crate::controls::button("coop-game-sort")
             .h(px(34.))
             .bg(surface)
-            .label(t(SORTS
+            .body_label(t(SORTS
                 .iter()
                 .find(|(sort, _)| *sort == current_sort)
                 .unwrap()
@@ -510,6 +511,8 @@ impl CoopView {
             input(&self.search, "lobby.toolbar.searchAria")
                 .text_size(px(13.))
                 .min_h(px(34.))
+                .px(px(10.))
+                .gap(px(8.))
                 .bg(surface)
                 .prefix(icon("search").size(px(15.)).text_color(colors.muted)),
         );
@@ -560,7 +563,7 @@ impl CoopView {
                     .h(px(34.))
                     .px(px(12.))
                     .icon(icon("plus").size(px(16.)))
-                    .label(crate::i18n::label("lobby.toolbar.hostGame"))
+                    .body_label(crate::i18n::label("lobby.toolbar.hostGame"))
                     .disabled(self.status != LobbyStatus::Connected)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_host(selected_mission, None, window, cx)
@@ -582,7 +585,7 @@ impl CoopView {
                     .h(px(34.))
                     .px(px(12.))
                     .icon(icon("filter").size(px(15.)))
-                    .label(filter_label)
+                    .body_label(filter_label)
                     .on_click(cx.listener(|this, _, window, cx| {
                         let _ = this
                             .play

@@ -52,15 +52,25 @@ fn branch_row(
         ),
         _ => return row.child(id.to_owned()),
     };
+    let group_id = SharedString::from(format!("branch-row-{id}"));
+    // `list_row` carries a 1 px border; trim 1 px off top/bottom/left padding
+    // so the row matches web's borderless `6px 8px` geometry.
     row.h_auto()
-        .py(px(6.))
+        .group(group_id.clone())
+        .py(px(5.))
+        .pl(px(7.))
         .gap(px(10.))
         .aria_label(format!("{id}, {description}"))
         .child(
-            gpui_kit::component::Icon::default()
-                .data(mark)
-                .size(px(28.))
-                .text_color(if current { colors.text } else { colors.muted }),
+            div()
+                .flex_none()
+                .text_color(if current { colors.text } else { colors.muted })
+                .group_hover(group_id, |el| el.text_color(colors.text))
+                .child(
+                    gpui_kit::component::Icon::default()
+                        .data(mark)
+                        .size(px(28.)),
+                ),
         )
         .child(
             div()
@@ -376,6 +386,16 @@ impl GamePanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let row = self.rows[ix].clone();
+        let prev = ix.checked_sub(1).and_then(|i| self.rows.get(i));
+        // CSS margin collapse: `.changelog-year-releases` (`margin-bottom: 8px`)
+        // collapses with `.changelog-year + .changelog-year` (`margin-top: 4px`)
+        // to `max(8, 4) = 8px`.
+        let top_gap = match (&row, prev) {
+            (ListRow::Year { .. }, Some(ListRow::Release(_))) => 8.,
+            (ListRow::Year { .. }, Some(ListRow::Year { .. })) => 4.,
+            (ListRow::Release(_), Some(ListRow::Release(_))) => 1.,
+            _ => 0.,
+        };
         let key = self.row_key(&row);
         let tab_stop = tab_stop == ix;
         let focus = self.focus_for(&key, cx).tab_stop(tab_stop);
@@ -399,10 +419,10 @@ impl GamePanel {
                     .items_center()
                     .gap(px(6.))
                     .pl(px(6.))
-                    .pr(colors.space(2))
+                    .pr(px(9.))
                     .rounded(colors.radius("sm"))
                     .text_size(px(12.))
-                    .font_weight(FontWeight(650.))
+                    .font_weight(FontWeight::BOLD)
                     .text_color(colors.text)
                     .cursor_pointer()
                     .hover(|row| row.bg(colors.surface_hover))
@@ -456,14 +476,15 @@ impl GamePanel {
                     branch_row(row, &id, current, colors)
                 } else {
                     let patch = is_patch(&release.kind);
+                    let patch_color = colors.color("event-patch");
                     row.pl(px(22.))
                         .h(px(30.))
-                        .when(patch, |row| row.text_color(colors.color("event-patch")))
                         .child(
                             // `4.5ch` of the 13 px digits.
                             div()
                                 .w(px(33.))
                                 .flex_none()
+                                .when(patch, |el| el.text_color(patch_color))
                                 .child(release_label(&release.id)),
                         )
                         .child(
@@ -472,6 +493,7 @@ impl GamePanel {
                                 .min_w_0()
                                 .truncate()
                                 .text_size(px(12.))
+                                .when(patch, |el| el.text_color(patch_color))
                                 .child(kind),
                         )
                         .child(
@@ -490,6 +512,7 @@ impl GamePanel {
         div()
             .id(SharedString::from(format!("game-key-{key}")))
             .w_full()
+            .when(top_gap > 0., |wrap| wrap.pt(px(top_gap)))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 this.row_key_down(ix, event, window, cx)
             }))
@@ -572,16 +595,25 @@ impl GamePanel {
         self.focus_for(&next_key, cx).focus(window, cx);
     }
 
-    fn sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn sidebar(&mut self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let colors = tokens(cx).clone();
         let loading = self.status == ChangelogStatus::Loading && self.releases.is_empty();
         let tab_stop = self.selected_row().unwrap_or(0);
         let no_match = self.status == ChangelogStatus::Ready && self.rows.is_empty();
+        let pad = if compact {
+            colors.space(2)
+        } else {
+            colors.space(3)
+        };
         // Fills its column, so the release list below has room to draw.
         widgets::panel(&colors)
             .flex_1()
-            .p(colors.space(3))
-            .gap(colors.space(2))
+            .p(pad)
+            .gap(if compact {
+                colors.space(1)
+            } else {
+                colors.space(2)
+            })
             .child(widgets::search_field(
                 &self.search,
                 "changelog.searchAria",
@@ -603,10 +635,10 @@ impl GamePanel {
                 ))
             })
             .when(loading, |side| {
-                side.child(widgets::muted_line(t("changelog.loading"), cx).px(colors.space(2)))
+                side.child(widgets::list_note(t("changelog.loading"), &colors))
             })
             .when(no_match, |side| {
-                side.child(widgets::muted_line(t("changelog.noMatch"), cx).px(colors.space(2)))
+                side.child(widgets::list_note(t("changelog.noMatch"), &colors))
             })
             .child(
                 div()
@@ -616,7 +648,7 @@ impl GamePanel {
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .mr(-colors.space(3))
+                    .mr(-pad)
                     .min_h_0()
                     .child(
                         crate::scrollbars::measured(
@@ -636,7 +668,7 @@ impl GamePanel {
             .into_any_element()
     }
 
-    fn head(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn head(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let colors = tokens(cx).clone();
         let Some(index) = self.releases.iter().position(|r| r.id == self.selected) else {
             return if self.status != ChangelogStatus::Ready {
@@ -743,6 +775,7 @@ impl GamePanel {
                 t("changelog.openOnSite"),
                 super::text::openable_link(&selected.web_url),
             ),
+            compact,
             &colors,
         )
     }
@@ -786,7 +819,7 @@ impl ReaderHost for GamePanel {
                         .role(Role::Status)
                         .aria_label(t("changelog.loadingNote"))
                         .pb(colors.space(4))
-                        .child(widgets::skeleton(&[1.0, 0.9, 0.95, 0.4], 12., &colors)),
+                        .child(widgets::note_skeleton(&colors)),
                 )
             })
             .when_some(failed, |lead, reason| {
@@ -808,7 +841,7 @@ impl ReaderHost for GamePanel {
                 )))
             })
             .when(pick, |lead| {
-                lead.child(widgets::muted_line(t("changelog.pick"), cx).pb(colors.space(4)))
+                lead.child(widgets::list_note(t("changelog.pick"), &colors))
             })
             .into_any_element()
     }
@@ -829,22 +862,18 @@ impl Render for GamePanel {
                             .into_any_element(),
                     ),
                     Some(
-                        widgets::action_button("game-failed-retry", t("changelog.retry")).on_click(
-                            move |_, _, cx| core.read(cx).dispatch(ChangelogCommand::Load),
-                        ),
+                        widgets::empty_action_button("game-failed-retry", t("changelog.retry"))
+                            .on_click(move |_, _, cx| {
+                                core.read(cx).dispatch(ChangelogCommand::Load)
+                            }),
                     ),
                     &colors,
                 ))
                 .into_any_element();
         }
-        let workspace = widgets::workspace_width(window, cx);
         let stacked = widgets::is_stacked(window);
-        let note_width = if stacked {
-            workspace - 24.
-        } else {
-            workspace - 24. - widgets::SIDEBAR_WIDTH - 12.
-        };
-        let wide = note_width >= CONTENTS_FROM;
+        let compact = widgets::is_compact_height(window);
+        let wide = widgets::note_width(window, cx) >= CONTENTS_FROM;
         if wide != self.wide {
             self.wide = wide;
             self.reader.remeasure_lead();
@@ -861,8 +890,8 @@ impl Render for GamePanel {
                 });
             });
         }
-        let sidebar = self.sidebar(cx);
-        let head = self.head(cx);
+        let sidebar = self.sidebar(compact, cx);
+        let head = self.head(compact, cx);
         let body = note::note_body(self, wide, cx);
         div()
             .flex()
@@ -876,7 +905,9 @@ impl Render for GamePanel {
                     .flex()
                     .flex_col()
                     .min_h_0()
-                    .when(stacked, |side| side.h(px(210.)).w_full())
+                    .when(stacked, |side| {
+                        side.h(px(if compact { 128. } else { 210. })).w_full()
+                    })
                     .when(!stacked, |side| {
                         side.w(px(widgets::SIDEBAR_WIDTH)).flex_none()
                     })

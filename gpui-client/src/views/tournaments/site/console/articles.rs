@@ -508,6 +508,7 @@ impl Render for ArticleForm {
             )
             .child(
                 Textarea::new(&self.body)
+                    .bg(colors.bg)
                     .aria_label(t("tournaments.console.body"))
                     .on_paste(move |clipboard, _, cx| {
                         let Some(image) =
@@ -554,7 +555,9 @@ impl Render for ArticleForm {
                 column(&colors)
                     .child(field(
                         t("tournaments.console.articleTitle"),
-                        Input::new(&self.title).aria_label(t("tournaments.console.articleTitle")),
+                        Input::new(&self.title)
+                            .bg(colors.bg)
+                            .aria_label(t("tournaments.console.articleTitle")),
                         &colors,
                     ))
                     .child(field(label, parent, &colors))

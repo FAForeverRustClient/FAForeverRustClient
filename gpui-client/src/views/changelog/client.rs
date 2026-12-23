@@ -4,7 +4,6 @@
 //! (`nav.changelog_client_version`). Ported from `ClientReleasesView.tsx`.
 
 use std::collections::HashMap;
-use std::ops::Range;
 
 use faf_domain::state::{
     ClientReleaseNotes, ClientReleaseNotesStatus, ClientUpdateCommand, NavCommand,
@@ -40,7 +39,7 @@ pub struct ClientPanel {
     offered: Option<String>,
     chosen: Option<String>,
     filtered: Vec<usize>,
-    list: UniformListScrollHandle,
+    list: ListState,
     focus: HashMap<String, FocusHandle>,
     listed_selection: String,
     wide: bool,
@@ -90,7 +89,7 @@ impl ClientPanel {
             offered: None,
             chosen: None,
             filtered: Vec::new(),
-            list: UniformListScrollHandle::new(),
+            list: ListState::new(0, ListAlignment::Top, px(100.)).measure_all(),
             focus: HashMap::new(),
             listed_selection: String::new(),
             wide: false,
@@ -171,7 +170,7 @@ impl ClientPanel {
                 .iter()
                 .position(|index| self.notes[*index].version == selection)
             {
-                self.list.scroll_to_item(row, ScrollStrategy::Nearest);
+                self.list.scroll_to_reveal_item(row);
             }
             self.listed_selection = selection;
         }
@@ -180,7 +179,7 @@ impl ClientPanel {
     }
 
     fn filter(&mut self) {
-        self.filtered = (0..self.notes.len())
+        let filtered: Vec<usize> = (0..self.notes.len())
             .filter(|index| {
                 self.query.is_empty()
                     || self
@@ -189,6 +188,14 @@ impl ClientPanel {
                         .is_some_and(|text| text.contains(&self.query))
             })
             .collect();
+        if self.filtered != filtered || self.list.item_count() != filtered.len() {
+            let top = self.list.logical_scroll_top();
+            self.list.reset(filtered.len());
+            if top.item_ix < filtered.len() {
+                self.list.scroll_to(top);
+            }
+            self.filtered = filtered;
+        }
     }
 
     /// The release asked for, or the newest when none was or when the one
@@ -248,66 +255,85 @@ impl ClientPanel {
             .clone()
     }
 
-    fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let colors = tokens(cx).clone();
         let selection = self.selection();
         let selected_row = self
             .filtered
             .iter()
             .position(|index| self.notes[*index].version == selection);
-        range
-            .filter_map(|ix| {
-                let note = self.notes.get(*self.filtered.get(ix)?)?.clone();
-                let current = note.version == selection;
-                let tab_stop = selected_row.map_or(ix == 0, |row| row == ix);
-                let focus = self.focus_for(&note.version, cx).tab_stop(tab_stop);
-                let date = note
-                    .published_at
-                    .as_deref()
-                    .map(|value| crate::datetime::short_date_of(value, ""))
-                    .unwrap_or_default();
-                let label = [version_label(&note.version), date.clone()]
-                    .into_iter()
-                    .filter(|part| !part.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let version = note.version.clone();
-                let tags = self.tags(&note, &colors);
-                Some(
-                    widgets::list_row(
-                        SharedString::from(format!("client-row-{}", note.version)),
-                        label,
-                        current,
-                        &focus,
-                        &colors,
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(version_label(&note.version)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .gap(colors.space(1))
-                            .overflow_hidden()
-                            .children(tags),
-                    )
-                    .child(div().flex_none().text_size(px(12.)).child(date))
-                    .on_click({
-                        let version = version.clone();
-                        cx.listener(move |this, _, _, cx| this.select(&version, cx))
-                    })
-                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                        this.row_key_down(ix, event, window, cx)
-                    }))
-                    .into_any_element(),
+        let Some(&note_index) = self.filtered.get(ix) else {
+            return div().into_any_element();
+        };
+        let Some(note) = self.notes.get(note_index).cloned() else {
+            return div().into_any_element();
+        };
+        let current = note.version == selection;
+        let tab_stop = selected_row.map_or(ix == 0, |row| row == ix);
+        let focus = self.focus_for(&note.version, cx).tab_stop(tab_stop);
+        let date = note
+            .published_at
+            .as_deref()
+            .map(|value| crate::datetime::short_date_of(value, ""))
+            .unwrap_or_default();
+        let label = [version_label(&note.version), date.clone()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let version = note.version.clone();
+        let tags = self.tags(&note, &colors);
+        let has_tags = !tags.is_empty();
+        // `.changelog-release.is-client`: two-line layout with version and
+        // date on line one, and install/update/pre-release tags underneath.
+        div()
+            .w_full()
+            .when(ix > 0, |wrap| wrap.pt(px(1.)))
+            .child(
+                widgets::list_row(
+                    SharedString::from(format!("client-row-{}", note.version)),
+                    label,
+                    current,
+                    &focus,
+                    &colors,
                 )
-            })
-            .collect()
+                .flex_col()
+                .items_stretch()
+                .gap(px(4.))
+                .py(px(6.))
+                .px(colors.space(2))
+                .text_color(colors.text)
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .justify_between()
+                        .gap(colors.space(2))
+                        .child(div().flex_none().child(version_label(&note.version)))
+                        .when(!date.is_empty(), |line| {
+                            line.child(
+                                div()
+                                    .flex_none()
+                                    .text_size(px(12.))
+                                    .text_color(colors.subtle)
+                                    .child(date),
+                            )
+                        }),
+                )
+                .when(has_tags, |row| {
+                    row.child(div().flex().flex_wrap().gap(px(4.)).children(tags))
+                })
+                .on_click({
+                    let version = version.clone();
+                    cx.listener(move |this, _, _, cx| this.select(&version, cx))
+                })
+                .on_key_down(cx.listener(
+                    move |this, event: &KeyDownEvent, window, cx| {
+                        this.row_key_down(ix, event, window, cx)
+                    },
+                )),
+            )
+            .into_any_element()
     }
 
     /// Up and down walk the list and open what they land on.
@@ -336,32 +362,37 @@ impl ClientPanel {
         };
         let version = self.notes[index].version.clone();
         self.select(&version, cx);
-        self.list.scroll_to_item(next, ScrollStrategy::Nearest);
+        self.list.scroll_to_reveal_item(next);
         self.focus_for(&version, cx).focus(window, cx);
     }
 
-    fn sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn sidebar(&mut self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let colors = tokens(cx).clone();
         let loading = self.status != ClientReleaseNotesStatus::Ready;
+        let pad = if compact {
+            colors.space(2)
+        } else {
+            colors.space(3)
+        };
         // Fills its column, so the release list below has room to draw.
         widgets::panel(&colors)
             .flex_1()
-            .p(colors.space(2))
-            .gap(colors.space(2))
+            .p(pad)
+            .gap(if compact {
+                colors.space(1)
+            } else {
+                colors.space(2)
+            })
             .child(widgets::search_field(
                 &self.search,
                 "changelog.client.searchAria",
                 &colors,
             ))
             .when(loading, |side| {
-                side.child(
-                    widgets::muted_line(t("changelog.client.loading"), cx).px(colors.space(2)),
-                )
+                side.child(widgets::list_note(t("changelog.client.loading"), &colors))
             })
             .when(!loading && self.filtered.is_empty(), |side| {
-                side.child(
-                    widgets::muted_line(t("changelog.client.noMatch"), cx).px(colors.space(2)),
-                )
+                side.child(widgets::list_note(t("changelog.client.noMatch"), &colors))
             })
             .child(
                 div()
@@ -371,19 +402,17 @@ impl ClientPanel {
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .mr(-colors.space(3))
+                    .mr(-pad)
                     .min_h_0()
                     .child(
-                        crate::scrollbars::uniform(
-                            uniform_list(
-                                "client-release-rows",
-                                self.filtered.len(),
-                                cx.processor(|this, range, _, cx| this.render_rows(range, cx)),
+                        crate::scrollbars::measured(
+                            self.list.clone(),
+                            list(
+                                self.list.clone(),
+                                cx.processor(|this, ix, _, cx| this.render_row(ix, cx)),
                             )
-                            .track_scroll(&self.list)
                             .flex_1()
                             .min_h_0(),
-                            Some(&self.list),
                         )
                         .with_gutter(),
                     ),
@@ -391,7 +420,7 @@ impl ClientPanel {
             .into_any_element()
     }
 
-    fn head(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn head(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let colors = tokens(cx).clone();
         let Some(index) = self.selected() else {
             return widgets::head_skeleton(&colors);
@@ -459,6 +488,7 @@ impl ClientPanel {
                 t("changelog.client.openOnGithub"),
                 openable_link(&note.notes_url),
             ),
+            compact,
             &colors,
         )
     }
@@ -499,7 +529,7 @@ impl ReaderHost for ClientPanel {
                         .role(Role::Status)
                         .aria_label(t("changelog.client.loadingNote"))
                         .pb(colors.space(4))
-                        .child(widgets::skeleton(&[1.0, 0.9, 0.95, 0.4], 12., &colors)),
+                        .child(widgets::note_skeleton(&colors)),
                 )
             })
             .when_some(empty_note, |lead, url| {
@@ -540,7 +570,7 @@ impl Render for ClientPanel {
                             .into_any_element(),
                     ),
                     Some(
-                        widgets::action_button("client-failed-retry", t("changelog.retry"))
+                        widgets::empty_action_button("client-failed-retry", t("changelog.retry"))
                             .on_click(move |_, _, cx| {
                                 core.read(cx).dispatch(ClientUpdateCommand::LoadNotes)
                             }),
@@ -561,20 +591,15 @@ impl Render for ClientPanel {
                 ))
                 .into_any_element();
         }
-        let workspace = widgets::workspace_width(window, cx);
         let stacked = widgets::is_stacked(window);
-        let note_width = if stacked {
-            workspace - 24.
-        } else {
-            workspace - 24. - widgets::SIDEBAR_WIDTH - 12.
-        };
-        let wide = note_width >= CONTENTS_FROM;
+        let compact = widgets::is_compact_height(window);
+        let wide = widgets::note_width(window, cx) >= CONTENTS_FROM;
         if wide != self.wide {
             self.wide = wide;
             self.reader.remeasure_lead();
         }
-        let sidebar = self.sidebar(cx);
-        let head = self.head(cx);
+        let sidebar = self.sidebar(compact, cx);
+        let head = self.head(compact, cx);
         let body = note::note_body(self, wide, cx);
         let title = self
             .selected()
@@ -597,7 +622,9 @@ impl Render for ClientPanel {
                     .flex()
                     .flex_col()
                     .min_h_0()
-                    .when(stacked, |side| side.h(px(210.)).w_full())
+                    .when(stacked, |side| {
+                        side.h(px(if compact { 128. } else { 210. })).w_full()
+                    })
                     .when(!stacked, |side| {
                         side.w(px(widgets::SIDEBAR_WIDTH)).flex_none()
                     })

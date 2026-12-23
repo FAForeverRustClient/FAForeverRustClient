@@ -489,7 +489,7 @@ impl Render for TakeForm {
             .child(muted(t("tournaments.proposal.runOfficialHint"), &colors))
             .child(field(
                 label.clone(),
-                Textarea::new(&self.note).aria_label(label),
+                Textarea::new(&self.note).bg(colors.bg).aria_label(label),
                 &colors,
             ))
             .child(muted(t("tournaments.proposal.takePublishHint"), &colors))

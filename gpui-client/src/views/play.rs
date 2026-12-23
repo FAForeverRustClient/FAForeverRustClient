@@ -763,9 +763,11 @@ fn split_nudge(key: &str) -> Option<f32> {
 }
 
 fn button(id: impl Into<ElementId>, key: &'static str) -> Button {
+    use crate::controls::ControlLabel;
     crate::controls::button(id)
         .h(px(32.))
-        .label(crate::i18n::label(key))
+        .px(px(12.))
+        .body_label(crate::i18n::label(key))
 }
 
 fn new_input(window: &mut Window, cx: &mut App, key: &str, value: String) -> Entity<InputState> {

@@ -6,7 +6,7 @@ use faf_domain::state::settings::{ChatPreferencesPatch, PreferenceList};
 use faf_domain::state::{ChatPreferences, SettingsCommand};
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -186,10 +186,12 @@ pub fn render_chat_panels(
         .items_center()
         .gap(colors.space(3))
         .child(
-            div().w(px(140.)).child(
-                Slider::new(&view.chat_ui.font_size_slider)
-                    .accessibility_label(t("settings.chat.fontSize")),
-            ),
+            div()
+                .w(px(140.))
+                .child(crate::views::replays::slider::ReplaySlider::single(
+                    view.chat_ui.font_size_slider.clone(),
+                    t("settings.chat.fontSize"),
+                )),
         )
         .child(
             div()
@@ -217,10 +219,12 @@ pub fn render_chat_panels(
         .items_center()
         .gap(colors.space(3))
         .child(
-            div().w(px(140.)).child(
-                Slider::new(&view.chat_ui.sender_width_slider)
-                    .accessibility_label(t("settings.chat.senderWidth")),
-            ),
+            div()
+                .w(px(140.))
+                .child(crate::views::replays::slider::ReplaySlider::single(
+                    view.chat_ui.sender_width_slider.clone(),
+                    t("settings.chat.senderWidth"),
+                )),
         )
         .child(
             div()
@@ -544,6 +548,7 @@ pub fn render_chat_panels(
                 Input::new(&view.chat_ui.channel_input)
                     .small()
                     .min_h(px(34.))
+                    .bg(colors.bg)
                     .text_size(crate::text_scale::body())
                     .aria_label(t("settings.chat.channelAutoJoin")),
             ),

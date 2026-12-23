@@ -432,7 +432,9 @@ impl Render for AccountForm {
                 .child(player_chip(account, None, &colors))
                 .child(field(
                     t("tournaments.bans.reason"),
-                    Input::new(&self.reason).aria_label(t("tournaments.bans.reason")),
+                    Input::new(&self.reason)
+                        .bg(colors.bg)
+                        .aria_label(t("tournaments.bans.reason")),
                     &colors,
                 ))
                 .child(field(
@@ -476,7 +478,9 @@ impl Render for AccountForm {
         column(&colors)
             .child(field(
                 t("tournaments.organisers.fafName"),
-                Input::new(&self.query).aria_label(t("tournaments.organisers.fafName")),
+                Input::new(&self.query)
+                    .bg(colors.bg)
+                    .aria_label(t("tournaments.organisers.fafName")),
                 &colors,
             ))
             .child(self.results(&search, query.trim(), cx))

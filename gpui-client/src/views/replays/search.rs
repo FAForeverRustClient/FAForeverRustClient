@@ -531,7 +531,6 @@ impl Form {
     ) -> Div {
         let colors = tokens(cx).clone();
         let mut primary = Vec::new();
-        let mut second = Vec::new();
         let mut extra = Vec::new();
         for field in [Field::Player, Field::Map, Field::Id] {
             primary.push(self.input_field(field, cx));
@@ -585,40 +584,36 @@ impl Form {
         let sort = vault::field("replays.search.sortBy", self.sort_menu(online, cx), cx)
             .w(px(165.))
             .into_any_element();
-        let direction = vault::button(
-            "replays-direction",
-            if self.descending {
+        let direction = crate::controls::button("replays-direction")
+            .size(px(34.))
+            .px(px(0.))
+            .bg(colors.bg)
+            .font_weight(FontWeight::NORMAL)
+            .child(div().text_size(px(13.)).child(if self.descending {
+                "\u{2193}"
+            } else {
+                "\u{2191}"
+            }))
+            .accessibility_label(t(if self.descending {
+                "replays.search.descendingAria"
+            } else {
+                "replays.search.ascendingAria"
+            }))
+            .tooltip(t(if self.descending {
                 "replays.search.descending"
             } else {
                 "replays.search.ascending"
-            },
-        )
-        .w(px(34.))
-        .label(if self.descending {
-            "\u{2193}"
-        } else {
-            "\u{2191}"
-        })
-        .accessibility_label(t(if self.descending {
-            "replays.search.descendingAria"
-        } else {
-            "replays.search.ascendingAria"
-        }))
-        .tooltip(t(if self.descending {
-            "replays.search.descending"
-        } else {
-            "replays.search.ascending"
-        }))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            let form = this.form_mut(online);
-            form.descending = !form.descending;
-            if online {
-                this.run_search(cx);
-            } else {
-                this.apply_local_search(cx);
-            }
-        }))
-        .into_any_element();
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let form = this.form_mut(online);
+                form.descending = !form.descending;
+                if online {
+                    this.run_search(cx);
+                } else {
+                    this.apply_local_search(cx);
+                }
+            }))
+            .into_any_element();
         if online {
             primary.push(
                 div()
@@ -632,17 +627,15 @@ impl Form {
             );
         } else {
             primary.push(sort);
-            second.push(direction);
-        }
-        // Local filters apply on Search, which sits after the direction
-        // button on the second row, as in the web panel.
-        if !online {
-            second.push(
-                vault::submit("replays-local-submit")
-                    .when(vault::narrow_search(cx), |button| button.flex_grow(1.))
-                    .label(crate::i18n::label("replays.search.submit"))
-                    .on_click(cx.listener(|this, _, _, cx| this.apply_local_search(cx)))
-                    .into_any_element(),
+            primary.push(direction);
+            primary.push(
+                vault::submit_text(
+                    "replays-local-submit",
+                    crate::i18n::label("replays.search.submit"),
+                )
+                .when(vault::narrow_search(cx), |button| button.flex_grow(1.))
+                .on_click(cx.listener(|this, _, _, cx| this.apply_local_search(cx)))
+                .into_any_element(),
             );
         }
         if self.advanced {
@@ -758,7 +751,7 @@ impl Form {
         } else {
             presets.push(
                 Checkbox::new("replays-short")
-                    .text_label(cx, t("replays.search.hideShort"))
+                    .search_panel_label(cx, t("replays.search.hideShort"))
                     .checked(self.min_duration.is_some())
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.local_form.min_duration = checked.then_some(SHORT_GAME_MINUTES);
@@ -768,10 +761,12 @@ impl Form {
             );
         }
         let mut actions = vec![
-            vault::button("replays-advanced", "replays.search.moreFilters")
+            vault::button_text("replays-advanced", self.advanced_label(online, cx))
                 .icon(crate::theme::icon("filter").size(px(15.)))
-                .label(self.advanced_label(online, cx))
                 .selected(self.advanced)
+                .when(self.advanced, |button| {
+                    button.border_color(colors.border_strong)
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     let form = this.form_mut(online);
                     form.advanced = !form.advanced;
@@ -819,23 +814,14 @@ impl Form {
                 )
                 .child(
                     div().pt(px(20.)).flex_none().child(
-                        vault::submit("replays-submit")
-                            .label(crate::i18n::label("replays.search.submit"))
-                            .on_click(cx.listener(|this, _, _, cx| this.run_search(cx))),
+                        vault::submit_text(
+                            "replays-submit",
+                            crate::i18n::label("replays.search.submit"),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.run_search(cx))),
                     ),
                 )
                 .into_any_element()];
-        } else {
-            rows.push(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .items_end()
-                    .gap(colors.space(2))
-                    .children(second)
-                    .into_any_element(),
-            );
         }
         if !sliders.is_empty() {
             rows.push(

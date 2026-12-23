@@ -17,7 +17,7 @@ use faf_domain::state::{
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::*;
@@ -602,27 +602,28 @@ pub fn render_appearance_panels(
     }
     if has_bg {
         let percent_str = view.appearance_ui.bg_dim_draft.to_string();
-        let dim_control = div()
-            .flex()
-            .items_center()
-            .gap(colors.space(3))
-            .child(
-                div().w(px(140.)).child(
-                    Slider::new(&view.appearance_ui.bg_dim_slider)
-                        .accessibility_label(t("settings.appearance.backgroundDim")),
-                ),
-            )
-            .child(
-                div()
-                    .min_w(px(44.))
-                    .text_right()
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(t_args(
-                        "settings.appearance.backgroundDimValue",
-                        &[("percent", &percent_str)],
-                    )),
-            );
+        let dim_control =
+            div()
+                .flex()
+                .items_center()
+                .gap(colors.space(3))
+                .child(div().w(px(140.)).child(
+                    crate::views::replays::slider::ReplaySlider::single(
+                        view.appearance_ui.bg_dim_slider.clone(),
+                        t("settings.appearance.backgroundDim"),
+                    ),
+                ))
+                .child(
+                    div()
+                        .min_w(px(44.))
+                        .text_right()
+                        .text_size(px(12.))
+                        .text_color(colors.muted)
+                        .child(t_args(
+                            "settings.appearance.backgroundDimValue",
+                            &[("percent", &percent_str)],
+                        )),
+                );
         group1.push(
             setting_row(
                 t("settings.appearance.backgroundDim"),
@@ -1195,6 +1196,7 @@ fn render_name_colors_block(
                         Input::new(&view.appearance_ui.new_player_input)
                             .small()
                             .min_h(px(34.))
+                            .bg(colors.bg)
                             .text_size(crate::text_scale::body())
                             .aria_label(t("settings.nameColors.playerNameCustom")),
                     ),

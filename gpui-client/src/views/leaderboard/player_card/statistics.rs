@@ -1013,6 +1013,7 @@ fn relation_table(
                 Input::new(input)
                     .small()
                     .h(px(30.))
+                    .gap(px(8.))
                     .bg(colors.surface)
                     .border_color(colors.border)
                     .rounded(colors.radius("md"))

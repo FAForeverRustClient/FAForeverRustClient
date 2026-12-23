@@ -947,6 +947,7 @@ impl Render for InvitePlayerDialog {
                             Input::new(&self.search)
                                 .small()
                                 .min_h(px(32.))
+                                .bg(colors.bg)
                                 .text_size(crate::text_scale::body())
                                 .aria_label(crate::i18n::label("lobby.party.invite.placeholder")),
                         ),
@@ -956,6 +957,7 @@ impl Render for InvitePlayerDialog {
                     .child(
                         crate::controls::button("invite-rating-filters-toggle")
                             .h(px(32.))
+                            .px(px(12.))
                             .label(filters_label)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.filters_open = !this.filters_open;
@@ -996,6 +998,7 @@ impl Render for InvitePlayerDialog {
                                         Input::new(min_state)
                                             .small()
                                             .min_h(px(28.))
+                                            .bg(colors.bg)
                                             .text_size(crate::text_scale::body())
                                             .aria_label(format!("{} min", queue.label())),
                                     ),
@@ -1005,6 +1008,7 @@ impl Render for InvitePlayerDialog {
                                         Input::new(max_state)
                                             .small()
                                             .min_h(px(28.))
+                                            .bg(colors.bg)
                                             .text_size(crate::text_scale::body())
                                             .aria_label(format!("{} max", queue.label())),
                                     ),

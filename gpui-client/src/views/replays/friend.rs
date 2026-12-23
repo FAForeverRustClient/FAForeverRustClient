@@ -70,6 +70,7 @@ impl Render for Picker {
                     Input::new(&self.search)
                         .small()
                         .min_h(px(32.))
+                        .bg(theme.bg)
                         .aria_label(t("replays.search.friendsFilter")),
                 )
             })

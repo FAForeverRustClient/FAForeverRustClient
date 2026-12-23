@@ -1331,6 +1331,7 @@ impl Form {
                         Input::new(&self.inputs["add-day"])
                             .small()
                             .min_h(px(32.))
+                            .bg(colors.bg)
                             .text_size(crate::text_scale::body())
                             .aria_label(t("tournaments.form.addDay"))
                             .disabled(busy),

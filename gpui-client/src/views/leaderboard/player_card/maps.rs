@@ -285,6 +285,7 @@ pub(super) fn render(
             Input::new(&search)
                 .small()
                 .h(px(30.))
+                .gap(px(8.))
                 .bg(colors.surface)
                 .border_color(colors.border)
                 .rounded(colors.radius("md"))

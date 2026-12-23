@@ -169,8 +169,13 @@ impl HostEditor {
                     .child(
                         div().flex_1().min_w_0().child(
                             input(&self.mod_picker.search, "lobby.host.searchModsAria")
+                                .gap(px(8.))
                                 .bg(colors.bg)
-                                .prefix(crate::theme::icon("search").size(px(13.))),
+                                .prefix(
+                                    crate::theme::icon("search")
+                                        .size(px(13.))
+                                        .text_color(colors.muted),
+                                ),
                         ),
                     )
                     .child(

@@ -443,7 +443,7 @@ fn filter_menu(
             .gap(px(2.))
             .text_size(px(12.))
             .child(div().text_color(colors.muted).child(t(key)))
-            .child(Input::new(input).small().aria_label(t(key)))
+            .child(Input::new(input).small().bg(colors.bg).aria_label(t(key)))
     };
     let period = div()
         .flex()
