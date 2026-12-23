@@ -199,7 +199,7 @@ async fn the_lobby_is_answered_kept_up_to_date_and_can_open_a_profile() {
     assert_eq!(hello.kind, "Hello");
     assert_eq!(
         hello.payload["features"],
-        json!(["OpenProfile", "OpenPatchnotes"])
+        json!(["OpenProfile", "OpenPatchnotes", "SetFavorite"])
     );
     assert_eq!(
         hear(&mut heard).await,

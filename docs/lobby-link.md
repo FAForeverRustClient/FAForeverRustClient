@@ -2,7 +2,8 @@
 
 The lobby of a custom game and this client talk to each other while the lobby is
 open: the lobby wears the client's theme and marks the player's friends and foes,
-and its players' profiles and the patchnotes open in the client.
+its players' profiles and the patchnotes open in the client, and favourite maps
+are the same list on both sides.
 
 ## What crosses it
 
@@ -16,6 +17,8 @@ what each type carries, is in the game repository at
 | `Hello` | both | the lobby opens the link; the client answers with its version and `UNDERSTOOD` |
 | `Goodbye` | lobby | the lobby closed or the game started; the client says nothing more |
 | `Theme`, `Relations` | client | after the `Hello` and again on every change (`Told`) |
+| `Favorites` | client | the favourite maps, the whole list each time (`Told`) |
+| `SetFavorite` | lobby | changes one entry of that list in the settings (`answer`) |
 | `OpenProfile` | lobby | opens the player card (`answer`) |
 | `OpenPatchnotes` | lobby | opens the notes of a game version in the Changelog tab |
 | `Notice` | client | understood by the lobby, not sent yet |

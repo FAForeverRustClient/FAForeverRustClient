@@ -10,13 +10,15 @@
 //! something it asks for into [`answer`] and [`UNDERSTOOD`]. The lobby's side is
 //! the game's `lua/ui/lobby/customlobby/client/CustomLobbyClientFeatures.lua`.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use faf_domain::protocol::lobby_link::{LinkMessage, VERSION};
+use faf_domain::state::settings::PreferenceList;
 use faf_domain::state::{
     ChangelogCommand, ChangelogEvent, ChangelogSection, NavCommand, PlayerCardCommand,
-    SettingsEvent, SocialEvent, Tab,
+    SettingsCommand, SettingsEvent, SocialEvent, Tab,
 };
 use faf_domain::{AppEvent, AppState};
 use serde_json::{json, Value};
@@ -28,7 +30,7 @@ use crate::runtime::{run_command, EventSink, ServiceCtx};
 use crate::sync::LockExt;
 
 /// The types this client understands, besides `Hello` and `Goodbye`.
-const UNDERSTOOD: [&str; 2] = ["OpenProfile", "OpenPatchnotes"];
+const UNDERSTOOD: [&str; 3] = ["OpenProfile", "OpenPatchnotes", "SetFavorite"];
 
 /// How long the patchnotes wait for the list of the releases.
 const RELEASES_TIMEOUT: Duration = Duration::from_secs(20);
@@ -80,19 +82,23 @@ async fn run(mut links: mpsc::UnboundedReceiver<LobbyLink>, ctx: Arc<ServiceCtx>
 enum Told {
     Theme,
     Relations,
+    Favorites,
 }
 
 impl Told {
-    const ALL: [Self; 2] = [Self::Theme, Self::Relations];
+    const ALL: [Self; 3] = [Self::Theme, Self::Relations, Self::Favorites];
 
-    /// What an event changes, if it is something the lobby is told.
-    fn changed_by(event: &AppEvent) -> Option<Self> {
+    /// What an event may change of what the lobby is told.
+    fn changed_by(event: &AppEvent) -> &'static [Self] {
         match event {
-            AppEvent::Settings(SettingsEvent::ThemeChanged { .. }) => Some(Self::Theme),
+            AppEvent::Settings(SettingsEvent::ThemeChanged { .. }) => &[Self::Theme],
             AppEvent::Social(
                 SocialEvent::RelationsUpdated { .. } | SocialEvent::RelationSet { .. },
-            ) => Some(Self::Relations),
-            _ => None,
+            ) => &[Self::Relations],
+            AppEvent::Settings(SettingsEvent::BrowsingChanged { .. }) => &[Self::Favorites],
+            // All settings at once, when they are read from the disk.
+            AppEvent::Settings(SettingsEvent::Loaded { .. }) => &Self::ALL,
+            _ => &[],
         }
     }
 
@@ -103,6 +109,10 @@ impl Told {
                 "Relations",
                 json!({ "friends": state.social.friends, "foes": state.social.foes }),
             ),
+            Self::Favorites => LinkMessage::new(
+                "Favorites",
+                json!({ "maps": state.settings.browsing.favorite_maps }),
+            ),
         }
     }
 }
@@ -111,12 +121,22 @@ impl Told {
 async fn talk(mut link: LobbyLink, ctx: &Arc<ServiceCtx>, sink: &EventSink) {
     let mut events = sink.subscribe();
     let mut understood: Vec<String> = Vec::new();
+    let mut heard: HashMap<String, Value> = HashMap::new();
+    // One after the other, in the order the lobby made them.
+    let (changes, mut queue) = mpsc::unbounded_channel::<SettingsCommand>();
+    let (queue_ctx, queue_sink) = (ctx.clone(), sink.clone());
+    tokio::spawn(async move {
+        while let Some(change) = queue.recv().await {
+            run_command(change.into(), &queue_ctx, &queue_sink).await;
+        }
+    });
     loop {
         let tell: &[Told] = tokio::select! {
             said = link.from_lobby.recv() => match said {
                 None => return,
                 Some(said) if said.kind == "Hello" => {
                     understood = features(&said.payload);
+                    heard.clear();
                     tracing::info!(?understood, "the lobby opened its link to this client");
                     let hello = json!({
                         "version": VERSION,
@@ -134,16 +154,12 @@ async fn talk(mut link: LobbyLink, ctx: &Arc<ServiceCtx>, sink: &EventSink) {
                     &[]
                 }
                 Some(said) => {
-                    answer(said, ctx, sink);
+                    answer(said, &changes, ctx, sink);
                     &[]
                 }
             },
             event = events.recv() => match event {
-                Ok(event) => match Told::changed_by(&event) {
-                    Some(Told::Theme) => &[Told::Theme],
-                    Some(Told::Relations) => &[Told::Relations],
-                    None => &[],
-                },
+                Ok(event) => Told::changed_by(&event),
                 // Whatever was missed, the state has it.
                 Err(RecvError::Lagged(_)) => &Told::ALL,
                 Err(RecvError::Closed) => return,
@@ -151,8 +167,15 @@ async fn talk(mut link: LobbyLink, ctx: &Arc<ServiceCtx>, sink: &EventSink) {
         };
         for told in tell {
             let message = sink.with_state(|state| told.message(state));
-            // Empty until the lobby's `Hello`, so nothing goes out before it.
-            if understood.contains(&message.kind) && link.to_lobby.send(message).await.is_err() {
+            // Empty until the lobby's `Hello`, so nothing goes out before it. An
+            // event can be about something else in the same group of settings.
+            if !understood.contains(&message.kind)
+                || heard.get(&message.kind) == Some(&message.payload)
+            {
+                continue;
+            }
+            heard.insert(message.kind.clone(), message.payload.clone());
+            if link.to_lobby.send(message).await.is_err() {
                 return;
             }
         }
@@ -170,7 +193,16 @@ fn features(hello: &Value) -> Vec<String> {
 }
 
 /// Do what the lobby asks for.
-fn answer(said: LinkMessage, ctx: &Arc<ServiceCtx>, sink: &EventSink) {
+fn answer(
+    said: LinkMessage,
+    changes: &mpsc::UnboundedSender<SettingsCommand>,
+    ctx: &Arc<ServiceCtx>,
+    sink: &EventSink,
+) {
+    let text = |key: &str| {
+        let value = said.payload.get(key).and_then(Value::as_str);
+        value.map(String::from)
+    };
     match said.kind.as_str() {
         "OpenProfile" => {
             let Some(login) = said.payload.get("name").and_then(Value::as_str) else {
@@ -192,6 +224,18 @@ fn answer(said: LinkMessage, ctx: &Arc<ServiceCtx>, sink: &EventSink) {
             };
             let (ctx, sink) = (ctx.clone(), sink.clone());
             tokio::spawn(async move { open_patchnotes(version.to_string(), &ctx, &sink).await });
+        }
+        "SetFavorite" => {
+            let favorite = said.payload.get("favorite").and_then(Value::as_bool);
+            let (Some(map), Some(favorite)) = (text("map"), favorite) else {
+                tracing::warn!("the lobby changed a favourite without saying which or how");
+                return;
+            };
+            let _ = changes.send(SettingsCommand::SetListMember {
+                list: PreferenceList::FavoriteMaps,
+                value: map,
+                member: favorite,
+            });
         }
         kind => tracing::debug!(kind, "the lobby sent something this client doesn't know"),
     }
