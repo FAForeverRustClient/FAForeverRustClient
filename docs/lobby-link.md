@@ -26,7 +26,11 @@ what each type carries, is in the game repository at
 | `GetMapReclaim` | lobby | asks what a map has to reclaim, which only its `.scmap` says and the game's Lua can't read (`answer`) |
 | `MapReclaim` | client | the answer: the map's props and wrecks, or neither for a map that hides its layout or can't be read |
 | `Notice` | client | understood by the lobby, not sent yet |
-| `State` | lobby | who sits where; sent to a client that names it, which this one doesn't yet |
+
+Only what is between a player and their own client goes this way. What a lobby is
+(map, options, seats, connections) the game tells the server, whose
+[game service](https://github.com/FAForever/faf-game-service) makes the game list,
+the rejoin and the rehost of it. Don't add such things here.
 
 A client that knows the link starts a custom game with `/lobbylink`, and says
 nothing before the lobby's `Hello`. An older lobby or client therefore never gets
