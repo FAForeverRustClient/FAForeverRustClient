@@ -52,8 +52,10 @@ GPGNet port. FAF Pioneer opens that port itself, so a game on it has none
 
 `browsing.lobby_presets` holds them (`state/settings/lobby_presets.rs`). A setup is
 kept as the JSON the lobby wrote: which options a game has is the game's business.
-They are made in the lobby. The host dialog only picks one, and
-`LobbyLinkContext::start_with` keeps it until the lobby of that game opens its link.
+They are made in the lobby. The host dialog picks one, and `LobbyLinkContext::start_with`
+keeps it until the lobby of that game opens its link. The dialog also copies the picked
+one as text and takes one over from such a text (`lobbyPresetText.ts`), so everyone who
+hosts a game of a tournament has the same setup.
 
 ## Adding a feature
 
