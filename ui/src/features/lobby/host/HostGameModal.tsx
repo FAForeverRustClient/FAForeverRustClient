@@ -10,6 +10,7 @@ import { MapPreviewDialog } from "../../../shared/components/MapPreviewZoom";
 import { isOfficialMap } from "../../../shared/mapPresentation";
 import { MapUninstallDialog } from "../../maps/MapVaultComponents";
 import { GenerateMapModal } from "../../maps/GenerateMapModal";
+import { HostLobbyPresetSelect } from "./HostLobbyPresetSelect";
 import { HostModsColumn } from "./HostModsColumn";
 import { MAX_HOST_TITLE, useHostLobbySettings } from "./hostLobbySettings";
 import {
@@ -94,6 +95,9 @@ export const HostGameModal = memo(function HostGameModal({ onClose, initialTitle
   // A map another view asked for comes first: the matchmaker's pool
   // (issue 749). Otherwise the one hosted last.
   const [selectedMap, setSelectedMap] = useState(initialMap || remembered.map);
+
+  // Not remembered: a tournament's options must not slip into the next game.
+  const [lobbyPreset, setLobbyPreset] = useState("");
 
   // The map catalogue, in three memos rather than one.
   //
@@ -196,7 +200,12 @@ export const HostGameModal = memo(function HostGameModal({ onClose, initialTitle
           // The rating range is only sent when enforced (see `hostConfig`).
           // An advisory range the server does not act on is the badge that
           // started this: it looked like a rule.
-          config: { ...settings.hostConfig(), modName: featuredMod, map: chosen.folderName },
+          config: {
+            ...settings.hostConfig(),
+            modName: featuredMod,
+            map: chosen.folderName,
+            lobbyPreset: lobbyPreset || null,
+          },
         },
       },
     });
@@ -316,6 +325,8 @@ export const HostGameModal = memo(function HostGameModal({ onClose, initialTitle
           </div>
           {ratingError && <small className="host-field-error host-rating-error">{ratingError}</small>}
         </div>
+
+        <HostLobbyPresetSelect value={lobbyPreset} onChange={setLobbyPreset} />
         </div>
       </section>
 

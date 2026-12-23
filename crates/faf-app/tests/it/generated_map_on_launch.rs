@@ -289,6 +289,7 @@ async fn host(app: &App, map: &str) {
                 enforce_rating_range: false,
                 rating_min: None,
                 rating_max: None,
+                lobby_preset: None,
             },
         }
         .into(),

@@ -212,6 +212,7 @@ mod tests {
             enforce_rating_range: false,
             rating_min: None,
             rating_max: None,
+            lobby_preset: None,
         };
         assert_eq!(lobby.host(config), refused);
         assert_eq!(lobby.matchmake(&["ladder1v1".into()], true), refused);

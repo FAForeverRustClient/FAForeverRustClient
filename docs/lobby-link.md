@@ -2,8 +2,9 @@
 
 The lobby of a custom game and this client talk to each other while the lobby is
 open: the lobby wears the client's theme and marks the player's friends and foes,
-its players' profiles and the patchnotes open in the client, and favourite maps
-are the same list on both sides.
+its players' profiles and the patchnotes open in the client, favourite maps and
+lobby presets are the same list on both sides, and a game can be hosted with one
+of those presets.
 
 ## What crosses it
 
@@ -17,8 +18,9 @@ what each type carries, is in the game repository at
 | `Hello` | both | the lobby opens the link; the client answers with its version and `UNDERSTOOD` |
 | `Goodbye` | lobby | the lobby closed or the game started; the client says nothing more |
 | `Theme`, `Relations` | client | after the `Hello` and again on every change (`Told`) |
-| `Favorites` | client | the favourite maps, the whole list each time (`Told`) |
-| `SetFavorite` | lobby | changes one entry of that list in the settings (`answer`) |
+| `Favorites`, `Presets` | client | the favourite maps and the lobby presets, the whole list each time (`Told`) |
+| `UsePreset` | client | the preset picked in the host dialog, once per game |
+| `SetFavorite`, `SavePreset`, `DeletePreset` | lobby | change one entry of those lists in the settings (`answer`) |
 | `OpenProfile` | lobby | opens the player card (`answer`) |
 | `OpenPatchnotes` | lobby | opens the notes of a game version in the Changelog tab |
 | `Notice` | client | understood by the lobby, not sent yet |
@@ -43,6 +45,13 @@ what doesn't fit. A long message to the lobby therefore goes in small parts
 Only the Java adapters have the link: their games connect to this client's own
 GPGNet port. FAF Pioneer opens that port itself, so a game on it has none
 (`IcePort::take_lobby_link` answers `None`) and is started without the argument.
+
+## Presets
+
+`browsing.lobby_presets` holds them (`state/settings/lobby_presets.rs`). A setup is
+kept as the JSON the lobby wrote: which options a game has is the game's business.
+They are made in the lobby. The host dialog only picks one, and
+`LobbyLinkContext::start_with` keeps it until the lobby of that game opens its link.
 
 ## Adding a feature
 

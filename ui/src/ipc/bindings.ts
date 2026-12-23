@@ -633,6 +633,11 @@ export type BrowsingPreferences = {
 	 */
 	modPresets: ModPreset[],
 	/**
+	 *  Named setups for the lobby of a custom game, the same list the lobby
+	 *  shows.
+	 */
+	lobbyPresets: LobbyPreset[],
+	/**
 	 *  Named search presets saved by the user in search panels such as the
 	 *  online and local replay tabs.
 	 */
@@ -713,6 +718,7 @@ export type BrowsingPreferencesPatch = {
 	matchmakerInviteColumns?: number[],
 	matchmakerInviteOrder?: number[],
 	modPresets?: ModPreset[],
+	lobbyPresets?: LobbyPreset[],
 	searchPresets?: SearchPreset[],
 	leaderboardRatingColumns?: string[],
 	leaderboardIncludeFormerNames?: boolean,
@@ -4440,6 +4446,11 @@ export type HostGameConfig = {
 	enforceRatingRange: boolean,
 	ratingMin: number | null,
 	ratingMax: number | null,
+	/**
+	 *  The lobby preset to start with, by name. Not for the server: the lobby
+	 *  gets it from this client once it is open.
+	 */
+	lobbyPreset?: string | null,
 };
 
 /**
@@ -5397,6 +5408,17 @@ export type LobbyEvent = { type: "connecting" } | { type: "connected" } |
 } } |
 /**  The local FA process was explicitly terminated by the user. */
 { type: "gameTerminated" } | { type: "disconnected" };
+
+/**  A named setup of a custom game's lobby. */
+export type LobbyPreset = {
+	name: string,
+	/**
+	 *  A JSON object: `map` (scenario file), `options` (values by key), `mods`
+	 *  (uids) and `restrictions` (keys). Which options there are is the game's
+	 *  business, so the text is kept as the lobby wrote it.
+	 */
+	setup: string,
+};
 
 export type LobbyState = {
 	status: LobbyStatus,
@@ -11005,6 +11027,17 @@ export type SettingsCommand = { type: "load" } | { type: "setTheme"; payload: {
 } } |
 /**  Delete the named mod set. */
 { type: "deleteModPreset"; payload: {
+	name: string,
+} } |
+/**
+ *  Save a named setup for a custom game's lobby, replacing one of the same
+ *  name in place.
+ */
+{ type: "saveLobbyPreset"; payload: {
+	preset: LobbyPreset,
+} } |
+/**  Delete the named lobby setup. */
+{ type: "deleteLobbyPreset"; payload: {
 	name: string,
 } } |
 /**

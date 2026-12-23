@@ -12,11 +12,12 @@ use faf_app::ports::{
     ConnectivitySession, GameLaunchParams, IceParams, IcePort, InstallPresence, LobbyLink,
     ProcessPort, RelayMsg,
 };
-use faf_app::Ports;
+use faf_app::{App, Ports};
 use faf_domain::protocol::lobby_link::{LinkMessage, LAUNCH_ARGUMENT};
+use faf_domain::state::settings::PreferenceList;
 use faf_domain::state::{
-    AuthCommand, ChangelogEvent, LobbyCommand, LobbyEvent, NavEvent, Player, PlayerCardEvent,
-    SettingsCommand, Tab, Theme,
+    AuthCommand, ChangelogEvent, HostGameConfig, LobbyCommand, LobbyEvent, LobbyPreset, NavEvent,
+    Player, PlayerCardEvent, SettingsCommand, Tab, Theme,
 };
 use faf_domain::AppEvent;
 use serde_json::json;
@@ -119,20 +120,27 @@ async fn until_lobby(
     .unwrap_or_else(|_| panic!("never saw {what}"));
 }
 
-#[tokio::test]
-async fn the_lobby_is_answered_kept_up_to_date_and_can_open_a_profile() {
-    let lobby = FakeLobby::default();
-    let game = Arc::new(RunningGame::default());
+/// A client logged in and connected, whose next game has a link to its lobby:
+/// what the lobby says goes into the sender, what it hears comes out of the
+/// receiver.
+async fn linked_client(
+    game: Arc<RunningGame>,
+) -> (
+    App,
+    broadcast::Receiver<AppEvent>,
+    mpsc::Sender<LinkMessage>,
+    mpsc::Receiver<LinkMessage>,
+) {
     let (say, from_lobby) = mpsc::channel(8);
-    let (to_lobby, mut heard) = mpsc::channel(8);
+    let (to_lobby, heard) = mpsc::channel(8);
     let ports = Ports {
         auth: Arc::new(FakeAuth {
             player: Player::new(7, "Ada"),
             delay: Duration::ZERO,
             fail_with: None,
         }),
-        lobby: Arc::new(lobby.clone()),
-        process: game.clone(),
+        lobby: Arc::new(FakeLobby::default()),
+        process: game,
         ice: Arc::new(LinkedAdapter {
             link: Mutex::new(Some(LobbyLink {
                 from_lobby,
@@ -144,7 +152,6 @@ async fn the_lobby_is_answered_kept_up_to_date_and_can_open_a_profile() {
     };
     let app = support::start(ports);
     let mut events = app.subscribe();
-
     app.dispatch_and_wait(AuthCommand::Login { remember: false }.into())
         .await
         .unwrap();
@@ -153,6 +160,129 @@ async fn the_lobby_is_answered_kept_up_to_date_and_can_open_a_profile() {
         matches!(event, LobbyEvent::Connected)
     })
     .await;
+    (app, events, say, heard)
+}
+
+#[tokio::test]
+async fn favourites_and_presets_are_the_same_in_the_lobby_and_here() {
+    let game = Arc::new(RunningGame::default());
+    let (app, mut events, say, mut heard) = linked_client(game.clone()).await;
+    for command in [
+        SettingsCommand::SetListMember {
+            list: PreferenceList::FavoriteMaps,
+            value: "scmp_009".into(),
+            member: true,
+        },
+        SettingsCommand::SaveLobbyPreset {
+            preset: LobbyPreset {
+                name: "Cup".into(),
+                setup: json!({ "options": { "Victory": "demoralization" } }).to_string(),
+            },
+        },
+    ] {
+        app.dispatch_and_wait(command.into()).await.unwrap();
+    }
+    app.dispatch(
+        LobbyCommand::Host {
+            config: HostGameConfig {
+                title: "Finals".into(),
+                mod_name: "faf".into(),
+                visibility: "public".into(),
+                map: "scmp_009".into(),
+                password: None,
+                enforce_rating_range: false,
+                rating_min: None,
+                rating_max: None,
+                lobby_preset: Some("Cup".into()),
+            },
+        }
+        .into(),
+    )
+    .await
+    .unwrap();
+    until_lobby(&mut events, "the game starting", |event| {
+        matches!(event, LobbyEvent::InGame)
+    })
+    .await;
+
+    say.send(LinkMessage::new(
+        "Hello",
+        json!({ "version": 1, "features": ["Favorites", "Presets", "UsePreset"] }),
+    ))
+    .await
+    .unwrap();
+    let cup = json!({ "name": "Cup", "setup": { "options": { "Victory": "demoralization" } } });
+    assert_eq!(hear(&mut heard).await.kind, "Hello");
+    assert_eq!(
+        hear(&mut heard).await,
+        LinkMessage::new("Favorites", json!({ "maps": ["scmp_009"] }))
+    );
+    assert_eq!(
+        hear(&mut heard).await,
+        LinkMessage::new("Presets", json!({ "presets": [cup] }))
+    );
+    assert_eq!(
+        hear(&mut heard).await,
+        LinkMessage::new("UsePreset", cup.clone())
+    );
+
+    // A change in the lobby comes back as the list it made, and nothing else:
+    // the presets are in the same group of settings but stayed as they were.
+    let ask = |kind: &str, payload| say.send(LinkMessage::new(kind, payload));
+    ask(
+        "SetFavorite",
+        json!({ "map": "scmp_009", "favorite": false }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        hear(&mut heard).await,
+        LinkMessage::new("Favorites", json!({ "maps": [] }))
+    );
+    // Renamed: saved under the new name, then deleted under the old one.
+    ask(
+        "SavePreset",
+        json!({ "name": "Final", "setup": cup["setup"] }),
+    )
+    .await
+    .unwrap();
+    ask("DeletePreset", json!({ "name": "Cup" })).await.unwrap();
+    let both = hear(&mut heard).await;
+    let names = |message: &LinkMessage| -> Vec<String> {
+        let presets = message.payload["presets"].as_array().unwrap();
+        presets
+            .iter()
+            .map(|preset| preset["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    if names(&both) != ["Final"] {
+        assert_eq!(names(&both), ["Cup", "Final"]);
+        assert_eq!(names(&hear(&mut heard).await), ["Final"]);
+    }
+
+    // What makes no sense changes nothing and breaks nothing.
+    ask("SavePreset", json!({ "name": "Broken", "setup": 5 }))
+        .await
+        .unwrap();
+    ask("SetFavorite", json!({ "map": 5 })).await.unwrap();
+    ask(
+        "SetFavorite",
+        json!({ "map": "SCMP_007", "favorite": true }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        hear(&mut heard).await,
+        LinkMessage::new("Favorites", json!({ "maps": ["scmp_007"] }))
+    );
+    assert!(heard.try_recv().is_err());
+    game.kill();
+}
+
+#[tokio::test]
+async fn the_lobby_is_answered_kept_up_to_date_and_can_open_a_profile() {
+    let game = Arc::new(RunningGame::default());
+    let (app, mut events, say, mut heard) = linked_client(game.clone()).await;
     app.dispatch(
         LobbyCommand::Join {
             id: 1,
@@ -199,7 +329,13 @@ async fn the_lobby_is_answered_kept_up_to_date_and_can_open_a_profile() {
     assert_eq!(hello.kind, "Hello");
     assert_eq!(
         hello.payload["features"],
-        json!(["OpenProfile", "OpenPatchnotes", "SetFavorite"])
+        json!([
+            "OpenProfile",
+            "OpenPatchnotes",
+            "SetFavorite",
+            "SavePreset",
+            "DeletePreset"
+        ])
     );
     assert_eq!(
         hear(&mut heard).await,

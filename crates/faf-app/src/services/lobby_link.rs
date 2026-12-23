@@ -17,7 +17,7 @@ use std::time::Duration;
 use faf_domain::protocol::lobby_link::{LinkMessage, VERSION};
 use faf_domain::state::settings::PreferenceList;
 use faf_domain::state::{
-    ChangelogCommand, ChangelogEvent, ChangelogSection, NavCommand, PlayerCardCommand,
+    ChangelogCommand, ChangelogEvent, ChangelogSection, LobbyPreset, NavCommand, PlayerCardCommand,
     SettingsCommand, SettingsEvent, SocialEvent, Tab,
 };
 use faf_domain::{AppEvent, AppState};
@@ -30,7 +30,13 @@ use crate::runtime::{run_command, EventSink, ServiceCtx};
 use crate::sync::LockExt;
 
 /// The types this client understands, besides `Hello` and `Goodbye`.
-const UNDERSTOOD: [&str; 3] = ["OpenProfile", "OpenPatchnotes", "SetFavorite"];
+const UNDERSTOOD: [&str; 5] = [
+    "OpenProfile",
+    "OpenPatchnotes",
+    "SetFavorite",
+    "SavePreset",
+    "DeletePreset",
+];
 
 /// How long the patchnotes wait for the list of the releases.
 const RELEASES_TIMEOUT: Duration = Duration::from_secs(20);
@@ -39,6 +45,7 @@ const RELEASES_TIMEOUT: Duration = Duration::from_secs(20);
 pub struct LobbyLinkContext {
     links: mpsc::UnboundedSender<LobbyLink>,
     started: Mutex<Option<mpsc::UnboundedReceiver<LobbyLink>>>,
+    preset: Mutex<Option<String>>,
 }
 
 impl Default for LobbyLinkContext {
@@ -47,11 +54,17 @@ impl Default for LobbyLinkContext {
         Self {
             links,
             started: Mutex::new(Some(started)),
+            preset: Mutex::default(),
         }
     }
 }
 
 impl LobbyLinkContext {
+    /// The game that is hosted next starts with this preset, or with none.
+    pub(crate) fn start_with(&self, preset: Option<String>) {
+        *self.preset.lock_or_recover() = preset;
+    }
+
     /// Talk to the lobby of a game that was just started, from now on.
     pub(crate) fn follow(&self, link: LobbyLink) {
         let _ = self.links.send(link);
@@ -83,10 +96,11 @@ enum Told {
     Theme,
     Relations,
     Favorites,
+    Presets,
 }
 
 impl Told {
-    const ALL: [Self; 3] = [Self::Theme, Self::Relations, Self::Favorites];
+    const ALL: [Self; 4] = [Self::Theme, Self::Relations, Self::Favorites, Self::Presets];
 
     /// What an event may change of what the lobby is told.
     fn changed_by(event: &AppEvent) -> &'static [Self] {
@@ -95,7 +109,9 @@ impl Told {
             AppEvent::Social(
                 SocialEvent::RelationsUpdated { .. } | SocialEvent::RelationSet { .. },
             ) => &[Self::Relations],
-            AppEvent::Settings(SettingsEvent::BrowsingChanged { .. }) => &[Self::Favorites],
+            AppEvent::Settings(SettingsEvent::BrowsingChanged { .. }) => {
+                &[Self::Favorites, Self::Presets]
+            }
             // All settings at once, when they are read from the disk.
             AppEvent::Settings(SettingsEvent::Loaded { .. }) => &Self::ALL,
             _ => &[],
@@ -113,8 +129,18 @@ impl Told {
                 "Favorites",
                 json!({ "maps": state.settings.browsing.favorite_maps }),
             ),
+            Self::Presets => {
+                let presets = &state.settings.browsing.lobby_presets;
+                let presets: Vec<Value> = presets.iter().filter_map(preset_json).collect();
+                LinkMessage::new("Presets", json!({ "presets": presets }))
+            }
         }
     }
+}
+
+/// A preset as the lobby gets it.
+fn preset_json(preset: &LobbyPreset) -> Option<Value> {
+    Some(json!({ "name": preset.name, "setup": preset.setup_json()? }))
 }
 
 /// Talk to one lobby until its game is over.
@@ -122,7 +148,8 @@ async fn talk(mut link: LobbyLink, ctx: &Arc<ServiceCtx>, sink: &EventSink) {
     let mut events = sink.subscribe();
     let mut understood: Vec<String> = Vec::new();
     let mut heard: HashMap<String, Value> = HashMap::new();
-    // One after the other, in the order the lobby made them.
+    let mut preset = ctx.lobby_link.preset.lock_or_recover().take();
+    // One after the other: a preset that is renamed is saved and then deleted.
     let (changes, mut queue) = mpsc::unbounded_channel::<SettingsCommand>();
     let (queue_ctx, queue_sink) = (ctx.clone(), sink.clone());
     tokio::spawn(async move {
@@ -177,6 +204,26 @@ async fn talk(mut link: LobbyLink, ctx: &Arc<ServiceCtx>, sink: &EventSink) {
             heard.insert(message.kind.clone(), message.payload.clone());
             if link.to_lobby.send(message).await.is_err() {
                 return;
+            }
+        }
+        // What the player picked when hosting, once the lobby can take it.
+        if understood.iter().any(|kind| kind == "UsePreset") {
+            if let Some(name) = preset.take() {
+                let picked = sink.with_state(|state| {
+                    let presets = &state.settings.browsing.lobby_presets;
+                    presets
+                        .iter()
+                        .find(|preset| preset.name == name)
+                        .and_then(preset_json)
+                });
+                let Some(picked) = picked else {
+                    tracing::warn!(name, "the preset this game was hosted with is gone");
+                    continue;
+                };
+                let message = LinkMessage::new("UsePreset", picked);
+                if link.to_lobby.send(message).await.is_err() {
+                    return;
+                }
             }
         }
     }
@@ -236,6 +283,25 @@ fn answer(
                 value: map,
                 member: favorite,
             });
+        }
+        "SavePreset" => {
+            let setup = said.payload.get("setup").filter(|setup| setup.is_object());
+            let (Some(name), Some(setup)) = (text("name"), setup) else {
+                tracing::warn!("the lobby saved a preset without a name or a setup");
+                return;
+            };
+            let preset = LobbyPreset {
+                name,
+                setup: setup.to_string(),
+            };
+            let _ = changes.send(SettingsCommand::SaveLobbyPreset { preset });
+        }
+        "DeletePreset" => {
+            let Some(name) = text("name") else {
+                tracing::warn!("the lobby deleted a preset without a name");
+                return;
+            };
+            let _ = changes.send(SettingsCommand::DeleteLobbyPreset { name });
         }
         kind => tracing::debug!(kind, "the lobby sent something this client doesn't know"),
     }

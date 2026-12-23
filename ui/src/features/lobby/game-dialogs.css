@@ -357,6 +357,16 @@
   min-width: 0;
 }
 
+.host-lobby-preset {
+  width: 170px;
+}
+
+.host-lobby-preset .select-trigger {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
 .host-rating-inputs {
   display: flex;
   align-items: center;

@@ -855,6 +855,8 @@ fn settings(command: &SettingsCommand) -> CommandPolicy {
         | SettingsCommand::SetPlayerNameColor { .. }
         | SettingsCommand::SaveModPreset { .. }
         | SettingsCommand::DeleteModPreset { .. }
+        | SettingsCommand::SaveLobbyPreset { .. }
+        | SettingsCommand::DeleteLobbyPreset { .. }
         | SettingsCommand::SaveSearchPreset { .. }
         | SettingsCommand::DeleteSearchPreset { .. }
         | SettingsCommand::CheckInstalls

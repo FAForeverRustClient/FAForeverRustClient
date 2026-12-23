@@ -804,6 +804,8 @@ pub(super) fn path_rule(command: &AppCommand) -> PathRule<'_> {
                 color: _,
             }
             | SettingsCommand::SaveModPreset { preset: _ }
+            | SettingsCommand::SaveLobbyPreset { preset: _ }
+            | SettingsCommand::DeleteLobbyPreset { name: _ }
             | SettingsCommand::DeleteModPreset { name: _ }
             | SettingsCommand::SaveSearchPreset { preset: _ }
             | SettingsCommand::DeleteSearchPreset { list: _, name: _ }

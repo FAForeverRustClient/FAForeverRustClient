@@ -478,6 +478,7 @@ async fn a_host_refused_before_it_was_sent_hands_its_reason_to_the_notification_
                 enforce_rating_range: false,
                 rating_min: None,
                 rating_max: None,
+                lobby_preset: None,
             },
         }
         .into(),

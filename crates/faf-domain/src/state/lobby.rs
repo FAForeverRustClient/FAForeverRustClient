@@ -131,6 +131,10 @@ pub struct HostGameConfig {
     pub enforce_rating_range: bool,
     pub rating_min: Option<i32>,
     pub rating_max: Option<i32>,
+    /// The lobby preset to start with, by name. Not for the server: the lobby
+    /// gets it from this client once it is open.
+    #[serde(default)]
+    pub lobby_preset: Option<String>,
 }
 
 impl HostGameConfig {
@@ -2270,6 +2274,7 @@ mod tests {
             enforce_rating_range: true,
             rating_min: Some(800),
             rating_max: Some(1_500),
+            lobby_preset: None,
         }
     }
 

@@ -158,6 +158,9 @@ pub struct BrowsingPreferences {
     /// Only the word is shared with `mod_vault_preset` above, which is a vault
     /// *filter*. These are the user's own saved selections.
     pub mod_presets: Vec<ModPreset>,
+    /// Named setups for the lobby of a custom game, the same list the lobby
+    /// shows.
+    pub lobby_presets: Vec<LobbyPreset>,
     /// Named search presets saved by the user in search panels such as the
     /// online and local replay tabs.
     pub search_presets: Vec<SearchPreset>,
@@ -250,6 +253,7 @@ impl Default for BrowsingPreferences {
             matchmaker_invite_columns: Vec::new(),
             matchmaker_invite_order: Vec::new(),
             mod_presets: Vec::new(),
+            lobby_presets: Vec::new(),
             search_presets: Vec::new(),
             leaderboard_rating_columns: DEFAULT_LEADERBOARD_RATING_COLUMNS
                 .iter()
@@ -311,6 +315,8 @@ impl<'de> Deserialize<'de> for BrowsingPreferences {
             matchmaker_invite_order: Vec<u32>,
             mod_presets: Vec<ModPreset>,
             #[serde(default)]
+            lobby_presets: Vec<LobbyPreset>,
+            #[serde(default)]
             search_presets: Vec<SearchPreset>,
             leaderboard_rating_columns: Vec<String>,
             #[serde(default)]
@@ -357,6 +363,7 @@ impl<'de> Deserialize<'de> for BrowsingPreferences {
                     matchmaker_invite_columns: defaults.matchmaker_invite_columns,
                     matchmaker_invite_order: defaults.matchmaker_invite_order,
                     mod_presets: defaults.mod_presets,
+                    lobby_presets: defaults.lobby_presets,
                     search_presets: defaults.search_presets,
                     leaderboard_rating_columns: defaults.leaderboard_rating_columns,
                     leaderboard_include_former_names: defaults.leaderboard_include_former_names,
@@ -399,6 +406,7 @@ impl<'de> Deserialize<'de> for BrowsingPreferences {
             matchmaker_invite_columns: wire.matchmaker_invite_columns,
             matchmaker_invite_order: wire.matchmaker_invite_order,
             mod_presets: wire.mod_presets,
+            lobby_presets: wire.lobby_presets,
             search_presets: wire.search_presets,
             leaderboard_rating_columns: wire.leaderboard_rating_columns,
             leaderboard_include_former_names: wire.leaderboard_include_former_names,
@@ -522,6 +530,7 @@ impl BrowsingPreferences {
             _ => "recommended".into(),
         };
         self.mod_presets = normalize_mod_presets(std::mem::take(&mut self.mod_presets));
+        self.lobby_presets = normalize_lobby_presets(std::mem::take(&mut self.lobby_presets));
         self.search_presets = normalize_search_presets(std::mem::take(&mut self.search_presets));
         let selected_columns: Vec<String> = VALID_LEADERBOARD_RATING_COLUMNS
             .iter()
@@ -665,6 +674,7 @@ preference_patch! {
         matchmaker_invite_columns: Vec<u32>,
         matchmaker_invite_order: Vec<u32>,
         mod_presets: Vec<ModPreset>,
+        lobby_presets: Vec<LobbyPreset>,
         search_presets: Vec<SearchPreset>,
         leaderboard_rating_columns: Vec<String>,
         leaderboard_include_former_names: bool,
@@ -881,6 +891,7 @@ mod tests {
                 matchmaker_invite_order: Vec::new(),
                 mod_vault_preset: "  UI  ".into(),
                 mod_presets: Vec::new(),
+                lobby_presets: Vec::new(),
                 search_presets: Vec::new(),
                 leaderboard_rating_columns: vec![
                     "deviation".into(),

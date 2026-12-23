@@ -490,6 +490,18 @@ pub async fn handle(cmd: SettingsCommand, ctx: &ServiceCtx, out: &EventSink) {
             });
             persist(ctx, out).await;
         }
+        SettingsCommand::SaveLobbyPreset { preset } => {
+            merge(ctx, out, |settings| {
+                (domain::lobby_preset_saved(settings, preset), ())
+            });
+            persist(ctx, out).await;
+        }
+        SettingsCommand::DeleteLobbyPreset { name } => {
+            merge(ctx, out, |settings| {
+                (domain::lobby_preset_deleted(settings, &name), ())
+            });
+            persist(ctx, out).await;
+        }
         SettingsCommand::SaveSearchPreset { preset } => {
             merge(ctx, out, |settings| {
                 (domain::search_preset_saved(settings, preset), ())

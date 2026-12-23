@@ -116,6 +116,7 @@ async fn browsing_preferences_are_normalized_reduced_and_persisted() {
                     matchmaker_invite_order: Vec::new(),
                     mod_vault_preset: "rating".into(),
                     mod_presets: Vec::new(),
+                    lobby_presets: Vec::new(),
                     search_presets: Vec::new(),
                     leaderboard_rating_columns: vec![
                         "deviation".into(),
