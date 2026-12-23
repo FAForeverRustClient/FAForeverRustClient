@@ -132,6 +132,12 @@ impl MapsPort for MapsClient {
         .map_err(|_| "file worker stopped".to_string())?
     }
 
+    async fn slopes(&self, folder_name: String) -> Result<std::path::PathBuf, String> {
+        tokio::task::spawn_blocking(move || super::map_analysis::map_slopes(&folder_name))
+            .await
+            .map_err(|_| "file worker stopped".to_string())?
+    }
+
     async fn list_vault(&self) -> Result<Vec<VaultMap>, String> {
         self.list_vault_with_progress(None).await
     }

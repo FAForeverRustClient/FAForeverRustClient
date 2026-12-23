@@ -31,13 +31,14 @@ use crate::runtime::{run_command, EventSink, ServiceCtx};
 use crate::sync::LockExt;
 
 /// The types this client understands, besides `Hello` and `Goodbye`.
-const UNDERSTOOD: [&str; 6] = [
+const UNDERSTOOD: [&str; 7] = [
     "OpenProfile",
     "OpenPatchnotes",
     "SetFavorite",
     "SavePreset",
     "DeletePreset",
     "GetMapReclaim",
+    "GetMapSlopes",
 ];
 
 /// How long the patchnotes wait for the list of the releases.
@@ -324,6 +325,23 @@ fn answer(
                     Err(error) => tracing::info!(%error, "no reclaim of the lobby's map"),
                 }
                 let _ = to_lobby.send(LinkMessage::new("MapReclaim", payload)).await;
+            });
+        }
+        "GetMapSlopes" => {
+            let Some(map) = text("map") else {
+                tracing::warn!("the lobby asked for the slopes of no map");
+                return;
+            };
+            let (ctx, to_lobby) = (ctx.clone(), to_lobby.clone());
+            tokio::spawn(async move {
+                let mut payload = json!({ "map": map });
+                match ctx.ports.maps.slopes(map).await {
+                    Ok(file) => {
+                        payload["file"] = json!(file.to_string_lossy().replace('\\', "/"));
+                    }
+                    Err(error) => tracing::info!(%error, "no slopes of the lobby's map"),
+                }
+                let _ = to_lobby.send(LinkMessage::new("MapSlopes", payload)).await;
             });
         }
         kind => tracing::debug!(kind, "the lobby sent something this client doesn't know"),

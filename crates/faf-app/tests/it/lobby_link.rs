@@ -128,6 +128,12 @@ impl MapsPort for OneMap {
     async fn set_map_version_hidden(&self, _version_id: i32, _hidden: bool) -> Result<(), String> {
         Err("no vault".into())
     }
+    async fn slopes(&self, folder_name: String) -> Result<std::path::PathBuf, String> {
+        if folder_name != "scmp_009" {
+            return Err("the map is not installed".into());
+        }
+        Ok(r"C:\cache\scmp_009.png".into())
+    }
     async fn reclaim(&self, folder_name: String, _game_path: String) -> Result<MapReclaim, String> {
         if folder_name != "scmp_009" {
             return Err("the map is not installed".into());
@@ -389,7 +395,8 @@ async fn the_lobby_is_answered_kept_up_to_date_and_can_open_a_profile() {
             "SetFavorite",
             "SavePreset",
             "DeletePreset",
-            "GetMapReclaim"
+            "GetMapReclaim",
+            "GetMapSlopes"
         ])
     );
     assert_eq!(
@@ -473,6 +480,21 @@ async fn the_lobby_is_answered_kept_up_to_date_and_can_open_a_profile() {
     assert_eq!(
         hear(&mut heard).await,
         LinkMessage::new("MapReclaim", json!({ "map": "not_here" }))
+    );
+
+    let ask = |map: &str| LinkMessage::new("GetMapSlopes", json!({ "map": map }));
+    say.send(ask("scmp_009")).await.unwrap();
+    assert_eq!(
+        hear(&mut heard).await,
+        LinkMessage::new(
+            "MapSlopes",
+            json!({ "map": "scmp_009", "file": "C:/cache/scmp_009.png" })
+        )
+    );
+    say.send(ask("not_here")).await.unwrap();
+    assert_eq!(
+        hear(&mut heard).await,
+        LinkMessage::new("MapSlopes", json!({ "map": "not_here" }))
     );
 
     // The game started: nobody there takes a message now.

@@ -122,6 +122,25 @@ pub fn playable_area(scenario_type: &str, first_area: Option<Area>) -> Option<Ar
         .then_some(area)
 }
 
+/// How steep the ogrid at `x`, `z` is for land units: the largest height
+/// difference along its sides, which they cross below [`MAX_HEIGHT_DIFFERENCE`],
+/// or infinite on ground that blocks them.
+pub fn slope(terrain: &ScmapTerrain, x: u32, z: u32) -> f32 {
+    let kind = terrain.terrain_types[(z * terrain.width + x) as usize];
+    if BLOCKING_TERRAIN.contains(&kind) {
+        return f32::INFINITY;
+    }
+    steepest_side(terrain, x, z)
+}
+
+fn steepest_side(terrain: &ScmapTerrain, x: u32, z: u32) -> f32 {
+    let (tl, tr) = (terrain.height_at(x, z), terrain.height_at(x + 1, z));
+    let (bl, br) = (terrain.height_at(x, z + 1), terrain.height_at(x + 1, z + 1));
+    [tl - tr, bl - br, tl - bl, tr - br]
+        .into_iter()
+        .fold(0.0, |most, side| most.max(side.abs()))
+}
+
 /// Generate every layer of a map.
 pub fn generate(
     terrain: &ScmapTerrain,
@@ -226,12 +245,7 @@ impl Caches {
         for z in 0..height {
             for x in 0..width {
                 let cell = (z * width + x) as usize;
-                let (tl, tr) = (terrain.height_at(x, z), terrain.height_at(x + 1, z));
-                let (bl, br) = (terrain.height_at(x, z + 1), terrain.height_at(x + 1, z + 1));
-                flat[cell] = (tl - tr).abs() < MAX_HEIGHT_DIFFERENCE
-                    && (bl - br).abs() < MAX_HEIGHT_DIFFERENCE
-                    && (tl - bl).abs() < MAX_HEIGHT_DIFFERENCE
-                    && (tr - br).abs() < MAX_HEIGHT_DIFFERENCE;
+                flat[cell] = steepest_side(terrain, x, z) < MAX_HEIGHT_DIFFERENCE;
                 depth[cell] = (corner_depth(x, z)
                     + corner_depth(x + 1, z)
                     + corner_depth(x, z + 1)

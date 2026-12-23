@@ -115,6 +115,12 @@ pub trait MapsPort: Send + Sync {
         Err("the maps' files are unavailable".into())
     }
 
+    /// A picture of the ground units can and can't cross on such a map: the
+    /// file, for the game's lobby to show.
+    async fn slopes(&self, _folder_name: String) -> Result<std::path::PathBuf, String> {
+        Err("the maps' files are unavailable".into())
+    }
+
     /// The vault's record for each named map folder, hidden versions included.
     ///
     /// For folders [`Self::list_vault`] does not cover, which leaves out every
