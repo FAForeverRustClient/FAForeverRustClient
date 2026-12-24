@@ -31,7 +31,7 @@ use crate::runtime::{run_command, EventSink, ServiceCtx};
 use crate::sync::LockExt;
 
 /// The types this client understands, besides `Hello` and `Goodbye`.
-const UNDERSTOOD: [&str; 7] = [
+const UNDERSTOOD: [&str; 8] = [
     "OpenProfile",
     "OpenPatchnotes",
     "SetFavorite",
@@ -39,6 +39,7 @@ const UNDERSTOOD: [&str; 7] = [
     "DeletePreset",
     "GetMapReclaim",
     "GetMapSlopes",
+    "GetAvatar",
 ];
 
 /// How long the patchnotes wait for the list of the releases.
@@ -342,6 +343,30 @@ fn answer(
                     Err(error) => tracing::info!(%error, "no slopes of the lobby's map"),
                 }
                 let _ = to_lobby.send(LinkMessage::new("MapSlopes", payload)).await;
+            });
+        }
+        "GetAvatar" => {
+            let Some(name) = text("name") else {
+                tracing::warn!("the lobby asked for the avatar of nobody");
+                return;
+            };
+            // The server tells every client what a player picked, here or in the API.
+            let url = sink.with_state(|state| {
+                let player = state.social.player(&name);
+                player.map(|player| player.avatar_url.clone())
+            });
+            let (ctx, to_lobby) = (ctx.clone(), to_lobby.clone());
+            tokio::spawn(async move {
+                let mut payload = json!({ "name": name });
+                if let Some(url) = url.filter(|url| !url.is_empty()) {
+                    match ctx.ports.player_card.avatar_image(&url).await {
+                        Ok(file) => {
+                            payload["file"] = json!(file.to_string_lossy().replace('\\', "/"));
+                        }
+                        Err(error) => tracing::info!(%error, url, "no avatar for the lobby"),
+                    }
+                }
+                let _ = to_lobby.send(LinkMessage::new("Avatar", payload)).await;
             });
         }
         kind => tracing::debug!(kind, "the lobby sent something this client doesn't know"),

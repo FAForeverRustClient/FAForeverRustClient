@@ -396,7 +396,8 @@ async fn the_lobby_is_answered_kept_up_to_date_and_can_open_a_profile() {
             "SavePreset",
             "DeletePreset",
             "GetMapReclaim",
-            "GetMapSlopes"
+            "GetMapSlopes",
+            "GetAvatar"
         ])
     );
     assert_eq!(
@@ -496,6 +497,17 @@ async fn the_lobby_is_answered_kept_up_to_date_and_can_open_a_profile() {
         hear(&mut heard).await,
         LinkMessage::new("MapSlopes", json!({ "map": "not_here" }))
     );
+
+    // An answer as well for a player who wears none, and for a stranger.
+    for name in ["Stormlord", "Nobody"] {
+        say.send(LinkMessage::new("GetAvatar", json!({ "name": name })))
+            .await
+            .unwrap();
+        assert_eq!(
+            hear(&mut heard).await,
+            LinkMessage::new("Avatar", json!({ "name": name }))
+        );
+    }
 
     // The game started: nobody there takes a message now.
     say.send(LinkMessage::new("Goodbye", json!({})))

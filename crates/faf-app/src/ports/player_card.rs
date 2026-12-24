@@ -50,6 +50,11 @@ pub trait PlayerCardPort: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// The image of an avatar as a file, for the game's lobby to show.
+    async fn avatar_image(&self, _url: &str) -> Result<std::path::PathBuf, String> {
+        Err("avatars are unavailable".into())
+    }
+
     async fn load_profile(
         &self,
         player_id: Option<i32>,

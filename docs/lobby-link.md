@@ -4,7 +4,8 @@ The lobby of a custom game and this client talk to each other while the lobby is
 open: the lobby wears the client's theme and marks the player's friends and foes,
 its players' profiles and the patchnotes open in the client, favourite maps and
 lobby presets are the same list on both sides, a game can be hosted with one of
-those presets, and the lobby shows what its map has to reclaim and where units can go.
+those presets, and the lobby shows the players' avatars, what its map has to reclaim and where units
+can go.
 
 ## What crosses it
 
@@ -27,6 +28,8 @@ what each type carries, is in the game repository at
 | `MapReclaim` | client | the answer: the map's props and wrecks, or neither for a map that hides its layout or can't be read |
 | `GetMapSlopes` | lobby | asks for a picture of the ground units can and can't cross, painted like the slope view of FAF's map editor (`answer`) |
 | `MapSlopes` | client | the answer: the picture's file in the client's cache, or none for a map that hides its layout or can't be read |
+| `GetAvatar` | lobby | asks what a player wears, once they sit down (`answer`) |
+| `Avatar` | client | the answer: the image's file in the client's cache, or none. The address is the one in the player directory, which the server keeps current whether the avatar was picked over the lobby protocol or in the API |
 | `Notice` | client | understood by the lobby, not sent yet |
 
 Only what is between a player and their own client goes this way. What a lobby is
