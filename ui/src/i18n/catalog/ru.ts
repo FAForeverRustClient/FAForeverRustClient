@@ -194,8 +194,8 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "auth.environmentFailed": "Не удалось переключиться: {reason}",
   "region.label": "Подключаться через",
   "region.default": "Обычные серверы FAF",
-  "region.russia": "Россия",
-  "region.hint": "Выберите «Россия», если вход, чат или загрузки зависают. Аккаунт и игры те же.",
+  "region.russia": "Ретранслятор FAF в РФ",
+  "region.hint": "Выберите «Ретранслятор FAF в РФ», если вход, чат или загрузки зависают. Аккаунт и игры те же.",
   "region.restart": "Перезапустить, чтобы применить",
 
   "status.bar.aria": "Состояние клиента",
