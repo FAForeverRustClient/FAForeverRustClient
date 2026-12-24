@@ -42,6 +42,16 @@ function QueueRatingPlot({ graph }: { graph: QueueRatingGraph }) {
         y1={base - usableHeight * 0.5}
         y2={base - usableHeight * 0.5}
       />
+      {/* Behind the curve: the ratings this search can be matched with now. */}
+      {graph.range && (
+        <rect
+          className="matchmaker-queue-range"
+          x={x(graph.range.min)}
+          y={PLOT_PAD.top}
+          width={x(graph.range.max) - x(graph.range.min)}
+          height={usableHeight}
+        />
+      )}
       <path className="matchmaker-queue-curve-fill" d={areaPath} />
       <path className="matchmaker-queue-curve-line" d={linePath} />
       <line
@@ -157,12 +167,14 @@ interface Props {
   secondsUntilPop: number;
   rating: PlayerRatingSummary | null;
   /**
-   * Searches in this queue whose rating window contains yours, or `null` when
-   * that cannot be said - see `playersInRatingRange`. `null` is not zero: an
-   * unrated queue and an empty one are different facts and only one of them is
-   * worth a number.
+   * Searches in this queue you could be matched with at the next pop, or
+   * `null` when that cannot be said - see `playersInRatingRange`. `null` is
+   * not zero: an unrated queue and an empty one are different facts and only
+   * one of them is worth a number.
    */
   inRange: number | null;
+  /** Pops this search has been through without a match, which widen the range. */
+  failedPops: number;
   /** This queue's league placement, for the badge under the rating. */
   placement: PlayerLeaguePlacement | null;
   onToggle: () => void;
@@ -179,6 +191,7 @@ export function MatchmakerQueueCard({
   secondsUntilPop,
   rating,
   inRange,
+  failedPops,
   placement,
   onToggle,
   onOpenMapPool,
@@ -187,7 +200,7 @@ export function MatchmakerQueueCard({
   // any of them is near you, and "in range: 0" says only that none is: the
   // question both leave open is whether the queue is empty around your rating
   // or empty everywhere, which decides whether waiting is worth it.
-  const graph = useMemo(() => queueRatingGraph(queue, rating), [queue, rating?.mean, rating?.deviation, rating?.gamesPlayed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const graph = useMemo(() => queueRatingGraph(queue, rating, failedPops), [queue, failedPops, rating?.mean, rating?.deviation, rating?.gamesPlayed]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <article
       className={
@@ -272,21 +285,31 @@ export function MatchmakerQueueCard({
                   <b>{t("lobby.matchmaker.queueByRating")}</b>
                 </span>
                 <QueueRatingPlot graph={graph} />
+                {graph.range && (
+                  <span className="matchmaker-queue-range-key">
+                    <i /> {t("lobby.matchmaker.matchRange")}
+                  </span>
+                )}
               </span>
             )}
           </span>
           <span><Icon name="play" size={16} /> {t("lobby.matchmaker.activeCount", { count: activeGames })}</span>
-          {/* Always a line, invisible while there is no answer. The answer
+          {/* 1v1 only: a team queue balances whole teams, and no rating range
+              says who ends up in one (#871).
+
+              Always a line, invisible while there is no answer. The answer
               needs your rating, which arrives after the tab has drawn, and a
               line added then made every card taller and pushed the page
               down a moment after it opened. */}
-          <span
-            className={inRange === null ? "matchmaker-queue-fact-pending" : undefined}
-            title={inRange === null ? undefined : t("lobby.matchmaker.inRangeHint")}
-            aria-hidden={inRange === null || undefined}
-          >
-            <Icon name="check" size={16} /> {t("lobby.matchmaker.inRange", { count: inRange ?? 0 })}
-          </span>
+          {queue.teamSize === 1 && (
+            <span
+              className={inRange === null ? "matchmaker-queue-fact-pending" : undefined}
+              title={inRange === null ? undefined : t("lobby.matchmaker.inRangeHint")}
+              aria-hidden={inRange === null || undefined}
+            >
+              <Icon name="check" size={16} /> {t("lobby.matchmaker.inRange", { count: inRange ?? 0 })}
+            </span>
+          )}
           {/* Only for the size, which is the one the note names. A card
               disabled because somebody else leads the party said "party too
               large" as well, which is a different fact and not true. */}

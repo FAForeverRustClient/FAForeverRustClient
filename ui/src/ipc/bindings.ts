@@ -5409,6 +5409,13 @@ export type LobbyState = {
 	join: JoinState,
 	matchmakerQueues: MatchmakerQueue[],
 	matchmaking: MatchmakingState,
+	/**
+	 *  How many times each searched queue has popped without finding this
+	 *  search a match. The server widens the range it matches a 1v1 search in
+	 *  with every such pop (`Search.search_expansion`), so this says how far
+	 *  the range reaches now. Counted here because the server never says.
+	 */
+	failedPops: { [key in string]: number },
 	party: PartyState,
 	vetoes: PlayerVeto[],
 	playMode: PlayMode,
