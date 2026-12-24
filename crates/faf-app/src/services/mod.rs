@@ -83,6 +83,7 @@ pub mod leaderboard;
 pub(crate) mod lifecycle;
 pub mod linux_runtime;
 pub mod lobby;
+#[cfg(not(target_os = "android"))]
 pub mod lobby_link;
 pub mod map_generator;
 pub mod maps;
