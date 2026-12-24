@@ -570,6 +570,7 @@ mod tests {
             .await
             .unwrap();
         assert!(!recorder.is_finished(), "listening for the game");
+        assert!(!recorder.is_connected(), "the game has not reached it");
 
         let port = recorder.port;
         let mut client = tokio::net::TcpStream::connect(("127.0.0.1", port))
@@ -581,6 +582,7 @@ mod tests {
             .unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         assert!(!recorder.is_finished(), "the game is still streaming");
+        assert!(recorder.is_connected(), "the game reached it");
 
         client.shutdown().await.unwrap();
         drop(client);
@@ -593,6 +595,10 @@ mod tests {
         assert!(
             recorder.is_finished(),
             "the stream ended and the file was written"
+        );
+        assert!(
+            recorder.is_connected(),
+            "closing the stream does not undo that the game reached it"
         );
 
         let _ = std::fs::remove_dir_all(&dir);
