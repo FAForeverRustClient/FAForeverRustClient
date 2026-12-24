@@ -1356,7 +1356,6 @@
 .player-chip-avatar {
   width: 40px;
   height: 20px;
-  border-radius: var(--radius-sm);
   object-fit: contain;
   flex: none;
   image-rendering: -webkit-optimize-contrast;
@@ -8721,7 +8720,6 @@
   width: 40px;
   height: 20px;
   object-fit: contain;
-  border-radius: var(--radius-sm);
   image-rendering: -webkit-optimize-contrast;
   image-rendering: crisp-edges;
   image-rendering: pixelated;

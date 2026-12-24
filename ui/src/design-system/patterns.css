@@ -128,10 +128,11 @@
    above would cut the artwork in half, so the disc gives way and the picture is
    fitted inside the slot instead. The slot keeps its size: the rows this sits in
    are grids with a fixed first column, and a wider avatar would push the name
-   out of shape. */
+   out of shape. Square corners, here and wherever an avatar is drawn: the
+   artwork may fill all 40x20 pixels, and a radius cuts into it. */
 .profile-avatar.has-image {
   background: none;
-  border-radius: var(--radius-sm);
+  border-radius: 0;
 }
 
 .profile-avatar.has-image img {
