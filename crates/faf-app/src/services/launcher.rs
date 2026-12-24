@@ -218,9 +218,9 @@ pub async fn start(
         args: launch_arguments(launch, player_profile.as_ref()),
         replay: replay_metadata(launch, &player.name, ctx, out),
     };
-    // Starting it is not instant either: signing in to Steam comes before the
-    // process and can take seconds. A launch called off in that time is
-    // dropped, and starts no game.
+    // Starting it is not instant either: signing in to Steam comes first, and
+    // then the helper has to create the process, which can take seconds. A
+    // launch called off in that time is dropped, and leaves no game running.
     let Some(launched) = ctx
         .lobby
         .launch_called_off()

@@ -170,6 +170,14 @@ pub trait ProcessPort: Send + Sync {
     }
     fn request_game_attention(&self) {}
 
+    /// Whether an online or offline game is being started right now, with no
+    /// process to show for it yet. That lasts long enough to be asked about
+    /// where something else starts the game and is waited for, as the Steam
+    /// status helper does.
+    fn game_starting(&self) -> bool {
+        false
+    }
+
     /// Whether the last online game's replay is still being written or
     /// uploaded. The recorder outlives the game by up to a minute, and the
     /// shell, which can exit by itself once a game ends, waits for it. A port
@@ -197,9 +205,9 @@ pub trait ProcessPort: Send + Sync {
     /// the real install, it just has nobody to connect to. Mirrors the Java
     /// client's `launchOfflineGame`.
     ///
-    /// Called off by being dropped, so starting the game is the last thing an
-    /// implementation does: one dropped while it waits, on Steam for example,
-    /// has started nothing.
+    /// Called off by being dropped, which leaves no game running: an
+    /// implementation dropped while it waits, on Steam for example, starts
+    /// none, or stops the one it was starting.
     async fn launch_offline(&self, featured_mod: String, map: String) -> Result<(), String>;
 
     /// [`Self::launch_offline`], and where the game was told to write its log.

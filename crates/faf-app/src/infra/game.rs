@@ -104,6 +104,9 @@ enum GameHandle {
     /// `infra::steam_presence`.
     #[cfg(windows)]
     Relayed(crate::infra::windows_process::Process),
+    /// No process yet: the helper is still starting it. It stands in the slot
+    /// meanwhile, so that the game counts as running; see [`Held`].
+    Starting,
 }
 
 impl GameHandle {
@@ -112,6 +115,7 @@ impl GameHandle {
             Self::Child(child) => child.id(),
             #[cfg(windows)]
             Self::Relayed(game) => Some(game.id()),
+            Self::Starting => None,
         }
     }
 
@@ -121,6 +125,7 @@ impl GameHandle {
             Self::Child(child) => Ok(child.try_wait()?.map(|_status| ())),
             #[cfg(windows)]
             Self::Relayed(game) => Ok((!game.still_running_after(0)).then_some(())),
+            Self::Starting => Ok(None),
         }
     }
 
@@ -129,6 +134,7 @@ impl GameHandle {
             Self::Child(child) => child.start_kill(),
             #[cfg(windows)]
             Self::Relayed(game) => game.end(),
+            Self::Starting => Ok(()),
         }
     }
 }
@@ -172,6 +178,66 @@ struct Launching {
     exe: PathBuf,
     /// The started process is a program that runs the game as its own child.
     through_a_program: bool,
+}
+
+/// What starts a game that takes long to start.
+type SlowStart = Box<dyn FnOnce() -> Result<GameHandle, String> + Send>;
+
+/// Stands in for a game while it is started with no lock held, so that
+/// nothing takes its place meanwhile. Dropped before the game has taken over,
+/// because the start failed or the launch was called off, the launch is over:
+/// the slot is free and its companions are let go of.
+struct Held {
+    launching: Launching,
+    /// Its slot, which holds [`GameHandle::Starting`] for it unless it runs
+    /// beside.
+    slot: Arc<Mutex<Option<Running>>>,
+    companions: Arc<Companions>,
+    taken_over: bool,
+}
+
+impl Held {
+    /// Take the stand-in out of `current`, what the slot holds. `false` when
+    /// [`ProcessPort::kill`] already has, which also let go of the launch. A
+    /// copy beside the slots has none to take out.
+    fn vacate(&self, current: &mut Option<Running>) -> bool {
+        if self.launching.beside {
+            return true;
+        }
+        let ours = current
+            .as_ref()
+            .is_some_and(|running| running.launch == self.launching.launch);
+        if ours {
+            *current = None;
+        }
+        ours
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if !self.taken_over && self.vacate(&mut self.slot.lock_or_recover()) {
+            end_launch(self.companions.clone(), self.launching.launch);
+        }
+    }
+}
+
+/// A game just started with no lock held. Dropped before it is claimed,
+/// because the launch was called off or its slot taken, it is stopped.
+struct Unclaimed(Option<GameHandle>);
+
+impl Unclaimed {
+    fn claim(mut self) -> GameHandle {
+        self.0.take().expect("claimed once")
+    }
+}
+
+impl Drop for Unclaimed {
+    fn drop(&mut self) {
+        if let Some(game) = &mut self.0 {
+            let _ = game.start_kill();
+        }
+    }
 }
 
 /// A Forged Alliance running beside the slots; see [`GameProcess::beside`].
@@ -224,7 +290,8 @@ impl Slot {
 }
 
 pub struct GameProcess {
-    /// Check both process slots and publish a new child as one operation.
+    /// Check both process slots and publish a new child, or what stands in for
+    /// one, as one operation.
     launching: Mutex<()>,
     /// Behind a lock because Settings can repoint the installs at runtime
     /// (`ProcessPort::set_paths`): the paths are no longer startup-only.
@@ -534,7 +601,9 @@ impl GameProcess {
     /// the player allows several copies, and only for launches nothing waits
     /// on (see [`ProcessPort::launch_offline`]). `steam` is what
     /// [`Self::steam_helper`] gave for it.
-    fn spawn(
+    ///
+    /// Called off by being dropped, which leaves no game running.
+    async fn spawn(
         &self,
         slot: Slot,
         game_path: &str,
@@ -543,6 +612,24 @@ impl GameProcess {
         beside: bool,
         steam: Option<steam_presence::Helper>,
     ) -> Result<(), String> {
+        match self.spawn_or_hold(slot, game_path, args, what, beside, steam)? {
+            None => Ok(()),
+            Some((held, start)) => self.start_held(held, start).await,
+        }
+    }
+
+    /// [`Self::spawn`] as far as the locks reach: the checks, and the start
+    /// itself unless that takes long. Then the slot is held and what is left
+    /// comes back, so that no lock is held while it is waited for.
+    fn spawn_or_hold(
+        &self,
+        slot: Slot,
+        game_path: &str,
+        args: &[String],
+        what: &str,
+        beside: bool,
+        steam: Option<steam_presence::Helper>,
+    ) -> Result<Option<(Held, SlowStart)>, String> {
         let _launch = self.launching.lock_or_recover();
         let multiple = self.multiple_instances.load(Ordering::Relaxed);
         let mut current = self.slot(slot).lock_or_recover();
@@ -688,29 +775,41 @@ impl GameProcess {
             exe: exe.clone(),
             through_a_program,
         };
-        let spawned = start_process(&mut command, steam, hide_console);
-        if spawned.is_err() {
-            // The game will not exit, since it never started: let go of what
-            // was started before it as if it had.
-            end_launch(self.companions.clone(), launch);
+        // On Windows the Steam helper starts the game itself and is waited
+        // for, which can take seconds.
+        let through_helper = cfg!(windows) && steam.is_some();
+        let start = move || {
+            start_process(&mut command, steam, hide_console).map_err(|e| match &launched {
+                // Naming the wrapper matters more than naming the executable here:
+                // "no such file" for `wine` on a machine without Wine installed
+                // otherwise reads as the game being missing, which it is not.
+                Some(program) => format!("could not start '{program}' to run the game: {e}"),
+                None if cfg!(windows) => format!("could not start '{}': {e}", exe.display()),
+                // Outside Windows, an executable started on its own is a Windows
+                // program without Wine, which is the thing to say.
+                None => format!(
+                    "could not start '{}': {e}. Forged Alliance needs Wine on this system: the \
+                     client sets it up by itself when it starts (Settings, Game shows how far it \
+                     got), or set a launch command of your own there",
+                    exe.display()
+                ),
+            })
+        };
+        if through_helper {
+            return Ok(Some((self.hold(&mut current, launching), Box::new(start))));
         }
-        let child = spawned.map_err(|e| match &launched {
-            // Naming the wrapper matters more than naming the executable here:
-            // "no such file" for `wine` on a machine without Wine installed
-            // otherwise reads as the game being missing, which it is not.
-            Some(program) => format!("could not start '{program}' to run the game: {e}"),
-            None if cfg!(windows) => format!("could not start '{}': {e}", exe.display()),
-            // Outside Windows, an executable started on its own is a Windows
-            // program without Wine, which is the thing to say.
-            None => format!(
-                "could not start '{}': {e}. Forged Alliance needs Wine on this system: the \
-                 client sets it up by itself when it starts (Settings, Game shows how far it \
-                 got), or set a launch command of your own there",
-                exe.display()
-            ),
-        })?;
-        self.track(current, &launching, child);
-        Ok(())
+        match start() {
+            Ok(child) => {
+                self.track(current, &launching, child);
+                Ok(None)
+            }
+            Err(error) => {
+                // The game will not exit, since it never started: let go of
+                // what was started before it as if it had.
+                end_launch(self.companions.clone(), launch);
+                Err(error)
+            }
+        }
     }
 
     /// Take over a game just started: into its slot or beside them, watched,
@@ -731,7 +830,7 @@ impl GameProcess {
             through_a_program,
         } = *launching;
         // Only replay launches may replace a running child. The game slot was
-        // checked under this same lock, so a concurrent launch cannot take it.
+        // checked, and held if the start took long, so no other launch has it.
         let game_pid = child.id();
         let running = Running {
             child,
@@ -785,6 +884,51 @@ impl GameProcess {
         if slot == Slot::Replay {
             self.release_replay_replacement();
         }
+    }
+
+    /// Hold the slot of `launching` for its game while that is started; a
+    /// copy beside the slots needs none. `current` is what the slot holds.
+    fn hold(&self, current: &mut Option<Running>, launching: Launching) -> Held {
+        if !launching.beside {
+            let stand_in = Running {
+                child: GameHandle::Starting,
+                exe: install_key(&launching.exe),
+                launch: launching.launch,
+            };
+            // A game that ended and is still in the slot: its watcher will not
+            // know it for its own any more.
+            if let Some(ended) = current.replace(stand_in) {
+                end_launch(self.companions.clone(), ended.launch);
+            }
+        }
+        Held {
+            slot: self.slot(launching.slot).clone(),
+            companions: self.companions.clone(),
+            taken_over: false,
+            launching,
+        }
+    }
+
+    /// Run `start`, which can take seconds, on a blocking thread, and take
+    /// over the game it starts. Stopped by [`ProcessPort::kill`] meanwhile, or
+    /// called off by being dropped, the game is stopped once it is there.
+    async fn start_held(
+        &self,
+        mut held: Held,
+        start: impl FnOnce() -> Result<GameHandle, String> + Send + 'static,
+    ) -> Result<(), String> {
+        let started =
+            tokio::task::spawn_blocking(move || start().map(|game| Unclaimed(Some(game))))
+                .await
+                .map_err(|error| format!("could not start the game: {error}"))??;
+        let mut current = self.slot(held.launching.slot).lock_or_recover();
+        // Stopped while it started, which `started` sees to.
+        if !held.vacate(&mut current) {
+            return Ok(());
+        }
+        self.track(current, &held.launching, started.claim());
+        held.taken_over = true;
+        Ok(())
     }
 
     /// Keep a replay's companions for the replay replacing it, letting go of
@@ -871,7 +1015,8 @@ impl GameProcess {
             "game",
             beside,
             steam,
-        )?;
+        )
+        .await?;
         // The path this side of any Wine translation: the client reads it, the
         // game only writes it.
         Ok(Some(log_path))
@@ -989,6 +1134,16 @@ impl ProcessPort for GameProcess {
         self.game_child.lock_or_recover().is_some() || self.runs_beside(Slot::Game)
     }
 
+    fn game_starting(&self) -> bool {
+        matches!(
+            self.game_child.lock_or_recover().as_ref(),
+            Some(Running {
+                child: GameHandle::Starting,
+                ..
+            })
+        )
+    }
+
     fn game_slot_taken(&self) -> bool {
         if self.multiple_instances.load(Ordering::Relaxed) {
             self.game_child.lock_or_recover().is_some()
@@ -1075,18 +1230,20 @@ impl ProcessPort for GameProcess {
 
         prepare_prefs_before_launch(&path, &self.profile_name(Some(&params.player_login))).await;
         let steam = self.steam_helper(&path, false).await?;
-        let result = self.spawn(
-            Slot::Game,
-            &path,
-            &build_arguments(
-                &params,
-                &self.game_argument_path(&log_path),
-                savereplay.as_deref(),
-            ),
-            "game",
-            false,
-            steam,
-        );
+        let result = self
+            .spawn(
+                Slot::Game,
+                &path,
+                &build_arguments(
+                    &params,
+                    &self.game_argument_path(&log_path),
+                    savereplay.as_deref(),
+                ),
+                "game",
+                false,
+                steam,
+            )
+            .await;
 
         // Held for the game's lifetime: dropping the recorder aborts its
         // listener, and FA connects seconds after launch.
@@ -1132,6 +1289,7 @@ impl ProcessPort for GameProcess {
         let path = self.config.lock_or_recover().replay_game_path.clone();
         prepare_prefs_before_launch(&path, &self.profile_name(None)).await;
         self.spawn(Slot::Replay, &path, &args, "replay", false, None)
+            .await
     }
 
     /// End the *game*, not whatever Forged Alliance happens to be running.
@@ -2419,6 +2577,133 @@ mod tests {
         panic!("the game was left running with nobody following it");
     }
 
+    /// A game whose start the test holds open, as a slow Steam status helper
+    /// does: entered through `process`, and answering once `release` is sent.
+    #[cfg(windows)]
+    struct StartingGame {
+        game: GameHandle,
+        release: std::sync::mpsc::Sender<()>,
+        launch: tokio::task::JoinHandle<Result<(), String>>,
+    }
+
+    #[cfg(windows)]
+    fn a_game_that_is_starting(process: &Arc<GameProcess>) -> StartingGame {
+        use crate::infra::windows_process::{Process, PROCESS_TERMINATE};
+
+        let game = a_process_that_keeps_running();
+        let pid = game.id().unwrap();
+        let held = process.hold(
+            &mut process.game_child.lock().unwrap(),
+            Launching {
+                slot: Slot::Game,
+                beside: false,
+                multiple: false,
+                launch: 1,
+                exe: PathBuf::from("managed-game"),
+                through_a_program: false,
+            },
+        );
+        let (entered, under_way) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        let launch = tokio::spawn({
+            let process = process.clone();
+            async move {
+                process
+                    .start_held(held, move || {
+                        entered.send(()).unwrap();
+                        let _ = released.recv_timeout(Duration::from_secs(5));
+                        // Dropping this handle leaves the game running, as the
+                        // helper's does: only being stopped ends it.
+                        Process::open_with(pid, PROCESS_TERMINATE)
+                            .map(GameHandle::Relayed)
+                            .map_err(|error| error.to_string())
+                    })
+                    .await
+            }
+        });
+        under_way
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the start was never entered");
+        StartingGame {
+            game,
+            release,
+            launch,
+        }
+    }
+
+    #[cfg(windows)]
+    async fn exits(game: &mut GameHandle) -> bool {
+        for _ in 0..250 {
+            if game.try_wait().unwrap().is_some() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        false
+    }
+
+    #[cfg(windows)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_game_still_starting_holds_its_slot_and_nobody_up() {
+        let process = Arc::new(GameProcess::new(GameConfig::default()));
+        let mut starting = a_game_that_is_starting(&process);
+
+        let asked = std::time::Instant::now();
+        let executable = std::env::current_exe().unwrap();
+        let second = process
+            .spawn(
+                Slot::Game,
+                executable.to_str().unwrap(),
+                &[],
+                "game",
+                false,
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert!(second.contains("already running"), "{second}");
+        process.kill();
+        assert!(
+            asked.elapsed() < Duration::from_secs(1),
+            "a second launch and a kill waited {:?} for a starting game",
+            asked.elapsed()
+        );
+
+        starting.release.send(()).unwrap();
+        starting.launch.await.unwrap().unwrap();
+        assert!(process.game_child.lock().unwrap().is_none());
+        assert!(
+            exits(&mut starting.game).await,
+            "a game stopped while it started was left running"
+        );
+    }
+
+    #[cfg(windows)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_launch_called_off_while_its_game_starts_stops_that_game() {
+        let process = Arc::new(GameProcess::new(GameConfig::default()));
+        let mut starting = a_game_that_is_starting(&process);
+
+        let called_off = std::time::Instant::now();
+        starting.launch.abort();
+        let _ = starting.launch.await;
+        assert!(
+            called_off.elapsed() < Duration::from_secs(1),
+            "calling a launch off waited {:?} for its start",
+            called_off.elapsed()
+        );
+        assert!(
+            process.game_child.lock().unwrap().is_none(),
+            "a launch called off keeps no slot"
+        );
+
+        starting.release.send(()).unwrap();
+        assert!(
+            exits(&mut starting.game).await,
+            "a game nobody was waiting for was left running"
+        );
+    }
+
     #[tokio::test]
     async fn an_exit_observed_before_waiting_is_not_lost() {
         let process = GameProcess::new(GameConfig::default());
@@ -2485,6 +2770,7 @@ mod tests {
                 false,
                 None,
             )
+            .await
             .unwrap_err();
         assert!(error.contains("already running"));
         let mut slot = process.game_child.lock().unwrap();
@@ -2518,6 +2804,7 @@ mod tests {
                 false,
                 None,
             )
+            .await
             .unwrap_err();
         assert!(error.contains("already running"));
         assert!(process.game_slot_taken());

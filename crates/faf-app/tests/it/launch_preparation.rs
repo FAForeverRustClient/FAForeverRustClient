@@ -14,12 +14,12 @@ use async_trait::async_trait;
 use faf_app::infra::{fake_ports, FakeAuth, FakeLobby};
 use faf_app::ports::{
     ConnectivitySession, GameLaunchParams, GamePreparation, GameUpdaterPort, IceParams, IcePort,
-    InstallPresence, PreparationPhase, PreparationStep, ProcessPort, UpdateProgress,
+    InstallPresence, LobbyUpdate, PreparationPhase, PreparationStep, ProcessPort, UpdateProgress,
 };
 use faf_app::{App, Ports};
 use faf_domain::state::{
-    AuthCommand, HostGameConfig, IceAdapter, JoinState, LobbyCommand, LobbyEvent, NotificationKind,
-    Player,
+    AuthCommand, GameLaunch, HostGameConfig, IceAdapter, JoinState, LobbyCommand, LobbyEvent,
+    MatchmakingState, NotificationEvent, NotificationKind, Player,
 };
 use faf_domain::AppEvent;
 use tokio::sync::{broadcast, mpsc, Notify};
@@ -562,11 +562,13 @@ async fn cancelling_while_a_host_prepares_sends_no_host_request() {
     );
 }
 
-/// A launcher still signing in to Steam, which comes before the game, for as
-/// long as the test runs.
+/// A launcher that never gets as far as a game: still signing in to Steam,
+/// which comes before it, or with `game_starting` waiting for the game itself,
+/// for as long as the test runs.
 #[derive(Default)]
 struct SlowToStartProcess {
     starting: Notify,
+    game_starting: bool,
 }
 
 #[async_trait]
@@ -577,6 +579,9 @@ impl ProcessPort for SlowToStartProcess {
     async fn launch_game(&self, _params: GameLaunchParams) -> Result<(), String> {
         self.starting.notify_one();
         std::future::pending().await
+    }
+    fn game_starting(&self) -> bool {
+        self.game_starting
     }
     async fn launch_offline(&self, _featured_mod: String, _map: String) -> Result<(), String> {
         Ok(())
@@ -640,6 +645,95 @@ async fn cancelling_before_the_game_process_exists_never_starts_it() {
     .await
     .expect("a cancelled launch must not go on waiting to start its game");
     assert_eq!(app.snapshot().lobby.join, JoinState::Idle);
+}
+
+/// A match the server cancels while its launch waits to start the game.
+/// Whether the player was told that Forged Alliance was stopped.
+async fn told_of_stopping_a_cancelled_match(game_starting: bool) -> bool {
+    let process = Arc::new(SlowToStartProcess {
+        game_starting,
+        ..Default::default()
+    });
+    let lobby = FakeLobby::default();
+    let ports = Ports {
+        auth: Arc::new(FakeAuth {
+            player: Player::new(7, "Ada"),
+            delay: Duration::ZERO,
+            fail_with: None,
+        }),
+        lobby: Arc::new(lobby.clone()),
+        process: process.clone(),
+        updater: Arc::new(ScriptedUpdater {
+            steps: Vec::new(),
+            outcome: Ok(()),
+            seen: Arc::default(),
+        }),
+        ..fake_ports()
+    };
+    let app = support::start(ports);
+    let mut events = app.subscribe();
+    app.dispatch_and_wait(AuthCommand::Login { remember: false }.into())
+        .await
+        .unwrap();
+    app.dispatch(LobbyCommand::Connect.into()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !matches!(
+            events.recv().await,
+            Ok(AppEvent::Lobby(LobbyEvent::Connected))
+        ) {}
+    })
+    .await
+    .expect("the fake lobby never connected");
+
+    assert!(
+        lobby.push_update(LobbyUpdate::Matchmaking(MatchmakingState::Launching {
+            queue_name: "ladder1v1".into(),
+        }))
+    );
+    assert!(lobby.push_update(LobbyUpdate::Launch(GameLaunch {
+        uid: 77,
+        mod_name: "faf".into(),
+        name: "Ranked match".into(),
+        mapname: "scmp_007".into(),
+        game_type: "matchmaker".into(),
+        rating_type: "ladder_1v1".into(),
+        expected_players: Some(2),
+        team: Some(1),
+        faction: Some(1),
+        map_position: Some(1),
+        game_options: Default::default(),
+        args: Vec::new(),
+    })));
+    tokio::time::timeout(Duration::from_secs(2), process.starting.notified())
+        .await
+        .expect("the launch never reached the game");
+    assert!(
+        lobby.push_update(LobbyUpdate::Matchmaking(MatchmakingState::Cancelled {
+            queue_name: Some("ladder1v1".into()),
+        }))
+    );
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        let mut told = false;
+        loop {
+            match events.recv().await {
+                Ok(AppEvent::Notifications(NotificationEvent::Added { notification })) => {
+                    told |= notification.title == "Match cancelled";
+                }
+                Ok(AppEvent::Lobby(LobbyEvent::LaunchAbandoned { .. })) => break told,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the cancelled launch was not abandoned")
+}
+
+#[tokio::test]
+async fn a_match_cancelled_while_its_game_starts_says_the_game_was_stopped() {
+    assert!(told_of_stopping_a_cancelled_match(true).await);
+    // Still signing in to Steam: there is no game to have stopped.
+    assert!(!told_of_stopping_a_cancelled_match(false).await);
 }
 
 /// An adapter selector set to Go, which is all the host path asks of it.

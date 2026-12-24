@@ -365,7 +365,7 @@ mod relay {
         let mut command = super::helper_command()?;
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
         // The standard library's child from here on: the launch is handed over
-        // in the middle of `GameProcess::spawn`, which cannot wait on a future.
+        // by `infra::game`'s `start_process`, which cannot wait on a future.
         let command = command.into_std();
         // All of it on a thread, which goes on when a launch called off drops
         // this: a helper Steam never answers is still ended, and one it accepts

@@ -89,10 +89,10 @@ async fn connect_with(ctx: &ServiceCtx, out: &EventSink, only_if_armed: bool) {
                 if background.warm_up.is_some() => Next::WarmedUp,
         };
         if session.is_cancelled() {
-            // Signed out while the game's process was being started, which
-            // keeps this task from seeing it and calling the launch off. So the
-            // launch is done, not to be awaited again below, and the game it
-            // started is stopped here.
+            // Signed out while the game's process was being started, too late
+            // for this task to call the launch off. So the launch is done, not
+            // to be awaited again below, and the game it started is stopped
+            // here.
             if let Next::Started(started) = next {
                 background.launch = None;
                 if started.is_some() {
