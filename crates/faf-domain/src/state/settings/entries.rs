@@ -36,7 +36,7 @@ pub enum PreferenceList {
 /// list behind [`PreferenceList`] already treats entries this way when it is
 /// normalised, so matching any looser or stricter would leave a duplicate the
 /// normalisation then silently resolves the other way.
-fn same_entry(left: &str, right: &str) -> bool {
+pub(super) fn same_entry(left: &str, right: &str) -> bool {
     left.trim().to_lowercase() == right.trim().to_lowercase()
 }
 

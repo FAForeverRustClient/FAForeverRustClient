@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use faf_domain::state::{IceAdapter, RelayStatus};
 
 use crate::infra::env_or;
-use crate::ports::{ConnectivitySession, IceDebugWindows, IceParams, IcePort};
+use crate::ports::{ConnectivitySession, IceDebugWindows, IceParams, IcePort, LobbyLink};
 use crate::sync::LockExt;
 
 /// Development override. When set, it wins over the stored preference: a
@@ -125,6 +125,11 @@ impl IcePort for SelectableIce {
                 self.go.stop();
             }
         }
+    }
+
+    fn take_lobby_link(&self) -> Option<LobbyLink> {
+        let running = *self.running.lock_or_recover();
+        self.backend(running?).take_lobby_link()
     }
 
     fn set_backend(&self, adapter: IceAdapter) {

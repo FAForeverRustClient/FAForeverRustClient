@@ -349,6 +349,10 @@ impl PlayerCardClient {
 
 #[async_trait]
 impl PlayerCardPort for PlayerCardClient {
+    async fn avatar_image(&self, url: &str) -> Result<std::path::PathBuf, String> {
+        super::avatars::avatar_image(&self.http, url).await
+    }
+
     async fn search_players(
         &self,
         query: &str,

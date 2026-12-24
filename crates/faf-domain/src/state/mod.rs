@@ -174,11 +174,11 @@ pub use settings::{
     CustomGameFilterField, CustomGameFilterRule, CustomGameSort, CustomGameView, DebugPreferences,
     DesktopNotificationStyle, DiscordPreferences, EventReminder, EventsPreferences, FilterMemory,
     GameCacheInfo, GamePreferences, GeneralPreferences, HostGamePreferences, IceAdapter,
-    LiveReplayFilters, NotificationDelivery, NotificationPreferences, NotificationSound,
-    NotificationSoundChoices, PathPreferences, PlayerNote, ReplayChatTransfers, ReplayNote,
-    SearchPreset, SettingsCommand, SettingsEvent, SettingsState, SocialPreferences, Theme,
-    ToastPosition, UiDensity, UpdatePreferences, WebLinkPreferences, WeekStart, MAX_SIDEBAR_WIDTH,
-    MIN_SIDEBAR_WIDTH, SIDEBAR_RAIL_BELOW,
+    LiveReplayFilters, LobbyPreset, NotificationDelivery, NotificationPreferences,
+    NotificationSound, NotificationSoundChoices, PathPreferences, PlayerNote, ReplayChatTransfers,
+    ReplayNote, SearchPreset, SettingsCommand, SettingsEvent, SettingsState, SocialPreferences,
+    Theme, ToastPosition, UiDensity, UpdatePreferences, WebLinkPreferences, WeekStart,
+    MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, SIDEBAR_RAIL_BELOW,
 };
 pub use social::{
     Contact, ContactsState, LoginLookup, PlayerLobbyRating, PlayerProfile, Relation, SocialCommand,

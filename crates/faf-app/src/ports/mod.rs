@@ -63,7 +63,7 @@ pub use galactic_war::{GalacticWarPort, InstallProgress};
 pub use game_cache::GameCachePort;
 pub use game_logs::GameLogsPort;
 pub use guides::{DeviceCode, GuidesPort};
-pub use ice::{ConnectivitySession, IceDebugWindows, IceParams, IcePort, RelayMsg};
+pub use ice::{ConnectivitySession, IceDebugWindows, IceParams, IcePort, LobbyLink, RelayMsg};
 pub use leaderboard::LeaderboardPort;
 pub use linux_runtime::{LinuxRuntimePort, NoLinuxRuntime, RuntimeCheck, RuntimeProgress};
 pub use lobby::{LobbyPort, LobbySendError, LobbyUpdate, ServerNoticeStyle};

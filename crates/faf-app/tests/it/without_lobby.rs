@@ -233,6 +233,7 @@ async fn a_request_that_needs_the_lobby_is_refused_with_the_reason() {
                 enforce_rating_range: false,
                 rating_min: None,
                 rating_max: None,
+                lobby_preset: None,
             },
         }
         .into(),

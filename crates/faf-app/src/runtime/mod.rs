@@ -73,6 +73,8 @@ pub struct ServiceCtx {
     pub linux_runtime: services::linux_runtime::LinuxRuntimeContext,
     pub map_generator: services::map_generator::MapGeneratorContext,
     pub client_update: services::client_update::ClientUpdateContext,
+    #[cfg(not(target_os = "android"))]
+    pub lobby_link: services::lobby_link::LobbyLinkContext,
 }
 
 /// The sink a service emits events into.
@@ -490,6 +492,8 @@ impl App {
             linux_runtime: services::linux_runtime::LinuxRuntimeContext::default(),
             map_generator: services::map_generator::MapGeneratorContext::default(),
             client_update: services::client_update::ClientUpdateContext::default(),
+            #[cfg(not(target_os = "android"))]
+            lobby_link: services::lobby_link::LobbyLinkContext::default(),
         };
 
         let app = Self {
@@ -752,6 +756,11 @@ impl AppLoop {
         // And the training hub's recommendations follow what they are read
         // from: a sign-in, a finished replay scan, a game that just ended.
         services::training::spawn(ctx.clone(), self.sink.clone());
+
+        // The lobby of a running custom game speaks up on its own, and hears
+        // of changes to the theme and to friends as they happen.
+        #[cfg(not(target_os = "android"))]
+        services::lobby_link::spawn(ctx.clone(), self.sink.clone());
 
         // And a companion program started with a game is reported when the
         // launcher gets to it, not in answer to a command.

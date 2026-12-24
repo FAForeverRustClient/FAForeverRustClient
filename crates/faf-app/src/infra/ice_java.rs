@@ -33,7 +33,7 @@ use crate::infra::gpgnet_proxy::GpgNetProxy;
 use crate::infra::jsonrpc::{JsonRpcClient, RpcNotification};
 use crate::infra::session::TokenStore;
 use crate::infra::{console_window, free_ports};
-use crate::ports::{ConnectivitySession, IceDebugWindows, IceParams, IcePort, RelayMsg};
+use crate::ports::{ConnectivitySession, IceDebugWindows, IceParams, IcePort, LobbyLink, RelayMsg};
 use crate::sync::LockExt;
 
 /// How long to wait for the adapter's RPC port to come up.
@@ -914,6 +914,13 @@ impl IcePort for JavaAdapter {
         if let Some(mut child) = self.child.lock_or_recover().take() {
             let _ = child.start_kill();
         }
+    }
+
+    fn take_lobby_link(&self) -> Option<LobbyLink> {
+        self.bring_up
+            .lock_or_recover()
+            .as_ref()
+            .and_then(|(_, proxy)| proxy.take_lobby_link())
     }
 
     fn set_debug_windows(&self, windows: IceDebugWindows) {

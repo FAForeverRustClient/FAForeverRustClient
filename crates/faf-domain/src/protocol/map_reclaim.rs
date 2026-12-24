@@ -1,5 +1,6 @@
 //! What there is to reclaim on a map at the start: every prop's mass and
-//! energy, from its blueprint, added up and binned over the map.
+//! energy, from its blueprint, added up and binned over the map, and the
+//! wrecks the map's save file places.
 //!
 //! A prop's value is its blueprint's `Economy.ReclaimMassMax` and
 //! `ReclaimEnergyMax`, the amount an engineer gets for reclaiming it whole.
@@ -37,6 +38,103 @@ pub fn prop_key(path: &str) -> String {
     path.replace('\\', "/")
         .trim_start_matches('/')
         .to_ascii_lowercase()
+}
+
+/// What a map has to reclaim when a game starts on it, in whole amounts.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct MapReclaim {
+    /// The trees and the rocks.
+    pub props: PropValue,
+    /// The units that start as wrecks.
+    pub wrecks: PropValue,
+}
+
+/// A unit the map starts with as a wreck.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wreck {
+    /// The unit's id in lower case, `uel0202`.
+    pub unit: String,
+    pub x: f32,
+    pub z: f32,
+}
+
+/// The wrecks in a map's save file: every unit in an army's `WRECKAGE` group,
+/// which the game places and destroys at once (`InitializeArmies` in
+/// `lua/sim/ScenarioUtilities.lua`). A save file is generated and its layout does
+/// not vary, so this reads it as text.
+pub fn wrecks(save: &str) -> Vec<Wreck> {
+    let mut found = Vec::new();
+    let mut rest = save;
+    while let Some(at) = rest.find("['WRECKAGE']") {
+        rest = &rest[at..];
+        let group = &rest[..group_end(rest)];
+        rest = &rest[group.len()..];
+        for unit in group.split("type = '").skip(1) {
+            let Some((id, unit)) = unit.split_once('\'') else {
+                continue;
+            };
+            let place = unit
+                .split_once("Position = {")
+                .and_then(|(_, place)| place.split_once('}'))
+                .map_or("", |(place, _)| place);
+            let mut place = place.split(',').map(|number| number.trim().parse::<f32>());
+            if let (Some(Ok(x)), Some(Ok(_)), Some(Ok(z))) =
+                (place.next(), place.next(), place.next())
+            {
+                found.push(Wreck {
+                    unit: id.to_ascii_lowercase(),
+                    x,
+                    z,
+                });
+            }
+        }
+    }
+    found
+}
+
+/// Where the first `{ ... }` of a text ends, or the text's end.
+fn group_end(text: &str) -> usize {
+    let mut depth = 0_usize;
+    for (at, byte) in text.bytes().enumerate() {
+        match byte {
+            b'{' => depth += 1,
+            b'}' if depth <= 1 => return at + 1,
+            b'}' => depth -= 1,
+            _ => {}
+        }
+    }
+    text.len()
+}
+
+/// What the wreck of a unit is worth, as `CreateWreckageProp` in the game's
+/// `lua/sim/Unit.lua` has it: a share of its cost, less mass the higher its tech
+/// is, and less of both in the water. Aircraft fall in, but don't count as there.
+pub fn wreck_value(unit: &LuaTable, in_water: bool) -> PropValue {
+    if unit.string(&["Wreckage", "Blueprint"]).is_none() {
+        return PropValue::default();
+    }
+    let number = |names: [&str; 2]| unit.number(&names).unwrap_or(0.0).max(0.0) as f32;
+    let is = |category: &str| {
+        unit.table(&["Categories"]).is_some_and(|categories| {
+            categories
+                .sequence()
+                .any(|value| value.as_str() == Some(category))
+        })
+    };
+    let kept = if is("TECH2") {
+        0.8
+    } else if is("TECH3") {
+        0.7
+    } else if is("EXPERIMENTAL") {
+        0.6
+    } else {
+        0.9
+    };
+    let sunk = if in_water && !is("AIR") { 0.6 } else { 1.0 };
+    PropValue {
+        mass: number(["Economy", "BuildCostMass"]) * number(["Wreckage", "MassMult"]) * kept * sunk,
+        energy: number(["Economy", "BuildCostEnergy"]) * number(["Wreckage", "EnergyMult"]) * sunk,
+    }
 }
 
 /// The map's reclaim, in total and binned.
@@ -120,6 +218,52 @@ mod tests {
                 energy: 0.0
             }
         );
+    }
+
+    #[test]
+    fn the_wrecks_are_the_units_in_the_wreckage_groups() {
+        let save = "Armies = {
+  ['ARMY_1'] = { ['Units'] = GROUP { Units = {
+    ['INITIAL'] = GROUP { Units = { ['UNIT_1'] = { type = 'uel0001', Position = { 1.0, 2.0, 3.0 }, }, }, },
+  }, }, },
+  ['NEUTRAL_CIVILIAN'] = { ['Units'] = GROUP { Units = {
+    ['WRECKAGE'] = GROUP { orders = '', Units = {
+      ['UNIT_63'] = { type = 'URS0201', orders = '', Position = { 500.500000, 17.5, 12.25 }, },
+      ['UNIT_64'] = { type = 'uel0202', Position = { 5.0, 20.0, 6.0 }, },
+    }, },
+    ['TOWN'] = GROUP { Units = { ['UNIT_9'] = { type = 'uec1101', Position = { 1, 2, 3 }, }, }, },
+  }, }, },
+}";
+        let wreck = |unit: &str, x, z| Wreck {
+            unit: unit.into(),
+            x,
+            z,
+        };
+        assert_eq!(
+            wrecks(save),
+            [wreck("urs0201", 500.5, 12.25), wreck("uel0202", 5.0, 6.0)]
+        );
+        assert_eq!(wrecks("['WRECKAGE'] = GROUP { cut off"), []);
+    }
+
+    #[test]
+    fn a_wreck_is_worth_a_share_that_falls_with_its_tech_and_in_the_water() {
+        let unit = |categories: &str, wreckage: &str| {
+            parse_blueprint(&format!(
+                "UnitBlueprint {{ Categories = {{ {categories} }}, Economy = {{ BuildCostEnergy = 500, BuildCostMass = 1000 }}, Wreckage = {{ {wreckage} }} }}"
+            ))
+            .unwrap()
+        };
+        let mass = |unit: &LuaTable, in_water| wreck_value(unit, in_water).mass.round();
+        let left = "Blueprint = '/props/wreck.bp', EnergyMult = 0, MassMult = 0.9";
+        let destroyer = unit("'NAVAL', 'TECH2'", left);
+        assert_eq!(mass(&destroyer, false), 720.0);
+        assert_eq!(mass(&destroyer, true), 432.0);
+        assert_eq!(wreck_value(&destroyer, true).energy, 0.0);
+        assert_eq!(mass(&unit("'LAND', 'TECH3'", left), false), 630.0);
+        assert_eq!(mass(&unit("'AIR', 'TECH1'", left), true), 810.0);
+        assert_eq!(mass(&unit("'EXPERIMENTAL'", left), false), 540.0);
+        assert_eq!(mass(&unit("'LAND', 'TECH1'", "MassMult = 0.9"), false), 0.0);
     }
 
     #[test]

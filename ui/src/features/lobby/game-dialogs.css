@@ -357,6 +357,32 @@
   min-width: 0;
 }
 
+.host-lobby-preset {
+  width: 170px;
+}
+
+.host-lobby-preset .select-trigger {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.lobby-preset-import {
+  width: min(520px, calc(100vw - 32px));
+}
+
+.lobby-preset-text {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--color-text);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  resize: vertical;
+}
+
 .host-rating-inputs {
   display: flex;
   align-items: center;

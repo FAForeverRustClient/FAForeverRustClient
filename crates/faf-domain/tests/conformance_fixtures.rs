@@ -8492,6 +8492,7 @@ fn cases() -> Vec<Case> {
                         matchmaker_invite_order: Vec::new(),
                         mod_vault_preset: "recommended".into(),
                         mod_presets: Vec::new(),
+                        lobby_presets: Vec::new(),
                         search_presets: vec![
                             faf_domain::state::SearchPreset {
                                 list: "  replays.online  ".into(),

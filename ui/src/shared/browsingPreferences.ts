@@ -192,6 +192,7 @@ export const DEFAULT_BROWSING_PREFERENCES: BrowsingPreferences = {
   matchmakerInviteColumns: [],
   matchmakerInviteOrder: [],
   modPresets: [],
+  lobbyPresets: [],
   searchPresets: [],
   leaderboardRatingColumns: [...DEFAULT_LEADERBOARD_RATING_COLUMNS],
   leaderboardIncludeFormerNames: false,
@@ -266,6 +267,8 @@ export function normalizeBrowsingPreferences(
     matchmakerInviteColumns: normalizeColumnWidths(preferences.matchmakerInviteColumns),
     matchmakerInviteOrder: normalizeTableOrder(preferences.matchmakerInviteOrder),
     modPresets: normalizeModPresets(preferences.modPresets ?? []),
+    // Checked where they are saved, by the backend; nothing here writes them.
+    lobbyPresets: preferences.lobbyPresets ?? [],
     searchPresets: normalizeSearchPresets(preferences.searchPresets ?? []),
     leaderboardRatingColumns:
       selectedColumns.length > 0 ? [...selectedColumns] : [...DEFAULT_LEADERBOARD_RATING_COLUMNS],

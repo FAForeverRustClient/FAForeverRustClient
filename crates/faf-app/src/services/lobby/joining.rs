@@ -56,6 +56,8 @@ pub(super) async fn join(
         });
         return;
     }
+    // A preset is for a game of one's own; that one may never have started.
+    ctx.lobby_link.start_with(None);
     let operations = &ctx.lobby.operations;
     let Some(operation) = operations.try_begin_join(id) else {
         return;
@@ -286,6 +288,8 @@ pub(super) async fn host(config: HostGameConfig, ctx: &ServiceCtx, out: &EventSi
                 // A launch can answer immediately. It sees the host details
                 // only for a request the transport actually accepted.
                 let mut pending = ctx.lobby.hosted.lock_or_recover();
+                let preset = config.lobby_preset.clone();
+                ctx.lobby_link.start_with(preset);
                 ctx.ports.lobby.host(config)?;
                 *pending = Some(hosted);
                 Ok::<_, LobbySendError>(())

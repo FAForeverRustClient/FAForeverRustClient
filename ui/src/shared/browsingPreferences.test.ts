@@ -107,6 +107,7 @@ describe("browsing preferences", () => {
       matchmakerInviteColumns: [],
       matchmakerInviteOrder: [],
       modVaultPreset: "  UI  ",
+      lobbyPresets: [],
       modPresets: [
         { name: "  Replay watching  ", uids: ["  a  ", "A", "", "b"] },
         // An empty selection is a legitimate preset: "no mods at all".

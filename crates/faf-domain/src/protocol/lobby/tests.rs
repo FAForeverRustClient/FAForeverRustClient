@@ -63,6 +63,7 @@ fn hosting_without_a_password_sends_null_rather_than_an_empty_string() {
         enforce_rating_range: false,
         rating_min: None,
         rating_max: None,
+        lobby_preset: None,
     };
 
     // The server stores whatever arrives and advertises the game as

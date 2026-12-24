@@ -1,0 +1,2 @@
+- The lobby of a custom game can use the client's theme, friends and foes, favorite maps and presets, and it shows avatars and a map's reclaim. This needs the new lobby from FAF.
+- Custom games can be hosted with a lobby preset, which can also be shared as text.

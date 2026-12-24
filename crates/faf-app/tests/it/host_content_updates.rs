@@ -293,6 +293,7 @@ fn config(map: &str) -> HostGameConfig {
         enforce_rating_range: false,
         rating_min: None,
         rating_max: None,
+        lobby_preset: None,
     }
 }
 

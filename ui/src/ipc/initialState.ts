@@ -1067,6 +1067,7 @@ export const INITIAL_STATE: AppState = {
       "matchmakerInviteColumns": [],
       "matchmakerInviteOrder": [],
       "modPresets": [],
+      "lobbyPresets": [],
       "searchPresets": [],
       "leaderboardRatingColumns": [
         "games",

@@ -70,6 +70,7 @@ pub const OFFLINE_FAF_ID: i32 = 101;
 pub const OFFLINE_FAF_NAME: &str = "Nuggets";
 
 pub mod auth;
+mod avatars;
 pub mod backgrounds;
 pub mod borderless;
 pub(crate) mod browser;

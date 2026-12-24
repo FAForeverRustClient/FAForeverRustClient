@@ -226,6 +226,15 @@ pub enum SettingsCommand {
     DeleteModPreset {
         name: String,
     },
+    /// Save a named setup for a custom game's lobby, replacing one of the same
+    /// name in place.
+    SaveLobbyPreset {
+        preset: LobbyPreset,
+    },
+    /// Delete the named lobby setup.
+    DeleteLobbyPreset {
+        name: String,
+    },
     /// Save a named search preset for one list, replacing one of the same name
     /// in place.
     SaveSearchPreset {

@@ -180,6 +180,52 @@ describe("HostGameModal map picker, mounted", () => {
     );
   });
 
+  it("hosts with the lobby preset that was picked, and with none otherwise", async () => {
+    const user = userEvent.setup();
+    mountDialog();
+    const options = await showSeededMaps(user);
+    await user.click(options[0]);
+    const hosted = () =>
+      sentCommands().flatMap((command) =>
+        command.kind === "Lobby" && command.command.type === "host" ? [command.command.payload.config.lobbyPreset] : [],
+      );
+
+    const picker = screen.getByRole("combobox", { name: "Lobby preset" });
+    expect(picker).toHaveProperty("disabled", true);
+    applyEvent({ kind: "Settings", event: { field: "browsing", value: { ...initialState().settings.browsing, lobbyPresets: [{ name: "Cup", setup: "{}" }] } } });
+    await user.click(screen.getByRole("button", { name: "Host game" }));
+    expect(hosted()).toEqual([null]);
+
+    await user.click(picker);
+    await user.click(screen.getByRole("option", { name: "Cup" }));
+    await user.click(screen.getByRole("button", { name: "Host game" }));
+    expect(hosted()).toEqual([null, "Cup"]);
+  });
+
+  it("copies a lobby preset as text and takes one over from it", async () => {
+    const user = userEvent.setup();
+    mountDialog();
+    const preset = { name: "Cup", setup: '{"mods":["uid"]}' };
+    await user.click(screen.getByRole("button", { name: "Import lobby preset" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Import lobby preset" }));
+    const confirm = dialog.getByRole("button", { name: "Import" });
+    await user.click(dialog.getByRole("textbox"));
+    await user.paste("no preset");
+    expect(confirm).toHaveProperty("disabled", true);
+    await user.clear(dialog.getByRole("textbox"));
+    await user.paste('{"name":"Cup","setup":{"mods":["uid"]}}');
+    await user.click(confirm);
+    expect(sentCommands()).toContainEqual({
+      kind: "Settings",
+      command: { type: "saveLobbyPreset", payload: { preset } },
+    });
+
+    applyEvent({ kind: "Settings", event: { field: "browsing", value: { ...initialState().settings.browsing, lobbyPresets: [preset] } } });
+    expect(screen.getByRole("combobox", { name: "Lobby preset" }).textContent).toContain("Cup");
+    await user.click(screen.getByRole("button", { name: "Copy preset as text" }));
+    expect(await navigator.clipboard.readText()).toBe('{"name":"Cup","setup":{"mods":["uid"]}}');
+  });
+
   it("sends a favourite and shows it once the backend's settings say so", async () => {
     const user = userEvent.setup();
     mountDialog();

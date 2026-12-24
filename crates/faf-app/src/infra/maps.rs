@@ -31,6 +31,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use async_trait::async_trait;
+use faf_domain::protocol::map_reclaim::MapReclaim;
 use faf_domain::protocol::vault_query::MapVaultQuery;
 use faf_domain::state::{
     is_safe_folder_name, InstalledMap, LocalMapPreview, MatchmakerMapPool, MatchmakerPoolMap,
@@ -123,6 +124,20 @@ impl MapsClient {
 
 #[async_trait]
 impl MapsPort for MapsClient {
+    async fn reclaim(&self, folder_name: String, game_path: String) -> Result<MapReclaim, String> {
+        tokio::task::spawn_blocking(move || {
+            super::map_analysis::map_reclaim(&folder_name, &game_path)
+        })
+        .await
+        .map_err(|_| "file worker stopped".to_string())?
+    }
+
+    async fn slopes(&self, folder_name: String) -> Result<std::path::PathBuf, String> {
+        tokio::task::spawn_blocking(move || super::map_analysis::map_slopes(&folder_name))
+            .await
+            .map_err(|_| "file worker stopped".to_string())?
+    }
+
     async fn list_vault(&self) -> Result<Vec<VaultMap>, String> {
         self.list_vault_with_progress(None).await
     }
