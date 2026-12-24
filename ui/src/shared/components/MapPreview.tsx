@@ -13,6 +13,7 @@ import { MAP_PREVIEW_PREFIX, mapThumbnailUrl, type MapUrlSource } from "../mapCa
 import { isOfficialMap, playableBoundsImgProps, usePlayableBounds } from "../mapPresentation";
 import { PlayableBoundsImage } from "./PlayableBoundsImage";
 import "./map-preview.css";
+import { regional } from "../region";
 
 export type PreviewableMap = MapUrlSource & {
   displayName?: string;
@@ -26,9 +27,9 @@ export type PreviewableMap = MapUrlSource & {
 
 export function MapPreview({ map, large = false }: { map: PreviewableMap; large?: boolean }) {
   const { t } = useTranslation();
-  const cdnFallback = `${MAP_PREVIEW_PREFIX}${large ? "large" : "small"}/${encodeURIComponent(map.folderName.toLowerCase())}.png`;
-  const smallUrl = mapThumbnailUrl(map);
-  const largeUrl = mapThumbnailUrl(map, true);
+  const cdnFallback = regional(`${MAP_PREVIEW_PREFIX}${large ? "large" : "small"}/${encodeURIComponent(map.folderName.toLowerCase())}.png`);
+  const smallUrl = regional(mapThumbnailUrl(map));
+  const largeUrl = regional(mapThumbnailUrl(map, true));
   const primaryUrl = large
     ? (largeUrl || smallUrl || map.previewUrl)
     : (smallUrl || map.previewUrl || largeUrl);

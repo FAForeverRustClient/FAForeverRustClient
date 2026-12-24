@@ -16,6 +16,7 @@
 //! up as a **failing frontend test** until the twin is updated, which is
 //! exactly the signal that was missing.
 
+use faf_domain::protocol::region::{self, Region};
 use faf_domain::state::*;
 use faf_domain::{reduce, AppEvent, AppState};
 use serde::Serialize;
@@ -62,6 +63,7 @@ struct Fixture {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct HelperFixture {
+    regional_addresses: Vec<RegionalAddressCase>,
     map_catalogue_urls: Vec<MapCatalogueUrlCase>,
     upload_busy: Vec<UploadBusyCase>,
     player_note_lookups: Vec<PlayerNoteLookupCase>,
@@ -94,6 +96,38 @@ struct HelperFixture {
     tourney_match_plans: Vec<TourneyMatchPlanCase>,
     training_filters: TrainingFilterFixture,
     training_form_problems: TrainingFormProblemFixture,
+}
+
+#[derive(Serialize)]
+struct RegionalAddressCase {
+    address: String,
+    expected: String,
+}
+
+/// What `ui/src/shared/region.ts` must do with an address in the Russia
+/// region: every served name, and the addresses that have no second name.
+fn regional_address_cases() -> Vec<RegionalAddressCase> {
+    region::SERVED
+        .iter()
+        .map(|name| format!("https://{name}.faforever.com/path?x=1"))
+        .chain(
+            [
+                "https://content.faforever.xyz/a.png",
+                "https://webclient.faforever.com/",
+                "https://faforever.com/rules",
+                "https://content.ru.faforever.com/a.png",
+                "https://content.faforever.com.example.org/a.png",
+                "https://example.org/?next=https://api.faforever.com/",
+                "data:image/png;base64,AAAA",
+                "",
+            ]
+            .map(String::from),
+        )
+        .map(|address| RegionalAddressCase {
+            expected: Region::Russia.localize(&address).into_owned(),
+            address,
+        })
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -3542,6 +3576,7 @@ fn helper_fixture() -> HelperFixture {
     ];
 
     HelperFixture {
+        regional_addresses: regional_address_cases(),
         map_catalogue_urls: map_catalogue_url_cases(),
         upload_busy: statuses
             .into_iter()
@@ -4529,6 +4564,7 @@ fn cases() -> Vec<Case> {
                     version: "1.2.3".into(),
                     offline_auth: false,
                     environment: faf_domain::state::FafEnvironment::Production,
+                    region: Region::Default,
                 }
                 .into(),
             ],
@@ -4540,6 +4576,7 @@ fn cases() -> Vec<Case> {
                     version: "1.2.3".into(),
                     offline_auth: true,
                     environment: faf_domain::state::FafEnvironment::Test,
+                    region: Region::Russia,
                 }
                 .into(),
                 SessionEvent::Disconnected.into(),
@@ -9642,6 +9679,7 @@ fn transition_cases() -> Vec<Case> {
                         filter_memory: FilterMemory::Restart,
                         keep_running_during_game: false,
                         navigation: faf_domain::state::settings::NavigationPreferences::default(),
+                        region: Region::Russia,
                     },
                 }
                 .into(),

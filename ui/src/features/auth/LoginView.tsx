@@ -17,6 +17,7 @@ import { runsOnAndroid } from "../../shared/platform";
 import { useTranslation } from "../../i18n/useTranslation";
 import { EnvironmentChoice } from "./EnvironmentChoice";
 import { GameAppPicker } from "../../shared/components/GameAppPicker";
+import { RegionChoice } from "../../shared/components/RegionChoice";
 
 /**
  * The two things this screen starts that can come back as a failure. Both are
@@ -203,6 +204,11 @@ export function LoginView() {
           />
           <span>{t("auth.staySignedIn")}</span>
         </label>
+
+        <div className="login-region" title={t("region.hint")}>
+          <span>{t("region.label")}</span>
+          <RegionChoice className="login-region-select" />
+        </div>
 
         {/* Everything the client can do without FAF: skirmish against AI, and
             the replays and settings on this disk. Offered next to sign-in under

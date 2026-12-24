@@ -185,6 +185,11 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   "auth.environment.local": "Cet ordinateur",
   "auth.environmentHint": "Changer redémarre le client. Chacun a ses propres comptes.",
   "auth.environmentFailed": "Changement impossible : {reason}",
+  "region.label": "Se connecter via",
+  "region.default": "Serveurs FAF habituels",
+  "region.russia": "Russie",
+  "region.hint": "Choisissez Russie si la connexion, le chat ou les téléchargements s'y bloquent. Même compte, mêmes parties.",
+  "region.restart": "Redémarrer pour appliquer",
 
   "status.bar.aria": "État du client",
   "status.service.chat": "Discussion",

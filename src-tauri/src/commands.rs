@@ -588,6 +588,12 @@ pub(crate) fn choose_client(
     Ok(())
 }
 
+/// Start the client again, for a setting that is read only at startup.
+#[tauri::command]
+pub(crate) fn restart_app(app: tauri::AppHandle) {
+    app.request_restart();
+}
+
 /// The page has loaded and its close confirmation (`ExitGuard`) is listening.
 /// Until the shell hears this, closing during a game asks natively, and a
 /// window rebuilt after a crash is held open (`exit`, `webview_recovery`).

@@ -9,8 +9,8 @@ import {
   recoveryRetryDelay,
 } from "./revisionedMirror";
 
-const connecting: FrontendUpdate = { kind: "Session", event: { status: "connecting", backendVersion: "", offlineAuth: false, environment: "production" } };
-const disconnected: FrontendUpdate = { kind: "Session", event: { status: "disconnected", backendVersion: "", offlineAuth: false, environment: "production" } };
+const connecting: FrontendUpdate = { kind: "Session", event: { status: "connecting", backendVersion: "", offlineAuth: false, environment: "production", region: "default" } };
+const disconnected: FrontendUpdate = { kind: "Session", event: { status: "disconnected", backendVersion: "", offlineAuth: false, environment: "production", region: "default" } };
 const snapshotState = {} as AppState;
 
 describe("RevisionedMirror", () => {

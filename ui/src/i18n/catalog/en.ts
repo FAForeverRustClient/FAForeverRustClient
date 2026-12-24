@@ -372,6 +372,11 @@ export const en = {
   "auth.environment.local": "This computer",
   "auth.environmentHint": "Switching restarts the client. Each has its own accounts.",
   "auth.environmentFailed": "Could not switch: {reason}",
+  "region.label": "Connect through",
+  "region.default": "Usual FAF servers",
+  "region.russia": "Russia",
+  "region.hint": "Choose Russia if sign-in, chat or downloads hang there. Same account, same games.",
+  "region.restart": "Restart to apply",
 
   // Status bar. The connection words are lowercase on purpose: they render
   // inline after the service name, as in "FAF connected".

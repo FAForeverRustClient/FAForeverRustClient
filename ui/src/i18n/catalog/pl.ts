@@ -186,6 +186,11 @@ export const pl: Partial<Record<MessageKey, Message>> = {
   "auth.environment.local": "Ten komputer",
   "auth.environmentHint": "Zmiana uruchamia klienta ponownie. Każdy ma własne konta.",
   "auth.environmentFailed": "Nie udało się przełączyć: {reason}",
+  "region.label": "Połącz przez",
+  "region.default": "Zwykłe serwery FAF",
+  "region.russia": "Rosja",
+  "region.hint": "Wybierz Rosję, jeśli logowanie, czat lub pobieranie tam się zawiesza. To samo konto, te same gry.",
+  "region.restart": "Uruchom ponownie, aby zastosować",
 
   "status.bar.aria": "Stan klienta",
   "status.service.chat": "Czat",

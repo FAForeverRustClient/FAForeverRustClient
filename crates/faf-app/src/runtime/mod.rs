@@ -1990,6 +1990,7 @@ mod tests {
             version: "1.2.3".into(),
             offline_auth: false,
             environment: faf_domain::state::FafEnvironment::Production,
+            region: Default::default(),
         });
         assert!(matches!(
             events.recv().await,
@@ -2022,6 +2023,7 @@ mod tests {
             version: "1.2.3".into(),
             offline_auth: true,
             environment: faf_domain::state::FafEnvironment::Production,
+            region: Default::default(),
         });
         let first = events.recv().await.unwrap();
         let second = events.recv().await.unwrap();

@@ -184,6 +184,11 @@ export const es: Partial<Record<MessageKey, Message>> = {
   "auth.environment.local": "Este equipo",
   "auth.environmentHint": "Al cambiar se reinicia el cliente. Cada uno tiene sus propias cuentas.",
   "auth.environmentFailed": "No se pudo cambiar: {reason}",
+  "region.label": "Conectar a través de",
+  "region.default": "Servidores habituales de FAF",
+  "region.russia": "Rusia",
+  "region.hint": "Elige Rusia si allí se quedan colgados el inicio de sesión, el chat o las descargas. Misma cuenta, mismas partidas.",
+  "region.restart": "Reiniciar para aplicar",
 
   "status.bar.aria": "Estado del cliente",
   "status.service.chat": "Chat",

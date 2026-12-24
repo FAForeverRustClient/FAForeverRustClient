@@ -192,6 +192,11 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "auth.environment.local": "Этот компьютер",
   "auth.environmentHint": "При смене клиент перезапустится. Учётные записи везде свои.",
   "auth.environmentFailed": "Не удалось переключиться: {reason}",
+  "region.label": "Подключаться через",
+  "region.default": "Обычные серверы FAF",
+  "region.russia": "Россия",
+  "region.hint": "Выберите «Россия», если вход, чат или загрузки зависают. Аккаунт и игры те же.",
+  "region.restart": "Перезапустить, чтобы применить",
 
   "status.bar.aria": "Состояние клиента",
   "status.service.chat": "Чат",

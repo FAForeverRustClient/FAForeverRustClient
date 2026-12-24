@@ -339,6 +339,11 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "auth.environment.local": "Dieser Computer",
   "auth.environmentHint": "Beim Wechsel startet der Client neu. Jeder hat eigene Konten.",
   "auth.environmentFailed": "Wechsel nicht möglich: {reason}",
+  "region.label": "Verbinden über",
+  "region.default": "Übliche FAF-Server",
+  "region.russia": "Russland",
+  "region.hint": "Wähle Russland, wenn Anmeldung, Chat oder Downloads dort hängen bleiben. Gleiches Konto, gleiche Spiele.",
+  "region.restart": "Zum Anwenden neu starten",
 
   "status.bar.aria": "Client-Status",
   "status.service.chat": "Chat",

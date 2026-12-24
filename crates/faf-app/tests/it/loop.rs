@@ -25,6 +25,7 @@ async fn hello_drives_session_to_ready() {
             version,
             offline_auth,
             environment,
+            ..
         }) => {
             assert_eq!(version, "9.9.9");
             // This harness runs on `fake_ports`, which is the offline bundle.
