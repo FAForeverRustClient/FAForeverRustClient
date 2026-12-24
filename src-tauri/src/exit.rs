@@ -151,10 +151,12 @@ fn game_activity(online: bool, process_running: bool, lesson_result_pending: boo
     online || process_running || lesson_result_pending
 }
 
-/// Whether restarting now would cut a game or its replay upload short.
+/// Whether restarting now would cut a game, a search for one or a replay upload
+/// short. Closing hides to the tray and waits for these; a restart was asked
+/// for to see a choice work, so the page says why it did not happen instead.
 pub(crate) fn restart_would_interrupt(app: &tauri::AppHandle) -> bool {
     app.try_state::<Core>()
-        .is_some_and(|core| in_game(&core.0) || core.0.replay_upload_pending())
+        .is_some_and(|core| in_game(&core.0) || core.0.closing_would_interrupt())
 }
 
 fn page_is_ready(app: &tauri::AppHandle) -> bool {

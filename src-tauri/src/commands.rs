@@ -589,9 +589,15 @@ pub(crate) fn choose_client(
 }
 
 /// Start the client again, for a setting that is read only at startup.
+/// `false` when that would cut a game, a search for one or a replay upload
+/// short, and nothing happens then ([`crate::exit::restart_would_interrupt`]).
 #[tauri::command]
-pub(crate) fn restart_app(app: tauri::AppHandle) {
+pub(crate) fn restart_app(app: tauri::AppHandle) -> bool {
+    if crate::exit::restart_would_interrupt(&app) {
+        return false;
+    }
     app.request_restart();
+    true
 }
 
 /// The page has loaded and its close confirmation (`ExitGuard`) is listening.
