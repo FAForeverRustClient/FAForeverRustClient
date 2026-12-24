@@ -27,7 +27,7 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use std::time::Duration;
 
@@ -159,6 +159,19 @@ fn start_process(
         steam.show(game_pid);
     }
     Ok(GameHandle::Child(Box::new(child)))
+}
+
+/// A launch that passed its checks: what is still to be done with its game
+/// once that is started.
+struct Launching {
+    slot: Slot,
+    /// Kept beside the slots rather than in one; see [`GameProcess::beside`].
+    beside: bool,
+    multiple: bool,
+    launch: LaunchId,
+    exe: PathBuf,
+    /// The started process is a program that runs the game as its own child.
+    through_a_program: bool,
 }
 
 /// A Forged Alliance running beside the slots; see [`GameProcess::beside`].
@@ -664,6 +677,17 @@ impl GameProcess {
         // the game's log. A launch command of the player's own keeps whatever
         // window it opens.
         let hide_console = wrapper.is_empty() && debugger.is_some();
+        // Through a launch command or the debugger the started process is that
+        // program, and the game a child of it.
+        let through_a_program = runtime.is_none() && (!wrapper.is_empty() || debugger.is_some());
+        let launching = Launching {
+            slot,
+            beside,
+            multiple,
+            launch,
+            exe: exe.clone(),
+            through_a_program,
+        };
         let spawned = start_process(&mut command, steam, hide_console);
         if spawned.is_err() {
             // The game will not exit, since it never started: let go of what
@@ -685,13 +709,33 @@ impl GameProcess {
                 exe.display()
             ),
         })?;
+        self.track(current, &launching, child);
+        Ok(())
+    }
 
+    /// Take over a game just started: into its slot or beside them, watched,
+    /// and with what goes with a running game. `current` is what its slot
+    /// holds.
+    fn track(
+        &self,
+        mut current: MutexGuard<'_, Option<Running>>,
+        launching: &Launching,
+        child: GameHandle,
+    ) {
+        let Launching {
+            slot,
+            beside,
+            multiple,
+            launch,
+            ref exe,
+            through_a_program,
+        } = *launching;
         // Only replay launches may replace a running child. The game slot was
         // checked under this same lock, so a concurrent launch cannot take it.
         let game_pid = child.id();
         let running = Running {
             child,
-            exe: install_key(&exe),
+            exe: install_key(exe),
             launch,
         };
         let mut replaced = None;
@@ -724,12 +768,10 @@ impl GameProcess {
 
         // Both slots: a replay is watched in the same window a game is
         // played in, and the player who wants one borderless wants the other
-        // so too. Through a launch command or the debugger the started
-        // process is that program, and the game a child of it.
+        // so too.
         if self.borderless_window.load(Ordering::Relaxed) {
             if let Some(game_pid) = game_pid {
-                let through = (runtime.is_none() && (!wrapper.is_empty() || debugger.is_some()))
-                    .then_some(exe.as_path());
+                let through = through_a_program.then_some(exe.as_path());
                 crate::infra::borderless::start(game_pid, through);
             }
         }
@@ -743,7 +785,6 @@ impl GameProcess {
         if slot == Slot::Replay {
             self.release_replay_replacement();
         }
-        Ok(())
     }
 
     /// Keep a replay's companions for the replay replacing it, letting go of
