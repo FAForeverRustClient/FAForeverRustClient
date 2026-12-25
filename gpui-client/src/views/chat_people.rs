@@ -1,5 +1,6 @@
 use crate::menu::AccessibleMenu;
 use gpui_kit::component::scroll::ScrollableElement;
+use std::collections::HashSet;
 use std::ops::Range;
 
 use faf_domain::protocol::map_generator::is_generated_map;
@@ -60,13 +61,40 @@ pub(super) fn roster_tier(width: u16) -> RosterTier {
     }
 }
 
-const GROUPS: [(&str, &str); 7] = [
+const AWAY: &str = "away";
+
+/// The away group is collapsed until opened (issue 835): `#aeolus` keeps
+/// thousands of disconnected players. So that group alone is stored inverted,
+/// as a marker that it was opened (`collapsedCategories` in `UserList.tsx`).
+const AWAY_SHOWN: &str = "awayShown";
+
+/// Whether a group is folded, from the stored names in lower case.
+fn group_collapsed(stored: &HashSet<String>, category: &str) -> bool {
+    if category == AWAY {
+        !stored.contains(&AWAY_SHOWN.to_ascii_lowercase())
+    } else {
+        stored.contains(&category.to_ascii_lowercase())
+    }
+}
+
+/// What a click on a group's heading stores: the list entry, and whether it
+/// belongs in the list afterwards.
+fn toggled_group(category: &'static str, collapsed: bool) -> (&'static str, bool) {
+    if category == AWAY {
+        (AWAY_SHOWN, collapsed)
+    } else {
+        (category, !collapsed)
+    }
+}
+
+const GROUPS: [(&str, &str); 8] = [
     ("self", "chat.category.self"),
     ("moderators", "chat.category.moderators"),
     ("friends", "chat.category.friends"),
     ("clan", "chat.category.clan"),
     ("players", "chat.category.players"),
     ("ircOnly", "chat.category.ircOnly"),
+    (AWAY, "chat.category.away"),
     ("foes", "chat.category.foes"),
 ];
 
@@ -257,10 +285,7 @@ impl Roster {
             if shaped.is_empty() {
                 continue;
             }
-            let collapsed = filter.is_empty()
-                && model
-                    .collapsed_groups
-                    .contains(&category.to_ascii_lowercase());
+            let collapsed = filter.is_empty() && group_collapsed(&model.collapsed_groups, category);
             self.rows.push(RosterRow::Group {
                 category,
                 label_key,
@@ -292,9 +317,14 @@ fn category(model: &ChatModel, user: &ChatUser, own_clan: Option<&str>) -> usize
     if user.name.eq_ignore_ascii_case(&model.username) {
         return 0;
     }
+    // Disconnected, whoever they are: a friend or moderator who is not here
+    // is not one to write to now (issue 835).
+    if user.away {
+        return 6;
+    }
     let person = model.person(&user.name);
     if person.is_some_and(|person| person.foe) {
-        6
+        7
     } else if user.is_moderator() || person.is_some_and(|person| person.staff) {
         1
     } else if person.is_some_and(|person| person.friend) {
@@ -458,7 +488,7 @@ impl ChatView {
         if self.model.peer.is_some() {
             return panel.child(self.render_peer(cx)).into_any_element();
         }
-        let user_count = self.model.active.users.len();
+        let user_count = self.model.present_users();
         let filter_aria = t_count("chat.roster.filterAria", user_count as i64);
         let view_active = self.roster.view(cx).is_active();
         let roster_label = format!("{} ({user_count})", t("chat.category.players"));
@@ -761,7 +791,7 @@ impl ChatView {
                         },
                         &[("category", &label)],
                     );
-                    let member = !collapsed;
+                    let (stored, member) = toggled_group(category, collapsed);
                     elements.push(
                         div()
                             .id(category)
@@ -830,7 +860,7 @@ impl ChatView {
                                             cx,
                                             SettingsCommand::SetListMember {
                                                 list: PreferenceList::HiddenRosterCategories,
-                                                value: category.to_owned(),
+                                                value: stored.to_owned(),
                                                 member,
                                             },
                                         )
@@ -1710,16 +1740,16 @@ fn compact_segments<T: PartialEq + Copy + 'static>(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
 
     use faf_domain::state::{
         AppState, ChatChannel, ChatUser, LobbyStatus, PlayerLobbyRating, PlayerProfile,
     };
 
     use super::{
-        category, clamp_roster_width, roster_tier, shape_roster_indices, ChatModel, RosterOrder,
-        RosterTier, RosterView, GROUPS, ROSTER_MAX_WIDTH, ROSTER_MEDIUM_FROM, ROSTER_MIN_WIDTH,
-        ROSTER_WIDE_FROM,
+        category, clamp_roster_width, group_collapsed, roster_tier, shape_roster_indices,
+        toggled_group, ChatModel, RosterOrder, RosterTier, RosterView, GROUPS, ROSTER_MAX_WIDTH,
+        ROSTER_MEDIUM_FROM, ROSTER_MIN_WIDTH, ROSTER_WIDE_FROM,
     };
 
     fn user(name: &str) -> ChatUser {
@@ -1794,6 +1824,48 @@ mod tests {
             GROUPS[category(&model, &user("IRC"), own_clan)].0,
             "players"
         );
+    }
+
+    #[test]
+    fn disconnected_members_collect_in_their_own_group() {
+        let mut state = AppState::default();
+        state.chat.username = "Self".into();
+        state.chat.active_channel = "#aeolus".into();
+        state.chat.channels.push(ChatChannel {
+            name: "#aeolus".into(),
+            users: vec![
+                user("Self").with_away(true),
+                user("Friend").with_away(true),
+                user("Foe").with_away(true),
+                user("Here"),
+            ],
+            ..Default::default()
+        });
+        state.social.friends = vec!["Friend".into()];
+        state.social.foes = vec!["Foe".into()];
+        let model = ChatModel::from_state(&state, "global");
+        let groups = model
+            .active
+            .users
+            .iter()
+            .map(|user| GROUPS[category(&model, user, None)].0)
+            .collect::<Vec<_>>();
+        assert_eq!(groups, ["self", "away", "away", "players"]);
+        assert_eq!(model.present_users(), 1);
+    }
+
+    #[test]
+    fn the_away_group_is_folded_until_it_is_opened() {
+        let stored = |names: &[&str]| -> HashSet<String> {
+            names.iter().map(|name| name.to_ascii_lowercase()).collect()
+        };
+        assert!(group_collapsed(&stored(&[]), "away"));
+        assert!(!group_collapsed(&stored(&["awayShown"]), "away"));
+        assert!(!group_collapsed(&stored(&[]), "friends"));
+        assert!(group_collapsed(&stored(&["friends"]), "friends"));
+        assert_eq!(toggled_group("away", true), ("awayShown", true));
+        assert_eq!(toggled_group("away", false), ("awayShown", false));
+        assert_eq!(toggled_group("friends", true), ("friends", false));
     }
 
     #[test]

@@ -160,7 +160,7 @@ impl ChatModel {
                         channel
                             .users
                             .iter()
-                            .any(|user| user.name.eq_ignore_ascii_case(peer_name))
+                            .any(|user| !user.away && user.name.eq_ignore_ascii_case(peer_name))
                     });
                 let directory_ready = state.lobby.status == LobbyStatus::Connected
                     && state
@@ -479,6 +479,12 @@ impl ChatModel {
 
     pub fn can_send(&self) -> bool {
         self.status == ChatStatus::Connected && !self.active.name.is_empty()
+    }
+
+    /// How many members of the open channel are here: the chat server keeps
+    /// the disconnected ones in the list, marked away.
+    pub fn present_users(&self) -> usize {
+        self.active.users.iter().filter(|user| !user.away).count()
     }
 
     pub fn person(&self, name: &str) -> Option<&Person> {

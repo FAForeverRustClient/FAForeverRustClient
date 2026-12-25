@@ -246,7 +246,7 @@ impl ChatView {
         let context_el: Option<AnyElement> = if hide_topic {
             None
         } else if show_online_count {
-            let count_text = t_count("chat.header.online", channel.users.len() as i64);
+            let count_text = t_count("chat.header.online", self.model.present_users() as i64);
             Some(
                 div()
                     .id("chat-topic-status")

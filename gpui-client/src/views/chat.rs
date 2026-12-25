@@ -352,7 +352,7 @@ impl ChatView {
         self.composer.update(cx, |input, cx| {
             input.set_placeholder(placeholder, window, cx)
         });
-        let count = self.model.active.users.len();
+        let count = self.model.present_users();
         self.roster.sync_placeholders(count, true, window, cx);
     }
 
@@ -537,7 +537,7 @@ impl ChatView {
                 state.set_placeholder(placeholder, window, cx)
             });
         }
-        let user_count = next.active.users.len();
+        let user_count = next.present_users();
         self.model = next;
         self.roster.sync_placeholders(user_count, false, window, cx);
         self.roster.update(&self.model, cx);
@@ -604,7 +604,7 @@ impl ChatView {
             return false;
         };
         if synced.roster {
-            let count = self.model.active.users.len();
+            let count = self.model.present_users();
             self.roster.sync_placeholders(count, false, window, cx);
             self.roster.update(&self.model, cx);
         }

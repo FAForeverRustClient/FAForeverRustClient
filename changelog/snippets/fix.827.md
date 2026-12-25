@@ -31,3 +31,4 @@
 - The Changelog window in the native beta matches the standard client across game patches, client updates, archive search and unit history.
 - Recent maps in the native beta Training overview show map preview thumbnails and display names instead of raw folder names.
 - Local replay search controls in the native beta stay on one row beside the sort direction and Search button.
+- Disconnected players in the native beta chat list are in their own Away group, folded until opened, and are not counted as online.
