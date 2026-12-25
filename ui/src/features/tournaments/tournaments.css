@@ -1443,28 +1443,23 @@
   --tourney-series: var(--color-accent);
 }
 
-/* The banner over the hero's right-hand side, whole, and faded into the
-   surface from the left, so the title in front reads whatever the artwork is.
+/* The banner at the hero's left edge, whole, behind the title and faded into
+   the surface on its right. Dimmed, so the title in front reads whatever the
+   artwork is.
 
    Whole rather than cropped (issue 815). Banners are drawn for the website, where
    they show at their own shape, about 3:1, and an organiser lays the artwork
    out over all of it. Cropped to cover a hero seven times as wide as it is
    tall, only the middle band survived, and which band depended on the
    window's width. Contained, the picture only scales: at any width it is the
-   same picture.
-
-   In the title's column, beside the way in: anchored to the hero's own edge,
-   the picture stood behind the Enter button, which covered what the organiser
-   had put on its right. A grid column makes that column the box `inset`
-   measures from.
+   same picture. On the left rather than the right, where the Enter button
+   stood in front of it.
 
    No fade from below any more: it laid a grey band along the hero's bottom
    edge while the artwork ran into the top one, so the banner looked cut off
    at one edge and not the other. */
 .tournament-hero-backdrop {
   position: absolute;
-  /* Both lines: left to `auto`, the end is the hero's own edge. */
-  grid-column: 1 / 2;
   inset: 0;
   z-index: -1;
 }
@@ -1472,7 +1467,7 @@
 .tournament-hero-backdrop img {
   position: absolute;
   top: 0;
-  right: 0;
+  left: 0;
   /* As wide as the picture is at the hero's height, so the box is the
      picture and the mask below fades the picture's own edge. A hero too
      narrow for that (one column, three rows tall) caps the width, and
@@ -1481,29 +1476,23 @@
   max-width: 78%;
   height: 100%;
   object-fit: contain;
-  object-position: right center;
-  opacity: 0.55;
-  /* The picture's sides melt into the surface instead of standing as hard
-     lines in the middle of the hero. */
-  mask-image: linear-gradient(90deg, transparent, black 15%, black 92%, transparent);
-}
-
-.tournament-hero-backdrop::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    90deg,
-    var(--color-surface) 22%,
-    color-mix(in srgb, var(--color-surface) 70%, transparent) 45%,
-    transparent 100%
-  );
+  object-position: left center;
+  opacity: 0.28;
+  /* The picture's right edge melts into the surface instead of standing as
+     a hard line in the middle of the hero. */
+  mask-image: linear-gradient(90deg, black 75%, transparent);
 }
 
 /* Room for the artwork to be seen at all: at the bare minimum a 3:1 banner
    came out about 400 px wide. */
 .tournament-detail > .tournament-hero.has-banner {
   min-height: 176px;
+}
+
+/* An edge around the small print, which the artwork's own lettering would
+   otherwise run into. */
+.tournament-hero.has-banner > :is(.tournament-hero-headtext, .tournament-stepper) {
+  text-shadow: 0 0 4px var(--color-bg), 0 0 2px var(--color-bg);
 }
 
 .tournament-hero-headtext {
