@@ -229,6 +229,7 @@ pub fn run() {
                 commands::map_generator_automatic_instances,
                 commands::faf_debugger_version,
                 game_app::game_app_status,
+                game_app::share_game_logs,
                 game_app::game_app_candidates,
                 game_app::choose_game_app,
                 game_app::forget_game_app,

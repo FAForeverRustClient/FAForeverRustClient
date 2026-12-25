@@ -1,6 +1,5 @@
-//! FAF's game app: where the game is an app of its own (the Android port of
-//! faf-re), the client starts replays and offline games in it rather than
-//! as a process of its own.
+//! On Android the client hands replays and offline games to the installed
+//! scfa-re app.
 //!
 //! The Android client watches replays and plays against the AI, and nothing
 //! else: it never connects to the lobby server, and the lobby, matchmaker,
@@ -9,8 +8,8 @@
 //! scope by its type and by [`check_arguments`]: a replay file, or an
 //! offline game the player sets up in FAF's own menu. Nothing here can carry
 //! `/gpgnet`, `/hostgame` or `/joingame`. The game app checks the same on
-//! its side (faf-re's `android/README.md`, "The launcher's contract", the
-//! `engine` start), and the client's Kotlin checks the arguments once more
+//! its side (scfa-re's `android/README.md`, "Status and replays"), and
+//! the client's Kotlin checks the arguments once more
 //! before they leave the client (`GameAppPlugin.kt`).
 //!
 //! The player installs the game app; the client only finds it, by its
@@ -21,8 +20,7 @@ use std::path::PathBuf;
 
 use async_trait::async_trait;
 
-/// The only featured mod the game app plays: it keeps FAF's game files of
-/// `faf` alone and refuses any other with `NO_GAME_FILES`.
+/// The client only hands off replays of the `faf` featured mod.
 pub const GAME_APP_FEATURED_MOD: &str = "faf";
 
 /// What one start in the game app plays.
@@ -41,11 +39,9 @@ pub enum GameAppLaunch {
 pub struct GameAppStart {
     pub launch: GameAppLaunch,
     /// FAF's game version the replay was recorded with (`3841`). `None` for
-    /// the newest the game app has ready, which is what an offline game
-    /// plays.
+    /// the engine's active installation.
     pub game_version: Option<i32>,
-    /// FAF's map folder name, by [`contract_map_name`]: the map a replay
-    /// needs, which the game app looks for before its game starts.
+    /// A folder hint from [`contract_map_name`]. The replay selects the map.
     pub map: Option<String>,
     /// The launcher's switches, each a word of its own, from
     /// [`ALLOWED_SWITCHES`] only. Empty for every start the client makes
@@ -102,7 +98,7 @@ pub trait GameAppPort: Send + Sync {
 ///
 /// One entry: `/replay` with a live replay's stream through this client on
 /// the loopback (`gpgnet://127.0.0.1:<port>/<game id>/<name>.SCFAreplay`),
-/// the only switch the game app's `engine` start takes. The stream comes
+/// the only launcher switch scfa-re accepts. The stream comes
 /// from FAF's replay server, not from the lobby. No screen of the Android
 /// client builds that start yet: live replays stay out of it for now,
 /// because the list of running games comes from the lobby.

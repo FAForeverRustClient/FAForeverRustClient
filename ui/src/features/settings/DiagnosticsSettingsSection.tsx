@@ -4,6 +4,7 @@ import { Modal } from "../../design-system/Modal";
 import { StatusNotice } from "../../design-system/StatusNotice";
 import { native, type LogIssue, type LogKind, type LogPreview } from "../../ipc/native";
 import { openExternalUrl } from "../../shared/externalLinks";
+import { runsOnAndroid } from "../../shared/platform";
 import { plainError } from "../../shared/plainError";
 
 /**
@@ -32,25 +33,43 @@ export function DiagnosticsSettingsSection() {
   const { t } = useTranslation();
   const [preview, setPreview] = useState<LogPreview | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const android = runsOnAndroid();
+  const [reading, setReading] = useState(false);
+  const shareGameLogs = () => {
+    if (reading) return;
+    setOutcome(null);
+    setReading(true);
+    void native.shareGameLogs()
+      .then((shared) => { if (!shared) setOutcome({ kind: "noLogs" }); })
+      .catch((reason) => setOutcome({ kind: "failed", reason: String(reason), retry: shareGameLogs }))
+      .finally(() => setReading(false));
+  };
   const openFolder = (kind: LogKind) => {
     setOutcome(null);
     void native.openLogFolder(kind).catch((reason) =>
       setOutcome({ kind: "failed", reason: String(reason), retry: () => openFolder(kind) }));
   };
   const viewLatest = (kind: LogKind) => {
+    if (kind === "game" && reading) return;
     setOutcome(null);
+    if (kind === "game") setReading(true);
     void native.readLatestLog(kind)
       .then((result) => result ? setPreview(result) : setOutcome({ kind: "noLogs" }))
       .catch((reason) =>
-        setOutcome({ kind: "failed", reason: String(reason), retry: () => viewLatest(kind) }));
+        setOutcome({ kind: "failed", reason: String(reason), retry: () => viewLatest(kind) }))
+      .finally(() => { if (kind === "game") setReading(false); });
   };
 
   return (
     <SettingsGroup>
-      <SettingRow label={t("settings.diagnostics.gameLogs")} hint={t("settings.diagnostics.gameLogsHint")}>
-        <div className="settings-diagnostic-actions">
-          <Button onClick={() => viewLatest("game")}>{t("settings.diagnostics.viewLatest")}</Button>
-          <Button onClick={() => openFolder("game")}>{t("settings.diagnostics.openFolder")}</Button>
+      <SettingRow label={t("settings.diagnostics.gameLogs")} hint={t(android ? "gameApp.logsHint" : "settings.diagnostics.gameLogsHint")}>
+        <div className="settings-diagnostic-actions" aria-busy={reading}>
+          {/* Not `disabled`: a button that is loses the focus, and the log's
+              dialog would have nowhere to give it back to. */}
+          <Button aria-disabled={reading} onClick={() => viewLatest("game")}>{t("settings.diagnostics.viewLatest")}</Button>
+          {android
+            ? <Button aria-disabled={reading} onClick={shareGameLogs}>{t("gameApp.shareLogs")}</Button>
+            : <Button onClick={() => openFolder("game")}>{t("settings.diagnostics.openFolder")}</Button>}
         </div>
       </SettingRow>
       <SettingRow label={t("settings.diagnostics.clientLogs")} hint={t("settings.diagnostics.clientLogsHint")}>
