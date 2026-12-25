@@ -2,7 +2,7 @@
 // Feature code stays unaware of Tauri packages, which keeps it browser-testable
 // and gives architecture checks one explicit native boundary to enforce.
 
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
@@ -14,6 +14,8 @@ import {
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   ClientNotification,
+  GameAppCandidate,
+  GameAppStatus,
   LogPreview,
   MapAnalysis,
   MarkedMapPreview,
@@ -29,6 +31,9 @@ import type {
 // definitions like the rest of `bindings.ts`, and handed on from here so
 // feature code keeps one import for the native boundary.
 export type {
+  GameAppCandidate,
+  GameAppState,
+  GameAppStatus,
   LogIssue,
   LogPreview,
   MapAnalysis,
@@ -56,13 +61,43 @@ const ICON_FACTIONS = ["uef", "aeon", "cybran", "seraphim"];
 /** The shell's `UNIT_ICON_SCHEME`, which serves one picture per request. */
 const UNIT_ICON_SCHEME = "unit-icon";
 
+/** The shell's `OFFICIAL_MAP_SCHEME`: a base-game map's picture out of the original game. */
+const OFFICIAL_MAP_SCHEME = "official-map";
+
+/**
+ * Whether `url` is one of `native.officialMapPreviewUrl`'s addresses:
+ * `http://official-map.localhost/…` on Windows, `official-map://localhost/…`
+ * elsewhere. Only this client's own windows can load one.
+ */
+export function isOfficialMapPreviewUrl(url: string): boolean {
+  return url.startsWith(`http://${OFFICIAL_MAP_SCHEME}.localhost/`) || url.startsWith(`${OFFICIAL_MAP_SCHEME}://`);
+}
+
 /** Mirrors the arms of `log_directory` in the Tauri shell. `ice` is the adapters' own log folder. */
 export type LogKind = "game" | "client" | "ice";
 
 /** Mirrors the arms of `faf_app::infra::client_folder`. */
-export type ClientFolder = "maps" | "mods" | "replays" | "vault" | "gameCache" | "gamePrefs";
+export type ClientFolder =
+  | "maps"
+  | "mods"
+  | "replays"
+  | "vault"
+  | "gameCache"
+  | "gamePrefs"
+  | "gamePrefsBackups";
 
 export const native = {
+  /**
+   * A base-game map's 256 pixel picture, read out of the original game's
+   * `.scmap` by the shell (`infra::official_map_preview`), as an address an
+   * `<img>` loads. It answers 404 where the game or the map is not found.
+   * `null` outside the desktop shell, where there is no scheme to ask.
+   */
+  officialMapPreviewUrl(folderName: string): string | null {
+    if (!/^(scmp|x1mp)_\d{3}$/i.test(folderName) || !isTauri()) return null;
+    return convertFileSrc(folderName.toLowerCase(), OFFICIAL_MAP_SCHEME);
+  },
+
   /** Read a fixed enhancement asset through the same bounded icon cache. */
   enhancementIconUrl(faction: string, name: string): string | null {
     if (!/^(uef|aeon|cybran|seraphim)$/.test(faction) || !/^[a-z0-9_]+$/.test(name)) return null;
@@ -253,6 +288,46 @@ export const native = {
    */
   mapGeneratorAutomaticInstances(mapSize: number | null): Promise<number> {
     return invoke<number>("map_generator_automatic_instances", { mapSize });
+  },
+
+  /**
+   * The version of FAF's debugger on disk: null before it has been
+   * downloaded, an empty string when its version is unknown.
+   */
+  fafDebuggerVersion(): Promise<string | null> {
+    return invoke<string | null>("faf_debugger_version");
+  },
+
+  /** Download the newest FAF debugger, resolving with its version. */
+  updateFafDebugger(): Promise<string> {
+    return invoke<string>("update_faf_debugger");
+  },
+
+  /**
+   * The engine app the player chose on this device, an Android port of the
+   * game: whether it is still installed, signed as it was when chosen, and
+   * whether it takes replays from this client. Null on the desktop.
+   */
+  gameAppStatus(): Promise<GameAppStatus | null> {
+    return invoke<GameAppStatus | null>("game_app_status");
+  },
+
+  /** The installed apps the player can choose as the engine app. */
+  gameAppCandidates(): Promise<GameAppCandidate[]> {
+    return invoke<GameAppCandidate[]>("game_app_candidates");
+  },
+
+  /**
+   * Make `packageName` the engine app, as it is signed now. Only after the
+   * page has shown the player that they use it at their own risk.
+   */
+  chooseGameApp(packageName: string): Promise<GameAppStatus | null> {
+    return invoke<GameAppStatus | null>("choose_game_app", { packageName });
+  },
+
+  /** Choose no engine app any more. */
+  forgetGameApp(): Promise<GameAppStatus | null> {
+    return invoke<GameAppStatus | null>("forget_game_app");
   },
 
   /** Which engine the interface is being rendered by. */

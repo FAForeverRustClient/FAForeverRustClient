@@ -5,7 +5,7 @@ import { FactionIcon } from "../../shared/components/FactionIcon";
 import { openPlayerCard } from "../../shared/playerCardActions";
 import type { PlayerMenuOpener } from "../../shared/hooks/usePlayerMenu";
 import { t } from "../../i18n";
-import { outcomeLabel, parseOutcome, teamOutcome, type OutcomeKind } from "../../shared/gameOutcome";
+import { gameTeamOutcomes, outcomeLabel, parseOutcome, teamOutcome, type OutcomeKind } from "../../shared/gameOutcome";
 import { ReplayPlayerFlag } from "./ReplayPlayerFlag";
 import { useLocale } from "../../i18n/useTranslation";
 import { PlayerName } from "../../shared/components/nameColors";
@@ -14,14 +14,22 @@ import { RecoverableImage } from "../../shared/components/RecoverableImage";
 // Team 1 is the FAF server's "no team" bucket. Calling that "No team" reads as
 // missing data; for a game where it holds everyone it is simply a free-for-all,
 // which is what the Java client's lineup shows too.
-function teamName(team: number, soleTeam: boolean): string {
+function teamName(team: number, soleTeam: boolean, sideNames?: SideNames): string {
   if (team < 0) return t("replays.roster.observers");
+  const side = sideNames?.get(team);
+  if (side) return side;
   if (soleTeam) {
     return team === 1 ? t("replays.roster.freeForAll") : t("replays.roster.players");
   }
   if (team > 1) return t("replays.live.team", { team: team - 1 });
   return t("replays.roster.unassigned");
 }
+
+/**
+ * A matchmaker game's sides as its title names them, by team number (issue
+ * 837): see `matchmakerSideNames`. Absent for every other game.
+ */
+export type SideNames = ReadonlyMap<number, string> | null;
 
 export function isObserverTeam(team: number): boolean {
   return team < 0;
@@ -41,26 +49,27 @@ function ReplayPlayerMarker({ player, observer, size }: { player: ReplayPlayer; 
 }
 
 // Moved to shared, because the matchmaker tab reads outcomes too.
-export { outcomeLabel, parseOutcome, teamOutcome, type OutcomeKind };
+export { gameTeamOutcomes, outcomeLabel, parseOutcome, teamOutcome, type OutcomeKind };
 
 /**
  * Who won, in a few words for a list row (#454): the winning team's name, or
  * the winners' names in a game without teams. `null` when the replay has no
  * recorded outcome at all.
  */
-export function replayWinner(teams: (ReplayTeam | RosterTeam)[]): string | null {
+export function replayWinner(teams: (ReplayTeam | RosterTeam)[], sideNames?: SideNames): string | null {
   const playing = teams.filter((team) => !isObserverTeam(team.team));
   const soleTeam = playing.length === 1;
   if (soleTeam) {
     const winners = playing[0].players.filter((player) => parseOutcome(player.outcome) === "victory");
     if (winners.length > 0) return t("replays.vault.winner", { winner: winners.map((player) => player.name).join(", ") });
-  } else {
-    const winning = playing.filter((team) => teamOutcome(team.players) === "victory");
+  }
+  const kinds = gameTeamOutcomes(playing);
+  if (!soleTeam) {
+    const winning = playing.filter((_, index) => kinds[index] === "victory");
     if (winning.length > 0) {
-      return t("replays.vault.winner", { winner: winning.map((team) => teamName(team.team, false)).join(", ") });
+      return t("replays.vault.winner", { winner: winning.map((team) => teamName(team.team, false, sideNames)).join(", ") });
     }
   }
-  const kinds = playing.map((team) => teamOutcome(team.players));
   if (kinds.includes("draw")) return t("replays.roster.draw");
   return null;
 }
@@ -207,6 +216,7 @@ export function mergeReplayTeamsWithLocal(
           faction: player.faction ?? local.faction,
           rating: player.rating ?? local.rating,
           country: player.country ?? local.country ?? null,
+          startSpot: player.startSpot ?? local.startSpot ?? null,
           ...(isRenamed ? { alias: local.name } : {}),
         };
       }),
@@ -234,6 +244,7 @@ export function mergeReplayTeamsWithLocal(
       faction: player.faction,
       rating: player.rating,
       country: player.country ?? null,
+      startSpot: player.startSpot ?? null,
       // The server never rated them and never will, so there is no outcome and
       // no score to claim one from.
       outcome: "",
@@ -322,8 +333,11 @@ export function ReplayCardRoster({
   interactive = false,
   showResults = false,
   onPlayerMenu,
+  sideNames,
 }: {
   teams: (ReplayTeam | RosterTeam)[];
+  /** A matchmaker game's side names; see [`SideNames`]. */
+  sideNames?: SideNames;
   /**
    * The vault's "Game result" switch (#454), the same one the detail panel
    * has, shown the way the detail panel shows it: each side becomes a panel
@@ -351,13 +365,14 @@ export function ReplayCardRoster({
   const nonObserverTeams = teams.filter((team) => !isObserverTeam(team.team));
   const soleTeam = nonObserverTeams.length === 1;
   const isSingleTeamGame = teams.length === 1;
+  const outcomes = gameTeamOutcomes(teams);
   return (
     <div
       className="replay-card-teams"
       data-sole-team={soleTeam ? "true" : undefined}
       data-results={showResults ? "true" : undefined}
     >
-      {teams.map((team) => {
+      {teams.map((team, index) => {
         const observer = isObserverTeam(team.team);
         // Two columns only where a team has the card's full width to itself.
         // Side by side with another team, half a card split again is a column
@@ -368,7 +383,7 @@ export function ReplayCardRoster({
         // result: the whole panel would take the winner's colour, so there it
         // is each player's row that does.
         const perPlayer = showResults && !observer && soleTeam;
-        const outcome = showResults && !observer && !soleTeam ? teamOutcome(team.players) : "unknown";
+        const outcome = showResults && !observer && !soleTeam ? outcomes[index] : "unknown";
         return (
           <section
             key={team.team}
@@ -376,11 +391,11 @@ export function ReplayCardRoster({
             data-observer={observer ? "true" : undefined}
             data-outcome={outcome === "unknown" ? undefined : outcome}
             // The tint says it; this says it to whoever cannot see the tint.
-            aria-label={outcome === "unknown" ? undefined : `${teamName(team.team, soleTeam)}: ${outcomeLabel(outcome)}`}
+            aria-label={outcome === "unknown" ? undefined : `${teamName(team.team, soleTeam, sideNames)}: ${outcomeLabel(outcome)}`}
           >
             {!isSingleTeamGame && (
               <header className="replay-card-team-title">
-                <span>{teamName(team.team, soleTeam)}</span>
+                <span>{teamName(team.team, soleTeam, sideNames)}</span>
                 <span>
                   {t(observer ? "replays.roster.observerCount" : "replays.detail.playerCount", { count: team.players.length })}
                 </span>
@@ -486,16 +501,26 @@ export function ReplayCardRoster({
   );
 }
 
+/** An avatar the chat directory knows for a login: its image and its name. */
+export type KnownAvatar = { url: string; tooltip: string };
+
 function ReplayPlayerAvatar({
   player,
   avatarByLogin,
 }: {
   player: ReplayPlayer;
-  avatarByLogin?: ReadonlyMap<string, string>;
+  avatarByLogin?: ReadonlyMap<string, KnownAvatar>;
 }) {
-  const url = player.avatarUrl || avatarByLogin?.get(player.name.toLocaleLowerCase());
+  const known = avatarByLogin?.get(player.name.toLocaleLowerCase());
+  const url = player.avatarUrl || known?.url;
+  // The avatar's own name on hover (issue 760). Without it the hover text was
+  // the row's "Actions for <name>", which says nothing about the avatar. The
+  // directory's name only belongs to the image when that image is the one shown.
+  const tooltip = player.avatarUrl
+    ? player.avatarTooltip || (known?.url === player.avatarUrl ? known.tooltip : "")
+    : known?.tooltip;
   return (
-    <span className="replay-player-avatar" aria-hidden="true">
+    <span className="replay-player-avatar" aria-hidden="true" title={url && tooltip ? tooltip : undefined}>
       {url && (
         <RecoverableImage
           src={url}
@@ -515,8 +540,11 @@ export function ReplayDetailRoster({
   avatarByLogin,
   onPlayerMenu,
   titlesAbove = false,
+  sideNames,
 }: {
   teams: (ReplayTeam | RosterTeam)[];
+  /** A matchmaker game's side names; see [`SideNames`]. */
+  sideNames?: SideNames;
   /**
    * Whether the result is on screen. Java hides its result labels entirely for
    * a game that was not rated; showing outcomes anyway is what put "Defeat" on
@@ -525,7 +553,7 @@ export function ReplayDetailRoster({
    * button that would turn it on, not up here.
    */
   showResults?: boolean;
-  avatarByLogin?: ReadonlyMap<string, string>;
+  avatarByLogin?: ReadonlyMap<string, KnownAvatar>;
   /**
    * Opens the chat player menu on a name, which is what a nickname does
    * everywhere else in this client: message, invite, friend, foe, mute, note,
@@ -551,6 +579,7 @@ export function ReplayDetailRoster({
   // present a matchup. More than two is a grid, because a chain of "vs" reads
   // as a bracket rather than a lineup.
   const versus = teams.length === 2 && teams.every((team) => !isObserverTeam(team.team));
+  const outcomes = gameTeamOutcomes(teams);
   return (
     <div
       className="replay-detail-teams"
@@ -566,7 +595,7 @@ export function ReplayDetailRoster({
         const teamRating = ratings.length === 0
           ? null
           : ratings.reduce((sum, rating) => sum + rating, 0);
-        const resolved = observer ? "unknown" : teamOutcome(team.players);
+        const resolved = observer ? "unknown" : outcomes[index];
         const outcomeKind = resolved === "unknown" ? "" : resolved;
         // An unknown result is stated, not left blank: a team with no outcome
         // beside one that has an outcome read as a rendering slip.
@@ -593,7 +622,7 @@ export function ReplayDetailRoster({
           <header className="replay-detail-team-heading">
             <span className="replay-detail-team-heading-text">
               <span className="replay-detail-team-heading-name">
-                {teamName(team.team, soleTeam)}
+                {teamName(team.team, soleTeam, sideNames)}
               </span>
               {!isSingleTeamGame && teamRating !== null && (
                 <span className="replay-detail-team-heading-rating" title={t("replays.roster.combinedRating")}>
@@ -615,7 +644,7 @@ export function ReplayDetailRoster({
             >
               {showHeader && !titlesAbove && (
                 <header className="replay-detail-team-title">
-                  <span>{!isSingleTeamGame ? teamName(team.team, soleTeam) : ""}</span>
+                  <span>{!isSingleTeamGame ? teamName(team.team, soleTeam, sideNames) : ""}</span>
                   <span className="replay-detail-team-summary">
                     {!isSingleTeamGame && teamRating !== null && (
                       <span title={t("replays.roster.combinedRating")}>{t("lobby.browser.teamRating", { rating: teamRating })}</span>
@@ -667,6 +696,14 @@ export function ReplayDetailRoster({
                         </span>
                       </button>
                       <span className="replay-player-stats">
+                      {/* The lobby slot, which is also the start position
+                          (#791): the vault's `startSpot`, or the army table's
+                          for a file on disk. Observers sat in none. */}
+                      {!observer && player.startSpot != null && player.startSpot > 0 && (
+                        <span className="replay-player-slot" title={t("replays.roster.slotHint")}>
+                          {t("replays.roster.slot", { slot: player.startSpot })}
+                        </span>
+                      )}
                       {/* What the game did to this player's rating, not the
                           game score that used to sit here: the score is the
                           same number for everyone on a team and exists even

@@ -5,9 +5,11 @@
 // which is everybody a team never took. They were drifting apart as two
 // hand-written lists, and the difference between them is two optional columns.
 
+import type { ReactNode } from "react";
 import type { PlayerSummary, Tourney, TourneyPlayer, TourneyTeam } from "../../ipc/bindings";
 import { Icon } from "../../design-system/Icon";
 import { useTranslation } from "../../i18n/useTranslation";
+import { usePlayerMenu } from "../../shared/hooks/usePlayerMenu";
 import { EntrantName } from "./EntrantName";
 import { rankedEntrants } from "./tourneyPresentation";
 import { profileOf } from "../../shared/rules/tourneyRules";
@@ -24,6 +26,11 @@ interface PlayerTableProps {
   showTeam?: boolean;
   /** Seed, check-in and placing. Off before there is anything to say. */
   showStanding?: boolean;
+  /**
+   * A button at the end of each row, such as the draft's Pick, with the
+   * column's name for a screen reader. Omitted where a row offers nothing.
+   */
+  action?: { heading: string; render: (player: TourneyPlayer) => ReactNode };
 }
 
 export function PlayerTable({
@@ -32,8 +39,10 @@ export function PlayerTable({
   players,
   showTeam = false,
   showStanding = false,
+  action,
 }: PlayerTableProps) {
   const { t } = useTranslation();
+  const { openPlayerMenu, playerMenu, playerMenuTarget } = usePlayerMenu();
   // Sent only to organisers and to people signed up here, so a match can be
   // arranged without a round trip through the chat. A column of its own,
   // drawn only when somebody has one: beside the name it read as part of it.
@@ -64,6 +73,7 @@ export function PlayerTable({
             <th scope="col">{t("tournaments.entrants.ratingColumn")}</th>
             {showTeam && <th scope="col">{t("tournaments.entrants.team")}</th>}
             {showStanding && <th scope="col">{t("tournaments.entrants.standing")}</th>}
+            {action && <th scope="col" aria-label={action.heading} />}
           </tr>
         </thead>
         <tbody>
@@ -72,7 +82,18 @@ export function PlayerTable({
             const team = teamOf(player);
             const mine = team !== null && team.id === event.viewer.memberTeamId;
             return (
-              <tr key={player.id} className={mine ? "is-mine" : undefined}>
+              <tr
+                key={player.id}
+                className={`${mine ? "is-mine" : ""}${playerMenuTarget === (profile?.login ?? player.name) ? " is-menu-target" : ""}`.trim() || undefined}
+                onContextMenu={(event) => {
+                  if (event.defaultPrevented) return;
+                  openPlayerMenu(
+                    profile?.login ?? player.name,
+                    event,
+                    profile ? { account: { id: profile.id, login: profile.login } } : undefined,
+                  );
+                }}
+              >
                 {/* Row position in this ranking, not a seed: the seed is the
                     organiser's decision and has its own column. */}
                 <td className="mono muted">{index + 1}</td>
@@ -150,11 +171,13 @@ export function PlayerTable({
                     </span>
                   </td>
                 )}
+                {action && <td className="tournament-entrants-action">{action.render(player)}</td>}
               </tr>
             );
           })}
         </tbody>
       </table>
+      {playerMenu}
     </div>
   );
 }

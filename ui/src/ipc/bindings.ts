@@ -292,8 +292,15 @@ export type AuthCommand =
  *  in: the Java client's "Play Offline" (#397). Skirmish against the AI
  *  needs no server. A failure is reported as a failed login, which is what
  *  the login screen it is started from shows.
+ *
+ *  A signed-in player whose install has no FAF files yet gets them first:
+ *  the same featured-mod update an online game runs, narrated in
+ *  [`AuthState::offline_game`] and stopped by [`Self::CancelOfflineGame`].
+ *  Signed out, it is refused with how to get them.
  */
-{ type: "launchOfflineGame" } | { type: "loginTest" } | { type: "logout" } | { type: "logoutTest" };
+{ type: "launchOfflineGame" } |
+/**  Stop setting the offline game up. The game is not started afterwards. */
+{ type: "cancelOfflineGame" } | { type: "loginTest" } | { type: "logout" } | { type: "logoutTest" };
 
 /**  The only way [`AuthState`] changes. */
 export type AuthEvent = { type: "loginStarted" } |
@@ -323,7 +330,17 @@ export type AuthEvent = { type: "loginStarted" } |
 	message: string,
 } } | { type: "loginFailed"; payload: {
 	message: string,
-} } | { type: "loggedOut" };
+} } | { type: "loggedOut" } |
+/**
+ *  The offline game is being set up before it starts. Replaces the step
+ *  before it. See [`AuthState::offline_game`].
+ */
+{ type: "offlineGamePreparing"; payload: {
+	detail: string,
+	progress: number | null,
+} } |
+/**  Setting the offline game up ended, however it ended. */
+{ type: "offlineGamePreparationEnded" };
 
 /**  Where the active shell session came from. */
 export type AuthMode =
@@ -359,13 +376,24 @@ export type AuthState = {
 	 *  leaves the client. Cleared by everything that ends the attempt.
 	 */
 	signInLink: string | null,
+	/**
+	 *  A signed-in player's "Play offline" that is setting the game up first,
+	 *  while it does.
+	 *
+	 *  FAF's copy of the game only exists once the client has patched it,
+	 *  which used to happen only when somebody played or watched a game. A
+	 *  player who signed in on a fresh machine and asked for an offline game
+	 *  was refused, although the client could fetch the files right then.
+	 *  Now it does, and this is what the status bar shows while it runs.
+	 */
+	offlineGame: OfflineGamePreparation | null,
 };
 
 export type AuthStatus = "loggedOut" | "loggingIn" | "loggedIn" | "failed";
 
 /**
- *  One avatar the lobby server allows the authenticated player to select.
- *  The URL is also the protocol identifier used by `avatar/select`.
+ *  One avatar the authenticated player may wear: one of their avatar
+ *  assignments in the FAF API, which is also where it is chosen (#861).
  */
 export type AvailableAvatar = {
 	url: string,
@@ -452,7 +480,8 @@ export type BracketKind = "single" | "double" | "swiss";
  *  Which part of the event a match belongs to.
  *
  *  An explicit field here, where Challonge used the sign of the round number.
- *  The server writes `wb` / `lb` / `gf` / `3p` / `sw` / `ffa`.
+ *  The server writes `wb` / `lb` / `gf` / `3p` / `sw` / `ffa`, and `dc` / `qw` /
+ *  `ql` since its deciders and qualifying brackets (#820).
  */
 export type BracketSide = "winners" | "losers" |
 /**  The bout between the two bracket winners. */
@@ -467,7 +496,13 @@ export type BracketSide = "winners" | "losers" |
 /**  A Swiss round, which has no elimination tree at all. */
 "swiss" |
 /**  A free-for-all round: many entrants, no two sides. */
-"freeForAll";
+"freeForAll" |
+/**  A decider for a place in the final after a Swiss, between teams level on record. */
+"decider" |
+/**  The winners side of a qualifying bracket, played until the playoffs' field is left. */
+"qualifierWinners" |
+/**  The losers side of a qualifying bracket. */
+"qualifierLosers";
 
 export type BrowsingPreferences = {
 	customGamesView: CustomGameView,
@@ -1033,6 +1068,12 @@ export type ChatChannel = {
 	typing?: TypingNotice[],
 	/**  Reactions to messages in this channel, keyed by the server's message id. */
 	reactions?: MessageReactions[],
+	/**
+	 *  Nothing earlier to load: the server's history has no more before the
+	 *  oldest line here, or this channel already holds as many lines as it
+	 *  keeps. Scrolling to the top asks for more only while this is false.
+	 */
+	historyExhausted?: boolean,
 };
 
 export type ChatCommand =
@@ -1090,6 +1131,13 @@ export type ChatCommand =
 	channel: string,
 	msgid: string,
 	emoji: string,
+} } |
+/**
+ *  Ask the server for the history before the oldest line `channel`
+ *  shows, when the reader has scrolled to the top of it.
+ */
+{ type: "loadEarlierHistory"; payload: {
+	channel: string,
 } } | { type: "disconnect" };
 
 export type ChatEvent = { type: "connecting" } |
@@ -1122,6 +1170,22 @@ export type ChatEvent = { type: "connecting" } |
 { type: "messageReceivedQuietly"; payload: {
 	channel: string,
 	message: ChatMessage,
+} } |
+/**
+ *  A conversation's history from the server, whole and oldest first.
+ *  Added like quiet messages, in one step: applied a line at a time, the
+ *  open channel scrolled through hundreds of old lines as they arrived.
+ */
+{ type: "historyReceived"; payload: {
+	channel: string,
+	messages: ChatMessage[],
+	/**
+	 *  Lines from before everything the channel shows, asked for by
+	 *  scrolling up: they go in front rather than at the end.
+	 */
+	earlier?: boolean,
+	/**  Whether the server may have more before these. */
+	moreBefore?: boolean,
 } } |
 /**  A full roster snapshot, replacing whatever we had (`RPL_ENDOFNAMES`). */
 { type: "usersUpdated"; payload: {
@@ -1315,6 +1379,11 @@ export type ChatPost = {
 	 *  can read the room. The room marks it.
 	 */
 	everyone: boolean,
+	/**
+	 *  Written in the Discord channel the room is linked with (`dc`): the
+	 *  author is a Discord name, with no FAF account behind it.
+	 */
+	fromDiscord?: boolean,
 };
 
 export type ChatPreferences = {
@@ -1494,6 +1563,14 @@ export type ChatUser = {
 	 *  instance per channel.
 	 */
 	elevation: string,
+	/**
+	 *  Marked away by the chat server, which on FAF means disconnected: the
+	 *  server keeps a player's seat in the channel after they leave (#743).
+	 *  Listed in a group of their own rather than not at all, as the Python
+	 *  client's "Away" does (issue 835); anything asking whether someone is
+	 *  actually here has to leave them out.
+	 */
+	away?: boolean,
 };
 
 /**
@@ -2067,6 +2144,145 @@ export type ClientVersions = {
 	latestVersion?: string | null,
 };
 
+/**
+ *  What a companion entry runs: the part a change to has to be confirmed.
+ *
+ *  A change to it names the command it was made against
+ *  (`SettingsCommand::PatchCompanion`), and the settings service applies it
+ *  only while the entry still runs exactly that. The shell confirms a change
+ *  against the entry it sees; this is what keeps the entry from being a
+ *  different one by the time the change arrives.
+ */
+export type CompanionCommand = {
+	program: string,
+	arguments: string,
+	workingDir: string,
+};
+
+/**  Which launches a companion program comes with. */
+export type CompanionLaunches =
+/**  Games: online, offline, skirmish, tutorials and lessons. */
+"games" |
+/**  Replays, recorded and live. */
+"replays" |
+/**  Both. */
+"both";
+
+export type CompanionOutcome =
+/**  Started, as this process. */
+{ type: "started"; payload: {
+	pid: number,
+} } |
+/**
+ *  Not started: the process the client started for it last time is
+ *  still running.
+ */
+{ type: "alreadyRunning"; payload: {
+	pid: number,
+} } |
+/**  Not started: a process with the file name the entry names is running. */
+{ type: "skippedRunningImage"; payload: {
+	image: string,
+} } |
+/**  Could not be started, and why. The game started anyway. */
+{ type: "failed"; payload: {
+	reason: string,
+} } |
+/**  Closed because the game it came with exited. */
+{ type: "closed"; payload: {
+	pid: number,
+} };
+
+/**
+ *  A program the client starts alongside Forged Alliance.
+ *
+ *  Started with the player's own rights and without a console window, and
+ *  only when the process the client started for it last time is no longer
+ *  running, so a launch never stacks a second copy on the first. A program
+ *  that is missing or fails to start is reported and the game starts anyway.
+ */
+export type CompanionProgram = {
+	/**
+	 *  Stable for the life of the entry, so the process started for it is
+	 *  still recognised after the entry is renamed or moved in the list.
+	 */
+	id?: string,
+	enabled?: boolean,
+	/**  What the settings call it. Shown, never run. */
+	name?: string,
+	/**  The executable: a complete path to an existing file. */
+	program?: string,
+	/**
+	 *  Its command line after the program. Split the way the launch command
+	 *  is (quotes group words, nothing else is interpreted), never handed to a
+	 *  shell.
+	 */
+	arguments?: string,
+	/**  Where it runs. Empty is the program's own folder. */
+	workingDir?: string,
+	launches?: CompanionLaunches,
+	timing?: CompanionTiming,
+	/**
+	 *  Close it when the game it came with exits. Only ever the process the
+	 *  client started for this entry, never another copy of the program.
+	 */
+	closeWithGame?: boolean,
+	/**
+	 *  An executable's file name, such as `obs64.exe`. While a process of
+	 *  that name is running the program is not started again, whoever
+	 *  started it. Empty checks nothing. Windows only.
+	 */
+	skipIfRunning?: string,
+};
+
+/**
+ *  A change to one [`CompanionProgram`], naming only the fields it
+ *  touches. Applied by the settings service to its own copy of the entry
+ *  (`SettingsCommand::PatchCompanion`), so a switch flipped while
+ *  another change is still on its way cannot carry that change's old
+ *  value back. `id` is listed because every field has to be; the
+ *  service never changes an entry's id.
+ */
+export type CompanionProgramPatch = {
+	id?: string,
+	enabled?: boolean,
+	name?: string,
+	program?: string,
+	arguments?: string,
+	workingDir?: string,
+	launches?: CompanionLaunches,
+	timing?: CompanionTiming,
+	closeWithGame?: boolean,
+	skipIfRunning?: string,
+};
+
+/**
+ *  What the last attempt to start one companion program came to.
+ *
+ *  Runtime state like the rest of this slice: a start reported before the
+ *  client was restarted says nothing about the program now.
+ */
+export type CompanionRun = {
+	/**  The entry's id in Settings, Game. */
+	id: string,
+	/**  The entry's name when it was started, for a report that outlives it. */
+	name: string,
+	outcome: CompanionOutcome,
+	/**  Unix seconds. */
+	at: number,
+};
+
+/**
+ *  Whether a companion program starts before the game's process or right
+ *  after it.
+ */
+export type CompanionTiming = "before" |
+/**
+ *  After, by default: a tool that watches for the game finds it at once,
+ *  and one that fails to start cannot hold the game up.
+ */
+"after";
+
 /**  Team size and shape. */
 export type Competition = "team" | "freeForAll";
 
@@ -2132,6 +2348,15 @@ export type ConnectivityPreferences = {
 	 *  to `Dynamic`, which behaves the same for every unmarked game.
 	 */
 	selectionVersion: number,
+	/**
+	 *  Whether the Java adapters may gather IPv6 candidates (#771).
+	 *
+	 *  Off by default, as in the Java client ("Allow the ICE adapter to use
+	 *  IPv6"): IPv6 causes connection issues for some players, and the
+	 *  adapter is then started with `-Dorg.ice4j.ipv6.DISABLED=true`. This
+	 *  client used to start it without, so IPv6 was always on.
+	 */
+	allowIpv6: boolean,
 };
 
 /**  A change to [`ConnectivityPreferences`]. */
@@ -2139,6 +2364,7 @@ export type ConnectivityPreferencesPatch = {
 	adapter?: IceAdapter,
 	hostAdapter?: IceAdapter,
 	selectionVersion?: number,
+	allowIpv6?: boolean,
 };
 
 export type ConnectivityState = {
@@ -2441,7 +2667,7 @@ export type CustomGameView = "tiles" | "list";
  *  Every one of these is off, and that is the point: a GUI client spawning a
  *  console-subsystem child (`java.exe`, the Go adapter, `faf-uid`) makes
  *  Windows open a console window for it, and the Java ICE adapter can raise two
- *  JavaFX windows of its own. None of that is something a player asked for, so
+ *  windows of its own. None of that is something a player asked for, so
  *  the client suppresses all of it and these switches hand it back to whoever
  *  is actually debugging a connection or a generator run.
  *
@@ -2627,6 +2853,12 @@ export type Draft = {
 	current: number,
 	/**  The pick that can still be taken back. */
 	lastPick: DraftPick | null,
+	/**
+	 *  A bounty auction rather than a pick order (`draft.auction`): captains
+	 *  buy players with play money on the website, `order` stays empty, and
+	 *  the teams fill as players are sold.
+	 */
+	auction?: boolean,
 };
 
 /**
@@ -2637,6 +2869,21 @@ export type DraftImage = {
 	name: string,
 	data: string,
 };
+
+/**
+ *  The order a captains draft's captains pick in: the service's `draftOrder`.
+ *
+ *  Three since the website added "snake last" (#820). A yes/no "snakes" read
+ *  that one as linear, showed it so, and wrote `linear` back over it when an
+ *  organiser saved the format from the client.
+ */
+export type DraftOrder =
+/**  The bottom seed first, on every pass. */
+"linear" |
+/**  Captain 1 first: 1 to N, then N to 1. */
+"snake" |
+/**  The last captain first: N to 1, then 1 to N. */
+"snakeLast";
 
 export type DraftPick = {
 	playerId: string,
@@ -2959,6 +3206,30 @@ export type FactionVetoGame = {
 	next: FactionStep | null,
 };
 
+/**
+ *  Why something the client tried did not happen, where the client knows the
+ *  cause for certain rather than guessing it from an error's wording.
+ *
+ *  The UI says each one in a sentence of its own, in the reader's language.
+ *  It used to recognise these by matching the English sentence the backend
+ *  wrote, which broke the moment either side reworded it.
+ */
+export type FailureCause =
+/**  The lobby connection is down, so the request was never sent. */
+"lobbyDisconnected" |
+/**
+ *  The lobby connection's outgoing queue is full; the request was not
+ *  sent, and may be retried in a moment.
+ */
+"lobbySendBusy" |
+/**
+ *  This client has no lobby to send it to
+ *  ([`crate::state::LobbyUnavailable::NotInAndroidClient`]). Not
+ *  [`Self::LobbyDisconnected`], whose sentence tells the reader to
+ *  reconnect.
+ */
+"lobbyNotInAndroidClient";
+
 /**  The parent this tournament feeds, where it feeds one. */
 export type FeedsInto = {
 	parentId: string,
@@ -3062,8 +3333,8 @@ export type FormatDraft = {
 	teamSize: number,
 	formation: Formation,
 	bracketKind: BracketKind,
-	/**  Whether the draft order snakes back on every other pass. */
-	draftSnakes: boolean,
+	/**  The order captains pick in. */
+	draftOrder: DraftOrder,
 };
 
 /**  How teams come together. */
@@ -3342,6 +3613,68 @@ export type Game = {
 	simMods: { [key in string]: string },
 };
 
+/**  An installed app the player can choose as the engine app. */
+export type GameAppCandidate = {
+	packageName: string,
+	label: string,
+	versionName: string,
+	/**
+	 *  Whether it offers the launcher contract, through which it takes
+	 *  replays.
+	 */
+	contract: boolean,
+	/**
+	 *  One of the engine apps the client knows by name. Trusts nothing: it
+	 *  only sorts it first.
+	 */
+	known: boolean,
+};
+
+/**  What the client can start in the engine app, and if not everything, why. */
+export type GameAppState =
+/**  The player has chosen no engine app. */
+"notChosen" |
+/**  The chosen app is no longer installed. */
+"missing" |
+/**
+ *  The chosen app is now signed by another certificate than when it was
+ *  chosen: it is never started until the player chooses it again.
+ */
+"signerChanged" |
+/**
+ *  Offline games only: the app takes no replays from another app (no
+ *  launcher contract).
+ */
+"noContract" |
+/**
+ *  Offline games only: the app has the launcher contract but does not
+ *  accept this client's signature.
+ */
+"refusesClient" |
+/**  Replays and offline games. */
+"ready";
+
+/**
+ *  The engine app on this device, as the Android client finds it: an
+ *  Android port of the game that the player downloads, installs and chooses
+ *  in Settings at their own risk, and that the client starts for replays and
+ *  offline games. The desktop has none.
+ */
+export type GameAppStatus = {
+	state: GameAppState,
+	/**  The chosen app's package name; empty while none is chosen. */
+	packageName: string,
+	/**  The chosen app's name on the device; empty when it is not installed. */
+	label: string,
+	/**  The chosen app's own version name; empty when it is not installed. */
+	versionName: string,
+	/**
+	 *  Whether a game runs in it now, as far as it says; false when it says
+	 *  nothing.
+	 */
+	gameRunning: boolean,
+};
+
 export type GameCacheInfo = {
 	totalSizeBytes: number | null,
 	totalFiles: number,
@@ -3530,6 +3863,29 @@ export type GamePreferences = {
 	 */
 	borderlessWindow?: boolean,
 	/**
+	 *  Let more than one Forged Alliance run from this client at once: a
+	 *  replay opened while another is still open starts beside it instead of
+	 *  replacing it, "Play offline" and tutorials start beside whatever game
+	 *  is already running, and the game and the replay may share one install.
+	 *
+	 *  The game itself allows this since the client sets
+	 *  `debug.enable_debug_facilities` in `game.prefs` before every launch
+	 *  (#676), which is how FA's developers start several copies of one
+	 *  install (`scripts/LaunchFAInstances.ps1` in FAForever/fa). What stays
+	 *  one at a time is what the server allows: one live game per account,
+	 *  and with it one lesson, which reads its result when its game ends.
+	 *
+	 *  Off by default: copies of one install share its cache and its files,
+	 *  and a replay of another game version updates the replay install under
+	 *  the replay already open.
+	 */
+	allowMultipleInstances?: boolean,
+	/**
+	 *  Programs of the player's own started alongside the game, such as a
+	 *  recording tool. See [`CompanionProgram`].
+	 */
+	companions?: CompanionProgram[],
+	/**
 	 *  Before hosting, switch the chosen map to its newest vault version and
 	 *  update every enabled mod that has a newer one (the Java client's "map
 	 *  and mod auto update"). Off by default, unlike the Java client: an
@@ -3544,11 +3900,23 @@ export type GamePreferences = {
 	 *  `ForceAffinity = "true"`. On by default, as in both reference clients.
 	 */
 	forceAffinity?: boolean,
+	/**
+	 *  Start Forged Alliance through FAF's debugger, FADeepProbe, which adds
+	 *  what it learns about a crash to the game's log (the Java client's
+	 *  "Use FAF Debugger when starting Forged Alliance").
+	 *
+	 *  The debugger is downloaded from FAForever's own GitHub releases when
+	 *  this is switched on, into the client's data folder. A launch with this
+	 *  on and no debugger on disk starts the game directly, as the Java client
+	 *  does. Off by default: it is a diagnostic aid. Windows only.
+	 */
+	fafDebugger?: boolean,
 };
 
 /**
  *  A change to [`GamePreferences`]. The two cache limits are optional
- *  preferences, so `null` for either is "no limit", not "unchanged".
+ *  preferences, so `null` for either is "no limit", not "unchanged". The
+ *  companion list is replaced whole, like every list.
  */
 export type GamePreferencesPatch = {
 	additionalArguments?: string[],
@@ -3566,8 +3934,11 @@ export type GamePreferencesPatch = {
 	mapGeneratorInstances?: number,
 	steamPresence?: boolean,
 	borderlessWindow?: boolean,
+	allowMultipleInstances?: boolean,
+	companions?: CompanionProgram[],
 	autoUpdateMapAndMods?: boolean,
 	forceAffinity?: boolean,
+	fafDebugger?: boolean,
 };
 
 export type GeneralPreferences = {
@@ -3612,6 +3983,12 @@ export type GeneralPreferences = {
 	 *  before it reads as on.
 	 */
 	keepRunningDuringGame?: boolean,
+	/**
+	 *  Going back and forward between the places the client has shown
+	 *  (issue 840). `default` so a settings file written before reads as the
+	 *  defaults.
+	 */
+	navigation?: NavigationPreferences,
 };
 
 /**  A change to [`GeneralPreferences`]; see `preference_patch!`. */
@@ -3621,6 +3998,7 @@ export type GeneralPreferencesPatch = {
 	rememberTypedEntries?: boolean,
 	filterMemory?: FilterMemory,
 	keepRunningDuringGame?: boolean,
+	navigation?: NavigationPreferences,
 };
 
 /**
@@ -4037,9 +4415,8 @@ export type HallPlayer = {
 	entered: number,
 	/**
 	 *  The FAF account behind the row: its avatar, its current login and its
-	 *  ratings. The tournament service knows none of these; the board is sent
-	 *  once without them and again once FAF has answered, so `None` until
-	 *  then, and for good where FAF had no such account.
+	 *  ratings. A board refresh keeps any known profile until FAF answers.
+	 *  `None` means no profile has loaded or FAF found no such account.
 	 */
 	profile: PlayerSummary | null,
 };
@@ -4192,6 +4569,10 @@ export type InstallEvent =
 	gamePending: boolean,
 	replayPending: boolean,
 	resolved: ResolvedPaths,
+} } |
+/**  A companion program was started, skipped, closed or failed to start. */
+{ type: "companionReported"; payload: {
+	run: CompanionRun,
 } };
 
 export type InstallState = {
@@ -4229,6 +4610,8 @@ export type InstallState = {
 	 *  make the field optional in the generated TypeScript for nothing.
 	 */
 	resolved: ResolvedPaths,
+	/**  The last start of each companion program, by entry, oldest first. */
+	companions: CompanionRun[],
 };
 
 /**
@@ -4912,6 +5295,13 @@ export type LobbyCommand = { type: "connect" } | { type: "join"; payload: {
 { type: "terminateGame" } | { type: "disconnect" };
 
 export type LobbyEvent = { type: "connecting" } | { type: "connected" } |
+/**
+ *  This client has no lobby, with the reason: see
+ *  [`LobbyState::unavailable`].
+ */
+{ type: "unavailable"; payload: {
+	reason: LobbyUnavailable,
+} } |
 /**  Another tab asked for the host dialog, with this title. */
 { type: "hostPrepared"; payload: {
 	title: string,
@@ -5019,6 +5409,13 @@ export type LobbyState = {
 	join: JoinState,
 	matchmakerQueues: MatchmakerQueue[],
 	matchmaking: MatchmakingState,
+	/**
+	 *  How many times each searched queue has popped without finding this
+	 *  search a match. The server widens the range it matches a 1v1 search in
+	 *  with every such pop (`Search.search_expansion`), so this says how far
+	 *  the range reaches now. Counted here because the server never says.
+	 */
+	failedPops: { [key in string]: number },
 	party: PartyState,
 	vetoes: PlayerVeto[],
 	playMode: PlayMode,
@@ -5039,9 +5436,24 @@ export type LobbyState = {
 	 *  host's decision, and the existing dialog already asks for them properly.
 	 */
 	hostPrefill: string | null,
+	/**
+	 *  Why this client has no lobby to connect to, decided before any socket
+	 *  could open (`faf-app`'s `LobbyPort::unavailable`). While it is set the
+	 *  lobby stays disconnected and the way to connect is not offered.
+	 */
+	unavailable: LobbyUnavailable | null,
 };
 
 export type LobbyStatus = "disconnected" | "connecting" | "connected";
+
+/**  A reason this client has no lobby, for the page to say. */
+export type LobbyUnavailable =
+/**
+ *  The Android client, which watches replays and plays against the AI.
+ *  Joining FAF games, custom or matchmade, hosted or not, is the desktop
+ *  client's, and the Android build has no lobby connection at all.
+ */
+"notInAndroidClient";
 
 /**
  *  The preview art an installed map carries in its own folder.
@@ -5120,6 +5532,11 @@ export type LocalReplayPlayer = {
 	ai?: boolean,
 	/**  Two-letter country code from the army table, where the file has one. */
 	country?: string | null,
+	/**
+	 *  `StartSpot` in the army table: the lobby slot, 1-based. `None` where
+	 *  the file only had the header's name list to go on.
+	 */
+	startSpot?: number | null,
 };
 
 /**
@@ -5996,6 +6413,14 @@ export type MatchReport = {
 	 *  alongside a score, it marks *how* a played series ended.
 	 */
 	forfeit: string | null,
+	/**
+	 *  The games, where the event reports game by game: on the player's path
+	 *  those played since the confirmed score, on the organiser's the whole
+	 *  series, which replaces what is stored. The score is then counted from
+	 *  them. `None` on an event reported as a score, where neither path
+	 *  reads them; an empty list from an organiser is a result without games.
+	 */
+	games: TourneyGame[] | null,
 };
 
 /**
@@ -6652,6 +7077,37 @@ export type NavState = {
 	linkRequest?: LinkRequest | null,
 };
 
+/**  The key that goes back (issue 840). */
+export type NavigationBackKey =
+/**
+ *  Escape, once no dialog, menu or field is left for it to close: the
+ *  maintainers' choice of default.
+ */
+"escape" |
+/**  Backspace, outside a text field, as browsers used to. */
+"backspace" |
+/**  No key; the mouse and Alt+Left still go back. */
+"none";
+
+/**
+ *  How the player moves back and forward through the client (issue 840).
+ *
+ *  Every input is a switch of its own, because each of them is also
+ *  something else somewhere: a mouse's side buttons can be bound by its
+ *  driver, a right-button drag is where a context menu starts, and Escape
+ *  closes things.
+ */
+export type NavigationPreferences = {
+	/**  The mouse's back and forward side buttons. */
+	mouseButtons?: boolean,
+	/**  Holding the right button and dragging left goes back, right forward. */
+	mouseGestures?: boolean,
+	/**  Ctrl+Tab and Ctrl+Shift+Tab step through the tabs. */
+	cycleTabs?: boolean,
+	/**  The key that goes back, when nothing open would take it first. */
+	backKey?: NavigationBackKey,
+};
+
 /**  One announcement from the organiser. */
 export type NewsPost = {
 	id: string,
@@ -6695,6 +7151,8 @@ export type NotificationAction = { type: "openChat"; payload: {
 /**  Open the calendar on one occurrence's detail panel. */
 { type: "openEvent"; payload: {
 	occurrenceId: string,
+} } | { type: "openTournamentDraft"; payload: {
+	tournamentId: string,
 } } |
 /**
  *  Open a live stream in the browser.
@@ -6764,7 +7222,9 @@ export type NotificationEvent = { type: "added"; payload: {
 
 export type NotificationKind = "matchFound" | "privateMessage" | "mention" | "friendOnline" | "friendOffline" | "friendPlaying" | "friendJoinedGame" | "newCustomGame" | "gameFull" | "gameLaunched" | "reviewReminder" |
 /**  A calendar event the player asked to be reminded about is coming up. */
-"eventReminder" | "replayAvailable" | "partyInvite" | "reportSubmitted" |
+"eventReminder" |
+/**  The signed-in captain's next pick in a tournament draft. */
+"draftTurn" | "replayAvailable" | "partyInvite" | "reportSubmitted" |
 /**  An operational message authored by the FAF lobby server. */
 "serverNotice" |
 /**  A non-fatal server notice that still requires attention. */
@@ -6827,7 +7287,14 @@ export type NotificationKind = "matchFound" | "privateMessage" | "mention" | "fr
  *  tournament avatar went to the next winner) and the client put the one
  *  before it back. Said once, so the change is not a mystery.
  */
-"avatarRestored" | "error";
+"avatarRestored" |
+/**
+ *  The web client did something on this computer: started or stopped a
+ *  search, or joined a game. Said every time, so a search nobody at this
+ *  desk started is never a mystery, and so a player who did not turn the
+ *  link on for themselves finds out that it is on.
+ */
+"webLink" | "error";
 
 /**  What the popup window shows: at most three cards, newest first. */
 export type NotificationPopupBatch = {
@@ -6903,7 +7370,7 @@ export type NotificationPreferences = {
 	 *  choice. Version zero is any file written before this field existed.
 	 *
 	 *  It lives here rather than inside [`NotificationSoundChoices`] because
-	 *  that struct is twelve fields of one type and several places walk it as
+	 *  that struct contains only sounds and several places walk it as
 	 *  such; a `u8` among them would be a row that is not a sound.
 	 */
 	soundChoiceVersion: number,
@@ -6935,9 +7402,22 @@ export type NotificationPreferences = {
 	newCustomGames: boolean,
 	newCustomGamesFriendsOnly: boolean,
 	gameFull: boolean,
+	/**
+	 *  Whether a lobby that fills again is announced again, every time (#777).
+	 *
+	 *  On by default: somebody leaving and a new player taking the seat is a
+	 *  lobby about to launch again, and the alert is for coming back to it.
+	 *  Off keeps a lobby quiet for a minute after it was announced, for
+	 *  lobbies where people keep moving between the slots and the observers
+	 *  (#382). The game list and the player's own game report the same
+	 *  fill-up only once either way.
+	 */
+	gameFullRepeats: boolean,
 	gameLaunched: boolean,
 	reviewReminder: boolean,
 	partyInvites: boolean,
+	/**  Opt-in alerts for the signed-in captain's tournament draft turns. */
+	draftTurn: boolean,
 	/**
 	 *  Whether FAF's own Twitch and YouTube channels going live is announced.
 	 *
@@ -7012,9 +7492,11 @@ export type NotificationPreferencesPatch = {
 	newCustomGames?: boolean,
 	newCustomGamesFriendsOnly?: boolean,
 	gameFull?: boolean,
+	gameFullRepeats?: boolean,
 	gameLaunched?: boolean,
 	reviewReminder?: boolean,
 	partyInvites?: boolean,
+	draftTurn?: boolean,
 	streamLive?: boolean,
 	mapGenerated?: boolean,
 	queueOpponentQueues?: string[],
@@ -7091,8 +7573,8 @@ export type NotificationSound =
  *  UI. Everything without a switch of its own (server notices, errors, a
  *  finished map, a new client version) shares [`Self::other`].
  *
- *  **Two rows are not [`NotificationSound::Chime`]: a found match and a filled
- *  lobby both play [`NotificationSound::Alert`].** Everything else keeps the
+ *  **A found match, a filled lobby and a draft turn play
+ *  [`NotificationSound::Alert`].** Everything else keeps the
  *  tone the client played before this existed, so installing an update changes
  *  those two sounds and not the rest.
  *
@@ -7131,6 +7613,7 @@ export type NotificationSoundChoices = {
 	gameLaunched: NotificationSound,
 	reviewReminder: NotificationSound,
 	partyInvite: NotificationSound,
+	draftTurn: NotificationSound,
 	/**  Every kind without a switch of its own. */
 	other: NotificationSound,
 };
@@ -7149,6 +7632,7 @@ export type NotificationSoundChoicesPatch = {
 	gameLaunched?: NotificationSound,
 	reviewReminder?: NotificationSound,
 	partyInvite?: NotificationSound,
+	draftTurn?: NotificationSound,
 	other?: NotificationSound,
 };
 
@@ -7166,6 +7650,23 @@ export type NotificationState = {
 export type NotificationText = {
 	key: string,
 	params: { [key in string]: string },
+	/**
+	 *  What a failure's `reason` parameter means, where the backend knows it:
+	 *  the UI says the cause in its own sentence rather than reading it out of
+	 *  the reason's wording. Absent from notifications saved before it existed.
+	 */
+	cause?: FailureCause | null,
+};
+
+/**
+ *  One step of setting the game up for an offline start. See
+ *  [`AuthState::offline_game`].
+ */
+export type OfflineGamePreparation = {
+	/**  What the updater is doing now, in its own words. */
+	detail: string,
+	/**  A measured share, when the step has one. */
+	progress: number | null,
 };
 
 /**
@@ -7348,6 +7849,11 @@ export type PendingReport = {
 	drawReplayIds: string[],
 	/**  Unix seconds. */
 	at: number | null,
+	/**
+	 *  The games the submission adds, where the event reports game by game:
+	 *  what the other side checks before confirming.
+	 */
+	games: TourneyGame[],
 };
 
 /**
@@ -7535,6 +8041,38 @@ export type PlayerAchievement = {
 };
 
 export type PlayerAchievementState = "locked" | "unlocked";
+
+export type PlayerActivity = {
+	/**
+	 *  Every month from the first game's to the last game's, oldest first,
+	 *  months without a game included, so a break shows as one.
+	 */
+	months: PlayerActivityMonth[],
+	/**
+	 *  Minutes played by the hour of the week the game started in, UTC:
+	 *  Monday 00:00 to 00:59 first, Sunday 23:00 last, [`WEEK_HOURS`] in all.
+	 *  UTC because the domain has no clock or time zone; the view turns it
+	 *  into the reader's local week.
+	 */
+	weekMinutes: number[],
+	/**  Games and minutes per faction played, most minutes first. */
+	factions: PlayerFactionTime[],
+	/**  When each of [`MILESTONES`] was reached, as far as the scan reaches. */
+	milestones: PlayerMilestone[],
+};
+
+/**  One calendar month (UTC) of games. */
+export type PlayerActivityMonth = {
+	/**  `YYYY-MM`. */
+	period: string,
+	games: number,
+	minutes: number,
+	/**
+	 *  The minutes per queue (leaderboard name), most first; queues without
+	 *  a minute are left out.
+	 */
+	queues: PlayerQueueMinutes[],
+};
 
 export type PlayerAvatar = {
 	url: string,
@@ -7759,6 +8297,13 @@ export type PlayerFactionStatus =
 	reason: string,
 } };
 
+export type PlayerFactionTime = {
+	/**  The game's faction id. */
+	faction: number,
+	games: number,
+	minutes: number,
+};
+
 /**
  *  One game of a player's results list (#344), newest first.
  *
@@ -7837,9 +8382,19 @@ export type PlayerLeaguePlacement = {
 export type PlayerLobbyRating = {
 	leaderboard: string,
 	rating: number,
-	/**  TrueSkill parameters passed to Forged Alliance for the in-game lobby. */
-	mean: number,
-	deviation: number,
+	/**
+	 *  TrueSkill parameters passed to Forged Alliance for the in-game lobby,
+	 *  exactly as the server sent them.
+	 *
+	 *  Not rounded to whole numbers (#816). Forged Alliance makes the rating
+	 *  it shows from this pair, `floor(mean - 3 * deviation)`, so a deviation
+	 *  rounded by up to half a point moved the in-game rating by up to one and
+	 *  a half, and with the mean's own rounding and the floor the game showed
+	 *  a rating up to three points off the one the client, the server and the
+	 *  website agree on.
+	 */
+	mean: number | null,
+	deviation: number | null,
 	/**  Zero when the lobby omitted the count. */
 	gamesPlayed: number,
 };
@@ -7957,6 +8512,12 @@ export type PlayerMapTrend = {
 	ratingDeltaHundredths: number,
 };
 
+/**  The `games`-th game of the history, and when it started (ISO). */
+export type PlayerMilestone = {
+	games: number,
+	reached: string,
+};
+
 export type PlayerNameRecord = {
 	name: string,
 	changeTime: string,
@@ -8019,6 +8580,11 @@ export type PlayerProfile = {
 	avatarUrl: string,
 	/**  The avatar's hover text (its name), as the reference clients show it. */
 	avatarTooltip: string,
+};
+
+export type PlayerQueueMinutes = {
+	queue: string,
+	minutes: number,
 };
 
 /**
@@ -8096,6 +8662,13 @@ export type PlayerReport = {
 	 *  read. A game without both ends counts as zero minutes, as it does there.
 	 */
 	averageMinutesTenths: number,
+	/**
+	 *  Every minute of every game the scan read, start to end: the time
+	 *  played on FAF (issue 748). A game without both ends adds nothing.
+	 */
+	playedMinutes?: number,
+	/**  When, how long and in which queue: the tab's Activity part. */
+	activity?: PlayerActivity,
 	/**  The longest unbroken runs of ranked wins and of ranked losses. */
 	maxWinStreak: PlayerStreak,
 	maxLossStreak: PlayerStreak,
@@ -9392,6 +9965,8 @@ export type ReplayPlayer = {
 	 *  includes the player's avatar assignment.
 	 */
 	avatarUrl?: string | null,
+	/**  The avatar's name (`avatar.tooltip`), shown when the avatar is hovered. */
+	avatarTooltip?: string | null,
 	/**
 	 *  1=UEF, 2=Aeon, 3=Cybran, 4=Seraphim, 5=Random: the lobby selection
 	 *  recorded by `playerStats.faction`, not the faction Random resolved to.
@@ -9426,6 +10001,12 @@ export type ReplayPlayer = {
 	 *  has no country for an account, so an online listing never carries one.
 	 */
 	country?: string | null,
+	/**
+	 *  The lobby slot the player sat in, which is also their start position
+	 *  on the map: `playerStats.startSpot`, 1-based. `None` where the server
+	 *  recorded none, which it stores as 0.
+	 */
+	startSpot?: number | null,
 };
 
 /**
@@ -9491,6 +10072,19 @@ export type ReplayQuery = {
 	 *  and the box is right there to widen the search again.
 	 */
 	exactPlayer: boolean,
+	/**
+	 *  The lobby slot the first named player sat in, 1-based, which is also
+	 *  their start position on the map (`playerStats.startSpot`, issue 791).
+	 *  With no name, a game where anybody sat in that slot.
+	 *
+	 *  The slot and the login are matched on the same `playerStats` row:
+	 *  Elide aliases a join by its path (see the module docs), and both
+	 *  clauses go through `playerStats`. That is what makes "Seraphim-Noob in
+	 *  slot 8" one question rather than "Seraphim-Noob played, and somebody
+	 *  sat in slot 8". The same aliasing is why it narrows the first name
+	 *  only: every name searched with it would have to sit in the one slot.
+	 */
+	playerSlot?: number | null,
 	map: string,
 	mapAuthor: string,
 	/**  The host-chosen lobby title (`game.attributes.name`). */
@@ -9996,6 +10590,17 @@ export type ResolvedPaths = {
 	 *  runs without one.
 	 */
 	winePrefix: string,
+	/**
+	 *  The original Supreme Commander: Forged Alliance the client found, the
+	 *  folder holding `gamedata/lua.scd`, or empty when it found none.
+	 *
+	 *  Unlike the locations above this one has no fallback, and empty is the
+	 *  state to warn about: FAF takes the game's movies, sounds, fonts and
+	 *  libraries from it, and a game started without it is broken. The
+	 *  missing-install banner says so before the first game, and on Windows
+	 *  a launch that finds no original game either is refused.
+	 */
+	originalGameDir: string,
 };
 
 /**  One game's map, as its replay file names it. */
@@ -10328,7 +10933,14 @@ export type SettingsCommand = { type: "load" } | { type: "setTheme"; payload: {
 	path: string,
 } } | { type: "patchPaths"; payload: {
 	patch: PathPreferencesPatch,
-} } | { type: "patchGeneral"; payload: {
+} } |
+/**
+ *  Move the maps and mods out of a vault folder Forged Alliance cannot
+ *  read reliably (a OneDrive or other synced folder, or a path with
+ *  characters outside ASCII) into the fallback location, and point the
+ *  vault there. Sent when the player confirms the warning (#848).
+ */
+{ type: "moveVaultToFallback" } | { type: "patchGeneral"; payload: {
 	patch: GeneralPreferencesPatch,
 } } | { type: "patchAppearance"; payload: {
 	patch: AppearancePreferencesPatch,
@@ -10376,6 +10988,8 @@ export type SettingsCommand = { type: "load" } | { type: "setTheme"; payload: {
 	patch: GamePreferencesPatch,
 } } | { type: "patchDiscord"; payload: {
 	patch: DiscordPreferencesPatch,
+} } | { type: "patchWebLink"; payload: {
+	patch: WebLinkPreferencesPatch,
 } } | { type: "patchConnectivity"; payload: {
 	patch: ConnectivityPreferencesPatch,
 } } | { type: "patchDebug"; payload: {
@@ -10424,7 +11038,51 @@ export type SettingsCommand = { type: "load" } | { type: "setTheme"; payload: {
 { type: "deleteSearchPreset"; payload: {
 	list: string,
 	name: string,
-} } | { type: "checkInstalls" } | { type: "refreshGameCache" } | { type: "clearGameCache" };
+} } | { type: "checkInstalls" } | { type: "refreshGameCache" } | { type: "clearGameCache" } |
+/**
+ *  Add one companion program to the end of the list. It starts without
+ *  anything to run: the program is set afterwards, with
+ *  `PatchCompanion`, which is confirmed.
+ *
+ *  The companion commands change one entry of the backend's list rather
+ *  than replacing the list, for the reason `SetListMember` exists: a
+ *  whole list sent from the page carries the page's copy of every other
+ *  entry, and two quick changes would undo each other.
+ */
+{ type: "addCompanion"; payload: {
+	companion: CompanionProgram,
+} } |
+/**
+ *  Change the fields `patch` names on the entry with this id. A patch
+ *  that changes what the entry runs names the command it was made
+ *  against in `base`, and is refused unless the entry still runs exactly
+ *  that; an id with no entry changes nothing.
+ */
+{ type: "patchCompanion"; payload: {
+	id: string,
+	base: CompanionCommand | null,
+	patch: CompanionProgramPatch,
+} } |
+/**  Remove the entry with this id. */
+{ type: "removeCompanion"; payload: {
+	id: string,
+} } |
+/**
+ *  Start one companion program now, without a game ("Test start").
+ *
+ *  Names the entry rather than carrying it: what runs is what is stored,
+ *  which the shell confirmed when it was set, never a program the page
+ *  sends along with the click.
+ *
+ *  `expected` is the command the page showed when Test start was
+ *  clicked. Given, the entry is started only while it still runs exactly
+ *  that, so a change refused or overtaken in between starts nothing
+ *  rather than whatever else is stored.
+ */
+{ type: "testCompanion"; payload: {
+	id: string,
+	expected: CompanionCommand | null,
+} };
 
 export type SettingsEvent = { type: "loaded"; payload: {
 	settings: SettingsState,
@@ -10461,6 +11119,8 @@ export type SettingsEvent = { type: "loaded"; payload: {
 	preferences: GamePreferences,
 } } | { type: "discordChanged"; payload: {
 	preferences: DiscordPreferences,
+} } | { type: "webLinkChanged"; payload: {
+	preferences: WebLinkPreferences,
 } } | { type: "connectivityChanged"; payload: {
 	preferences: ConnectivityPreferences,
 } } | { type: "debugChanged"; payload: {
@@ -10533,6 +11193,7 @@ export type SettingsState = {
 	chat: ChatPreferences,
 	game: GamePreferences,
 	discord: DiscordPreferences,
+	webLink: WebLinkPreferences,
 	connectivity: ConnectivityPreferences,
 	debug: DebugPreferences,
 	updates: UpdatePreferences,
@@ -10592,7 +11253,7 @@ export type SettingsState = {
  *  Preference-group assignments, not another implementation of normalization.
  *  Changing one group never resends unrelated player notes or browsing history.
  */
-export type SettingsUpdate = { field: "all"; value: SettingsState } | { field: "theme"; value: Theme } | { field: "gamePath"; value: string } | { field: "replayGamePath"; value: string } | { field: "paths"; value: PathPreferences } | { field: "general"; value: GeneralPreferences } | { field: "appearance"; value: AppearancePreferences } | { field: "social"; value: SocialPreferences } | { field: "notifications"; value: NotificationPreferences } | { field: "chat"; value: ChatPreferences } | { field: "game"; value: GamePreferences } | { field: "discord"; value: DiscordPreferences } | { field: "connectivity"; value: ConnectivityPreferences } | { field: "debug"; value: DebugPreferences } | { field: "updates"; value: UpdatePreferences } | { field: "browsing"; value: BrowsingPreferences } | { field: "events"; value: EventsPreferences } | { field: "keptGeneratedMaps"; value: string[] } | { field: "mapGenerator"; value: GeneratorOptions } | { field: "matchmakerVetoes"; value: PlayerVeto[] } | { field: "mapPoolsSeen"; value: MapPoolsSeen[] } | { field: "avatarHistory"; value: string[] } | { field: "cacheInfo"; value: GameCacheInfo };
+export type SettingsUpdate = { field: "all"; value: SettingsState } | { field: "theme"; value: Theme } | { field: "gamePath"; value: string } | { field: "replayGamePath"; value: string } | { field: "paths"; value: PathPreferences } | { field: "general"; value: GeneralPreferences } | { field: "appearance"; value: AppearancePreferences } | { field: "social"; value: SocialPreferences } | { field: "notifications"; value: NotificationPreferences } | { field: "chat"; value: ChatPreferences } | { field: "game"; value: GamePreferences } | { field: "discord"; value: DiscordPreferences } | { field: "webLink"; value: WebLinkPreferences } | { field: "connectivity"; value: ConnectivityPreferences } | { field: "debug"; value: DebugPreferences } | { field: "updates"; value: UpdatePreferences } | { field: "browsing"; value: BrowsingPreferences } | { field: "events"; value: EventsPreferences } | { field: "keptGeneratedMaps"; value: string[] } | { field: "mapGenerator"; value: GeneratorOptions } | { field: "matchmakerVetoes"; value: PlayerVeto[] } | { field: "mapPoolsSeen"; value: MapPoolsSeen[] } | { field: "avatarHistory"; value: string[] } | { field: "cacheInfo"; value: GameCacheInfo };
 
 /**  How entrants get in. */
 export type SignupMode =
@@ -11207,6 +11868,13 @@ export type Tourney = {
 	 */
 	playerReporting: boolean,
 	/**
+	 *  Whether every game of a series is reported with its map, its winner and
+	 *  its replay, rather than the series as a score (`gameResults`, the
+	 *  service's decision 122). Set before the bracket starts and fixed after;
+	 *  the service turns it on for every new event.
+	 */
+	gameResults: boolean,
+	/**
 	 *  How entrants get in.
 	 *
 	 *  Sent with every answer and read for a concrete reason: the edit form
@@ -11214,6 +11882,11 @@ export type Tourney = {
 	 *  reopened to everyone the first time somebody corrected its name.
 	 */
 	signupMode: SignupMode,
+	/**
+	 *  Whether nobody signs up without a Discord username on their account
+	 *  (#820). The service refuses such a signup, so the client asks first.
+	 */
+	requireDiscord: boolean,
 	vetoEnabled: boolean,
 	rating: RatingGate,
 	/**
@@ -11264,11 +11937,8 @@ export type Tourney = {
 	 *  They become the captains of the teams the service creates.
 	 */
 	pendingCaptains: string[],
-	/**
-	 *  Whether the draft order snakes back on every other pass, rather than
-	 *  running the same way each time.
-	 */
-	draftSnakes: boolean,
+	/**  The order the captains pick in. */
+	draftOrder: DraftOrder,
 	/**
 	 *  Whether this event's results came from somewhere else.
 	 *
@@ -12109,10 +12779,10 @@ export type TourneyDraft = {
 	/**  The lower bound the organiser wants, or 0. Display only. */
 	minTeams: number,
 	/**
-	 *  Whether the draft snakes back on every other pass. Only read for a
-	 *  captains draft, and sent only then.
+	 *  The order captains pick in. Only read for a captains draft, and sent
+	 *  only then.
 	 */
-	draftSnakes: boolean,
+	draftOrder: DraftOrder,
 	/**
 	 *  Create it as a proposal to the TD team rather than to host it (#569).
 	 *  Only read on creation; a proposal is always created as community.
@@ -12348,6 +13018,30 @@ export type TourneyEvent = { type: "loading" } | { type: "loaded"; payload: {
 export type TourneyFaction = "uef" | "aeon" | "cybran" | "seraphim";
 
 /**
+ *  One game of a series, as the service stores it (`m.games`, its decision
+ *  122).
+ */
+export type TourneyGame = {
+	/**
+	 *  Which game of the series it was. A draw keeps its number: the game
+	 *  played again after it has the same one.
+	 */
+	number: number,
+	/**
+	 *  The map id, a key into the event's own map database, when one was
+	 *  given.
+	 */
+	map: string | null,
+	/**  The team that won it, or `None` for a draw. */
+	winner: string | null,
+	/**
+	 *  Its FAF replay id. Empty only for a draw nobody recorded, or one an
+	 *  organiser entered without it.
+	 */
+	replay: string,
+};
+
+/**
  *  Somebody the organiser asked to enter.
  *
  *  Only organisers see these; the server leaves the field out otherwise.
@@ -12474,6 +13168,13 @@ export type TourneyMatch = {
 	 *  stores that side's score as -1, which is shown as FF, never as a number.
 	 */
 	forfeit: string | null,
+	/**
+	 *  Every game of the series with its map, its winner and its replay, in
+	 *  the order played, where the event reports game by game
+	 *  ([`Tourney::game_results`]). Empty for a series reported as a score, or
+	 *  decided without games (a forfeit).
+	 */
+	games: TourneyGame[],
 };
 
 /**
@@ -12996,6 +13697,11 @@ export type TourneyTeam = {
 	 *  other direction.
 	 */
 	invites: TeamRequest[],
+	/**
+	 *  Withdrawn from a running Swiss by an organiser (`withdrawn.round`): the
+	 *  rounds it had played. The team keeps its record and is drawn no more.
+	 */
+	withdrawnAfter?: number | null,
 };
 
 /**
@@ -14516,7 +15222,17 @@ export type UploadStatus = { type: "idle" } |
 } } |
 /**  Mods only: the archive is in storage and the API is being told. */
 { type: "finishing" } | { type: "succeeded" } | { type: "failed"; payload: {
+	/**  One sentence for the dialog. */
 	reason: string,
+	/**
+	 *  Everything known about the failure, for a FAF administrator rather
+	 *  than for the author: which request failed, its status, where it
+	 *  went and the server's whole answer. The dialog shows it folded,
+	 *  with a button to copy it (#813). Empty where there is nothing
+	 *  beyond the reason, such as a folder name refused before anything
+	 *  was sent.
+	 */
+	details?: string,
 } };
 
 export type UploadsCommand = { type: "open"; payload: {
@@ -14577,10 +15293,19 @@ export type ValidationIssue =
 { kind: "mapSizeNotAMultiple"; payload: {
 	mapSize: number,
 } } |
-/**  The generator aborts: no selected symmetry can make this many teams. */
+/**
+ *  The generator aborts: no selected symmetry can make this many teams.
+ *
+ *  A symmetry splits the map into equal parts, and the teams have to share
+ *  them out evenly: `XZ` and `ZX` mirror it into two halves and so make
+ *  two teams, never twelve. `fitting` names what would work, because "ZX,
+ *  XZ cannot produce 12 teams" alone read as the client refusing what the
+ *  generator allows (#803).
+ */
 { kind: "symmetryIncompatible"; payload: {
 	symmetries: string[],
 	numTeams: number,
+	fitting: string[],
 } } |
 /**  Outside the generator's accepted range. */
 { kind: "outOfRange"; payload: {
@@ -14815,6 +15540,18 @@ export type VaultReplay = {
 	 *  ordered by it.
 	 */
 	victoryCondition?: string,
+	/**
+	 *  Technical name of the leaderboard the game was rated on: `ladder_1v1`,
+	 *  `tmm_2v2` and the other matchmaker queues' boards, `global` for a
+	 *  custom game. Taken from the players' rating journals; empty for a game
+	 *  that changed no rating, or when the listing did not carry it.
+	 *
+	 *  The API has no matchmaker flag on a game (`matchmakerQueueId` exists
+	 *  in its schema only as a comment), and the title cannot tell either: a
+	 *  custom game may be called "Team A Vs Team B" too. A board other than
+	 *  `global` is what only a matchmaker game has (issue 837).
+	 */
+	leaderboard?: string,
 };
 
 /**
@@ -14895,6 +15632,28 @@ export type VetoTeamA =
 export type WeaponStat = "dps" | "damage" | "damageRadius" | "range" | "minRange" |
 /**  Shots per second, as the game fires them: whole ticks between shots. */
 "rateOfFire" | "salvoSize" | "salvoDelay" | "dotPulses" | "dotTime";
+
+/**
+ *  The web client (webclient.faforever.com) steering this client: see
+ *  `protocol::web_link`.
+ */
+export type WebLinkPreferences = {
+	/**
+	 *  Connect to the web client while signed in, so a browser logged in with
+	 *  the same FAF account can see this client's state, start or stop a
+	 *  matchmaker search, and join a game here.
+	 *
+	 *  Off until the player turns it on. It hands a website the power to
+	 *  start games on this computer, and nobody should find that switched on
+	 *  without having chosen it.
+	 */
+	enabled: boolean,
+};
+
+/**  A change to [`WebLinkPreferences`]. */
+export type WebLinkPreferencesPatch = {
+	enabled?: boolean,
+};
 
 /**
  *  Which rendering engine the client actually ended up in.

@@ -1,7 +1,8 @@
 import type { ChatChannel, ChatEvent, ChatMessage, ChatState, ChatUser, Reaction } from "../../ipc/bindings";
 
 const DEFAULT_CHANNEL = "#aeolus";
-const MAX_MESSAGES = 500;
+/** Also how far back scrolling up can load earlier history. */
+const MAX_MESSAGES = 1000;
 /** Joins, parts and the like, counted apart from the conversation (#441). */
 const MAX_INFO_MESSAGES = 500;
 
@@ -85,18 +86,59 @@ function answers(messages: readonly ChatMessage[], replyTo: string, username: st
  * untagged line the server tags on replay, stamped by our clock rather than
  * the server's, so a tagged line matches an untagged one without the time.
  */
-function holds(messages: readonly ChatMessage[], incoming: ChatMessage): boolean {
+/** Whether `incoming` is the line `held` already is. Twin of `same_line`. */
+function sameLine(held: ChatMessage, incoming: ChatMessage): boolean {
   const incomingId = incoming.msgid ?? "";
-  return messages.some((held) => {
-    const heldId = held.msgid ?? "";
-    if (heldId !== "" && incomingId !== "") return heldId === incomingId;
-    return (
-      held.sender === incoming.sender &&
-      held.content === incoming.content &&
-      held.kind === incoming.kind &&
-      (held.timestamp === incoming.timestamp || (heldId === "" && incomingId !== ""))
-    );
-  });
+  const heldId = held.msgid ?? "";
+  if (heldId !== "" && incomingId !== "") return heldId === incomingId;
+  return (
+    held.sender === incoming.sender &&
+    held.content === incoming.content &&
+    held.kind === incoming.kind &&
+    (held.timestamp === incoming.timestamp || (heldId === "" && incomingId !== ""))
+  );
+}
+
+function holds(messages: readonly ChatMessage[], incoming: ChatMessage): boolean {
+  return messages.some((held) => sameLine(held, incoming));
+}
+
+const RFC3339 = /^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/;
+
+/** Milliseconds of an RFC 3339 time, `null` for anything else, as chrono reads it. */
+function messageTime(message: ChatMessage): number | null {
+  if (!RFC3339.test(message.timestamp)) return null;
+  const at = Date.parse(message.timestamp.replace(" ", "T"));
+  return Number.isNaN(at) ? null : at;
+}
+
+/**
+ * The latest history laid in among the lines on screen by time. Twin of
+ * `merge_by_time`: a private conversation opens on the message that arrives,
+ * and its backlog is older than that message (#794). A line only moves in
+ * front when both times read and the backfill's is strictly earlier.
+ */
+function mergeByTime(held: readonly ChatMessage[], fresh: readonly ChatMessage[]): ChatMessage[] {
+  if (fresh.length === 0) return [...held];
+  const merged: ChatMessage[] = [];
+  let next = 0;
+  for (const line of held) {
+    const lineAt = messageTime(line);
+    while (next < fresh.length) {
+      const nextAt = messageTime(fresh[next]);
+      if (lineAt === null || nextAt === null || nextAt >= lineAt) break;
+      merged.push(fresh[next]);
+      next += 1;
+    }
+    merged.push(line);
+  }
+  merged.push(...fresh.slice(next));
+  return merged;
+}
+
+/** Twin of `ChatChannel::history_full`. */
+function historyFull(messages: readonly ChatMessage[]): boolean {
+  return messages.filter((message) => message.kind !== "info").length >= MAX_MESSAGES;
 }
 
 /**
@@ -181,6 +223,7 @@ const emptyChannel = (name: string): ChatChannel => ({
   unreadMentions: 0,
   typing: [],
   reactions: [],
+  historyExhausted: false,
 });
 
 /** Mirrors `TYPING_TIMEOUT_SECONDS` in crates/faf-domain/src/state/chat.rs. */
@@ -365,6 +408,26 @@ export function reduceChat(state: ChatState, event: ChatEvent): ChatState {
           ? current
           : { ...current, messages: capMessages([...current.messages, message]) },
       );
+    }
+    case "historyReceived": {
+      // A conversation's backfill in one step, twin of `HistoryReceived` in
+      // faf-domain: a line on screen is not added twice, earlier history goes
+      // in front, and the bounds apply once at the end.
+      const { channel, messages: backfill, earlier, moreBefore } = event.payload;
+      return mapChannel(state, channel, (current) => {
+        const fresh: ChatMessage[] = [];
+        for (const message of backfill) {
+          if (!holds(current.messages, message) && !holds(fresh, message)) fresh.push(message);
+        }
+        const messages = capMessages(
+          earlier ? [...fresh, ...current.messages] : mergeByTime(current.messages, fresh),
+        );
+        return {
+          ...current,
+          messages,
+          historyExhausted: !moreBefore || historyFull(messages),
+        };
+      });
     }
     case "usersUpdated":
       return mapChannel(state, event.payload.channel, (channel) => ({

@@ -10,29 +10,20 @@
 
 use async_trait::async_trait;
 use faf_domain::state::{
-    AvailableAvatar, Contact, Game, GameLaunch, HostGameConfig, MatchmakerQueue, MatchmakingState,
-    PartyState, PlayerProfile, PlayerVeto, Relation,
+    Contact, FailureCause, Game, GameLaunch, HostGameConfig, LobbyUnavailable, MatchmakerQueue,
+    MatchmakingState, PartyState, PlayerProfile, PlayerVeto, Relation,
 };
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-/// Operational severity attached to a lobby `notice` frame.
-///
-/// `Kill` and `Kick` are commands as well as presentation hints: the former
-/// terminates the active FA process, while the latter ends this lobby session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ServerNoticeStyle {
-    Info,
-    Warning,
-    Error,
-    Kill,
-    Kick,
-}
+/// How the server means a `notice`: a wire type, so it is the protocol's.
+pub use faf_domain::protocol::lobby::ServerNoticeStyle;
 
 /// One thing the lobby connection tells us about. Game-list snapshots, join
 /// replies, and in-game relay traffic all travel the same socket, so they share
 /// one stream.
-#[derive(Debug, Clone, PartialEq, Eq)]
+// No `Eq`: a player's TrueSkill pair is `f64` (see `PlayerLobbyRating`).
+#[derive(Debug, Clone, PartialEq)]
 pub enum LobbyUpdate {
     /// The server finished the handshake and accepted this client.
     ///
@@ -102,8 +93,6 @@ pub enum LobbyUpdate {
     /// Includes the last known profile so the service can classify the
     /// departure before removing it from online state.
     PlayersRemoved(Vec<PlayerProfile>),
-    /// Available choices returned by `avatar/list_avatar`.
-    Avatars(Vec<AvailableAvatar>),
     /// A server-authored operational message. Unlike ordinary event alerts,
     /// these must remain visible because they may explain a forced disconnect
     /// or game termination.
@@ -121,6 +110,12 @@ pub enum LobbyUpdate {
     /// Authentication/protocol rejection with the server's authoritative
     /// reason. The transport closes immediately after sending this update.
     ConnectionRejected {
+        reason: String,
+    },
+    /// The `faf-uid` helper that proves this machine to the server is not
+    /// installed where the client looks. The transport has stopped for good:
+    /// no attempt can sign in until the helper is back.
+    MachineProofHelperMissing {
         reason: String,
     },
     /// The server accepted a join and issued the launch order.
@@ -146,13 +141,31 @@ pub enum LobbyUpdate {
 pub enum LobbySendError {
     Disconnected,
     Busy,
+    /// There is no lobby to send it to, and never will be in this client:
+    /// see [`LobbyPort::unavailable`].
+    Unavailable(LobbyUnavailable),
 }
 
 impl LobbySendError {
+    /// The cause, for the UI to word in the reader's language.
+    pub fn cause(self) -> FailureCause {
+        match self {
+            Self::Disconnected => FailureCause::LobbyDisconnected,
+            Self::Busy => FailureCause::LobbySendBusy,
+            Self::Unavailable(LobbyUnavailable::NotInAndroidClient) => {
+                FailureCause::LobbyNotInAndroidClient
+            }
+        }
+    }
+
+    /// The same in English, for the log and for the notification's fallback.
     pub fn reason(self) -> &'static str {
         match self {
             Self::Disconnected => "The FAF lobby is disconnected. Reconnect and try again.",
             Self::Busy => "The FAF lobby send queue is full. Wait a moment and try again.",
+            Self::Unavailable(LobbyUnavailable::NotInAndroidClient) => {
+                "The FAF lobby is not part of the Android client, which watches replays and plays against the AI."
+            }
         }
     }
 }
@@ -163,6 +176,13 @@ pub trait LobbyPort: Send + Sync {
     async fn resolve_contacts(&self, _ids: &[i32]) -> Result<(), String> {
         Err("contact lookup is unavailable".into())
     }
+    /// Why this port will not connect at all, asked before [`Self::connect`]
+    /// and before any request is prepared. `None` for a port that can, which
+    /// is every port but the Android client's stand-in (`infra::NoLobby`).
+    fn unavailable(&self) -> Option<LobbyUnavailable> {
+        None
+    }
+
     /// Connect to the lobby. The receiver yields a [`LobbyUpdate`] on each change;
     /// it closes when the connection ends (server-side or via [`Self::disconnect`]).
     async fn connect(&self) -> mpsc::Receiver<LobbyUpdate>;
@@ -207,14 +227,6 @@ pub trait LobbyPort: Send + Sync {
     ) -> bool;
 
     fn set_player_vetoes(&self, vetoes: Vec<PlayerVeto>);
-
-    /// Request the authenticated player's available avatars. Returns `false`
-    /// when there is no live connection or the outgoing queue is full.
-    fn request_avatars(&self) -> bool;
-
-    /// Select an avatar by its server-provided URL, or clear it with `None`.
-    /// Returns whether the command was accepted by the outgoing connection.
-    fn select_avatar(&self, url: Option<String>) -> bool;
 
     /// Tell the server this client is still in game `game_id`
     /// (`restore_game_session`).

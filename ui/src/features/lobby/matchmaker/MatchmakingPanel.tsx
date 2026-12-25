@@ -65,12 +65,15 @@ export function MatchmakingPanel({
   matchmaking,
   party,
   panelProps,
+  onHostMap,
 }: {
   queues: MatchmakerQueue[];
   matchmaking: MatchmakingState;
   party: PartyState;
   /** Makes this the panel of the Play tab's Matchmaking mode tab. */
   panelProps?: PlayModePanelProps;
+  /** Opens the custom game host dialog on a map of a queue's pool. */
+  onHostMap?: (folderName: string) => void;
 }) {
   useLocale();
   const maps = useAppStore((state) => state.state.maps);
@@ -78,7 +81,9 @@ export function MatchmakingPanel({
   const liveGames = useAppStore((state) => state.state.lobby.liveGames);
   const openGames = useAppStore((state) => state.state.lobby.games);
   const join = useAppStore((state) => state.state.lobby.join);
+  const lobbyUnavailable = useAppStore((state) => state.state.lobby.unavailable);
   const serverVetoes = useAppStore((state) => state.state.lobby.vetoes);
+  const failedPops = useAppStore((state) => state.state.lobby.failedPops);
   const player = useAppStore((state) => state.state.auth.player);
   const playerCard = useAppStore((state) => state.state.playerCard);
   const browsing = useAppStore((state) => state.state.settings.browsing);
@@ -311,6 +316,16 @@ export function MatchmakingPanel({
     ipc.send({ kind: "Maps", command: { type: "loadMatchmakerPools", payload: { queueName: queue.queueName } } });
   };
 
+  // A client without a lobby has no queues coming: it says why, as the custom
+  // games list does, rather than wait for them.
+  if (lobbyUnavailable !== null) {
+    return (
+      <div {...panelProps}>
+        <EmptyState icon="globe" title={t("lobby.browser.unavailable")} hint={t(`lobby.unavailable.${lobbyUnavailable}`)} />
+      </div>
+    );
+  }
+
   if (queues.length === 0) {
     // A plain block around the state, so the mode tab still has its panel
     // while the queues load: the state sits at the top of the Play view and
@@ -431,6 +446,7 @@ export function MatchmakingPanel({
               const searchingThisQueue =
                 matchmaking.type === "searching" &&
                 matchmaking.payload.queueNames.includes(queue.queueName);
+              const popsSoFar = searchingThisQueue ? failedPops[queue.queueName] ?? 0 : 0;
               return (
                 <MatchmakerQueueCard
                   key={queue.queueName}
@@ -444,7 +460,8 @@ export function MatchmakingPanel({
                   rating={queueRating}
                   // Your own search is in the server's numbers and is not
                   // somebody you could be matched against.
-                  inRange={playersInRatingRange(queue, queueRating, searchingThisQueue ? 1 : 0)}
+                  inRange={playersInRatingRange(queue, queueRating, searchingThisQueue ? 1 : 0, popsSoFar)}
+                  failedPops={popsSoFar}
                   placement={queuePlacement}
                   onToggle={() => toggleQueue(queue)}
                   onOpenMapPool={() => openMapPool(queue)}
@@ -519,6 +536,10 @@ export function MatchmakingPanel({
           serverVetoes={serverVetoes}
           playerRating={ratingForQueue(matchmakerProfile?.ratings ?? [], mapPoolQueue.queueName)?.rating ?? null}
           onClose={() => setMapPoolQueueName(null)}
+          onHostMap={onHostMap && ((folderName) => {
+            setMapPoolQueueName(null);
+            onHostMap(folderName);
+          })}
         />
       )}
 

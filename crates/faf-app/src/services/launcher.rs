@@ -12,6 +12,10 @@
 //! The lobby connect loop owns the returned [`LaunchSession`] and feeds it the
 //! relay messages arriving on the same socket. On any setup failure we stop the
 //! adapter and emit `LaunchFailed`.
+//!
+//! Not built for Android, which never connects to the lobby and so has no
+//! launch order to act on (`services::lobby`). What it shares with the
+//! offline game, the updater's turn, is `services::preparation`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -26,10 +30,13 @@ use tokio_util::sync::CancellationToken;
 
 use crate::ports::{
     GameLaunchParams, GamePreparation, IceParams, ModPrepFailure, Ports, PreparationPhase,
-    RelayMsg, ReplayMetadata, UpdateProgress, DEFAULT_LOCAL_REPLAY_LIMIT,
+    RelayMsg, ReplayMetadata, DEFAULT_LOCAL_REPLAY_LIMIT,
 };
 use crate::runtime::{EventSink, ServiceCtx};
 use crate::services::notifications;
+use crate::services::preparation::{
+    drain_preparation, lock_preparation, prepare_featured_mod_narrated, CALLED_OFF,
+};
 
 /// A live launch: the channel into the adapter, used to forward lobby
 /// game-relay messages. Dropping it does not stop the game.
@@ -77,7 +84,7 @@ pub async fn start(
     out: &EventSink,
     already_prepared: bool,
 ) -> Option<LaunchSession> {
-    if ctx.ports.process.game_running() {
+    if ctx.ports.process.game_slot_taken() {
         return fail(
             ctx,
             out,
@@ -229,8 +236,18 @@ pub async fn start(
 
     // 4. Pump adapter → lobby. The reverse direction is driven by the lobby loop
     //    via `forward_to_adapter`.
+    //    The game's own `GameFull` is read on the way past: it is the one
+    //    account of a full lobby that counts closed slots and AIs (#777).
     let lobby = ctx.ports.lobby.clone();
     let mut to_lobby = session.to_lobby;
+    let full_report = (init_mode == 0).then(|| {
+        ctx.lobby.game_full_report(
+            out,
+            launch.uid,
+            launch.name.clone(),
+            ctx.ports.process.supports_game_attention(),
+        )
+    });
     tokio::spawn(async move {
         tracing::debug!("launcher: adapter->lobby pump started");
         while let Some(msg) = to_lobby.recv().await {
@@ -238,6 +255,12 @@ pub async fn start(
             if msg.command == "GameState" {
                 let state = msg.args.first().and_then(Value::as_str).unwrap_or("?");
                 tracing::info!(state, "game -> server: game state");
+            }
+            if msg.command == "GameFull" {
+                tracing::info!("game -> server: the lobby is full");
+                if let Some(report) = &full_report {
+                    report.game_full();
+                }
             }
             lobby.send_game_relay(msg.command, msg.args);
         }
@@ -570,84 +593,6 @@ async fn prepare_install(
     .await
 }
 
-/// One preparation at a time, whoever asked for it.
-///
-/// The updater writes into the game install and the maps folder, and two runs
-/// at once write the same files. That became possible when a search started
-/// preparing the install before the queue (see [`prepare_search`]): a match
-/// can be found while that run is still going, and the launch's own run must
-/// wait for it rather than race it. Java chains the two the same way, the
-/// launch being the continuation of the search's preparation
-/// (`GameRunner.startSearchMatchmaker`). The second run is then cheap, because
-/// files matching by MD5 are skipped.
-static PREPARATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-/// What a preparation called off ends with, where an outcome is needed at
-/// all. Never shown: the caller called the work off and goes quietly.
-const CALLED_OFF: &str = "the preparation was called off";
-
-/// Wait for [`PREPARATION`], unless the work it is wanted for is called off
-/// first. A join cancelled while it waits behind another preparation used to
-/// wait out that whole preparation before it noticed.
-async fn lock_preparation(
-    called_off: &CancellationToken,
-) -> Option<tokio::sync::MutexGuard<'static, ()>> {
-    tokio::select! {
-        guard = PREPARATION.lock() => Some(guard),
-        () = called_off.cancelled() => None,
-    }
-}
-
-/// Drain an updater run, holding [`PREPARATION`] while it is wanted, and
-/// answer its outcome; `narrate` is handed each step that is still wanted.
-///
-/// The lock is let go the moment the run is called off, and the run itself
-/// was handed the same token, so it stops at its next safe point: between
-/// two files, or in the middle of a download (see
-/// `GameUpdaterPort::prepare_cancellable`). It used to be told nothing and go
-/// on to the end of the featured mod, the map and the simulation mods, with
-/// the install's lease held, so the next join's updater waited behind all of
-/// it with nothing on screen. Now the next preparation waits for one file at
-/// most, on the install's lease, and narrates from there.
-///
-/// The stream is still drained rather than dropped, so this returns when the
-/// run has stopped. A step that arrives after the call-off is not narrated:
-/// each one would put the join back into `Preparing`, which reopened the
-/// progress dialog over and over after Cancel.
-async fn drain_preparation(
-    guard: tokio::sync::MutexGuard<'static, ()>,
-    mut updates: mpsc::Receiver<UpdateProgress>,
-    called_off: &CancellationToken,
-    narrate: impl Fn(crate::ports::PreparationStep),
-) -> Result<(), String> {
-    let mut one_at_a_time = Some(guard);
-    // The port always ends with `Finished`; treating a stream that closes
-    // without one as a failure keeps a panicked adapter task from looking like
-    // a successful update.
-    let mut outcome = Err("the game updater stopped without finishing".to_string());
-    loop {
-        let update = tokio::select! {
-            update = updates.recv() => update,
-            () = called_off.cancelled(), if one_at_a_time.is_some() => {
-                one_at_a_time = None;
-                continue;
-            }
-        };
-        let Some(update) = update else {
-            break;
-        };
-        if called_off.is_cancelled() {
-            one_at_a_time = None;
-            continue;
-        }
-        match update {
-            UpdateProgress::Step(step) => narrate(step),
-            UpdateProgress::Finished(result) => outcome = result,
-        }
-    }
-    outcome
-}
-
 async fn prepare_request(
     request: GamePreparation,
     ctx: &ServiceCtx,
@@ -659,7 +604,7 @@ async fn prepare_request(
     // A cancelled preparation has no outcome worth reporting: the caller checks
     // its operation and returns without touching the join state, and an error
     // here would be shown to somebody who asked for this.
-    let Some(guard) = lock_preparation(&called_off).await else {
+    let Some(guard) = lock_preparation(ctx, &called_off).await else {
         return Ok(());
     };
     let updates = ctx
@@ -702,7 +647,7 @@ async fn prepare_request(
 /// updated is, since every match in the queue needs it.
 ///
 /// Stopping the search raises `called_off`, which stops the updater at its
-/// next safe point and lets [`PREPARATION`] go at once; a search stopped
+/// next safe point and lets the preparation lock go at once; a search stopped
 /// answers `Err`, which the caller does not report.
 pub(crate) async fn prepare_search(
     queue_names: &[String],
@@ -750,7 +695,7 @@ pub(crate) async fn prepare_search(
     }
 
     let failures = {
-        let Some(_one_at_a_time) = lock_preparation(called_off).await else {
+        let Some(_one_at_a_time) = lock_preparation(ctx, called_off).await else {
             return Err(CALLED_OFF.to_string());
         };
         ctx.ports.updater.ensure_maps(&folders, called_off).await
@@ -782,36 +727,16 @@ pub(crate) async fn prepare_search(
 /// Java's `GameRunner.startSearchMatchmaker` runs on every client whose queue
 /// state turns to searching, not only on the one that pressed the button.
 ///
-/// Stops once `called_off` is raised, the way a join's preparation does (see
-/// [`drain_preparation`]), and then answers `Err`.
+/// Stops once `called_off` is raised, the way a join's preparation does, and
+/// then answers `Err`.
 pub(crate) async fn prepare_featured_mod(
     featured_mod: &str,
     ctx: &ServiceCtx,
     out: &EventSink,
     called_off: &CancellationToken,
 ) -> Result<(), String> {
-    let cache_rolling_branches = out.with_state(|state| state.settings.game.cache_rolling_branches);
-    let Some(guard) = lock_preparation(called_off).await else {
-        return Err(CALLED_OFF.to_string());
-    };
-    let updates = ctx
-        .ports
-        .updater
-        .prepare_cancellable(
-            GamePreparation {
-                featured_mod: featured_mod.to_string(),
-                map_folder: None,
-                cache_rolling_branches,
-            },
-            called_off.clone(),
-        )
-        .await;
     // Not narrated: nothing is being joined yet.
-    let outcome = drain_preparation(guard, updates, called_off, |_| {}).await;
-    if called_off.is_cancelled() {
-        return Err(CALLED_OFF.to_string());
-    }
-    outcome
+    prepare_featured_mod_narrated(featured_mod, ctx, out, called_off, |_| {}).await
 }
 
 /// The featured mod every matchmaker game runs on. Java joins the queues after
@@ -975,8 +900,8 @@ fn replay_metadata(
 /// What Forged Alliance is told when this client cannot say what the player is
 /// rated: TrueSkill's starting pair, which is what the server itself seeds a
 /// new account with and what the Python client sends in the same situation.
-const DEFAULT_MEAN: i32 = 1_500;
-const DEFAULT_DEVIATION: i32 = 500;
+const DEFAULT_MEAN: f64 = 1_500.0;
+const DEFAULT_DEVIATION: f64 = 500.0;
 
 /// Add the player and automatic-lobby arguments that the server deliberately
 /// does not own. This mirrors Java's `LaunchCommandBuilder` and Python's
@@ -1116,8 +1041,8 @@ mod tests {
             ratings: vec![PlayerLobbyRating {
                 leaderboard: "global".into(),
                 rating: 1_200,
-                mean: 1_800,
-                deviation: 200,
+                mean: 1_800.0,
+                deviation: 200.0,
                 games_played: 374,
             }],
             country: "de".into(),
@@ -1181,6 +1106,19 @@ mod tests {
         assert!(args
             .windows(2)
             .any(|pair| pair == ["/gameoptions", "Timeouts:3"]));
+    }
+
+    /// #816: the game makes its rating from this pair, so it goes out as the
+    /// server sent it. Rounded to whole numbers, 1522.6 and 75.4 put the game
+    /// at floor(1523 - 225) = 1298 while everybody else said 1296.
+    #[test]
+    fn the_rating_pair_reaches_the_game_unrounded() {
+        let mut profile = profile();
+        profile.ratings[0].mean = 1_522.6;
+        profile.ratings[0].deviation = 75.4;
+        let args = launch_arguments(&launch(), Some(&profile));
+        assert!(args.windows(2).any(|pair| pair == ["/mean", "1522.6"]));
+        assert!(args.windows(2).any(|pair| pair == ["/deviation", "75.4"]));
     }
 
     #[test]

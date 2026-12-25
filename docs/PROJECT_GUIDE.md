@@ -70,7 +70,7 @@ ui/          ← depends only on the generated TS types
 | `README.md` | Quick start + status + commands. |
 | `docs/ARCHITECTURE.md` | The **architecture contract** (rules, rationale, phase plan). |
 | `docs/PROJECT_GUIDE.md` | **This document** (the map). |
-| `app-icon.png` | Source icon from which Tauri icons are generated. |
+| `app-icon.svg` | Source icon from which Tauri icons are generated. |
 | `.gitignore` | Build output, local config, and anything that could carry a secret or a player identity. Also `AGENTS.md` and `docs/env.txt`, which are personal files by design. |
 | `docs/` | Documentation. [`docs/README.md`](README.md) says which documents are kept current and which are dated notes. |
 | `scripts/` | Build and check scripts run through pnpm, including the repository guardrails in §8. |
@@ -91,6 +91,7 @@ The heart. Types, state, and the reducer live here. Trivially testable.
 | `src/events.rs` | **`AppEvent`**: enum-of-enums, one variant per slice. The only mutation source. |
 | `src/commands.rs` | **`AppCommand`**: enum-of-enums, intentions from the UI. |
 | `src/reducer.rs` | **`reduce()`**: the entire mutation surface of the app. Pure, total, tested. |
+| `src/protocol/` | Wire codecs, pure: one module per external protocol. `protocol/lobby.rs` is the lobby's: **`ServerMessage::decode`** reads a message from the server into a typed value, **`ClientMessage`** is everything the client sends, and `protocol/lobby/` holds one file per message family (players, games, matchmaker, notices). |
 
 > **Slice structure:** Each `state/<name>.rs` contains exactly four things: its `State`, its
 > `Event`s, its `Command`s, and its pure `reduce()` function. Plus unit tests.
@@ -100,7 +101,7 @@ The heart. Types, state, and the reducer live here. Trivially testable.
 | Path | Meaning |
 |---|---|
 | `src/lib.rs` | Re-exports (`App`, `AppLoop`, `EventSink`, `ServiceCtx`, `Ports`). |
-| `src/runtime/mod.rs` | **The loop.** `App` (handle), `AppLoop` (processes commands), `EventSink` (the *one* point where reduction + broadcasting happens), `ServiceCtx` (injected dependencies). |
+| `src/runtime/mod.rs` | **The loop.** `App` (handle), `AppLoop` (schedules prepared service work), `EventSink` (the *one* point where reduction + broadcasting happens), `ServiceCtx` (injected dependencies). Generic queued-read ordering lives in `runtime/request_order.rs`; feature-specific preparation and read identities live in `services/commands.rs`. |
 | `src/ports/mod.rs` | **`Ports`** bundle (one field per external system), injected into `ServiceCtx`. |
 | `src/ports/auth.rs` | Trait **`AuthPort`**: request/response (login/logout). |
 | `src/ports/lobby.rs` | Trait **`LobbyPort`**: *streaming* (`connect()` → receiver of game snapshots; `disconnect()` cancels). |
@@ -109,17 +110,19 @@ The heart. Types, state, and the reducer live here. Trivially testable.
 | `src/infra/oauth.rs` | **`OAuthAuth`**: real login: FAF Ory Hydra, Authorization Code + PKCE, loopback redirect listener, token exchange, `/me` lookup, keyring storage. |
 | `src/infra/auth.rs` | **`FakeAuth`**: simulates login (offline); used by tests and `FAF_FAKE_AUTH=1`. |
 | `src/infra/session.rs` | **`TokenStore`**: in-memory access-token holder shared from auth to network ports (never in `AppState`). |
-| `src/infra/lobby_ws.rs` | **`LobbyClient`**: real FAF lobby WebSocket protocol (`ask_session`→`auth`→`game_info`), game-list aggregation, graceful disconnect. Selected automatically for account sessions; runs the bundled `faf-uid` binary (or `FAF_UID_PATH`) for the anti-smurf `unique_id`. |
+| `src/infra/lobby_ws.rs` | **`LobbyClient`**: the real FAF lobby connection (`ask_session`→`auth`→`game_info`): socket I/O, handshake timing, reconnecting and graceful disconnect. The pure `src/infra/lobby_ws/session.rs` fold owns the player directory, ratings, game lists and match state, returning ordered effects for the adapter to perform. The messages themselves are decoded and encoded by `faf-domain/src/protocol/lobby.rs`. Selected automatically for account sessions; runs the bundled `faf-uid` binary (or `FAF_UID_PATH`) for the anti-smurf `unique_id`. |
 | `src/infra/lobby.rs` | **`FakeLobby`**: sends a changing game list every 2s; cancellable like the real client. |
 | `src/infra/settings_file.rs` | **`FileSettings`**: persists settings as JSON in the OS config dir. |
 | `src/infra/settings_fake.rs` | **`FakeSettings`**: in-memory settings for tests/offline. |
 | `src/services/mod.rs` | Collection module for services. |
+| `src/services/lifecycle.rs` | Owns login-triggered lobby/chat starts and party-room membership. Connection intent changes synchronously with auth reduction; delayed starts and retries respect explicit disconnect. Connection epochs and account guards prevent room operations from reaching replacement sockets. React only renders the resulting state. |
+| `src/infra/irc_session/` | IRC decision handlers grouped by registration, membership, roster, history and messages. `irc_session.rs` applies the common history-playback guard before dispatching a line. |
 | `src/services/session.rs` | Service **session**: handshake → reports backend version. |
 | `src/services/auth.rs` | Service **auth**: command → `AuthPort` → events. |
 | `src/services/nav.rs` | Service **nav**: pure UI state transition (command → event). |
 | `src/services/lobby/` | Service **lobby**: subscribes to the stream, forwards each snapshot as an event. |
 | `src/services/settings.rs` | Service **settings**: `Load` → emit `Loaded`; `SetTheme` → emit + persist post-reduce slice. |
-| `tests/` | 26 integration tests, each driving the real runtime with fake ports: `loop.rs` (the loop end to end), `auth.rs` (a swapped port, success + failure), `lobby.rs` (streaming, plus connect/disconnect teardown), and one per feature area since. `ls crates/faf-app/tests` is the current list. |
+| `tests/it/` | The integration tests, one test binary (`cargo test -p faf-app --test it`) with a module per feature area, each driving the real runtime with fake ports: `loop.rs` (the loop end to end), `auth.rs` (a swapped port, success + failure), `lobby.rs` (streaming, plus connect/disconnect teardown), and one per area since. `support.rs` starts the app and waits for it; `main.rs` lists the modules and says which two files stay binaries of their own beside the folder, and why. `cargo test -p faf-app --test it -- lobby::` runs one area. |
 
 > **Service structure:** A single `handle(cmd, ctx, out)` function. Reads ports via `ctx.ports`,
 > calls `out.emit(event)`. **Never touches `AppState`.**
@@ -194,7 +197,7 @@ How data flows concretely: useful for debugging:
 2. `src-tauri/src/commands.rs` (command `dispatch`) pushes the `AppCommand` into the loop.
 3. `runtime/mod.rs` routes to `services/auth.rs::handle`.
 4. The service emits `LoginStarted`, calls `ctx.ports.auth.login()` (→ `OAuthAuth`: opens the browser, catches the redirect, exchanges the code, looks up `/me`), emits `LoggedIn { player }`.
-5. `EventSink::emit` reduces each event into `AppState` **and** broadcasts it.
+5. `EventSink::emit` reduces each event into `AppState` **and** broadcasts it. Auth resets also update backend connection intent before publication; `services/lifecycle.rs` starts lobby/chat and synchronizes the party room without a frontend connection effect.
 6. `src-tauri` forwards the event as `app://event` to the frontend.
 7. `ipc/client.ts` (`onEvent`) → `store.apply` → `store/reducer.ts` updates the slice.
 8. `App.tsx` sees `auth.status === "loggedIn"` → renders `AppShell`.
@@ -213,7 +216,7 @@ frontend half is where new contributors most often stop early.
 |---|---|
 | **Add a state field or event to an existing slice** | Rust: the field, its `Default`, the event, the `reduce` arm and a unit test in `faf-domain/src/state/<slice>.rs`; a case in `faf-domain/tests/conformance_fixtures.rs` (a new event variant fails the test until it has one). Then `pnpm run bindings`, which also regenerates the store's initial state. Frontend: the arm in `ui/src/store/reducers/<slice>.ts`. Then `cargo test -p faf-domain --test conformance_fixtures` to regenerate the fixture, and `pnpm exec vitest run ui/src/store/reducer.conformance.test.ts` to prove the twin agrees. |
 | **Add a new slice** | All of the above, plus: `pub mod` in `faf-domain/src/state/mod.rs`; a variant in `events.rs` and `commands.rs`; the arm in `faf-domain/src/reducer.rs`; a new `ui/src/store/reducers/<slice>.ts` registered in `ui/src/store/reducer.ts`. |
-| **Add a backend capability** | Command + event(s) in the slice (row one); the service arm in `faf-app/src/services/<slice>.rs`; a dispatch arm in `runtime/mod.rs` for a new slice. If the command can be sent twice while the first is in flight, or can be answered out of order, it needs a guard on `ServiceCtx` (`SingleFlight`, `LatestRequest` or `SerialMutation`, see `runtime/policies.rs`): every command runs on its own task, so nothing is ordered unless you order it. An integration test in `faf-app/tests/<slice>.rs` with a scripted port. |
+| **Add a backend capability** | Command + event(s) in the slice (row one); the service arm in `faf-app/src/services/<slice>.rs`; a dispatch arm in `runtime/mod.rs` for a new slice. If the command can be sent twice while the first is in flight, or can be answered out of order, it needs a guard on `ServiceCtx` (`SingleFlight`, `LatestRequest` or `SerialMutation`, see `runtime/policies.rs`): every command runs on its own task, so nothing is ordered unless you order it. An integration test in `faf-app/tests/it/<slice>.rs` with a scripted port, started and awaited through `tests/it/support.rs`; a new file is also a `mod` line in `tests/it/main.rs`. |
 | **Add an external system** | `Port` trait in `faf-app/src/ports/<name>.rs` and `pub mod` in `ports/mod.rs`; the real adapter in `infra/<name>.rs` with its fake at the bottom of the same file (or `<name>_fake.rs` when the fake is large); `pub mod` and `pub use` in `infra/mod.rs`; a field in `Ports` and an entry in `fake_ports()` and `ports_from_env()`. The map at the top of `infra/mod.rs` says which kind of adapter goes where. |
 | **Add a screen or tab** | Folder `ui/src/features/<name>/` with a `<Name>View.tsx` and its stylesheet; register it in `ui/src/features/nav/tabs.tsx` (the one place tabs are listed; `AppShell` reads that registry); add the `Tab` variant in `faf-domain/src/state/nav.rs` and `pnpm run bindings`; the label and description keys in `ui/src/i18n/catalog/en.ts` and `de.ts`. |
 | **Add something two features both need** | Put it in `ui/src/shared/` (by kind: `components/`, `hooks/`, `rules/`, `format/`, or the root), never in one feature for the other to import. `pnpm run architecture` fails the cross-feature import and says so. |
@@ -227,6 +230,8 @@ frontend half is where new contributors most often stop early.
 ---
 
 ## 7. Developing & Running
+
+Integration tests share an application-wide event stream. Login starts background lobby/chat work, so setup must use `dispatch_and_wait` or a state predicate rather than discarding a fixed number of events. Subscribe before the command under test and use `support::next_event` to select its feature stream, then assert the next variant. Selecting only the expected variant would hide reordered or missing transitions. The helper has a deadline and fails on stream lag or closure. Use `support::until` for final-state assertions and explicit gates for in-flight work instead of sleeps. When changing shared runtime or login lifecycles, include event-driven consumers such as reporting in the targeted integration checks, even if their source files did not change.
 
 Prerequisites: Rust (stable), Node 20+, pnpm (`corepack enable pnpm`), Tauri prereqs (Windows: WebView2 is already present).
 
@@ -267,7 +272,8 @@ gh issue view <number> --json author -q .author.login
 ```
 
 **No dependency arrives without being identified first.** Before a new entry
-appears in a `Cargo.toml`, `package.json` or a lockfile, the pull request says
+appears in a `Cargo.toml`, `package.json`, one of the Android project's
+`build.gradle.kts` files or a lockfile, the pull request says
 what it does and why nothing already here does it, who publishes it and what
 else they publish, its licence, and its own dependency count.
 
@@ -277,7 +283,10 @@ and one nobody here controls is one nobody here can vouch for.
 
 `cargo deny` and `cargo audit` run in CI and enforce the licence and advisory
 half of this. Neither answers "who is this", which is why the rule is written
-down rather than left to the tools.
+down rather than left to the tools. The Android project's committed Gradle
+wrapper (`gradle-wrapper.jar`) is checked against Gradle's published checksums
+in CI (`gradle/actions/wrapper-validation`), and the Gradle distribution it
+downloads against `distributionSha256Sum`.
 
 ---
 
@@ -294,6 +303,7 @@ everything after it skipped.
 | No `font-size` below 11 px in `ui/src/**/*.css`. | `check-architecture.mjs` |
 | No hex colours in `ui/src/**/*.css` outside `design-system/tokens.css`. Components reference semantic tokens so a new theme never revisits a component. | workflow |
 | Crate layering: the boundaries in [`ARCHITECTURE.md`](ARCHITECTURE.md). | `check-architecture.mjs` |
+| Integration tests do not discard awaited receiver events to count through setup; use completed setup commands and feature-filtered event assertions. | `check-architecture.mjs` |
 | Feature isolation: `ui/src/features/<a>` does not import from `features/<b>`. Shared code goes into `ui/src/shared/`; the few real dependencies are allow-listed in the script with their reason. `shell/` and `nav/` are exempt as the composition roots. | `check-architecture.mjs` |
 
 Reproduce the whole frontend gate locally, in the order CI runs it:

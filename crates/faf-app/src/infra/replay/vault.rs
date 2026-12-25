@@ -25,6 +25,7 @@ use crate::infra::vault_install::{
 };
 use crate::ports::replay::VaultSearchResult;
 use crate::ports::ReplayVaultPort;
+use crate::sync::LockExt;
 
 use super::library::{local_metadata_for_path, ReplayLibrary};
 use super::scfa_header::{map_name_from_replay_head, sim_mods_from_replay_head, REPLAY_HEAD_BYTES};
@@ -180,7 +181,7 @@ const MAX_REPLAY_DOWNLOAD_REDIRECTS: usize = 5;
 
 /// The relationships a vault row needs to render: map, mod, the roster with
 /// avatars, the rating changes and the review summary.
-const VAULT_INCLUDE: &str = "mapVersion,mapVersion.map,featuredMod,playerStats.player,playerStats.player.avatarAssignments.avatar,playerStats.ratingChanges,reviewsSummary";
+const VAULT_INCLUDE: &str = "mapVersion,mapVersion.map,featuredMod,playerStats.player,playerStats.player.avatarAssignments.avatar,playerStats.ratingChanges,playerStats.ratingChanges.leaderboard,reviewsSummary";
 
 /// The largest page the API will actually give an ordinary client.
 ///
@@ -319,8 +320,6 @@ struct LocalScan {
     exhausted: bool,
     seen: HashSet<i32>,
     cursor: Option<ScanCursor>,
-    /// Freeze the implicit date floor while paging through this scan.
-    fallback: Option<String>,
 }
 
 #[derive(Clone)]
@@ -492,12 +491,7 @@ impl ReplayVault {
     /// total. That costs a handful of round trips per search, which is the
     /// trade this was designed around: the intersection is then cached
     /// (`shared_games`) so paging through the results costs one request each,
-    /// like any other search.
-    ///
-    /// The implicit date floor is dropped here for the same reason
-    /// ([`ReplayQuery::fallback_months`] exists to keep *unbounded* searches
-    /// off the slow path; a login is already a narrow index lookup). Explicit
-    /// `after`/`before` bounds still apply.
+    /// like any other search. Explicit `after`/`before` bounds still apply.
     async fn search_shared_games(
         &self,
         query: &ReplayQuery,
@@ -506,8 +500,7 @@ impl ReplayVault {
         let key = shared_games_key(query);
         let cached = self
             .shared_games
-            .lock()
-            .expect("shared games cache poisoned")
+            .lock_or_recover()
             .as_ref()
             .filter(|(cached_key, _)| *cached_key == key)
             .map(|(_, ids)| ids.clone());
@@ -536,11 +529,17 @@ impl ReplayVault {
                     // A name nobody answers to cannot share a game with anyone.
                     None => Vec::new(),
                     Some(per_name) => {
-                        let mut scans = stream::iter(per_name)
-                            .map(|player_ids| async move {
+                        let mut scans = stream::iter(per_name.into_iter().enumerate())
+                            .map(|(index, player_ids)| async move {
                                 let scan = std::time::Instant::now();
+                                // The slot is the first name's (#791): the
+                                // others would have to sit in it as well.
+                                let named = ReplayQuery {
+                                    player_slot: query.player_slot.filter(|_| index == 0),
+                                    ..query.clone()
+                                };
                                 let games =
-                                    self.collect_game_ids(query, &player_ids, token).await?;
+                                    self.collect_game_ids(&named, &player_ids, token).await?;
                                 tracing::info!(
                                     accounts = player_ids.len(),
                                     games = games.len(),
@@ -574,10 +573,7 @@ impl ReplayVault {
                         shared
                     }
                 };
-                *self
-                    .shared_games
-                    .lock()
-                    .expect("shared games cache poisoned") = Some((key, ids.clone()));
+                *self.shared_games.lock_or_recover() = Some((key, ids.clone()));
                 ids
             }
         };
@@ -591,8 +587,7 @@ impl ReplayVault {
         };
         let ordered = self
             .shared_order
-            .lock()
-            .expect("shared order cache poisoned")
+            .lock_or_recover()
             .as_ref()
             .filter(|order| order.query == order_key && order.membership == membership)
             .map(|order| order.ids.clone());
@@ -602,10 +597,7 @@ impl ReplayVault {
                 let ids = self
                     .sort_shared_games(query, membership.clone(), token)
                     .await?;
-                *self
-                    .shared_order
-                    .lock()
-                    .expect("shared order cache poisoned") = Some(SharedOrder {
+                *self.shared_order.lock_or_recover() = Some(SharedOrder {
                     query: order_key,
                     membership,
                     ids: ids.clone(),
@@ -682,8 +674,7 @@ impl ReplayVault {
         let key = local_filter_key(query);
         let cached = self
             .local_filtered
-            .lock()
-            .expect("local filter cache poisoned")
+            .lock_or_recover()
             .as_ref()
             .filter(|(cached_key, _)| *cached_key == key)
             .map(|(_, scan)| scan.clone());
@@ -691,10 +682,7 @@ impl ReplayVault {
         let scan = self
             .scan_locally_filtered(query, token, needed, cached)
             .await?;
-        *self
-            .local_filtered
-            .lock()
-            .expect("local filter cache poisoned") = Some((key, scan.clone()));
+        *self.local_filtered.lock_or_recover() = Some((key, scan.clone()));
 
         let total = i32::try_from(scan.matched.len()).unwrap_or(i32::MAX);
         let total_pages = local_filter_total_pages(&scan, page, page_size);
@@ -729,10 +717,7 @@ impl ReplayVault {
         previous: Option<LocalScan>,
     ) -> Result<LocalScan, String> {
         let started = std::time::Instant::now();
-        let mut scan = previous.unwrap_or_else(|| LocalScan {
-            fallback: query.fallback_months().map(months_ago),
-            ..LocalScan::default()
-        });
+        let mut scan = previous.unwrap_or_default();
         if scan.exhausted
             || scan.scanned >= LOCAL_SCAN_PAGES
             || (scan.matched.len() >= needed && !query.sort_by.sorts_locally())
@@ -758,7 +743,7 @@ impl ReplayVault {
                         &if scan.cursor.is_some() { 1 } else { scan_page }.to_string(),
                     )
                     .append_pair("include", VAULT_INCLUDE);
-                let base = replay_query::build_filter(query, scan.fallback.as_deref(), None);
+                let base = replay_query::build_filter(query, None);
                 let cursor = scan.cursor.as_ref().map(ScanCursor::filter);
                 match (base, cursor) {
                     (Some(base), Some(cursor)) => {
@@ -1084,10 +1069,9 @@ impl ReplayVault {
                 .append_pair("page[number]", &query.page.max(1).to_string())
                 .append_key_only("page[totals]")
                 .append_pair("include", VAULT_INCLUDE);
-            // The date floor that keeps an otherwise unbounded filtered search
-            // off the slow path: the rule lives in the query, the clock here.
-            let fallback = query.fallback_months().map(months_ago);
-            if let Some(filter) = replay_query::build_filter(&query, fallback.as_deref(), None) {
+            // No date bound the user did not set: this request reads one page
+            // of results however far back the vault goes.
+            if let Some(filter) = replay_query::build_filter(&query, None) {
                 pairs.append_pair("filter", &filter);
             }
         }
@@ -1145,12 +1129,6 @@ fn write_replay_atomically(path: &Path, bytes: &[u8], call_off: &CallOff) -> Res
         .persist(path)
         .map(|_| ())
         .map_err(|error| format!("could not publish replay: {}", error.error))
-}
-
-/// An RFC 3339 instant `months` months in the past: the clock half of the
-/// query's [`ReplayQuery::fallback_months`] cost guard.
-fn months_ago(months: u32) -> String {
-    (chrono::Utc::now() - chrono::Months::new(months)).to_rfc3339()
 }
 
 /// Drop the rows the API was never asked to exclude.
@@ -1443,6 +1421,7 @@ Content-Length: {}
                     game_version: None,
                     validity: String::new(),
                     victory_condition: String::new(),
+                    leaderboard: String::new(),
                 };
                 matched
             ],

@@ -34,6 +34,7 @@ use url::Url;
 
 use crate::infra::session::TokenStore;
 use crate::ports::{AuthError, AuthPort, AuthResult};
+use crate::sync::LockExt;
 
 /// How long we wait for the user to finish the browser login before giving up.
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
@@ -125,6 +126,8 @@ pub struct OAuthAuth {
 #[derive(Debug)]
 struct PendingSession {
     access_token: String,
+    /// Published beside the access token, for the web link (`infra::web_link`).
+    id_token: Option<String>,
     /// Kept in memory for renewal, regardless of the persistence preference.
     refresh_token: Option<StoredRefresh>,
     persist_refresh: bool,
@@ -268,6 +271,7 @@ impl OAuthAuth {
             .or(previous_refresh);
         *self.pending_slot() = Some(PendingSession {
             access_token: tokens.access_token,
+            id_token: tokens.id_token,
             refresh_token,
             persist_refresh,
             expires_in: tokens.expires_in,
@@ -298,7 +302,7 @@ impl OAuthAuth {
         let tokens = self.tokens.clone();
         let credentials = self.credentials.clone();
         let refresh_epoch = self.refresh_epoch.clone();
-        let epoch = *refresh_epoch.lock().unwrap();
+        let epoch = *refresh_epoch.lock_or_recover();
 
         let handle = tokio::spawn(async move {
             let mut due = SystemTime::now() + refresh_delay(lifetime);
@@ -308,11 +312,12 @@ impl OAuthAuth {
                 match exchange_refresh_token(&http, &config, &stored).await {
                     Ok(response) => {
                         {
-                            let current_epoch = refresh_epoch.lock().unwrap();
+                            let current_epoch = refresh_epoch.lock_or_recover();
                             if *current_epoch != epoch {
                                 return;
                             }
                             tokens.set(&response.access_token);
+                            tokens.set_id_token(response.id_token.as_deref());
                             if let Some(refresh) = &response.refresh_token {
                                 stored = stored.rotated(refresh);
                                 if persist {
@@ -349,7 +354,7 @@ impl OAuthAuth {
     }
 
     fn cancel_refresh(&self) {
-        let mut epoch = self.refresh_epoch.lock().unwrap();
+        let mut epoch = self.refresh_epoch.lock_or_recover();
         *epoch = epoch.wrapping_add(1);
         if let Ok(mut slot) = self.refresh_task.lock() {
             if let Some(task) = slot.take() {
@@ -479,6 +484,7 @@ impl AuthPort for OAuthAuth {
         };
         self.cancel_refresh();
         self.tokens.set(&session.access_token);
+        self.tokens.start_id_token(session.id_token.as_deref());
         // Keyring failures must not block an otherwise successful login.
         if let Some(refresh) = session.refresh_token {
             if session.persist_refresh {
@@ -526,7 +532,7 @@ impl OAuthAuth {
             .form(&params)
             .send()
             .await
-            .map_err(|e| AuthError::new(format!("Token request failed: {e}")))?;
+            .map_err(|e| AuthError::new(format!("Token request failed: {}", with_causes(&e))))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -553,7 +559,7 @@ impl OAuthAuth {
             .header(reqwest::header::ACCEPT, "application/json")
             .send()
             .await
-            .map_err(|e| AuthError::new(format!("/me request failed: {e}")))?;
+            .map_err(|e| AuthError::new(format!("/me request failed: {}", with_causes(&e))))?;
 
         if !resp.status().is_success() {
             return Err(AuthError::new(format!(
@@ -587,6 +593,25 @@ impl OAuthAuth {
     fn clear_refresh_token(&self) {
         self.credentials.clear();
     }
+}
+
+/// An error and the causes behind it, as one line (#856). `reqwest` says only
+/// "error sending request for url (...)", and what a player on a phone needs
+/// to tell apart is behind it: a name that did not resolve, a connection
+/// refused, a certificate. None of it carries the code or a token: the code
+/// travels in the request's body, never in its address.
+fn with_causes(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut line = error.to_string();
+    let mut cause = error.source();
+    while let Some(next) = cause {
+        let said = next.to_string();
+        if !line.contains(&said) {
+            line.push_str(": ");
+            line.push_str(&said);
+        }
+        cause = next.source();
+    }
+    line
 }
 
 // Free functions so the background refresh task can use them without holding a
@@ -1453,6 +1478,22 @@ mod tests {
         assert_eq!(published(&auth), (Some("at".into()), true));
         // A commit publishes once; a second has nothing left to publish.
         assert!(!auth.commit_session());
+        auth.cancel_refresh();
+    }
+
+    #[tokio::test]
+    async fn the_id_token_goes_live_with_the_session_and_not_before() {
+        let auth = adapter();
+        let tokens = TokenResponse {
+            id_token: Some("id".into()),
+            ..exchanged()
+        };
+        auth.stage_session(tokens, true, None, async { Ok(Player::new(7, "Ada")) })
+            .await
+            .unwrap();
+        assert_eq!(auth.tokens.id_token(), None, "published before commit");
+        assert!(auth.commit_session());
+        assert_eq!(auth.tokens.id_token().as_deref(), Some("id"));
         auth.cancel_refresh();
     }
 

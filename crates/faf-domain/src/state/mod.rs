@@ -24,6 +24,7 @@ pub mod maps;
 pub mod mods;
 pub mod nav;
 pub mod notifications;
+pub mod player_activity;
 pub mod player_card;
 pub mod player_report;
 pub mod replays;
@@ -39,7 +40,9 @@ pub mod tutorials;
 pub mod unit_history;
 pub mod uploads;
 
-pub use auth::{AuthCommand, AuthEvent, AuthMode, AuthState, AuthStatus, Player};
+pub use auth::{
+    AuthCommand, AuthEvent, AuthMode, AuthState, AuthStatus, OfflineGamePreparation, Player,
+};
 pub use changelog::{
     ChangelogCommand, ChangelogEntryStatus, ChangelogEvent, ChangelogState, ChangelogStatus,
 };
@@ -71,7 +74,7 @@ pub use events::{
     CalendarEvent, CalendarView, EventCatalogue, EventCategory, EventLink, EventOrigin,
     EventsCommand, EventsEvent, EventsQuery, EventsSource, EventsState, EventsStatus, Recurrence,
 };
-pub use failure::RequestFailureKind;
+pub use failure::{FailureCause, RequestFailureKind};
 pub use galactic_war::{
     ClientVersions, GalacticWarAlltime, GalacticWarCommand, GalacticWarEvent, GalacticWarFaction,
     GalacticWarPlayerFaction, GalacticWarSeason, GalacticWarState, GalacticWarStatistics,
@@ -85,7 +88,7 @@ pub use guides::{
     GuidesIdentity, GuidesState, GuidesStatus, GuidesWrite, RejectReason, SubmissionPull,
     SubmitStatus, CATALOGUE_PATH, GUIDES_REPO, SUBMISSION_LABEL,
 };
-pub use install::{InstallEvent, InstallState, ResolvedPaths};
+pub use install::{CompanionOutcome, CompanionRun, InstallEvent, InstallState, ResolvedPaths};
 pub use leaderboard::{
     BoardRating, LeaderboardCommand, LeaderboardEntry, LeaderboardEvent, LeaderboardMode,
     LeaderboardState, LeaderboardStatus, LeaderboardTier, League, LeagueSeason, PlayerRatings,
@@ -99,9 +102,10 @@ pub use lobby::{
     rating_for_game, rating_gate_blocks, reconcile_avatar, remember_avatar,
     title_marks_exp_java_adapter, title_marks_go_adapter, with_exp_java_adapter_tag,
     with_go_adapter_tag, AvailableAvatar, AvatarListStatus, AvatarReconciliation, Game, GameLaunch,
-    HostGameConfig, JoinState, LobbyCommand, LobbyEvent, LobbyState, LobbyStatus, MatchmakerQueue,
-    MatchmakingState, PartyMember, PartyState, PlayMode, PlayerVeto, PreparationPhase, RatingRange,
-    EXP_JAVA_ADAPTER_TITLE_TAG, GLOBAL_LEADERBOARD, GO_ADAPTER_TITLE_TAG,
+    HostGameConfig, JoinState, LobbyCommand, LobbyEvent, LobbyState, LobbyStatus, LobbyUnavailable,
+    MatchmakerQueue, MatchmakingState, PartyMember, PartyState, PlayMode, PlayerVeto,
+    PreparationPhase, RatingRange, EXP_JAVA_ADAPTER_TITLE_TAG, GLOBAL_LEADERBOARD,
+    GO_ADAPTER_TITLE_TAG,
 };
 pub use map_generator::{
     is_valid_preset_name, options_missing_from, preset_file_name, DecodedMapName, DecodedStyle,
@@ -125,6 +129,10 @@ pub use nav::{
 pub use notifications::{
     ClientNotification, NotificationAction, NotificationCommand, NotificationEvent,
     NotificationKind, NotificationState, NotificationText,
+};
+pub use player_activity::{
+    build_player_activity, PlayerActivity, PlayerActivityMonth, PlayerFactionTime, PlayerMilestone,
+    PlayerQueueMinutes,
 };
 pub use player_card::{
     aggregate_map_stats, is_retired_leaderboard, leaderboard_display_rank, sort_league_placements,
@@ -161,6 +169,7 @@ pub use reviews::{
 pub use session::{ConnectionStatus, SessionCommand, SessionEvent, SessionState};
 pub use settings::{
     AppearancePreferences, BrowsingPreferences, CachedGameVersion, ChatNameColors, ChatPreferences,
+    CompanionLaunchKind, CompanionLaunches, CompanionProgram, CompanionTiming,
     ConnectivityPreferences, CustomGameBrowserPreferences, CustomGameFilterConstraint,
     CustomGameFilterField, CustomGameFilterRule, CustomGameSort, CustomGameView, DebugPreferences,
     DesktopNotificationStyle, DiscordPreferences, EventReminder, EventsPreferences, FilterMemory,
@@ -168,8 +177,8 @@ pub use settings::{
     LiveReplayFilters, NotificationDelivery, NotificationPreferences, NotificationSound,
     NotificationSoundChoices, PathPreferences, PlayerNote, ReplayChatTransfers, ReplayNote,
     SearchPreset, SettingsCommand, SettingsEvent, SettingsState, SocialPreferences, Theme,
-    ToastPosition, UiDensity, UpdatePreferences, WeekStart, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH,
-    SIDEBAR_RAIL_BELOW,
+    ToastPosition, UiDensity, UpdatePreferences, WebLinkPreferences, WeekStart, MAX_SIDEBAR_WIDTH,
+    MIN_SIDEBAR_WIDTH, SIDEBAR_RAIL_BELOW,
 };
 pub use social::{
     Contact, ContactsState, LoginLookup, PlayerLobbyRating, PlayerProfile, Relation, SocialCommand,
@@ -185,9 +194,9 @@ pub use tourney::{
     PoolAssignment, PoolDraft, PoolRejection, PoolSide, PoolStep, RatingGate, RatingKind,
     SeedOrder, Seeding, SignupMode, Standing, StandingOutcome, StandingsKind, TeamExit,
     TeamRequest, Tourney, TourneyAction, TourneyActionFailure, TourneyCategory, TourneyCommand,
-    TourneyDraft, TourneyEvent, TourneyInvite, TourneyLoadStatus, TourneyMap, TourneyMatch,
-    TourneyPhase, TourneyPlayer, TourneyRead, TourneyState, TourneyStatus, TourneyTeam,
-    TourneyViewer, TourneyWrite,
+    TourneyDraft, TourneyEvent, TourneyGame, TourneyInvite, TourneyLoadStatus, TourneyMap,
+    TourneyMatch, TourneyPhase, TourneyPlayer, TourneyRead, TourneyState, TourneyStatus,
+    TourneyTeam, TourneyViewer, TourneyWrite,
 };
 pub use tourney::{
     AccessKind, AccessRequest, AccessStatus, AdminArticle, ArchivedTourney, ConsoleRole,
@@ -200,7 +209,7 @@ pub use tourney::{
     QualifierKind, QualifierRejection, QualifierRule, RoomBadge, RoundKey, RoundPlan, SeriesColour,
     SeriesDetail, SeriesDraft, SeriesEdition, Stream, TourneySeries, BEST_OF_CHOICES,
 };
-pub use tourney::{CaptainMode, Replacement, TeamLineup, TeamSeed};
+pub use tourney::{CaptainMode, DraftOrder, Replacement, TeamLineup, TeamSeed};
 pub use tourney::{
     ChatQuote, FactionChoices, FactionResult, FactionStep, FactionVetoConfig, FactionVetoGame,
     MapSpec, MatchFactionVeto, RoundMaps, SwissCuts, SwissTiebreak, TourneyAdmin, TourneyFaction,

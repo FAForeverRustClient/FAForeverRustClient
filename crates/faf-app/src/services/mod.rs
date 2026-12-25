@@ -69,14 +69,18 @@ pub mod changelog;
 pub mod chat;
 pub mod clan;
 pub mod client_update;
+pub(crate) mod commands;
+pub mod companions;
 pub mod connectivity;
 pub mod coop;
 pub mod discord;
 pub mod events;
 pub mod galactic_war;
 pub mod guides;
+#[cfg(not(target_os = "android"))]
 pub mod launcher;
 pub mod leaderboard;
+pub(crate) mod lifecycle;
 pub mod linux_runtime;
 pub mod lobby;
 pub mod map_generator;
@@ -85,6 +89,7 @@ pub mod mods;
 pub mod nav;
 pub mod notifications;
 pub mod player_card;
+pub mod preparation;
 pub mod reconnect;
 pub mod replays;
 pub mod reporting;
@@ -98,6 +103,7 @@ pub mod training;
 pub mod tutorials;
 pub mod unit_history;
 pub mod uploads;
+pub mod web_link;
 
 #[cfg(test)]
 mod progress_tests {

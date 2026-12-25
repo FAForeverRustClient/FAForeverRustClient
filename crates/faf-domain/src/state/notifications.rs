@@ -21,6 +21,8 @@ pub enum NotificationKind {
     ReviewReminder,
     /// A calendar event the player asked to be reminded about is coming up.
     EventReminder,
+    /// The signed-in captain's next pick in a tournament draft.
+    DraftTurn,
     ReplayAvailable,
     PartyInvite,
     ReportSubmitted,
@@ -71,6 +73,11 @@ pub enum NotificationKind {
     /// tournament avatar went to the next winner) and the client put the one
     /// before it back. Said once, so the change is not a mystery.
     AvatarRestored,
+    /// The web client did something on this computer: started or stopped a
+    /// search, or joined a game. Said every time, so a search nobody at this
+    /// desk started is never a mystery, and so a player who did not turn the
+    /// link on for themselves finds out that it is on.
+    WebLink,
     Error,
 }
 
@@ -129,6 +136,7 @@ impl NotificationKind {
                 | Self::GameLaunched
                 | Self::MapGenerated
                 | Self::EventReminder
+                | Self::DraftTurn
                 | Self::GameFull
                 | Self::QueueOpponent
                 | Self::PrivateMessage
@@ -177,6 +185,9 @@ pub enum NotificationAction {
     OpenEvent {
         occurrence_id: String,
     },
+    OpenTournamentDraft {
+        tournament_id: String,
+    },
     /// Open a live stream in the browser.
     ///
     /// The URL travels with the action rather than being rebuilt from a channel
@@ -220,6 +231,11 @@ pub struct ClientNotification {
 pub struct NotificationText {
     pub key: String,
     pub params: BTreeMap<String, String>,
+    /// What a failure's `reason` parameter means, where the backend knows it:
+    /// the UI says the cause in its own sentence rather than reading it out of
+    /// the reason's wording. Absent from notifications saved before it existed.
+    #[serde(default)]
+    pub cause: Option<crate::state::FailureCause>,
 }
 
 impl NotificationText {
@@ -227,11 +243,18 @@ impl NotificationText {
         Self {
             key: key.into(),
             params: BTreeMap::new(),
+            cause: None,
         }
     }
 
     pub fn with(mut self, name: impl Into<String>, value: impl ToString) -> Self {
         self.params.insert(name.into(), value.to_string());
+        self
+    }
+
+    /// The failure's cause, for the UI to say plainly. See [`Self::cause`].
+    pub fn with_cause(mut self, cause: crate::state::FailureCause) -> Self {
+        self.cause = Some(cause);
         self
     }
 }
@@ -365,6 +388,7 @@ mod tests {
             NotificationKind::GameLaunched,
             NotificationKind::MapGenerated,
             NotificationKind::EventReminder,
+            NotificationKind::DraftTurn,
             NotificationKind::GameFull,
             NotificationKind::QueueOpponent,
             NotificationKind::PrivateMessage,
@@ -385,6 +409,7 @@ mod tests {
             NotificationKind::ClientUpdate,
             NotificationKind::UploadFinished,
             NotificationKind::AvatarRestored,
+            NotificationKind::WebLink,
             NotificationKind::FriendOnline,
             NotificationKind::FriendOffline,
             NotificationKind::FriendPlaying,

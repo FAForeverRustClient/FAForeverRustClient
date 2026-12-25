@@ -24,27 +24,82 @@
 //! - `game_notifications`: the game, friend and queue-opponent signals.
 //! - `avatars`: the avatar picker and the fallback when one lapses.
 //! - `updates`: the dispatch of each server update to the modules above.
+//! - `unavailable`: what a client without a lobby answers every command with.
+//!
+//! The Android client builds `unavailable` alone. It watches replays and plays
+//! against the AI and never connects to the lobby, which is decided when it
+//! is compiled: the connection, the matchmaker, hosting, joining and the
+//! launch of an online game are not in it, so no setting or command can reach
+//! them there.
 
+#[cfg(not(target_os = "android"))]
 mod avatars;
+#[cfg(not(target_os = "android"))]
 mod connection;
+#[cfg(not(target_os = "android"))]
 mod game_notifications;
+#[cfg(not(target_os = "android"))]
 mod host_updates;
+#[cfg(not(target_os = "android"))]
 mod joining;
+#[cfg(not(target_os = "android"))]
 mod launch;
+#[cfg(not(target_os = "android"))]
 mod matchmaking;
+mod unavailable;
+#[cfg(not(target_os = "android"))]
 mod updates;
 
-use faf_domain::state::{HostGameConfig, JoinState, LobbyCommand, LobbyEvent};
+use faf_domain::state::LobbyCommand;
+#[cfg(not(target_os = "android"))]
+use faf_domain::state::{HostGameConfig, JoinState, LobbyEvent};
 
+#[cfg(not(target_os = "android"))]
 use crate::runtime::{
-    account::AccountConnection, AutoReconnect, Cancellable, EventSink, LatestRequest,
-    LobbyOperations, RunningGame, ServiceCtx,
+    account::AccountConnection, Cancellable, LatestRequest, LobbyOperations, RunningGame,
 };
+use crate::runtime::{EventSink, ServiceCtx};
+#[cfg(not(target_os = "android"))]
+use crate::sync::LockExt;
 
+#[cfg(not(target_os = "android"))]
 pub use connection::reconnect;
+#[cfg(not(target_os = "android"))]
+pub use game_notifications::GameFullReport;
+
+/// Why the Android client has no lobby. Its build decides that, so the
+/// service does not ask the port there (`infra::NoLobby` says the same).
+#[cfg(target_os = "android")]
+const NOT_BUILT: faf_domain::state::LobbyUnavailable =
+    faf_domain::state::LobbyUnavailable::NotInAndroidClient;
+
+/// Bring the lobby back, at sign-in and for the reconnect watchdog. The
+/// Android client has none to bring back, and says so again.
+#[cfg(target_os = "android")]
+pub async fn reconnect(ctx: &ServiceCtx, out: &EventSink) {
+    unavailable::announce(NOT_BUILT, ctx, out);
+}
+
+/// Say at startup why this client has no lobby: the page and the status bar
+/// read it from the state, and an offline or signed-out session never tries
+/// the connection that would otherwise be the first to say it.
+#[cfg(target_os = "android")]
+pub fn announce_unavailable(ctx: &ServiceCtx, out: &EventSink) {
+    unavailable::announce(NOT_BUILT, ctx, out);
+}
+
+/// Say at startup why this client has no lobby, if it has none (see the
+/// Android client's), signed in or not.
+#[cfg(not(target_os = "android"))]
+pub fn announce_unavailable(ctx: &ServiceCtx, out: &EventSink) {
+    if let Some(reason) = ctx.ports.lobby.unavailable() {
+        unavailable::announce(reason, ctx, out);
+    }
+}
 
 /// A game this client asked the server to host, as the launch order that
 /// answers the request needs to know it.
+#[cfg(not(target_os = "android"))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostedGame {
     /// The title sent, which the launch order repeats: how a launch is told
@@ -63,6 +118,7 @@ pub struct HostedGame {
 ///
 /// Owned by this service. The launcher, auth and reconnect services reach the
 /// parts they need through the named methods below, never the fields.
+#[cfg(not(target_os = "android"))]
 #[derive(Default)]
 pub struct LobbyContext {
     /// Single-flight guard for the lobby connection while `Connect` owns an
@@ -90,10 +146,6 @@ pub struct LobbyContext {
     /// socket comes back, so the server can be told to restore the game
     /// session it dropped along with the connection.
     running_game: RunningGame,
-    /// Whether [`reconnect`](crate::services::reconnect) should bring this
-    /// socket back after an unexpected drop, so a user who hung up stays hung
-    /// up while a laptop resume does not.
-    auto_reconnect: AutoReconnect,
     /// Whether this session has compared the matchmaker map pools with the
     /// ones last seen (#406). Once per run: pools change between releases,
     /// not between reconnects.
@@ -115,8 +167,12 @@ pub struct LobbyContext {
     /// can tell it from a newer start for the same queues: both read
     /// `Preparing` with the same names. See `matchmaking::watch_for_search_start`.
     search_attempt: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// When each lobby was last announced as full, by the game list or by
+    /// the player's own game. See [`game_notifications::FullAnnouncements`].
+    full_announced: game_notifications::FullAnnouncements,
 }
 
+#[cfg(not(target_os = "android"))]
 impl LobbyContext {
     /// Whether the lobby work running here was called off or superseded. The
     /// launcher asks at every boundary where a cancelled join could still be
@@ -143,7 +199,7 @@ impl LobbyContext {
     /// whether it is starting that game. Taken either way: the next launch is
     /// somebody else's game unless a new host request says otherwise.
     pub fn take_hosted(&self) -> Option<HostedGame> {
-        self.hosted.lock().unwrap().take()
+        self.hosted.lock_or_recover().take()
     }
 
     /// The game this client is playing, if any. Auth reads it so an offline
@@ -165,15 +221,59 @@ impl LobbyContext {
         self.running_game.clone()
     }
 
-    /// Whether an explicit `Connect` armed the lobby connection to come back
-    /// after an unexpected drop. Read by
-    /// [`reconnect`](crate::services::reconnect).
-    pub fn auto_reconnect_armed(&self) -> bool {
-        self.auto_reconnect.armed()
+    /// Where the launcher hands a custom game's own "lobby full" message
+    /// (#777). It shares the cooldown of the game list's announcement, so a
+    /// lobby both of them see filling is announced once.
+    pub fn game_full_report(
+        &self,
+        out: &EventSink,
+        game_id: i32,
+        title: String,
+        game_attention: bool,
+    ) -> GameFullReport {
+        GameFullReport::new(
+            out.clone(),
+            self.full_announced.clone(),
+            game_id,
+            title,
+            game_attention,
+        )
     }
 }
 
+/// The Android client's: no lobby to remember anything about, and no online
+/// game to remember.
+#[cfg(target_os = "android")]
+#[derive(Default)]
+pub struct LobbyContext {}
+
+#[cfg(target_os = "android")]
+impl LobbyContext {
+    /// Never a game here: the only games this client starts are offline
+    /// ones, which the game process keeps track of itself
+    /// (`ProcessPort::game_running`).
+    pub fn running_game_id(&self) -> Option<i32> {
+        None
+    }
+}
+
+/// Every lobby command of the Android client is answered without a lobby: the
+/// handlers that would host, join, queue, launch an online game or touch a
+/// party are not built there.
+#[cfg(target_os = "android")]
 pub async fn handle(cmd: LobbyCommand, ctx: &ServiceCtx, out: &EventSink) {
+    unavailable::handle(cmd, NOT_BUILT, ctx, out);
+}
+
+#[cfg(not(target_os = "android"))]
+pub async fn handle(cmd: LobbyCommand, ctx: &ServiceCtx, out: &EventSink) {
+    // A port with no lobby behind it gets the Android client's answers, to
+    // every command and with no way on to the handlers below, so the desktop
+    // tests that wire `infra::NoLobby` hold the service to what Android runs.
+    if let Some(reason) = ctx.ports.lobby.unavailable() {
+        unavailable::handle(cmd, reason, ctx, out);
+        return;
+    }
     match cmd {
         LobbyCommand::Connect => {
             // An explicit Connect is what asks for the lobby to be kept up,
@@ -181,7 +281,7 @@ pub async fn handle(cmd: LobbyCommand, ctx: &ServiceCtx, out: &EventSink) {
             // it did, a connection whose adapter had given up stayed down for
             // good. Armed before the guard, so asking while a connection is
             // already in flight still re-arms it. The same shape as chat.
-            ctx.lobby.auto_reconnect.arm();
+            ctx.lifecycle.request_lobby();
             connection::connect(ctx, out).await
         }
         LobbyCommand::Join {
@@ -221,11 +321,11 @@ pub async fn handle(cmd: LobbyCommand, ctx: &ServiceCtx, out: &EventSink) {
         LobbyCommand::SetPlayerVetoes { vetoes } => {
             matchmaking::set_player_vetoes(vetoes, ctx, out).await
         }
-        LobbyCommand::LoadAvatars => avatars::load_avatars(ctx, out),
+        LobbyCommand::LoadAvatars => avatars::load_avatars(ctx, out).await,
         LobbyCommand::SelectAvatar { url } => {
-            // Remembered in the server's spelling, which is what the fallback
-            // compares with the avatar list and `player_info`.
-            if let Some(sent) = avatars::select_avatar(ctx, out, url) {
+            // Remembered in the list's spelling, which is what the fallback
+            // reads everything in.
+            if let Some(sent) = avatars::select_avatar(ctx, out, url).await {
                 avatars::remember_own_avatar(ctx, out, &sent).await;
             }
         }
@@ -246,7 +346,7 @@ pub async fn handle(cmd: LobbyCommand, ctx: &ServiceCtx, out: &EventSink) {
             // The user hung up, so the reconnect watchdog leaves it hung up.
             // Disarmed before the socket closes: the watchdog reads the flag
             // when it sees `Disconnected`, which this is about to cause.
-            ctx.lobby.auto_reconnect.disarm();
+            ctx.lifecycle.stop_lobby();
             // Cancels the active connection; the `Connect` task above then sees the
             // stream close and emits `Disconnected`.
             out.emit(LobbyEvent::JoinCancelled);

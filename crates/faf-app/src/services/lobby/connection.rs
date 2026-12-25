@@ -7,6 +7,7 @@ use faf_domain::state::{LobbyEvent, SocialEvent};
 use crate::ports::LobbyUpdate;
 use crate::runtime::{EventSink, ServiceCtx};
 use crate::services::launcher::LaunchSession;
+use crate::sync::LockExt;
 
 use super::game_notifications::GameNotificationTracker;
 use super::launch::{Background, LaunchSlot};
@@ -29,11 +30,17 @@ pub(super) async fn connect(ctx: &ServiceCtx, out: &EventSink) {
 
 async fn connect_with(ctx: &ServiceCtx, out: &EventSink, only_if_armed: bool) {
     let out = out.scoped_to_account();
+    // A client without a lobby (`LobbyPort::unavailable`), as at sign-in:
+    // said again, and nothing opened or retried.
+    if let Some(reason) = ctx.ports.lobby.unavailable() {
+        super::unavailable::announce(reason, ctx, &out);
+        return;
+    }
     let session = out.account_token();
     let Some(_active) = ctx.lobby.active.acquire(&session).await else {
         return;
     };
-    if only_if_armed && !ctx.lobby.auto_reconnect.armed() {
+    if only_if_armed && !ctx.lifecycle.lobby_wanted() {
         return;
     }
 
@@ -58,12 +65,12 @@ async fn connect_with(ctx: &ServiceCtx, out: &EventSink, only_if_armed: bool) {
     let mut launch = LaunchSlot::default();
     // A game still running from before this connection gets its adapter link
     // back, so the relay for the restored session reaches the adapter.
-    let kept = ctx.lobby.kept_session.lock().unwrap().take();
+    let kept = ctx.lobby.kept_session.lock_or_recover().take();
     if ctx.lobby.running_game.id().is_some() {
         launch.session = kept;
     }
     let mut background = Background::default();
-    let mut game_notifications = GameNotificationTracker::default();
+    let mut game_notifications = GameNotificationTracker::new(ctx.lobby.full_announced.clone());
 
     loop {
         // The launch and the search's warm-up run here, beside the updates,
@@ -80,6 +87,8 @@ async fn connect_with(ctx: &ServiceCtx, out: &EventSink, only_if_armed: bool) {
                 if background.launch.is_some() => Next::Started(started),
             () = async { background.warm_up.as_mut().expect("guarded").await },
                 if background.warm_up.is_some() => Next::WarmedUp,
+            () = async { background.avatars.as_mut().expect("guarded").await },
+                if background.avatars.is_some() => Next::AvatarsLoaded,
         };
         if session.is_cancelled() {
             break;
@@ -106,6 +115,7 @@ async fn connect_with(ctx: &ServiceCtx, out: &EventSink, only_if_armed: bool) {
                 background.warm_up = None;
                 background.warm_up_called_off = None;
             }
+            Next::AvatarsLoaded => background.avatars = None,
         }
     }
     if session.is_cancelled() {
@@ -119,6 +129,7 @@ async fn connect_with(ctx: &ServiceCtx, out: &EventSink, only_if_armed: bool) {
     // for.
     background.warm_up_called_off = None;
     background.warm_up = None;
+    background.avatars = None;
     // A launch still under way when the connection ended is finished rather
     // than dropped halfway, which could leave an adapter running for a game
     // that never started. It is the order the old loop had too: the launch
@@ -130,7 +141,7 @@ async fn connect_with(ctx: &ServiceCtx, out: &EventSink, only_if_armed: bool) {
 
     // The game outlives the connection: keep its adapter link for the next.
     if ctx.lobby.running_game.id().is_some() {
-        *ctx.lobby.kept_session.lock().unwrap() = launch.session.take();
+        *ctx.lobby.kept_session.lock_or_recover() = launch.session.take();
     }
 
     // The connection a join was being prepared for is gone, so the join is
@@ -150,6 +161,7 @@ enum Next {
     Update(Option<LobbyUpdate>),
     Started(Option<LaunchSession>),
     WarmedUp,
+    AvatarsLoaded,
 }
 
 /// Put the server's game connection back after the socket that held it went.

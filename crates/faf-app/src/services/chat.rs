@@ -23,17 +23,11 @@ use faf_domain::state::{
 };
 
 use crate::ports::ChatUpdate;
-use crate::runtime::{
-    account::AccountConnection, AutoReconnect, EventSink, LatestRequest, ServiceCtx,
-};
+use crate::runtime::{account::AccountConnection, EventSink, LatestRequest, ServiceCtx};
 use crate::services::notifications;
+use crate::sync::LockExt;
 
-/// The chat connection's operational context: its single-flight guard,
-/// whether it should come back after a drop, and the throttles on what the
-/// composer and the read markers send.
-///
-/// Owned by this service. The reconnect service asks whether the connection
-/// should come back through [`Self::auto_reconnect_armed`].
+/// The chat connection's single-flight guard and composer/read-marker throttles.
 #[derive(Default)]
 pub struct ChatContext {
     /// Single-flight guard for the chat connection while `Connect` owns an
@@ -41,10 +35,6 @@ pub struct ChatContext {
     /// redundant request is dropped, so overlapping connections cannot race
     /// and clobber each other's state.
     active: AccountConnection,
-    /// Whether [`reconnect`](crate::services::reconnect) should bring this
-    /// socket back after an unexpected drop, so a user who hung up stays hung
-    /// up while a laptop resume does not.
-    auto_reconnect: AutoReconnect,
     /// When a composing notice was last sent per channel, so the composer can
     /// report on every keystroke while the wire sees one line every few
     /// seconds.
@@ -54,27 +44,12 @@ pub struct ChatContext {
     read_marker_persist_generation: LatestRequest,
 }
 
-impl ChatContext {
-    /// Keep chat down: the watchdog will not bring it back after the next
-    /// drop. For an account the lobby server has refused for good (#488).
-    pub(crate) fn disarm_reconnect(&self) {
-        self.auto_reconnect.disarm();
-    }
-
-    /// Whether an explicit `Connect` armed the chat connection to come back
-    /// after an unexpected drop. Read by
-    /// [`reconnect`](crate::services::reconnect).
-    pub fn auto_reconnect_armed(&self) -> bool {
-        self.auto_reconnect.armed()
-    }
-}
-
 pub async fn handle(cmd: ChatCommand, ctx: &ServiceCtx, out: &EventSink) {
     match cmd {
         ChatCommand::Connect { username } => {
             // Armed before the guard, so asking for a connection while one
             // is already in flight still re-arms the watchdog.
-            ctx.chat.auto_reconnect.arm();
+            ctx.lifecycle.request_chat();
             // Beside the connection rather than before it: the roster can
             // show the channel while the moderators are still being asked for.
             futures_util::join!(load_staff(ctx, out), connect(username, ctx, out, false));
@@ -154,10 +129,24 @@ pub async fn handle(cmd: ChatCommand, ctx: &ServiceCtx, out: &EventSink) {
             }
             ctx.ports.chat.unreact(channel, msgid, emoji);
         }
+        ChatCommand::LoadEarlierHistory { channel } => {
+            // From before the oldest line the server can name, and only while
+            // there may be more and the channel has room to keep it.
+            let before = out.with_state(|state| {
+                state
+                    .chat
+                    .channel(&channel)
+                    .filter(|c| !c.history_exhausted && !c.history_full())
+                    .and_then(|c| c.oldest_msgid().map(str::to_owned))
+            });
+            if let Some(before) = before {
+                ctx.ports.chat.load_earlier_history(channel, before);
+            }
+        }
         ChatCommand::Disconnect => {
             // Hanging up is a decision, not a fault: the watchdog must not
             // undo it on its next tick.
-            ctx.chat.auto_reconnect.disarm();
+            ctx.lifecycle.stop_chat();
             ctx.chat.read_marker_persist_generation.invalidate();
             ctx.ports.chat.disconnect();
             crate::services::settings::persist(ctx, out).await;
@@ -189,6 +178,38 @@ pub async fn reconnect(username: String, ctx: &ServiceCtx, out: &EventSink) {
     connect(username, ctx, out, true).await;
 }
 
+/// Initial account connection. Like a retry, it must not undo a Disconnect
+/// accepted after sign-in but before this task was scheduled.
+pub(crate) async fn start_account(username: String, ctx: &ServiceCtx, out: &EventSink) {
+    futures_util::join!(load_staff(ctx, out), connect(username, ctx, out, true));
+}
+
+pub(crate) fn sync_party_channel(
+    ctx: &ServiceCtx,
+    session: &tokio_util::sync::CancellationToken,
+    epoch: u64,
+    previous: Option<&str>,
+    current: Option<&str>,
+) -> bool {
+    ctx.chat
+        .active
+        .with_current(session, || {
+            if !ctx.lifecycle.chat_wanted() || ctx.lifecycle.chat_epoch() != epoch {
+                return false;
+            }
+            if let Some(channel) = previous {
+                ctx.ports
+                    .chat
+                    .leave_channel(channel.to_owned(), String::new());
+            }
+            if let Some(channel) = current {
+                ctx.ports.chat.join_channel(channel.to_owned());
+            }
+            true
+        })
+        .unwrap_or(false)
+}
+
 async fn connect(username: String, ctx: &ServiceCtx, out: &EventSink, only_if_armed: bool) {
     let out = out.scoped_to_account();
     let session = out.account_token();
@@ -197,7 +218,7 @@ async fn connect(username: String, ctx: &ServiceCtx, out: &EventSink, only_if_ar
     };
     // Read once the guard is held, the last moment a Disconnect could have
     // landed between the watchdog's tick and this retry.
-    if only_if_armed && !ctx.chat.auto_reconnect.armed() {
+    if only_if_armed && !ctx.lifecycle.chat_wanted() {
         return;
     }
     if out.with_state(|state| {
@@ -227,11 +248,46 @@ async fn connect(username: String, ctx: &ServiceCtx, out: &EventSink, only_if_ar
         () = session.cancelled() => None,
         update = updates.recv() => update,
     } {
+        // A backfill never notifies or counts as unread. Muted senders stay
+        // out of it, and so do the lines already on screen (#471): the
+        // reducer would drop them too, but the event need not carry them.
+        if let ChatUpdate::History {
+            channel,
+            messages,
+            earlier,
+            more_before,
+        } = update
+        {
+            let (messages, open): (Vec<_>, bool) = out.with_state(|state| {
+                let shown = state.chat.channel(&channel);
+                let muted = &state.settings.chat.muted_players;
+                let messages = messages
+                    .into_iter()
+                    .filter(|message| {
+                        !muted
+                            .iter()
+                            .any(|login| login.eq_ignore_ascii_case(&message.sender))
+                            && !shown.is_some_and(|c| c.holds(message))
+                    })
+                    .collect();
+                (messages, shown.is_some())
+            });
+            // Even an empty answer is news: it can say there is nothing
+            // earlier. Not for a conversation closed meanwhile, which it
+            // would open again with nothing in it.
+            if !messages.is_empty() || open {
+                out.emit(ChatEvent::HistoryReceived {
+                    channel,
+                    messages,
+                    earlier,
+                    more_before,
+                });
+            }
+            continue;
+        }
         let connected = matches!(&update, ChatUpdate::Status(ChatStatus::Connected, _));
         let mut quiet_history = false;
-        if let ChatUpdate::Message { channel, message }
-        | ChatUpdate::HistoryMessage { channel, message } = &update
-        {
+        if let ChatUpdate::Message { channel, message } = &update {
             let (
                 is_quiet_history,
                 held,
@@ -279,14 +335,21 @@ async fn connect(username: String, ctx: &ServiceCtx, out: &EventSink, only_if_ar
                     ),
                 )
             });
-            quiet_history =
-                matches!(&update, ChatUpdate::HistoryMessage { .. }) || is_quiet_history;
+            quiet_history = is_quiet_history;
+            // A private message from a foe, with foe hiding on, is dropped like
+            // a muted player's rather than hidden at display: a channel line we
+            // already belong to is only filtered from view, but a DM has no tab
+            // yet, and emitting it would conjure one that sits unread for a
+            // message its own sender we chose never to see (#789). Scoped to
+            // private conversations so a foe in a shared channel keeps the
+            // display-only hiding that a toggle can still reverse.
+            let foe_whisper = hide_foe_messages && is_foe && !channel.starts_with('#');
             // A line the channel already shows is the history backfill
             // overlapping the scrollback after a reconnect or a rejoin (#471).
             // The reducer would drop it; skipping it here also keeps its
             // mention from notifying a second time, and spares the frontend
             // an event per replayed line that changes nothing.
-            if muted || held {
+            if muted || held || foe_whisper {
                 continue;
             }
             let incoming = !message.sender.is_empty()
@@ -366,7 +429,7 @@ const TYPING_REFRESH_SECONDS: u32 = 3;
 fn set_typing(ctx: &ServiceCtx, channel: String, composing: bool) {
     let now = super::now_seconds();
     {
-        let mut sent = ctx.chat.typing_sent.lock().expect("typing lock poisoned");
+        let mut sent = ctx.chat.typing_sent.lock_or_recover();
         if composing {
             let last = sent.get(&channel).copied().unwrap_or(0);
             if now.saturating_sub(last) < TYPING_REFRESH_SECONDS {
@@ -461,9 +524,17 @@ fn send(ctx: &ServiceCtx, out: &EventSink, channel: String, content: String, rep
 
 fn to_event(update: ChatUpdate, quiet_history: bool) -> ChatEvent {
     match update {
-        ChatUpdate::HistoryMessage { channel, message } => {
-            ChatEvent::MessageReceivedQuietly { channel, message }
-        }
+        ChatUpdate::History {
+            channel,
+            messages,
+            earlier,
+            more_before,
+        } => ChatEvent::HistoryReceived {
+            channel,
+            messages,
+            earlier,
+            more_before,
+        },
         ChatUpdate::MessageRedacted { channel, msgid } => {
             ChatEvent::MessageRedacted { channel, msgid }
         }

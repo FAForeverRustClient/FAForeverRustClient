@@ -10,6 +10,7 @@ import { findPlayer } from "../../store/reducer";
 import { useAppStore } from "../../store/store";
 import { ProfileAvatar } from "../../shared/components/ProfileAvatar";
 import { TabBar } from "../nav/TabBar";
+import { useNavigationInput } from "../nav/useNavigationInput";
 import { openTabForMode, TABS } from "../nav/tabs";
 import { ClientStatusBar } from "../status/ClientStatusBar";
 import { InstallBanner } from "./InstallBanner";
@@ -17,6 +18,7 @@ import { WebviewEngineBanner } from "./WebviewEngineBanner";
 import { UpdateNotice } from "../updates/UpdateNotice";
 import { UpdateGate } from "../updates/UpdateGate";
 import { WhatsNewDialog } from "../updates/WhatsNewDialog";
+import { VaultLocationDialog } from "./VaultLocationDialog";
 import { BrandMark } from "../../design-system/BrandMark";
 import { PlayerCardModal } from "../player-card/PlayerCardModal";
 import { ContactsDialog } from "../contacts/ContactsDialog";
@@ -33,7 +35,6 @@ import { useTranslation } from "../../i18n/useTranslation";
 import { ReportPlayerModal } from "../reporting/ReportPlayerModal";
 import { NotificationCenter } from "../notifications/NotificationCenter";
 import { ProfileMenu, type ProfileMenuTarget } from "./ProfileMenu";
-import { partyChatChannel } from "../../shared/partyChat";
 import { PlayerName } from "../../shared/components/nameColors";
 import { useLinkRequests } from "../../shared/deepLinks";
 import "./shell.css";
@@ -69,10 +70,9 @@ export function AppShell() {
   const { t } = useTranslation();
   const [deferredUpdate, setDeferredUpdate] = useState<string | null>(null);
   const activeTab = useAppStore((s) => s.state.nav.activeTab);
+  useNavigationInput();
   const auth = useAppStore((s) => s.state.auth);
-  const chatStatus = useAppStore((s) => s.state.chat.status);
   const lobbyStatus = useAppStore((s) => s.state.lobby.status);
-  const party = useAppStore((s) => s.state.lobby.party);
   // What the profile line says, from the lobby connection rather than the
   // account. It said "Online" with a green dot whenever an account was signed
   // in, so it contradicted the status bar every time FAF was unreachable.
@@ -87,26 +87,24 @@ export function AppShell() {
     connecting: t("shell.sidebar.connecting"),
     online: t("shell.sidebar.online"),
   }[presence];
-  // The party message carries ids, not names: the room name needs the owner's
-  // real login, which only the live directory has. See `partyChatChannel`.
-  const social = useAppStore((s) => s.state.social);
   const player = auth.player;
+  const playerName = player?.name ?? null;
   // The menu on the player's own name (#514): sign out and play offline,
   // which otherwise live in Settings only.
   const [profileMenu, setProfileMenu] = useState<ProfileMenuTarget | null>(null);
   const logOut = () =>
     ipc.send({ kind: "Auth", command: { type: auth.mode === "account" ? "logout" : "logoutTest" } });
-  // The signed-in account's own entry in the live player directory, which is
-  // where the avatar the lobby knows about lives.
-  const ownProfile = player ? findPlayer(social, player.name) : null;
+  // Select only the signed-in account's own avatar fields so live lobby
+  // directory broadcasts do not re-render the shell on every player tick.
+  const ownAvatarUrl = useAppStore((s) => (playerName ? findPlayer(s.state.social, playerName)?.avatarUrl ?? null : null));
+  const ownAvatarTooltip = useAppStore((s) => (playerName ? findPlayer(s.state.social, playerName)?.avatarTooltip ?? null : null));
   // Seeded from the persisted value and written back when a drag ends: the
   // window's own geometry has been remembered for a while, and the panel inside
   // it going back to 224 px on every start was the odd one out.
-  const appearance = useAppStore((s) => s.state.settings.appearance);
-  const [sidebarWidth, setSidebarWidth] = useState(() => clampSidebarWidth(appearance.sidebarWidth));
+  const persistedSidebarWidth = useAppStore((s) => s.state.settings.appearance.sidebarWidth);
+  const [sidebarWidth, setSidebarWidth] = useState(() => clampSidebarWidth(persistedSidebarWidth));
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
   const resizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
-  const joinedPartyChannelRef = useRef<string | null>(null);
   const contentRef = useRef<HTMLElement>(null);
 
   const openTab = openTabForMode(auth.mode, activeTab);
@@ -144,9 +142,9 @@ export function AppShell() {
   // width the shell never read back.
   useEffect(() => {
     setSidebarWidth((current) =>
-      current === appearance.sidebarWidth ? current : clampSidebarWidth(appearance.sidebarWidth),
+      current === persistedSidebarWidth ? current : clampSidebarWidth(persistedSidebarWidth),
     );
-  }, [appearance.sidebarWidth]);
+  }, [persistedSidebarWidth]);
 
   useEffect(() => {
     if (!isResizingSidebar) return;
@@ -175,26 +173,6 @@ export function AppShell() {
     };
   }, [isResizingSidebar]);
 
-  const currentPartyChannel = partyChatChannel(party, social, player);
-  useEffect(() => {
-    // Match the Java/Python lifecycle: changing leaders parts the old room and
-    // joins the new one; dissolving/leaving a party only parts. Resetting the
-    // ref while offline ensures reconnecting joins the current party again.
-    if (chatStatus !== "connected") {
-      joinedPartyChannelRef.current = null;
-      return;
-    }
-
-    const previous = joinedPartyChannelRef.current;
-    if (previous && previous !== currentPartyChannel) {
-      ipc.send({ kind: "Chat", command: { type: "leaveChannel", payload: { channel: previous } } });
-    }
-    if (currentPartyChannel && previous !== currentPartyChannel) {
-      ipc.send({ kind: "Chat", command: { type: "joinChannel", payload: { channel: currentPartyChannel } } });
-    }
-    joinedPartyChannelRef.current = currentPartyChannel;
-  }, [chatStatus, currentPartyChannel]);
-
   const handleSidebarMouseDown = (event: ReactMouseEvent<HTMLDivElement>) => {
     event.preventDefault();
     resizeRef.current = {
@@ -214,16 +192,8 @@ export function AppShell() {
     });
   };
 
-  // Everything the client tints "because a friend is involved" reads this one
-  // token, and the colour it holds is the one the reader chose for friends in
-  // chat. A second, fixed green for the same idea elsewhere in the client was
-  // a setting that only half applied.
-  const friendColor = useAppStore((state) => state.state.settings.chat.nameColors.friends);
-  const foeColor = useAppStore((state) => state.state.settings.chat.nameColors.foes);
   const shellStyle = {
     "--sidebar-width": `${sidebarWidth}px`,
-    ...(friendColor ? { "--color-friend": friendColor } : {}),
-    ...(foeColor ? { "--color-foe": foeColor } : {}),
   } as CSSProperties;
 
   return (
@@ -268,8 +238,8 @@ export function AppShell() {
           >
             <ProfileAvatar
               name={player?.name ?? "F"}
-              avatarUrl={ownProfile?.avatarUrl}
-              tooltip={ownProfile?.avatarTooltip}
+              avatarUrl={ownAvatarUrl}
+              tooltip={ownAvatarTooltip}
             />
             <span className="profile-copy">
               <span className="player-name">
@@ -340,6 +310,7 @@ export function AppShell() {
           game is up. Here, in the signed-in shell, so it is never shown over
           the login screen. */}
       <WhatsNewDialog />
+      <VaultLocationDialog />
       <ClientStatusBar />
       <ModReplacementDialog />
       <JoinWhileSearchingDialog />

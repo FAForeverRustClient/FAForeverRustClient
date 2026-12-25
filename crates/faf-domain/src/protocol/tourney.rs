@@ -36,11 +36,11 @@ use crate::state::{
     MatchFactionVeto, MatchLink, MatchPlan, MatchReport, MatchStatus, NewsPost, Organiser,
     PendingReport, PoolAction, PoolAssignment, PoolSide, PoolStep, Prize, RatingGate, RatingKind,
     RoundMaps, Seeding, SignupMode, Stream, SwissCuts, SwissTiebreak, TeamExit, TeamRequest,
-    Tourney, TourneyCategory, TourneyDraft, TourneyFaction, TourneyInvite, TourneyMap,
+    Tourney, TourneyCategory, TourneyDraft, TourneyFaction, TourneyGame, TourneyInvite, TourneyMap,
     TourneyMatch, TourneyPhase, TourneyPlayer, TourneyStatus, TourneyTeam, TourneyViewer,
 };
 use crate::state::{BanScope, EntrantBoardRating, EntrantRatings, OwnBan, RatingCheck};
-use crate::state::{CaptainMode, Replacement};
+use crate::state::{CaptainMode, DraftOrder, Replacement};
 use crate::state::{CopySource, ImportedGroup, ImportedPlacing, ImportedRow, PickMode};
 use crate::state::{
     Draft, DraftPick, FfaConfig, FfaMode, MatchVeto, TeamPoints, VetoChoice, VetoConfig,
@@ -448,7 +448,9 @@ pub fn parse_tourney(document: &Value) -> Option<Tourney> {
         team_size: int(document, "teamSize").unwrap_or(1),
         divisions: int(document, "divisions").unwrap_or(0),
         player_reporting: flag_or_true(document, "playerReporting"),
+        game_results: flag(document, "gameResults"),
         signup_mode: SignupMode::from_wire(&text(document, "signupMode")),
+        require_discord: flag(document, "requireDiscord"),
         max_teams: int(document, "maxTeams").unwrap_or(0).max(0),
         min_teams: int(document, "minTeams").unwrap_or(0).max(0),
         seeding: Seeding::from_wire(&text(document, "seeding")),
@@ -503,11 +505,12 @@ pub fn parse_tourney(document: &Value) -> Option<Tourney> {
                             at_index: int(pick, "atIndex").unwrap_or(0),
                         })
                     }),
+                auction: held
+                    .get("auction")
+                    .is_some_and(|auction| !auction.is_null()),
             }),
         pending_captains: string_list(document, "pendingCaptains"),
-        draft_snakes: text(document, "draftOrder")
-            .trim()
-            .eq_ignore_ascii_case("snake"),
+        draft_order: DraftOrder::from_wire(&text(document, "draftOrder")),
         ffa: document
             .get("ffaCfg")
             .filter(|cfg| cfg.is_object())
@@ -1077,6 +1080,10 @@ fn parse_team(value: &Value) -> Option<TourneyTeam> {
         captain_renamed: flag(value, "captainRenamed"),
         join_requests: parse_requests(value, "joinRequests"),
         invites: parse_requests(value, "invites"),
+        withdrawn_after: value
+            .get("withdrawn")
+            .filter(|held| held.is_object())
+            .map(|held| int(held, "round").unwrap_or(0)),
     })
 }
 
@@ -1205,7 +1212,46 @@ fn parse_match(value: &Value) -> Option<TourneyMatch> {
         replay_ids: string_list(value, "replayIds"),
         draw_replay_ids: string_list(value, "drawReplayIds"),
         forfeit: id(value, "forfeit"),
+        games: parse_games(value.get("games")),
     })
+}
+
+/// A series' games, `{ n, map, winner, replay }` each, `winner` `null` for a
+/// draw. A game without its number is not one the table can place.
+fn parse_games(value: Option<&Value>) -> Vec<TourneyGame> {
+    value
+        .and_then(Value::as_array)
+        .map(|games| {
+            games
+                .iter()
+                .filter_map(|game| {
+                    Some(TourneyGame {
+                        number: int(game, "n")?,
+                        map: id(game, "map"),
+                        winner: id(game, "winner"),
+                        replay: id(game, "replay").unwrap_or_default(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Games as a report sends them: `winner` is a team id or `"draw"`, and the
+/// service numbers them itself.
+pub fn games_body(games: &[TourneyGame]) -> Value {
+    Value::Array(
+        games
+            .iter()
+            .map(|game| {
+                json!({
+                    "map": game.map,
+                    "winner": game.winner.as_deref().unwrap_or("draw"),
+                    "replay": game.replay,
+                })
+            })
+            .collect(),
+    )
 }
 
 /// A score awaiting the other side's agreement.
@@ -1222,6 +1268,7 @@ fn parse_pending_report(value: Option<&Value>) -> Option<PendingReport> {
         replay_ids: string_list(pending, "replayIds"),
         draw_replay_ids: string_list(pending, "drawReplayIds"),
         at: moment(pending, "at"),
+        games: parse_games(pending.get("games")),
     })
 }
 
@@ -1513,6 +1560,7 @@ pub fn parse_chat_posts(document: &Value) -> Vec<ChatPost> {
                         })
                     }),
                 everyone: flag(post, "everyone"),
+                from_discord: post.get("dc").is_some_and(Value::is_object),
             })
         })
         .collect()
@@ -1622,11 +1670,7 @@ pub fn create_body(draft: &TourneyDraft) -> Value {
     // formation, and sending it from a form that never showed the choice would
     // write a guess into an event that has no draft to order.
     if draft.effective_formation() == Formation::Draft {
-        body["draftOrder"] = json!(if draft.draft_snakes {
-            "snake"
-        } else {
-            "linear"
-        });
+        body["draftOrder"] = json!(draft.draft_order.as_wire());
     }
     // A proposal to the TD team rather than an event to host (#569). Absent
     // rather than 0 otherwise, as before the service knew the key.
@@ -2068,11 +2112,7 @@ pub fn edit_format_body(format: &FormatDraft, structural: bool) -> Value {
             Formation::Draft => "draft",
             _ => "open",
         });
-        body["draftOrder"] = json!(if format.draft_snakes {
-            "snake"
-        } else {
-            "linear"
-        });
+        body["draftOrder"] = json!(format.draft_order.as_wire());
     }
     // The stage's extras ride in `plan`, where every key left out keeps its
     // stored value, so the lengths the client does not edit here stay put.
@@ -2564,7 +2604,13 @@ pub fn faction_veto_config_body(config: &FactionVetoConfig) -> Value {
 /// and the replays of drawn games. No winner and no forfeit, which are the
 /// organiser's through `report`. `replayIds` is always sent, because the
 /// handler counts it against the new games and an absent key counts as none.
+///
+/// On an event reported game by game the games are the whole body: the
+/// service counts the score from them and fills the replay lists itself.
 pub fn submit_report_body(report: &MatchReport) -> Value {
+    if let Some(games) = &report.games {
+        return json!({ "matchId": report.match_id, "games": games_body(games) });
+    }
     let mut body = json!({
         "matchId": report.match_id,
         "score1": report.score1,
@@ -4327,7 +4373,7 @@ See the [rules](https://x.invalid/r)."
             team_size: 1,
             formation: Formation::Solo,
             bracket_kind: BracketKind::Swiss,
-            draft_snakes: false,
+            draft_order: DraftOrder::Linear,
         };
         let body = edit_format_body(&swiss, false);
         assert_eq!(
@@ -4877,6 +4923,7 @@ See the [rules](https://x.invalid/r)."
             draw_replay_ids: Vec::new(),
             winner: Some("t1".into()),
             forfeit: Some("t2".into()),
+            games: None,
         });
         assert_eq!(body["matchId"], "m1");
         assert_eq!(body["score1"], 2);
@@ -4994,7 +5041,7 @@ See the [rules](https://x.invalid/r)."
             team_size: 2,
             formation: Formation::Draft,
             bracket_kind: BracketKind::Swiss,
-            draft_snakes: true,
+            draft_order: DraftOrder::Snake,
             ..FormatDraft::default()
         };
 

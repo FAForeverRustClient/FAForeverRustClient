@@ -11,26 +11,25 @@
 // the way the service will resolve it: the full teams that are in, the full
 // teams waiting beyond the cap, the free agents, and the teams still forming.
 // Places go by when a team filled up; rating only decides the seed. Once the
-// field is locked there is one grid, in seed order, and nothing left to form:
+// field is locked, rosters follow seed order within their assigned division:
 // the service refuses every team action from then on.
 //
-// Laid out as the Overview and the Players section are: the teams on the left,
-// each group in its own card, and in a narrower column on the right how full
-// the field is, the check-in, starting a team and how places are given out.
-// The rules used to sit as paragraphs above every grid, which pushed the teams
-// themselves below the fold; they are reference, so they moved aside.
+// During signup, team formation and check-in tools sit beside the rosters.
+// Once the field is locked, a summary above the divisions leaves the full
+// width to the teams and keeps the reserve list close to its count.
 //
 // Invitations addressed to this account sit at the top, because they are the
 // one thing in the pane that is waiting on the reader rather than on somebody
 // else.
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Button } from "../../../design-system/Button";
 import { Icon } from "../../../design-system/Icon";
 import type { PlayerSummary, Tourney, TourneyAdmin, TourneyPlayer, TourneyTeam } from "../../../ipc/bindings";
 import { useTranslation } from "../../../i18n/useTranslation";
 import { EntrantName } from "../EntrantName";
 import { PlayerTable } from "../PlayerTable";
+import { divisionLabel } from "../bracket/bracketPresentation";
 import { fieldSummary } from "../entrantsPresentation";
 import { formatMoment } from "../tourneyPresentation";
 import {
@@ -152,9 +151,22 @@ export function TeamsPanel(props: TeamsPanelProps) {
     />
   );
 
+  const fieldPanel = (
+    <FieldPanel
+      event={event}
+      open={open}
+      forming={forming.length}
+      freeAgents={freeAgents.length}
+      reserveList={!open && freeAgents.length > 0
+        ? <PlayerTable event={event} profiles={props.profiles} players={freeAgents} />
+        : undefined}
+    />
+  );
+
   return (
     <div className="tournament-columns tournament-teams">
       <div className="tournament-columns-main">
+        {!open && fieldPanel}
         {event.premadeTeams && event.teamSize > 1 && event.status === "signup" && (
           <PremadeTeams event={event} busy={busy} onAdmin={props.onAdmin} />
         )}
@@ -257,44 +269,29 @@ export function TeamsPanel(props: TeamsPanelProps) {
         )}
 
         {!open && event.teams.length > 0 && (
-          <TeamSection title={t("tournaments.section.teams")} count={String(event.teams.length)}>
-            <ul className="tournament-team-grid">
-              {[...event.teams].sort(byStanding(event, display.streamer)).map((team) => card(team))}
-            </ul>
-          </TeamSection>
+          <TeamRoster
+            divisions={event.divisions}
+            teams={[...event.teams].sort(byStanding(event, display.streamer))}
+            renderTeam={card}
+          />
         )}
 
-        {/* The free agents: everyone who has entered and has no team.
-            Before the field is locked they are players still looking, and a
-            captain with room invites them from here. Afterwards they are the
-            service's `subs`, which is the same people under a different name:
-            a team that never filled up is dissolved and its members land here,
-            as do the members of any team the entrant cap pushed out. */}
-        {freeAgents.length > 0 &&
-          (open ? (
-            <FreeAgents
-              event={event}
-              players={freeAgents}
-              profiles={props.profiles}
-              busy={busy}
-              sort={sort}
-              recruiting={recruiting}
-              onSort={setSort}
-              onInvite={props.teams.invite}
-              onCancelInvite={(teamId, playerId) =>
-                props.onAdmin({ type: "cancelTeamInvite", payload: { teamId, playerId } })
-              }
-              onFromFreeAgent={organiser ? () => setDialog({ kind: "fromFreeAgent" }) : null}
-            />
-          ) : (
-            <TeamSection
-              title={t("tournaments.teams.freeAgents")}
-              count={String(freeAgents.length)}
-              hint={t("tournaments.teams.freeAgentsReserve")}
-            >
-              <PlayerTable event={event} profiles={props.profiles} players={freeAgents} />
-            </TeamSection>
-          ))}
+        {open && freeAgents.length > 0 && (
+          <FreeAgents
+            event={event}
+            players={freeAgents}
+            profiles={props.profiles}
+            busy={busy}
+            sort={sort}
+            recruiting={recruiting}
+            onSort={setSort}
+            onInvite={props.teams.invite}
+            onCancelInvite={(teamId, playerId) =>
+              props.onAdmin({ type: "cancelTeamInvite", payload: { teamId, playerId } })
+            }
+            onFromFreeAgent={organiser ? () => setDialog({ kind: "fromFreeAgent" }) : null}
+          />
+        )}
 
         {open && forming.length > 0 && (
           <TeamSection
@@ -307,80 +304,82 @@ export function TeamsPanel(props: TeamsPanelProps) {
         )}
       </div>
 
-      <aside className="tournament-columns-aside">
-        {canForm && (
-          <section className="tournament-panel">
-            <h4>{t("tournaments.teams.createLabel")}</h4>
-            <form
-              className="tournament-team-create"
-              onSubmit={(submitted) => {
-                submitted.preventDefault();
-                if (newName.trim() === "") return;
-                props.teams.create(newName);
-                setNewName("");
-              }}
-            >
-              <input
-                value={newName}
-                onChange={(changed) => setNewName(changed.target.value)}
-                placeholder={t("tournaments.teams.createPlaceholder")}
-                aria-label={t("tournaments.teams.createPlaceholder")}
-                maxLength={30}
-              />
-              <Button type="submit" variant="primary" disabled={busy || newName.trim() === ""}>
-                <Icon name="plus" size={16} /> {t("tournaments.teams.create")}
-              </Button>
-            </form>
-            <p className="muted tournament-team-aside-note">
-              {t("tournaments.teams.createHint", { size: event.teamSize })}
-            </p>
-          </section>
-        )}
+      {open && (
+        <aside className="tournament-columns-aside">
+          {canForm && (
+            <section className="tournament-panel">
+              <h4>{t("tournaments.teams.createLabel")}</h4>
+              <form
+                className="tournament-team-create"
+                onSubmit={(submitted) => {
+                  submitted.preventDefault();
+                  if (newName.trim() === "") return;
+                  props.teams.create(newName);
+                  setNewName("");
+                }}
+              >
+                <input
+                  value={newName}
+                  onChange={(changed) => setNewName(changed.target.value)}
+                  placeholder={t("tournaments.teams.createPlaceholder")}
+                  aria-label={t("tournaments.teams.createPlaceholder")}
+                  maxLength={30}
+                />
+                <Button type="submit" variant="primary" disabled={busy || newName.trim() === ""}>
+                  <Icon name="plus" size={16} /> {t("tournaments.teams.create")}
+                </Button>
+              </form>
+              <p className="muted tournament-team-aside-note">
+                {t("tournaments.teams.createHint", { size: event.teamSize })}
+              </p>
+            </section>
+          )}
 
-        {myPlayerId === null && open && (
-          <section className="tournament-panel">
-            <p className="muted tournament-team-aside-note">{t("tournaments.teams.enterFirst")}</p>
-          </section>
-        )}
+          {myPlayerId === null && (
+            <section className="tournament-panel">
+              <p className="muted tournament-team-aside-note">{t("tournaments.teams.enterFirst")}</p>
+            </section>
+          )}
 
-        <FieldPanel event={event} open={open} forming={forming.length} freeAgents={freeAgents.length} />
+          {fieldPanel}
 
-        {open && event.checkInDeadline !== null && (
-          <section className="tournament-panel">
-            <h4>{t("tournaments.teams.checkInTitle")}</h4>
-            <p
-              className={
-                event.checkInDeadline < now
-                  ? "tournament-team-checkin is-passed"
-                  : "tournament-team-checkin"
-              }
-            >
-              <span>
-                {t(event.checkInDeadline < now ? "tournaments.teams.deadlinePassed" : "tournaments.teams.deadline", {
-                  when: formatMoment(event.checkInDeadline, ""),
-                })}
-              </span>
-            </p>
-          </section>
-        )}
+          {event.checkInDeadline !== null && (
+            <section className="tournament-panel">
+              <h4>{t("tournaments.teams.checkInTitle")}</h4>
+              <p
+                className={
+                  event.checkInDeadline < now
+                    ? "tournament-team-checkin is-passed"
+                    : "tournament-team-checkin"
+                }
+              >
+                <span>
+                  {t(event.checkInDeadline < now ? "tournaments.teams.deadlinePassed" : "tournaments.teams.deadline", {
+                    when: formatMoment(event.checkInDeadline, ""),
+                  })}
+                </span>
+              </p>
+            </section>
+          )}
 
-        {open && event.teams.length > 0 && (
-          <section className="tournament-panel">
-            <h4>{t("tournaments.teams.howPlaces")}</h4>
-            <ul className="tournament-team-rules">
-              <li>{t("tournaments.teams.firstCome")}</li>
-              {event.maxTeams > 0 && <li>{t("tournaments.teams.signUpAnyway")}</li>}
-              {event.minTeams > 0 && (
-                <li>
-                  {event.maxTeams > 0
-                    ? t("tournaments.teams.minMax", { min: event.minTeams, max: event.maxTeams })
-                    : t("tournaments.teams.minOnly", { min: event.minTeams })}
-                </li>
-              )}
-            </ul>
-          </section>
-        )}
-      </aside>
+          {event.teams.length > 0 && (
+            <section className="tournament-panel">
+              <h4>{t("tournaments.teams.howPlaces")}</h4>
+              <ul className="tournament-team-rules">
+                <li>{t("tournaments.teams.firstCome")}</li>
+                {event.maxTeams > 0 && <li>{t("tournaments.teams.signUpAnyway")}</li>}
+                {event.minTeams > 0 && (
+                  <li>
+                    {event.maxTeams > 0
+                      ? t("tournaments.teams.minMax", { min: event.minTeams, max: event.maxTeams })
+                      : t("tournaments.teams.minOnly", { min: event.minTeams })}
+                  </li>
+                )}
+              </ul>
+            </section>
+          )}
+        </aside>
+      )}
 
       {dialog?.kind === "captain" && (
         <ChangeCaptainDialog
@@ -438,12 +437,54 @@ function byStanding(event: Tourney, streamer: boolean) {
   };
 }
 
-/**
- * One group of the field in its own card: the heading with its count beside
- * it, the right-hand tools if there are any, one line of what the group means,
- * and the teams.
- */
-function TeamSection({
+/** Rosters follow the service's division assignments, keeping the caller's order in each group. */
+export function TeamRoster({
+  divisions,
+  teams,
+  renderTeam,
+}: {
+  divisions: number;
+  teams: TourneyTeam[];
+  renderTeam: (team: TourneyTeam) => ReactNode;
+}) {
+  const { t } = useTranslation();
+  const grouped = new Map<number, TourneyTeam[]>();
+  if (divisions > 1) {
+    for (const team of teams) {
+      if (team.division < 1 || team.division > divisions) continue;
+      const assigned = grouped.get(team.division);
+      if (assigned === undefined) grouped.set(team.division, [team]);
+      else assigned.push(team);
+    }
+  }
+
+  if (grouped.size === 0) {
+    return (
+      <TeamSection title={t("tournaments.section.teams")} count={String(teams.length)}>
+        <ul className="tournament-team-grid">{teams.map((team) => renderTeam(team))}</ul>
+      </TeamSection>
+    );
+  }
+
+  const unassigned = teams.filter((team) => !grouped.has(team.division));
+  return (
+    <>
+      {[...grouped.entries()].sort(([a], [b]) => a - b).map(([division, assigned]) => (
+        <TeamSection key={division} title={divisionLabel(division, t)} count={String(assigned.length)}>
+          <ul className="tournament-team-grid">{assigned.map((team) => renderTeam(team))}</ul>
+        </TeamSection>
+      ))}
+      {unassigned.length > 0 && (
+        <TeamSection title={t("tournaments.teams.unassignedDivision")} count={String(unassigned.length)}>
+          <ul className="tournament-team-grid">{unassigned.map((team) => renderTeam(team))}</ul>
+        </TeamSection>
+      )}
+    </>
+  );
+}
+
+/** A roster panel with its heading, count, and optional tools. */
+export function TeamSection({
   title,
   count,
   hint,
@@ -482,19 +523,24 @@ function FieldPanel({
   open,
   forming,
   freeAgents,
+  reserveList,
 }: {
   event: Tourney;
   open: boolean;
   forming: number;
   freeAgents: number;
+  reserveList?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const [showReserves, setShowReserves] = useState(false);
+  const reservesId = useId();
   const field = fieldSummary(event);
   const filled = field.max > 0 ? Math.min(1, field.count / field.max) : 0;
   const enough = field.min === 0 || field.count >= field.min;
   const checkedIn = event.teams.filter((team) => team.checkedIn).length;
-  return (
-    <section className="tournament-panel">
+
+  const size = (
+    <div className="tournament-team-field-size">
       <h4>{t("tournaments.entrants.field")}</h4>
       <div className="tournament-field-count">
         <span className="tournament-field-number">{field.count}</span>
@@ -511,23 +557,55 @@ function FieldPanel({
           )}
         </div>
       )}
-      <dl className="tournament-field-ratings">
-        {open ? (
-          <div>
-            <dt>{t("tournaments.teams.forming")}</dt>
-            <dd>{forming}</dd>
-          </div>
-        ) : (
-          <div>
-            <dt>{t("tournaments.entrants.checkedIn")}</dt>
-            <dd>{checkedIn}</dd>
-          </div>
-        )}
+    </div>
+  );
+  const counts = (
+    <dl className="tournament-field-ratings">
+      <div>
+        <dt>{t(open ? "tournaments.teams.forming" : "tournaments.entrants.checkedIn")}</dt>
+        <dd>{open ? forming : checkedIn}</dd>
+      </div>
+      {reserveList === undefined && (
         <div>
-          <dt>{t("tournaments.teams.freeAgents")}</dt>
+          <dt>{t(open ? "tournaments.teams.freeAgents" : "tournaments.teams.reserves")}</dt>
           <dd>{freeAgents}</dd>
         </div>
-      </dl>
+      )}
+    </dl>
+  );
+
+  if (open) {
+    return <section className="tournament-panel">{size}{counts}</section>;
+  }
+
+  return (
+    <section className="tournament-panel tournament-team-field is-compact">
+      <div className="tournament-team-field-row">
+        {size}
+        {counts}
+        {reserveList !== undefined && (
+          <Button
+            className="tournament-team-field-reserve-toggle"
+            aria-expanded={showReserves}
+            aria-controls={reservesId}
+            onClick={() => setShowReserves((shown) => !shown)}
+          >
+            {t("tournaments.teams.reserves")}
+            <span className="mono">{freeAgents}</span>
+            <Icon name={showReserves ? "chevronUp" : "chevronDown"} size={14} />
+          </Button>
+        )}
+      </div>
+      {reserveList !== undefined && (
+        <div id={reservesId} className="tournament-team-field-reserve-list" hidden={!showReserves}>
+          {showReserves && (
+            <>
+              <p className="muted">{t("tournaments.teams.freeAgentsReserve")}</p>
+              {reserveList}
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -536,15 +614,28 @@ function FieldPanel({
  * The combined rating against the event's team limit, as a thin bar. Nothing
  * at all for a team where nobody has a rating: "0 combined" reads as a fact.
  */
-function RatingMeter({ event, team }: { event: Tourney; team: TourneyTeam }) {
+function RatingMeter({ event, team, also }: { event: Tourney; team: TourneyTeam; also?: string }) {
   const { t } = useTranslation();
+  // A figure that belongs with the combined rating, such as a drafting team's
+  // average, set right after it rather than across the card. The dot is an
+  // item of its own, so the line's gap stands on both sides of it.
+  const after =
+    also === undefined ? null : (
+      <>
+        <span className="tournament-team-rating-also" aria-hidden>
+          ·
+        </span>
+        <span className="tournament-team-rating-also">{also}</span>
+      </>
+    );
   const combined = teamRating(event, team);
   const max = event.rating.maxTeam;
   if (teamMembers(event, team).every((member) => member.rating === null)) return null;
   if (max === null || max <= 0) {
     return (
       <span className="tournament-team-rating mono" title={t("tournaments.teams.combinedTitle")}>
-        {t("tournaments.teams.combined", { rating: combined })}
+        <span>{t("tournaments.teams.combined", { rating: combined })}</span>
+        {after}
       </span>
     );
   }
@@ -556,6 +647,7 @@ function RatingMeter({ event, team }: { event: Tourney; team: TourneyTeam }) {
       title={t("tournaments.teams.combinedOfMax")}
     >
       <span className="mono">{t("tournaments.teams.ratingOfMax", { rating: combined, max })}</span>
+      {after}
       <span className="tournament-team-rating-bar" aria-hidden>
         <span style={{ width: `${Math.round(share * 100)}%` }} />
       </span>
@@ -572,11 +664,14 @@ function Roster({
   team,
   profiles,
   showOpen,
+  compact = false,
 }: {
   event: Tourney;
   team: TourneyTeam;
   profiles: PlayerSummary[];
   showOpen: boolean;
+  /** One line per member: see `MemberLine`. */
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   const members = teamMembers(event, team);
@@ -584,7 +679,7 @@ function Roster({
   return (
     <ul className="tournament-roster">
       {members.map((member) => (
-        <MemberLine key={member.id} event={event} member={member} team={team} profiles={profiles} />
+        <MemberLine key={member.id} event={event} member={member} team={team} profiles={profiles} compact={compact} />
       ))}
       {Array.from({ length: openSlots }, (_, index) => (
         <li className="tournament-roster-row is-open" key={`open-${index}`}>
@@ -596,20 +691,46 @@ function Roster({
   );
 }
 
-/** A member's line: name, captaincy, where to reach them, and rating. */
+/**
+ * A member's line: name, captaincy, where to reach them, and rating.
+ *
+ * Compact in a running draft, where the cards are read side by side and pick
+ * by pick: one line each, the captaincy a crown beside the name, and only the
+ * rating the event goes by. The account's own rating beside the name was a
+ * second number on every line, and the Discord handle a second line on some.
+ */
 function MemberLine({
   event,
   member,
   team,
   profiles,
+  compact,
 }: {
   event: Tourney;
   member: TourneyPlayer;
   team: TourneyTeam;
   profiles: PlayerSummary[];
+  compact: boolean;
 }) {
   const { t } = useTranslation();
   const captain = team.captainId === member.id && event.teamSize > 1;
+  if (compact) {
+    return (
+      <li className={captain ? "tournament-roster-row is-compact is-captain" : "tournament-roster-row is-compact"}>
+        <span className="tournament-roster-who">
+          <span className="tournament-entrant-name">
+            <EntrantName name={member.name} fafId={member.fafId} profile={profileOf(profiles, member)} />
+          </span>
+          {captain && (
+            <span className="tournament-roster-crown" title={t("tournaments.teams.captain")} aria-label={t("tournaments.teams.captain")}>
+              <Icon name="crown" size={13} />
+            </span>
+          )}
+        </span>
+        <span className="tournament-roster-rating mono">{member.rating ?? "–"}</span>
+      </li>
+    );
+  }
   // The entry's own name wins over the account's: the tournament service owns
   // the entry, FAF owns the player, and an organiser's substitute label must
   // survive the lookup.
@@ -758,7 +879,7 @@ function YourTeam({ event, team, name, profiles, busy, captain, now, ...on }: Yo
   );
 }
 
-interface TeamCardProps {
+export interface TeamCardProps {
   event: Tourney;
   team: TourneyTeam;
   name: string;
@@ -770,12 +891,19 @@ interface TeamCardProps {
   asked: boolean;
   overCap: boolean;
   extra?: ReactNode;
+  /**
+   * The card in a running captains draft: marked while the team is on the
+   * clock, with its open places and how many it has against how many it
+   * wants. The average rather than only the sum, as teams of different sizes
+   * are weighed against each other mid-draft.
+   */
+  draft?: { onClock: boolean };
   teams: Pick<TeamActions, "requestJoin" | "cancelJoin" | "respondJoin" | "disband" | "rename">;
   onChangeCaptain: () => void;
   onAdmin: (change: TourneyAdmin) => void;
 }
 
-function TeamCard(props: TeamCardProps) {
+export function TeamCard(props: TeamCardProps) {
   const { t } = useTranslation();
   const display = useTourneyDisplay();
   const { event, team, busy } = props;
@@ -838,7 +966,7 @@ function TeamCard(props: TeamCardProps) {
     );
   // An organiser may rename and disband any team; a captain only their own,
   // and renaming only once.
-  if (mayRename(event, team) && !ownToolsAbove)
+  if (mayRename(event, team) && !ownToolsAbove && props.draft === undefined)
     actions.push(
       <Button
         key="rename"
@@ -872,6 +1000,8 @@ function TeamCard(props: TeamCardProps) {
         "tournament-team-card",
         props.isMine ? "is-mine" : "",
         full ? "is-full" : "",
+        props.draft !== undefined ? "is-drafting" : "",
+        props.draft?.onClock ? "is-on-clock" : "",
         // Streamer mode keeps who is out off screen too.
         eliminated ? "is-eliminated" : "",
       ]
@@ -894,13 +1024,42 @@ function TeamCard(props: TeamCardProps) {
           {open && full && team.checkedIn && (
             <span className="tournament-badge is-ok">{t("tournaments.entrants.checkedIn")}</span>
           )}
+          {props.draft?.onClock && <span className="tournament-badge is-running">{t("tournaments.draft.picking")}</span>}
+          {/* In the draft the name is the one tool on a card, so it sits by
+              the name rather than as a row of its own under every roster. */}
+          {props.draft !== undefined && mayRename(event, team) && (
+            <button
+              type="button"
+              className="tournaments-icon-button tournament-team-rename"
+              disabled={busy}
+              title={t("tournaments.teams.rename")}
+              aria-label={t("tournaments.teams.rename")}
+              onClick={() => {
+                askText(t("tournaments.teams.renamePrompt"), team.name, (renamed) => props.teams.rename(team.id, renamed), {
+                  maxLength: 30,
+                });
+              }}
+            >
+              <Icon name="edit" size={14} />
+            </button>
+          )}
         </div>
         <div className="tournament-team-card-sub">
-          <RatingMeter event={event} team={team} />
+          {props.draft === undefined ? (
+            <RatingMeter event={event} team={team} />
+          ) : (
+            <DraftFigures event={event} team={team} />
+          )}
         </div>
       </div>
 
-      <Roster event={event} team={team} profiles={props.profiles} showOpen={open} />
+      <Roster
+        event={event}
+        team={team}
+        profiles={props.profiles}
+        showOpen={open || props.draft !== undefined}
+        compact={props.draft !== undefined}
+      />
 
       {/* Requests are the captain's to answer, or an organiser's. A captain
           answers their own team's in the Your team card, with its other tools. */}
@@ -910,6 +1069,24 @@ function TeamCard(props: TeamCardProps) {
 
       {actions.length > 0 && <div className="tournament-team-card-actions">{actions}</div>}
     </li>
+  );
+}
+
+/**
+ * A drafting team's combined rating (against the event's cap, where it has
+ * one), with its average right after it: what a pick is weighed against. How
+ * full the team is, the open slots in its roster already say.
+ */
+function DraftFigures({ event, team }: { event: Tourney; team: TourneyTeam }) {
+  const { t } = useTranslation();
+  const rated = teamMembers(event, team).flatMap((member) => (member.rating === null ? [] : [member.rating]));
+  const average = rated.length > 0 ? Math.round(rated.reduce((sum, rating) => sum + rating, 0) / rated.length) : null;
+  return (
+    <RatingMeter
+      event={event}
+      team={team}
+      also={average === null ? undefined : t("tournaments.draft.average", { rating: average })}
+    />
   );
 }
 

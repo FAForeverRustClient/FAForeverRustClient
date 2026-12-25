@@ -158,15 +158,49 @@ describe("UpdateNotice states", () => {
   });
 
   it("only raises the gate after overdue and keeps a deferred notice accessible", () => {
-    seedStore((state) => ({ ...state, clientUpdate: { ...state.clientUpdate, release, overdue: false, status: { type: "available" } } }));
+    seedStore((state) => ({ ...state, clientUpdate: { ...state.clientUpdate,
+      release: { ...release, publishedAt: "2026-09-01T12:00:00Z" },
+      overdue: false,
+      status: { type: "available" },
+    } }));
     const view = render(<><UpdateNotice /><UpdateGate /></>);
     expect(screen.queryByRole("dialog")).toBeNull();
     applyEvent({ kind: "ClientUpdate", event: { type: "overdue" } });
-    expect(screen.getByRole("dialog", { name: "Update required" })).toBeDefined();
+    const gate = screen.getByRole("dialog", { name: "Update required" });
+    expect(screen.getByRole("heading", { name: "Update required" })).toBeDefined();
+    expect(document.activeElement).toBe(gate);
+    expect(Array.from(gate.querySelectorAll("p"), (line) => line.textContent)).toEqual([
+      "Install version 0.9.0 to continue.",
+    ]);
+    expect(gate.querySelector(".update-gate-size")?.textContent).toBe("1 KB");
     expect(screen.queryByRole("button", { name: "Update available" })).toBeNull();
+    applyEvent({ kind: "ClientUpdate", event: { type: "downloadProgressed", payload: { receivedBytes: 42, totalBytes: 100 } } });
+    expect(screen.getByRole("status").textContent).toBe(en["updates.progress.percent"].replace("{percent}", "42"));
+    applyEvent({ kind: "ClientUpdate", event: { type: "downloadCancelled" } });
     view.rerender(<><UpdateNotice deferredVersion={release.version} /><UpdateGate deferredVersion={release.version} /></>);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("button", { name: "Update available" })).toBeDefined();
+  });
+
+  it("groups the failure reason and recovery hint and orders secondary actions before primary", () => {
+    const onDefer = vi.fn();
+    seedStore((state) => ({ ...state, clientUpdate: { ...state.clientUpdate,
+      release: { ...release, notesUrl: "https://example.invalid/releases/0.9.0" },
+      overdue: true,
+      status: { type: "failed", payload: { reason: "Connection reset" } },
+    } }));
+    render(<UpdateGate onDefer={onDefer} />);
+    const gate = screen.getByRole("dialog", { name: "Update required" });
+    expect(screen.getByTitle("Connection reset").textContent).toBe(
+      "The server could not be reached. Check your connection and try again.",
+    );
+    expect(screen.getByRole("status").textContent).toContain(en["updates.required.failedHint"]);
+    const buttons = Array.from(gate.querySelectorAll("button"), (button) => button.textContent);
+    expect(buttons).toEqual([
+      en["updates.required.later"],
+      en["updates.required.openPage"],
+      en["updates.required.retry"],
+    ]);
   });
 
   it("patches only background downloads from Settings", async () => {

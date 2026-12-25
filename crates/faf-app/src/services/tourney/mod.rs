@@ -18,10 +18,13 @@
 //! - `writes`: every serialised write and the reload that ends it.
 
 mod chat;
+mod draft_notifications;
 mod eligibility;
 mod reads;
 mod site;
 mod writes;
+
+pub(crate) use draft_notifications::spawn as spawn_draft_notifications;
 
 use faf_domain::state::{TourneyCommand, TourneyEvent, TourneyRead};
 
@@ -31,10 +34,16 @@ use crate::runtime::{EventSink, LatestRequest, NewestAnswer, ServiceCtx};
 /// Owned by this service.
 #[derive(Default)]
 pub struct TourneyContext {
+    /// Pending polls and the refresh after a draft pick must not restore an
+    /// older turn after a newer answer has already cleared it.
+    pending_answers: NewestAnswer<()>,
     /// Only the newest detail response may land: opening three events in a row
     /// must not leave the first one's bracket on screen because it answered
     /// last.
     detail_generation: LatestRequest,
+    /// A silent draft refresh must not discard the open event's FAF profiles
+    /// while their separate lookup is still running.
+    entrant_profiles_generation: LatestRequest,
     /// The same, for opening a chat room: its loading state and its refusal
     /// are the open room's pane, and a refusal names no room the reducer
     /// could screen it by.

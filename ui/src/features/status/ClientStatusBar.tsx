@@ -226,6 +226,10 @@ export function useBackgroundActivities(): BackgroundActivity[] {
   const replayStarting = useAppStore((s) => s.state.replays.status.type === "connecting");
   const replayStep = useAppStore((s) => s.state.replays.preparing?.detail ?? null);
   const replayStepProgress = useAppStore((s) => s.state.replays.preparing?.progress ?? null);
+  // "Play offline" on an install FAF never patched: the client fetches the
+  // game first, which on a fresh machine is the whole download.
+  const offlineGameStep = useAppStore((s) => s.state.auth.offlineGame?.detail ?? null);
+  const offlineGameProgress = useAppStore((s) => s.state.auth.offlineGame?.progress ?? null);
   const replayDownload = useAppStore((s) =>
     s.state.replays.downloadStatus.type === "downloading" ? s.state.replays.downloadStatus.payload.uid : null);
   const replayDownloadProgress = useAppStore((s) =>
@@ -341,6 +345,12 @@ export function useBackgroundActivities(): BackgroundActivity[] {
         : t("status.activity.startingReplay"),
       progress: replayStepProgress,
       cancel: send({ kind: "Replays", command: { type: "cancelWatch" } }),
+    },
+    offlineGameStep !== null && {
+      id: "offline-game",
+      label: t("status.activity.settingUpOfflineGame", { detail: offlineGameStep }),
+      progress: offlineGameProgress,
+      cancel: send({ kind: "Auth", command: { type: "cancelOfflineGame" } }),
     },
     replayDownload !== null && {
       id: "replay-download",
@@ -472,12 +482,14 @@ export function BackgroundActivityTask({ activities }: { activities: BackgroundA
  */
 export function MatchmakingTask({
   state,
-  queues,
+  queues: queuesOverride,
 }: {
   state: Exclude<AppState["lobby"]["matchmaking"], { type: "idle" } | { type: "cancelled" }>;
-  queues: AppState["lobby"]["matchmakerQueues"];
+  queues?: AppState["lobby"]["matchmakerQueues"];
 }) {
   const { t } = useTranslation();
+  const storeQueues = useAppStore((store) => store.state.lobby.matchmakerQueues);
+  const queues = queuesOverride ?? storeQueues;
   // "2 vs 2", the way the queue cards name them, rather than "tmm2v2".
   const named = (queueName: string) => {
     const queue = queues.find((candidate) => candidate.queueName === queueName);
@@ -535,11 +547,11 @@ export function ClientStatusBar() {
   const session = useAppStore((state) => state.state.session);
   const player = useAppStore((state) => state.state.auth.player);
   const lobbyStatus = useAppStore((state) => state.state.lobby.status);
+  const lobbyUnavailable = useAppStore((state) => state.state.lobby.unavailable);
   const joinState = useAppStore((state) => state.state.lobby.join);
   const chatStatus = useAppStore((state) => state.state.chat.status);
   const activities = useBackgroundActivities();
   const matchmaking = useAppStore((state) => state.state.lobby.matchmaking);
-  const matchmakerQueues = useAppStore((state) => state.state.lobby.matchmakerQueues);
   const [openMenu, setOpenMenu] = useState<ConnectionKind | null>(null);
   const [checking, setChecking] = useState(false);
   const rootRef = useRef<HTMLElement>(null);
@@ -590,7 +602,8 @@ export function ClientStatusBar() {
 
   const renderConnectionMenu = (kind: ConnectionKind, status: ConnectionStatus, label: string) => {
     const isOpen = openMenu === kind;
-    const canConnect = kind !== "chat" || Boolean(player?.name);
+    // A lobby this client does not have is not offered; the Play tab says why.
+    const canConnect = kind === "chat" ? Boolean(player?.name) : lobbyUnavailable === null;
     const actionLabel = status === "disconnected" ? t("status.reconnect") : t("status.disconnect");
     const stateLabel = t(STATUS_LABEL[status]);
 
@@ -661,13 +674,13 @@ export function ClientStatusBar() {
 
   return (
     <footer ref={rootRef} className="client-status-bar" aria-label={t("status.bar.aria")}>
-      <span className="client-status-version">v{session.backendVersion || "0.9.5"}</span>
+      <span className="client-status-version">v{session.backendVersion || "1.1.0"}</span>
       {joinState.type === "preparing"
         ? <GamePreparationStatus state={joinState} />
         : joinTaskVisible
           ? <GameJoinStatus state={joinState} />
           : matchmaking.type !== "idle" && matchmaking.type !== "cancelled"
-            ? <MatchmakingTask state={matchmaking} queues={matchmakerQueues} />
+            ? <MatchmakingTask state={matchmaking} />
             : activities.length > 0
               ? <BackgroundActivityTask activities={activities} />
               : null}

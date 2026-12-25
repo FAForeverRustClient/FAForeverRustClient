@@ -10,8 +10,10 @@ import "./auth.css";
 import { Button } from "../../design-system/Button";
 import { Icon } from "../../design-system/Icon";
 import { StatusNotice } from "../../design-system/StatusNotice";
-import { ACCOUNT_LINKS, openExternalUrl } from "../../shared/externalLinks";
+import { ACCOUNT_LINKS, openExternalUrl, openHttpsUrl } from "../../shared/externalLinks";
 import { plainError } from "../../shared/plainError";
+import { gameAppNeedsSetup, gameAppStateKey, useGameAppStatus } from "../../shared/gameApp";
+import { runsOnAndroid } from "../../shared/platform";
 import { useTranslation } from "../../i18n/useTranslation";
 
 /**
@@ -95,6 +97,27 @@ export function LoginView() {
   // credential-free login only produces a working session there; see
   // `SessionState::offline_auth`.
   const offlineAuth = useAppStore((s) => s.state.session.offlineAuth);
+  // FAF's copy of the game, which Play offline starts. It only exists once
+  // the client has set it up, and signed out it cannot, so a fresh machine
+  // is told how before the click rather than after it. `checked` keeps the
+  // note from flashing up before the first look at the disk.
+  // On Android the game is an engine app instead, which the player installs
+  // and chooses in Settings.
+  const gameApp = useGameAppStatus();
+  const android = runsOnAndroid();
+  const gameMissing = useAppStore(
+    (s) => !android && s.state.install.checked && !s.state.install.gameReady,
+  );
+  const gamePending = useAppStore((s) => s.state.install.gamePending);
+  // On Android the backend has no way to the system's browser (#855), so the
+  // page opens the sign-in address through the app's own opener, once per
+  // attempt: every attempt offers a new address. The link stays on screen
+  // for when nothing comes up.
+  const signInLink = auth.signInLink;
+  useEffect(() => {
+    if (!android || !signInLink) return;
+    openHttpsUrl(signInLink).catch(() => undefined);
+  }, [android, signInLink]);
   const [remember, setRemember] = useState(generalPreferences.autoLogin ?? true);
   // What was pressed last, so Retry beside a failure does that again rather
   // than always signing in: "Forged Alliance is already running" answered the
@@ -140,7 +163,6 @@ export function LoginView() {
         <div className="entry-brand"><BrandMark size={68} /></div>
         <div className="entry-heading">
           <h1>{t("auth.welcome")}</h1>
-          <p>{t("auth.subtitle")}</p>
         </div>
 
         {busy ? (
@@ -159,23 +181,6 @@ export function LoginView() {
           </Button>
         )}
         <p className="login-hint">{t("auth.hint")}</p>
-
-        {/* Everything the client can do without FAF: the replays already on
-            this disk, and the settings. Offered next to the login rather than
-            behind a failed one, because the people who need it most are the
-            ones whose login is never going to succeed. The second way in is
-            the same session, opened on the archive: watching a game that is
-            already on this disk is the whole of what most people want here,
-            and naming it is what makes that visible from the login screen. */}
-        <div className="login-offline-row">
-          <Button className="login-offline-button" onClick={launchOfflineGame} disabled={busy}>
-            <Icon name="play" size={15} /> {t("auth.playOffline")}
-          </Button>
-          <Button className="login-offline-button" onClick={openLocalReplays} disabled={busy}>
-            <Icon name="replays" size={15} /> {t("auth.localReplays")}
-          </Button>
-        </div>
-        <p className="login-hint">{t("auth.playOfflineHint")}</p>
 
         <label className="login-remember">
           <input
@@ -196,18 +201,63 @@ export function LoginView() {
           <span>{t("auth.staySignedIn")}</span>
         </label>
 
+        {/* Everything the client can do without FAF: skirmish against AI, and
+            the replays and settings on this disk. Offered next to sign-in under
+            a clear account-free divider rather than behind a failed login, with
+            extra context kept on hover so the card stays scannable. */}
+        <div className="login-divider">
+          <span>{t("auth.noAccountNeeded")}</span>
+        </div>
+        <div className="login-offline-row">
+          <Button
+            className="login-offline-button"
+            onClick={launchOfflineGame}
+            disabled={busy}
+            title={t("auth.playOfflineTooltip")}
+          >
+            <Icon name="play" size={15} /> {t("auth.playOffline")}
+          </Button>
+          <Button
+            className="login-offline-button"
+            onClick={openLocalReplays}
+            disabled={busy}
+            title={t("auth.localReplaysTooltip")}
+          >
+            <Icon name="replays" size={15} /> {t("auth.localReplays")}
+          </Button>
+        </div>
+        {/* The button stays: the install may have arrived since the last
+            look, and the click checks again and says why if not. */}
+        {gameMissing && (
+          <StatusNotice tone="info" className="login-offline-setup">
+            {t(gamePending ? "auth.offlineSetupPending" : "auth.offlineSetupMissing")}
+          </StatusNotice>
+        )}
+        {gameApp && gameAppNeedsSetup(gameApp.state) && (
+          <StatusNotice tone="info" className="login-offline-setup">
+            {t(gameAppStateKey(gameApp.state))} {t("gameApp.installHint")}
+          </StatusNotice>
+        )}
+
         {/* In a sentence a player can act on. The reason as it was sent
             ("Token request failed: error sending request for url (...)") is
-            kept on hover, for whoever reads a bug report. */}
+            kept on hover, for whoever reads a bug report, and behind a tap,
+            where there is no hover (#856): which step failed, and why. */}
         {auth.status === "failed" && auth.error && (
-          <StatusNotice
-            tone="error"
-            className="login-error"
-            action={retry ? { label: t("common.retry"), onClick: retry } : undefined}
-            detail={auth.error}
-          >
-            {plainError(auth.error)}
-          </StatusNotice>
+          <>
+            <StatusNotice
+              tone="error"
+              className="login-error"
+              action={retry ? { label: t("common.retry"), onClick: retry } : undefined}
+              detail={auth.error}
+            >
+              {plainError(auth.error)}
+            </StatusNotice>
+            <details className="login-error-detail">
+              <summary>{t("auth.errorDetail")}</summary>
+              <code>{auth.error}</code>
+            </details>
+          </>
         )}
 
         <nav className="login-account-links" aria-label={t("auth.helpNav")}>
@@ -229,8 +279,6 @@ export function LoginView() {
           </div>
         )}
       </div>
-
-      <p className="login-footnote">{t("auth.footnote")}</p>
     </main>
   );
 }

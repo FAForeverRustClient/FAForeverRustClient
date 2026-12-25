@@ -3,7 +3,7 @@
 //! search and the series. Each replaceable read runs under its own generation,
 //! so only the newest answer lands.
 
-use faf_domain::state::{CopySourceMaps, TourneyEvent};
+use faf_domain::state::{CopySourceMaps, TourneyEvent, TourneyLoadStatus};
 
 use crate::runtime::{EventSink, ServiceCtx};
 
@@ -21,6 +21,20 @@ pub(super) async fn load(ctx: &ServiceCtx, out: &EventSink) {
             // the state every consumer shares.
             sort_events(&mut events, crate::services::now_seconds());
             out.emit(TourneyEvent::Loaded { events });
+            // With nothing selected, or a selection that has left the list,
+            // the reducer opens the first event. That selection needs its
+            // detail like a clicked one, or the first row is drawn as open
+            // beside a pane asking the reader to pick a tournament.
+            let unopened = out.with_state(|state| {
+                let tourney = &state.tourney;
+                tourney.selected_id.clone().filter(|_| {
+                    tourney.open_event().is_none()
+                        && matches!(tourney.detail_status, TourneyLoadStatus::Idle)
+                })
+            });
+            if let Some(tournament_id) = unopened {
+                load_detail(&tournament_id, ctx, out).await;
+            }
         }
         Err(error) => out.emit(TourneyEvent::LoadFailed {
             reason: error.to_string(),
@@ -84,6 +98,7 @@ fn rank(status: faf_domain::state::TourneyStatus) -> u8 {
 
 pub(super) async fn load_detail(tournament_id: &str, ctx: &ServiceCtx, out: &EventSink) {
     let generation = ctx.tourney.detail_generation.begin();
+    let profiles_generation = ctx.tourney.entrant_profiles_generation.begin();
     out.emit(TourneyEvent::DetailLoading);
 
     let loaded = ctx.ports.tourney_read.detail(tournament_id).await;
@@ -102,7 +117,7 @@ pub(super) async fn load_detail(tournament_id: &str, ctx: &ServiceCtx, out: &Eve
             out.emit(TourneyEvent::DetailLoaded {
                 event: Box::new(event),
             });
-            load_entrant_profiles(&accounts, generation, ctx, out).await;
+            load_entrant_profiles(&accounts, profiles_generation, ctx, out).await;
         }
         Err(error) => out.emit(TourneyEvent::DetailLoadFailed {
             reason: error.to_string(),
@@ -144,7 +159,11 @@ async fn load_entrant_profiles(
     }
     match ctx.ports.player_card.players_by_id(accounts).await {
         Ok(profiles) => {
-            if ctx.tourney.detail_generation.is_current(generation) {
+            if ctx
+                .tourney
+                .entrant_profiles_generation
+                .is_current(generation)
+            {
                 out.emit(TourneyEvent::EntrantProfilesLoaded { profiles });
             }
         }
@@ -163,7 +182,10 @@ pub(super) async fn mark_news_read(tournament_id: String, ctx: &ServiceCtx, out:
         tracing::warn!(%error, "could not mark the tournament news as read");
         return;
     }
-    load_detail(&tournament_id, ctx, out).await;
+    // The silent re-read, so the badge clears without the pane going through
+    // "loading": announced, it blanked the event and drew it again, and the
+    // whole page jumped the moment the announcements were opened.
+    refresh_detail(tournament_id, ctx, out).await;
 }
 
 /// The events this account may import maps from: `TourneyRead::LoadCopySources`.

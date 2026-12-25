@@ -17,6 +17,7 @@ pub mod discord;
 pub mod error;
 pub mod events;
 pub mod galactic_war;
+pub mod game_app;
 pub mod game_cache;
 pub mod game_logs;
 pub mod guides;
@@ -42,6 +43,7 @@ pub mod tutorials;
 pub mod unit_history;
 pub mod updater;
 pub mod uploads;
+pub mod web_link;
 
 pub use auth::{AuthError, AuthPort, AuthResult};
 pub use changelog::ChangelogPort;
@@ -71,9 +73,9 @@ pub use mods::{LatestModVersion, ModPrepFailure, ModSearchPage, ModsPort};
 pub use notification_sounds::NotificationSoundsPort;
 pub use paths::PathsPort;
 pub use player_card::PlayerCardPort;
-pub use process::{
-    DiscoveredInstallPaths, GameLaunchParams, InstallPresence, ProcessPort, ReplayMetadata,
-};
+pub use process::{DiscoveredInstallPaths, InstallPresence, ProcessPort};
+#[cfg(not(target_os = "android"))]
+pub use process::{GameLaunchParams, ReplayMetadata};
 pub use replay::{
     PreparationSink, ReplayDetailsPort, ReplayLibraryPort, ReplayPlaybackPort, ReplayVaultPort,
     VaultSearchResult, DEFAULT_LOCAL_REPLAY_LIMIT,
@@ -94,6 +96,7 @@ pub use updater::{
     UpdateProgress,
 };
 pub use uploads::UploadsPort;
+pub use web_link::{WebLinkError, WebLinkPort, WebLinkSession};
 
 use std::sync::Arc;
 
@@ -106,6 +109,9 @@ pub struct Ports {
     pub chat: Arc<dyn ChatPort>,
     pub coop: Arc<dyn CoopPort>,
     pub discord: Arc<dyn DiscordPort>,
+    /// The web client (webclient.faforever.com) steering this client, once the
+    /// player allows it. See `services::web_link`.
+    pub web_link: Arc<dyn WebLinkPort>,
     pub lobby: Arc<dyn LobbyPort>,
     pub settings: Arc<dyn SettingsPort>,
     /// Connectivity + launch ports. Authenticated sessions use real adapters;

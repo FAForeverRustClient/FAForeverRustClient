@@ -30,6 +30,7 @@ import { Composer } from "./messages/Composer";
 import { ConversationAside } from "./ConversationAside";
 import { MessageList, type MessageReactionsMap } from "./messages/MessageList";
 import { visibleChatMessages } from "./messages/messageFilters";
+import { useDisplayedChatPreferences } from "./displayedPreferences";
 import { RosterResizeHandle, clampRosterWidth, rosterTier } from "./roster/RosterResizeHandle";
 import { UserList } from "./roster/UserList";
 import { usePlayerMenu } from "../../shared/hooks/usePlayerMenu";
@@ -77,11 +78,10 @@ function channelContext(channel: ChatChannel | undefined, status: ChatStatus): s
   if (!channel) return t(STATUS_LABEL[status]);
   if (channel.topic && !topicRepeatsTheName(channel.name, channel.topic)) return channel.topic;
   if (isPrivateChannel(channel.name)) return t("chat.header.privateWith", { name: channel.name });
-  return channel.users.length;
+  // Who is here: the disconnected the server keeps seated are not (issue 835).
+  return channel.users.filter((user) => !user.away).length;
 }
 
-const connect = (username: string) =>
-  ipc.send({ kind: "Chat", command: { type: "connect", payload: { username } } });
 const sendMessage = (channel: string, content: string, replyTo = "") =>
   ipc.send({
     kind: "Chat",
@@ -121,25 +121,16 @@ export function ChatView() {
   const liveGames = useAppStore((s) => s.state.lobby.liveGames);
   const lobbyStatus = useAppStore((s) => s.state.lobby.status);
   const mapVault = useAppStore((s) => s.state.maps.vault);
-  const chatPreferences = useAppStore((s) => s.state.settings.chat);
+  const chatPreferences = useDisplayedChatPreferences();
   // The party's room, so the strip can refuse to close it: it belongs to the
-  // party's lifecycle, not to this tab. `AppShell` owns the joining and the
-  // parting, and computes the name the same way.
+  // party's lifecycle, not to this tab. The backend owns joining and parting;
+  // this name is only used to present and protect the automatic room.
   const party = useAppStore((s) => s.state.lobby.party);
   const partyChannel = partyChatChannel(party, social, player);
   const { openPlayerMenu, playerMenu, playerMenuTarget } = usePlayerMenu();
   const [searchRequest, setSearchRequest] = useState(0);
   const [gameLinkNotice, setGameLinkNotice] = useState("");
   const [rosterWidth, setRosterWidth] = useState(() => clampRosterWidth(chatPreferences.rosterWidth));
-
-  // Fallback for a very early tab mount; deliberately not keyed on status, so
-  // a user-initiated disconnect doesn't reconnect.
-  useEffect(() => {
-    const s = useAppStore.getState().state;
-    if (s.chat.status === "disconnected" && s.auth.player) {
-      void connect(s.auth.player.name);
-    }
-  }, []);
 
   // The roster's game badges resolve their map art through `maps.vault`, but
   // nothing here was asking for it: the vault is loaded by the Play, Maps and
@@ -193,12 +184,15 @@ export function ChatView() {
   // rather than dropped on arrival, so flipping the preference reveals history
   // that already exists: the Python client's `joinsparts` behaviour without
   // its "you had to have it on at the time" cost.
+  // Keyed on the messages, not the channel: marking a channel read changes
+  // its unread count, and the list should not be filtered again for that.
+  const activeMessages = active?.messages;
   const messages = useMemo(() => {
-    if (!active) return [];
-    return visibleChatMessages(active.messages, chatPreferences, { foes });
-  }, [active, chatPreferences, foes]);
+    if (!activeMessages) return [];
+    return visibleChatMessages(activeMessages, chatPreferences, { foes });
+  }, [activeMessages, chatPreferences, foes]);
 
-  const nicknames = useMemo(() => active?.users.map((u) => u.name) ?? [], [active]);
+  const nicknames = useMemo(() => active?.users.filter((u) => !u.away).map((u) => u.name) ?? [], [active]);
 
   // Cleared on every channel switch: an anchor points at a message in one
   // conversation and means nothing in the next.
@@ -210,11 +204,14 @@ export function ChatView() {
     [active],
   );
 
+  // Keyed on the reactions alone: the channel object changes with every new
+  // line, and a fresh map each time made the message list re-measure itself.
+  const activeReactions = active?.reactions;
   const reactionsByMessage = useMemo<MessageReactionsMap>(() => {
     const map: Record<string, readonly Reaction[]> = {};
-    for (const entry of active?.reactions ?? []) map[entry.msgid] = entry.entries;
+    for (const entry of activeReactions ?? []) map[entry.msgid] = entry.entries;
     return map;
-  }, [active]);
+  }, [activeReactions]);
 
   // A typing notice expires on the reader's clock, so the view needs its own
   // tick: nothing arrives from the backend to say "that is no longer true".
@@ -227,14 +224,14 @@ export function ChatView() {
   const anyTyping = (active?.typing?.length ?? 0) > 0;
   useForegroundInterval(() => setTypingTick(Math.floor(Date.now() / 1000)), 1000, anyTyping);
 
-  // The game time in a private conversation's panel advances on the reader's
-  // clock, so the view supplies the tick. Half a minute, because the label is
-  // written in whole minutes and a slower tick would leave it visibly behind.
-  // Kept apart from the typing clock above, which retires notices per second
-  // and only while somebody is actually typing.
-  const [minuteNow, setMinuteNow] = useState(() => Math.floor(Date.now() / 1000));
+  // The game presence in a private conversation's panel crosses the live-replay
+  // delay boundary on the reader's clock, so the view supplies a redraw tick.
+  // The time itself is read as the view is drawn, like `typists` above, so a
+  // paused tick never hands the panel a stale timestamp from mount time.
+  const [, setAsideTick] = useState(0);
   const inPrivateConversation = !!active && isPrivateChannel(active.name);
-  useForegroundInterval(() => setMinuteNow(Math.floor(Date.now() / 1000)), 30_000, inPrivateConversation);
+  useForegroundInterval(() => setAsideTick((tick) => tick + 1), 30_000, inPrivateConversation);
+  const minuteNow = Math.floor(Date.now() / 1000);
 
   // Stable across renders, as the list's other handlers are: `MessageList`
   // and every line in it are memoised, and a fresh function each render
@@ -245,6 +242,14 @@ export function ChatView() {
   );
   const unreactInActive = useCallback(
     (msgid: string, emoji: string) => void unreact(activeName, msgid, emoji),
+    [activeName],
+  );
+  const loadEarlierInActive = useCallback(
+    () =>
+      ipc.send({
+        kind: "Chat",
+        command: { type: "loadEarlierHistory", payload: { channel: activeName } },
+      }),
     [activeName],
   );
   const replyToMessage = useCallback(
@@ -268,7 +273,8 @@ export function ChatView() {
   }, []);
 
   const activateGameLink = useCallback((link: ChatGameLink) => {
-    const game = (link.kind === "openGame" ? games : liveGames)
+    const lobby = useAppStore.getState().state.lobby;
+    const game = (link.kind === "openGame" ? lobby.games : lobby.liveGames)
       .find((candidate) => candidate.id === link.uid);
     if (!game) {
       setGameLinkNotice(t("chat.gameLink.unavailable"));
@@ -279,7 +285,7 @@ export function ChatView() {
     else void watchGame(game);
     // `t` is part of the identity: switching language must rebuild this so a
     // later click reports the failure in the language now selected.
-  }, [games, liveGames, t]);
+  }, [t]);
 
   // Where the conversation's own card starts, below the channel tabs and the
   // row of controls, so a private conversation's side panel can start level
@@ -406,6 +412,8 @@ export function ChatView() {
             conversationLabel={partyChannelLabel(active.name)}
             searchRequest={searchRequest}
             onGameLink={activateGameLink}
+            onLoadEarlier={loadEarlierInActive}
+            earlierExhausted={active.historyExhausted}
           />
         ) : (
           <div className="chat-scroll-wrap">

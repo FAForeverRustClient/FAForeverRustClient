@@ -409,6 +409,13 @@ html.is-resizing-chat-roster * {
   border-color: var(--color-border-strong);
 }
 
+.chat-older-status {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-subtle);
+  padding: 4px 12px;
+}
+
 .chat-older-btn:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 1px;
@@ -1931,7 +1938,6 @@ img.chat-game-map {
   width: 40px;
   height: 20px;
   overflow: hidden;
-  border-radius: var(--radius-sm);
 }
 
 /* Sharp on a scaled screen: a 40x20 avatar at 150 % covers 60x30 device
@@ -2280,7 +2286,6 @@ img.chat-game-map {
 
 .chat-player-card-avatar {
   flex: 0 0 auto;
-  border-radius: var(--radius-sm);
   image-rendering: -webkit-optimize-contrast;
   image-rendering: crisp-edges;
   image-rendering: pixelated;

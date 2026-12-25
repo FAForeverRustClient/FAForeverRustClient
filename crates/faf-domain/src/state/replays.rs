@@ -147,6 +147,17 @@ pub struct VaultReplay {
     /// ordered by it.
     #[serde(default)]
     pub victory_condition: String,
+    /// Technical name of the leaderboard the game was rated on: `ladder_1v1`,
+    /// `tmm_2v2` and the other matchmaker queues' boards, `global` for a
+    /// custom game. Taken from the players' rating journals; empty for a game
+    /// that changed no rating, or when the listing did not carry it.
+    ///
+    /// The API has no matchmaker flag on a game (`matchmakerQueueId` exists
+    /// in its schema only as a comment), and the title cannot tell either: a
+    /// custom game may be called "Team A Vs Team B" too. A board other than
+    /// `global` is what only a matchmaker game has (issue 837).
+    #[serde(default)]
+    pub leaderboard: String,
 }
 
 /// Order vault rows the way the API would have ordered them.
@@ -583,6 +594,9 @@ pub struct ReplayPlayer {
     /// includes the player's avatar assignment.
     #[serde(default)]
     pub avatar_url: Option<String>,
+    /// The avatar's name (`avatar.tooltip`), shown when the avatar is hovered.
+    #[serde(default)]
+    pub avatar_tooltip: Option<String>,
     /// 1=UEF, 2=Aeon, 3=Cybran, 4=Seraphim, 5=Random: the lobby selection
     /// recorded by `playerStats.faction`, not the faction Random resolved to.
     pub faction: Option<i32>,
@@ -609,6 +623,11 @@ pub struct ReplayPlayer {
     /// has no country for an account, so an online listing never carries one.
     #[serde(default)]
     pub country: Option<String>,
+    /// The lobby slot the player sat in, which is also their start position
+    /// on the map: `playerStats.startSpot`, 1-based. `None` where the server
+    /// recorded none, which it stores as 0.
+    #[serde(default)]
+    pub start_spot: Option<i32>,
 }
 
 /// One `.fafreplay` file already on disk, from the shared FAF replay folder
@@ -679,6 +698,10 @@ pub struct LocalReplayPlayer {
     /// Two-letter country code from the army table, where the file has one.
     #[serde(default)]
     pub country: Option<String>,
+    /// `StartSpot` in the army table: the lobby slot, 1-based. `None` where
+    /// the file only had the header's name list to go on.
+    #[serde(default)]
+    pub start_spot: Option<i32>,
 }
 
 /// How much trustworthy metadata was available without decoding the full replay
@@ -1708,6 +1731,7 @@ mod tests {
             game_version: None,
             validity: String::new(),
             victory_condition: String::new(),
+            leaderboard: String::new(),
         }
     }
 
@@ -2127,6 +2151,7 @@ mod tests {
             game_version: None,
             validity: "VALID".into(),
             victory_condition: "DEMORALIZATION".into(),
+            leaderboard: String::new(),
         }
     }
 
@@ -2214,6 +2239,7 @@ mod tests {
                         rating: None,
                         ai: false,
                         country: None,
+                        start_spot: None,
                     },
                     LocalReplayPlayer {
                         name: "guest".into(),
@@ -2221,6 +2247,7 @@ mod tests {
                         rating: None,
                         ai: false,
                         country: None,
+                        start_spot: None,
                     },
                 ],
             }],

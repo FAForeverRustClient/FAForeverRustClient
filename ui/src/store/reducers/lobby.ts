@@ -1,4 +1,4 @@
-import type { Game, LobbyEvent, LobbyState, MatchmakerQueue } from "../../ipc/bindings";
+import type { Game, LobbyEvent, LobbyState, MatchmakerQueue, MatchmakingState } from "../../ipc/bindings";
 
 /**
  * Twin of `faf_domain::state::lobby::merge_matchmaker_queues`.
@@ -26,6 +26,29 @@ export function mergeMatchmakerQueues(
       left.teamSize - right.teamSize
       || (left.queueName < right.queueName ? -1 : left.queueName > right.queueName ? 1 : 0),
   );
+}
+
+/** Twin of `POP_HAPPENED_AFTER_MS` in `faf-domain`'s `state/lobby.rs`. */
+const POP_HAPPENED_AFTER_MS = 10_000;
+
+function searchingQueues(matchmaking: MatchmakingState): string[] {
+  return matchmaking.type === "searching" ? matchmaking.payload.queueNames : [];
+}
+
+/** Twin of `count_failed_pops`, which says why the client counts these. */
+function countFailedPops(state: LobbyState, incoming: MatchmakerQueue[]): LobbyState["failedPops"] {
+  const searched = searchingQueues(state.matchmaking);
+  let counts = state.failedPops;
+  for (const queue of incoming) {
+    if (!searched.includes(queue.queueName)) continue;
+    const known = state.matchmakerQueues.find((entry) => entry.queueName === queue.queueName);
+    // An instant nobody sent parses to NaN, and no comparison with it holds.
+    const later = Date.parse(queue.queuePopsAt) - Date.parse(known?.queuePopsAt ?? "");
+    if (later >= POP_HAPPENED_AFTER_MS) {
+      counts = { ...counts, [queue.queueName]: (counts[queue.queueName] ?? 0) + 1 };
+    }
+  }
+  return counts;
 }
 
 /**
@@ -67,11 +90,17 @@ export function reduceLobby(state: LobbyState, event: LobbyEvent): LobbyState {
       return {
         ...state,
         status: "connecting",
+        // A lobby being connected to is one this client has.
+        unavailable: null,
         join: state.join.type === "launched" || state.join.type === "inGame" ? state.join : { type: "idle" },
         matchmaking: state.matchmaking.type === "launching" ? state.matchmaking : { type: "idle" },
       };
     case "connected":
       return { ...state, status: "connected" };
+    // This client has no lobby, decided before any socket could open. See
+    // the Rust twin in `state/lobby.rs`.
+    case "unavailable":
+      return { ...state, status: "disconnected", unavailable: event.payload.reason };
     // Another tab asked for the host dialog; the Play tab opens it when it sees
     // this and clears it on close.
     case "hostPrepared":
@@ -90,9 +119,20 @@ export function reduceLobby(state: LobbyState, event: LobbyEvent): LobbyState {
     case "liveGamesChanged":
       return { ...state, liveGames: applyGameChanges(state.liveGames, event.payload.upserted, event.payload.removed) };
     case "matchmakerQueuesUpdated":
-      return { ...state, matchmakerQueues: mergeMatchmakerQueues(state.matchmakerQueues, event.payload.queues) };
-    case "matchmakingUpdated":
-      return { ...state, matchmaking: event.payload.state };
+      return {
+        ...state,
+        failedPops: countFailedPops(state, event.payload.queues),
+        matchmakerQueues: mergeMatchmakerQueues(state.matchmakerQueues, event.payload.queues),
+      };
+    case "matchmakingUpdated": {
+      // Only a search that goes on keeps its count: see the Rust twin.
+      const before = searchingQueues(state.matchmaking);
+      const after = searchingQueues(event.payload.state);
+      const failedPops = Object.fromEntries(
+        Object.entries(state.failedPops).filter(([queue]) => before.includes(queue) && after.includes(queue)),
+      );
+      return { ...state, matchmaking: event.payload.state, failedPops };
+    }
     case "partyUpdated":
       return { ...state, party: event.payload.party };
     case "vetoesUpdated":

@@ -43,58 +43,119 @@
   flex: none;
 }
 
-/* The update that is not an offer. Deliberately plain: it is not a decision
-   the user is being asked to weigh, so there is nothing here to weigh it
-   against - a heading, the reason, and the button that ends it. */
-.update-gate {
-  max-width: 480px;
-  padding: 22px 24px 20px;
+/* The update that is not an offer: compact, scannable, and quiet. */
+.modal-panel.update-gate {
+  width: min(440px, calc(100vw - 32px));
+  max-width: 440px;
+  padding: 24px 24px 20px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .modal-panel.update-gate {
+    animation: whats-new-in 160ms ease-out;
+  }
+}
+
+.update-gate-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.update-gate-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+
+.update-gate-icon.is-failed {
+  color: var(--color-error-text);
+  background: color-mix(in srgb, var(--color-error) 12%, var(--color-surface-raised));
+  border-color: color-mix(in srgb, var(--color-error) 35%, var(--color-border));
+}
+
+.update-gate-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.update-gate-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
 }
 
 .update-gate-title {
-  margin: 0 0 10px;
-  font-size: 17px;
+  margin: 0;
+  color: var(--color-text);
+  font-size: 16px;
   font-weight: 600;
+  line-height: 1.3;
   letter-spacing: -0.02em;
 }
 
+.update-gate-size {
+  flex: none;
+  color: var(--color-subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .update-gate-why {
-  margin: 0 0 10px;
-  font-size: 12.5px;
+  margin: 4px 0 0;
+  color: var(--color-muted);
+  font-size: 13px;
   line-height: 1.5;
 }
 
-.update-gate-versions,
+.update-gate-live {
+  margin-top: var(--space-4);
+}
+
+.update-gate-live:empty {
+  display: none;
+}
+
 .update-gate-status {
-  margin: 0 0 8px;
-  font-size: 12px;
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12.5px;
   line-height: 1.45;
+  font-variant-numeric: tabular-nums;
 }
 
-.update-gate-status {
-  color: var(--color-subtle);
+.update-gate-progress-block {
+  display: grid;
+  gap: var(--space-2);
 }
 
-/* A failure is not a status line like the others: it is the reason the
-   button beside it now says "try again". */
-.update-gate-status-failed {
-  color: var(--color-error-text);
-}
-
-/* The banner's bar, unpinned: nothing here is positioned over anything. */
 .update-gate-progress {
-  height: 3px;
-  margin-bottom: 14px;
-  background: var(--color-border);
-  border-radius: 2px;
+  height: 4px;
+  background: var(--color-surface-raised);
+  border-radius: var(--radius-pill);
   overflow: hidden;
 }
 
 .update-gate-progress > span {
   display: block;
+  width: 100%;
   height: 100%;
   background: var(--color-accent);
-  transition: width 120ms linear;
+  border-radius: inherit;
+  transform-origin: left;
+  transition: transform 120ms linear;
+}
+
+.update-gate-progress.is-indeterminate > span {
+  opacity: 0.55;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -103,9 +164,42 @@
   }
 }
 
+.update-gate-error {
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--color-error) 8%, var(--color-surface-raised));
+  border: 1px solid color-mix(in srgb, var(--color-error) 30%, var(--color-border));
+  border-radius: var(--radius-md);
+}
+
+.update-gate-error-reason {
+  margin: 0;
+  color: var(--color-error-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.update-gate-error-hint {
+  margin: 4px 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .update-gate-actions {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: 20px;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.update-gate-later {
+  margin-right: auto;
 }
 
 /* What's new after an update (WhatsNewDialog.tsx): every change of the
@@ -312,6 +406,24 @@
 
 .app-shell.is-sidebar-rail .update-notice-label {
   display: none;
+}
+
+@media (max-width: 900px) {
+  .update-notice {
+    display: flex;
+    justify-content: center;
+  }
+
+  .update-notice-button {
+    justify-content: center;
+    width: 32px;
+    min-height: 32px;
+    padding: 0;
+  }
+
+  .update-notice-label {
+    display: none;
+  }
 }
 
 /* The popover, beside the sidebar like the notification panel next to it,

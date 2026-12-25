@@ -218,6 +218,27 @@ pub struct GamePreferences {
     /// game itself set to windowed. Off by default. Windows only.
     #[serde(default)]
     pub borderless_window: bool,
+    /// Let more than one Forged Alliance run from this client at once: a
+    /// replay opened while another is still open starts beside it instead of
+    /// replacing it, "Play offline" and tutorials start beside whatever game
+    /// is already running, and the game and the replay may share one install.
+    ///
+    /// The game itself allows this since the client sets
+    /// `debug.enable_debug_facilities` in `game.prefs` before every launch
+    /// (#676), which is how FA's developers start several copies of one
+    /// install (`scripts/LaunchFAInstances.ps1` in FAForever/fa). What stays
+    /// one at a time is what the server allows: one live game per account,
+    /// and with it one lesson, which reads its result when its game ends.
+    ///
+    /// Off by default: copies of one install share its cache and its files,
+    /// and a replay of another game version updates the replay install under
+    /// the replay already open.
+    #[serde(default)]
+    pub allow_multiple_instances: bool,
+    /// Programs of the player's own started alongside the game, such as a
+    /// recording tool. See [`CompanionProgram`].
+    #[serde(default)]
+    pub companions: Vec<CompanionProgram>,
     /// Before hosting, switch the chosen map to its newest vault version and
     /// update every enabled mod that has a newer one (the Java client's "map
     /// and mod auto update"). Off by default, unlike the Java client: an
@@ -231,6 +252,16 @@ pub struct GamePreferences {
     /// `ForceAffinity = "true"`. On by default, as in both reference clients.
     #[serde(default = "default_true")]
     pub force_affinity: bool,
+    /// Start Forged Alliance through FAF's debugger, FADeepProbe, which adds
+    /// what it learns about a crash to the game's log (the Java client's
+    /// "Use FAF Debugger when starting Forged Alliance").
+    ///
+    /// The debugger is downloaded from FAForever's own GitHub releases when
+    /// this is switched on, into the client's data folder. A launch with this
+    /// on and no debugger on disk starts the game directly, as the Java client
+    /// does. Off by default: it is a diagnostic aid. Windows only.
+    #[serde(default)]
+    pub faf_debugger: bool,
 }
 
 /// The most generated maps a keep list may hold. Far past what anybody sets,
@@ -269,8 +300,11 @@ impl Default for GamePreferences {
             map_generator_instances: 0,
             steam_presence: false,
             borderless_window: false,
+            allow_multiple_instances: false,
+            companions: Vec::new(),
             auto_update_map_and_mods: false,
             force_affinity: true,
+            faf_debugger: false,
         }
     }
 }
@@ -290,6 +324,7 @@ impl GamePreferences {
         self.map_generator_instances = self
             .map_generator_instances
             .min(MAX_MAP_GENERATOR_INSTANCES);
+        self.companions = normalize_companions(self.companions);
         self
     }
 }
@@ -311,7 +346,8 @@ preference_patch! {
 
 preference_patch! {
     /// A change to [`GamePreferences`]. The two cache limits are optional
-    /// preferences, so `null` for either is "no limit", not "unchanged".
+    /// preferences, so `null` for either is "no limit", not "unchanged". The
+    /// companion list is replaced whole, like every list.
     GamePreferencesPatch for GamePreferences {
         additional_arguments: Vec<String>,
         launch_wrapper: String,
@@ -328,8 +364,11 @@ preference_patch! {
         map_generator_instances: u32,
         steam_presence: bool,
         borderless_window: bool,
+        allow_multiple_instances: bool,
+        companions: Vec<CompanionProgram>,
         auto_update_map_and_mods: bool,
         force_affinity: bool,
+        faf_debugger: bool,
     }
 }
 

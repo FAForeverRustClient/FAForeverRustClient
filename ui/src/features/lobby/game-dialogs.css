@@ -428,15 +428,23 @@
    enough. */
 .host-game-grid {
   display: grid;
-  /* Game type, mods, maps, the chosen map. The mods column carries the longest
-     names in the dialog -- a sim mod is called "No Friendly Fire + fix for
-     reclaim" -- and it was the narrowest of the three lists. It takes 65
-     pixels from the map list, which is the column that absorbs the leftover
-     width and had the most of it to give. */
+  /* Game type, mods, maps, the chosen map.
+
+     Mods and maps share what the two outer columns leave, half each, so at
+     the dialog's full width both are as wide as they were. Below it the map
+     list is the one that keeps its width (issue 751): choosing the map is
+     what hosting is about, and a map is told apart by its name, which the
+     list cut to "Adaptiv..." on a 1080p screen while the mods column still
+     held 400 pixels. A fixed maximum on the mods column made the grid fill
+     it before the map list got anything, so both are now flexible, and the
+     map list's floor is the higher one: once the two halves are narrower
+     than that, the mods column gives way and the map list does not. The
+     floors still add up to what they did, so the two-row fallback below
+     starts at the same width. */
   grid-template-columns:
     minmax(200px, 245px)
-    minmax(300px, 400px)
-    minmax(220px, 1fr)
+    minmax(240px, 1fr)
+    minmax(280px, 1fr)
     minmax(240px, 310px);
   gap: 12px;
   flex: 1 1 auto;
@@ -902,6 +910,38 @@
   color: var(--color-muted);
 }
 
+/* "Generate map" for a generated map that is not on disk (issue 759), in the
+   preview's bottom-right corner. Labelled rather than a bare "+": the
+   picture above it is the generator's placeholder, so the button is the only
+   thing on screen that says why. */
+.host-preview-generate {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  color: var(--color-text);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 100ms ease;
+}
+
+.host-preview-generate:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+}
+
+.host-preview-generate:disabled {
+  opacity: 0.75;
+  cursor: default;
+}
+
 /* The name, under the picture rather than dimming the corner of it. */
 .host-preview-name {
   display: flex;
@@ -1144,15 +1184,15 @@
   justify-content: center;
   gap: 8px;
   container-type: inline-size;
-  border-color: rgba(75, 157, 232, 0.35);
-  background: rgba(75, 157, 232, 0.08);
+  border-color: color-mix(in srgb, var(--color-faction-uef) 35%, transparent);
+  background: color-mix(in srgb, var(--color-faction-uef) 8%, transparent);
   color: var(--color-text);
   transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .host-generate-btn:hover {
-  background: rgba(75, 157, 232, 0.16);
-  border-color: rgba(75, 157, 232, 0.6);
+  background: color-mix(in srgb, var(--color-faction-uef) 16%, transparent);
+  border-color: color-mix(in srgb, var(--color-faction-uef) 60%, transparent);
   color: var(--color-text);
 }
 
@@ -1180,8 +1220,8 @@
   font-weight: 600;
   padding: 1px 6px;
   border-radius: var(--radius-pill);
-  background: rgba(75, 157, 232, 0.15);
-  border: 1px solid rgba(75, 157, 232, 0.35);
+  background: color-mix(in srgb, var(--color-faction-uef) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-faction-uef) 35%, transparent);
   color: var(--color-faction-uef);
 }
 

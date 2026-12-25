@@ -23,6 +23,10 @@
   box-shadow: var(--shadow-popover);
 }
 
+.modal-panel:focus {
+  outline: none;
+}
+
 .modal-close {
   position: absolute;
   top: var(--space-2);

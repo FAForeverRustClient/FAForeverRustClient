@@ -23,15 +23,18 @@ export const INITIAL_STATE: AppState = {
       "gamePrefsPath": "",
       "mapGeneratorDir": "",
       "javaPath": "",
-      "winePrefix": ""
-    }
+      "winePrefix": "",
+      "originalGameDir": ""
+    },
+    "companions": []
   },
   "auth": {
     "status": "loggedOut",
     "player": null,
     "error": null,
     "mode": "account",
-    "signInLink": null
+    "signInLink": null,
+    "offlineGame": null
   },
   "nav": {
     "activeTab": "news",
@@ -115,6 +118,7 @@ export const INITIAL_STATE: AppState = {
     "matchmaking": {
       "type": "idle"
     },
+    "failedPops": {},
     "party": {
       "ownerId": null,
       "members": []
@@ -126,7 +130,8 @@ export const INITIAL_STATE: AppState = {
     "avatarListError": "",
     "avatarSelectionStatus": "idle",
     "avatarSelectionError": "",
-    "hostPrefill": null
+    "hostPrefill": null,
+    "unavailable": null
   },
   "replays": {
     "status": {
@@ -142,6 +147,7 @@ export const INITIAL_STATE: AppState = {
     "vaultQuery": {
       "player": "",
       "exactPlayer": true,
+      "playerSlot": null,
       "map": "",
       "mapAuthor": "",
       "title": "",
@@ -827,7 +833,13 @@ export const INITIAL_STATE: AppState = {
       "autoLogin": true,
       "rememberTypedEntries": false,
       "filterMemory": "session",
-      "keepRunningDuringGame": true
+      "keepRunningDuringGame": true,
+      "navigation": {
+        "mouseButtons": true,
+        "mouseGestures": true,
+        "cycleTabs": true,
+        "backKey": "escape"
+      }
     },
     "appearance": {
       "density": "comfortable",
@@ -836,7 +848,7 @@ export const INITIAL_STATE: AppState = {
       "gameTileColumns": 0,
       "sidebarWidth": 224,
       "hoverPanels": true,
-      "hoverOpenDelayMs": 500,
+      "hoverOpenDelayMs": 1000,
       "hoverCloseDelayMs": 160,
       "replayFlags": false,
       "backgroundImage": "",
@@ -866,6 +878,7 @@ export const INITIAL_STATE: AppState = {
         "gameLaunched": "chime",
         "reviewReminder": "chime",
         "partyInvite": "chime",
+        "draftTurn": "alert",
         "other": "chime"
       },
       "soundChoiceVersion": 3,
@@ -889,9 +902,11 @@ export const INITIAL_STATE: AppState = {
       "newCustomGames": false,
       "newCustomGamesFriendsOnly": true,
       "gameFull": true,
+      "gameFullRepeats": true,
       "gameLaunched": true,
       "reviewReminder": true,
       "partyInvites": true,
+      "draftTurn": false,
       "streamLive": true,
       "mapGenerated": true,
       "queueOpponentQueues": [],
@@ -942,17 +957,24 @@ export const INITIAL_STATE: AppState = {
       "mapGeneratorInstances": 0,
       "steamPresence": false,
       "borderlessWindow": false,
+      "allowMultipleInstances": false,
+      "companions": [],
       "autoUpdateMapAndMods": false,
-      "forceAffinity": true
+      "forceAffinity": true,
+      "fafDebugger": false
     },
     "discord": {
       "enabled": true,
       "disallowJoins": false
     },
+    "webLink": {
+      "enabled": false
+    },
     "connectivity": {
       "adapter": "dynamic",
       "hostAdapter": "java",
-      "selectionVersion": 2
+      "selectionVersion": 2,
+      "allowIpv6": false
     },
     "debug": {
       "iceAdapterDebugWindow": false,

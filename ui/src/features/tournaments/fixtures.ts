@@ -34,7 +34,9 @@ export function tourney(over: Partial<Tourney> = {}): Tourney {
     teamSize: 1,
     divisions: 0,
     playerReporting: false,
+    gameResults: false,
     signupMode: "open",
+    requireDiscord: false,
     maxTeams: 0,
     vetoEnabled: false,
     rating: { min: null, max: null, maxTeam: null, cap: null },
@@ -55,7 +57,7 @@ export function tourney(over: Partial<Tourney> = {}): Tourney {
     ffa: null,
     draft: null,
     pendingCaptains: [],
-    draftSnakes: false,
+    draftOrder: "linear",
     imported: false,
     published: true,
     publishAt: null,
@@ -200,6 +202,7 @@ export function match(over: Partial<TourneyMatch> = {}): TourneyMatch {
     replayIds: [],
     drawReplayIds: [],
     forfeit: null,
+    games: [],
     ...over,
   };
 }

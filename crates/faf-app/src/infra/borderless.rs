@@ -12,6 +12,21 @@
 //! off and is left alone, and so is a window that already is borderless and
 //! fills its monitor.
 //!
+//! Only a window this helper took the frame off is ever maximized again, and
+//! never one that is minimized, nor while another program is in front (#853).
+//! A fullscreen game minimizes itself when it loses focus; the helper used to
+//! find it frameless and smaller than the screen and maximize it, which
+//! brought it back over whatever the player had switched to, within a second,
+//! every time. Matchmaker games that ended right after the game logged
+//! "Minimized" (#843) look like the same thing.
+//!
+//! The window is maximized once its frame is off, never stretched with
+//! `SetWindowPos`. Forged Alliance lays its interface out again when it is
+//! maximized, but not when another program resizes it: stretched, the 3D view
+//! filled the screen while the interface stayed in the corner, at the size the
+//! window had before (issue 847). Without a frame, a maximized window covers
+//! its whole monitor, taskbar included.
+//!
 //! The game builds its window more than once (the lobby, then the match, then
 //! the score screen), and each time puts the frame back, so the window is
 //! checked every second for as long as the game runs rather than once.
@@ -78,6 +93,8 @@ pub fn game_attention(
 
 #[cfg(windows)]
 mod system {
+    use crate::infra::process_list::all as all_processes;
+
     type Handle = isize;
     type Hwnd = isize;
 
@@ -115,42 +132,16 @@ mod system {
     const SWP_NOZORDER: u32 = 0x0004;
     const SWP_FRAMECHANGED: u32 = 0x0020;
     const SWP_NOOWNERZORDER: u32 = 0x0200;
-    /// From `tlhelp32.h`.
-    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
-    const INVALID_HANDLE_VALUE: Handle = -1;
-    const MAX_PATH: usize = 260;
-
-    /// `PROCESSENTRY32W`.
-    #[repr(C)]
-    struct ProcessEntry {
-        size: u32,
-        usage: u32,
-        process_id: u32,
-        default_heap_id: usize,
-        module_id: u32,
-        threads: u32,
-        parent_process_id: u32,
-        priority_class_base: i32,
-        flags: u32,
-        exe_file: [u16; MAX_PATH],
-    }
-
-    /// A running process, as a snapshot names it.
-    struct Process {
-        id: u32,
-        parent: u32,
-        /// The executable's file name, lowercase.
-        file: String,
-    }
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SW_MAXIMIZE: i32 = 3;
+    const SW_RESTORE: i32 = 9;
 
     #[link(name = "kernel32")]
     extern "system" {
         fn OpenProcess(access: u32, inherit: i32, process_id: u32) -> Handle;
         fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
         fn CloseHandle(handle: Handle) -> i32;
-        fn CreateToolhelp32Snapshot(flags: u32, process_id: u32) -> Handle;
-        fn Process32FirstW(snapshot: Handle, entry: *mut ProcessEntry) -> i32;
-        fn Process32NextW(snapshot: Handle, entry: *mut ProcessEntry) -> i32;
     }
 
     #[link(name = "user32")]
@@ -159,6 +150,7 @@ mod system {
         fn SetForegroundWindow(window: Hwnd) -> i32;
         fn ShowWindow(window: Hwnd, command: i32) -> i32;
         fn IsIconic(window: Hwnd) -> i32;
+        fn IsZoomed(window: Hwnd) -> i32;
         fn FlashWindowEx(info: *const FlashInfo) -> i32;
         fn EnumWindows(callback: extern "system" fn(Hwnd, isize) -> i32, param: isize) -> i32;
         fn GetWindowThreadProcessId(window: Hwnd, process_id: *mut u32) -> u32;
@@ -213,6 +205,11 @@ mod system {
             );
             return;
         };
+        // The windows this helper took the frame off. The game builds a new
+        // one for the lobby, the match and the score screen, so this grows by
+        // a handle or two per game; a handle Windows reuses for another of the
+        // game's windows is still the game's.
+        let mut unframed: Vec<Hwnd> = Vec::new();
         while game.still_running_after(1_000) {
             // Asked again every time: a launch command starts the game a
             // moment after it starts itself.
@@ -221,9 +218,28 @@ mod system {
                 Some(file) => games_below(pid, file),
             };
             if let Some(window) = main_window(&pids) {
-                make_borderless(window);
+                if in_front(&pids) && make_borderless(window, unframed.contains(&window)) {
+                    unframed.push(window);
+                }
             }
         }
+    }
+
+    /// Whether one of the game's processes owns the window in front. Showing a
+    /// window maximized also activates it, so nothing is done to the game's
+    /// window while the player is looking at something else.
+    fn in_front(pids: &[u32]) -> bool {
+        // Sound: a null foreground window makes the second call fail and
+        // leaves the pid at zero; otherwise a handle Windows just returned and
+        // a valid out pointer.
+        let mut owner = 0u32;
+        unsafe {
+            let foreground = GetForegroundWindow();
+            if foreground != 0 {
+                GetWindowThreadProcessId(foreground, &mut owner);
+            }
+        }
+        owner != 0 && pids.contains(&owner)
     }
 
     /// The processes below `pid` that run `game_file`. A process keeps the id
@@ -249,49 +265,6 @@ mod system {
             })
             .map(|process| process.id)
             .collect()
-    }
-
-    fn all_processes() -> Vec<Process> {
-        // Sound: plain integer arguments; a failure returns
-        // `INVALID_HANDLE_VALUE`.
-        let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-        if snapshot == INVALID_HANDLE_VALUE {
-            return Vec::new();
-        }
-        let mut entry = ProcessEntry {
-            size: std::mem::size_of::<ProcessEntry>() as u32,
-            usage: 0,
-            process_id: 0,
-            default_heap_id: 0,
-            module_id: 0,
-            threads: 0,
-            parent_process_id: 0,
-            priority_class_base: 0,
-            flags: 0,
-            exe_file: [0; MAX_PATH],
-        };
-        let mut processes = Vec::new();
-        // Sound: a snapshot handle from the call above and a pointer to a
-        // local entry whose `size` is set, which is what both calls require.
-        let mut more = unsafe { Process32FirstW(snapshot, &mut entry) } != 0;
-        while more {
-            let length = entry
-                .exe_file
-                .iter()
-                .position(|&unit| unit == 0)
-                .unwrap_or(MAX_PATH);
-            processes.push(Process {
-                id: entry.process_id,
-                parent: entry.parent_process_id,
-                file: String::from_utf16_lossy(&entry.exe_file[..length]).to_lowercase(),
-            });
-            // Sound: as for `Process32FirstW` above.
-            more = unsafe { Process32NextW(snapshot, &mut entry) } != 0;
-        }
-        // Sound: the snapshot handle came from a successful call and is
-        // closed exactly once, here.
-        unsafe { CloseHandle(snapshot) };
-        processes
     }
 
     struct Search<'a> {
@@ -351,10 +324,27 @@ mod system {
         {
             pids.push(pid);
         }
+        // Whether the game is in front is a question about the process, not
+        // about one of its windows (#779). Forged Alliance can own more than
+        // one visible top-level window (a second monitor's, the lobby's), and
+        // `main_window` returns the first in z-order, which need not be the
+        // one in front: a lobby the player was looking at then counted as
+        // "not focused", and its "game full" popped up over it. The Java
+        // client asks the same way (`getFocusedWindowProcessId`).
+        let mut foreground_pid = 0u32;
+        // SAFETY: a window handle Windows just handed us (or null, for which
+        // the call fails and leaves the pid at zero) and a valid out pointer.
+        let foreground = unsafe { GetForegroundWindow() };
+        if foreground != 0 {
+            unsafe { GetWindowThreadProcessId(foreground, &mut foreground_pid) };
+        }
+        let focused = foreground_pid != 0 && pids.contains(&foreground_pid);
+        if !focus && !flash {
+            return Ok(focused);
+        }
         let window = main_window(&pids).ok_or("The running game's window is unavailable")?;
         // SAFETY: window belongs to the checked live launcher process tree.
         unsafe {
-            let focused = GetForegroundWindow() == window;
             if focus {
                 if IsIconic(window) != 0 {
                     ShowWindow(window, 9);
@@ -386,13 +376,26 @@ mod system {
         (search.found != 0).then_some(search.found)
     }
 
-    fn make_borderless(window: Hwnd) {
+    /// Take the frame off `window` and maximize it, or maximize it again if
+    /// `ours` (this helper took its frame off before) and the game restored
+    /// it. Returns whether the frame came off now.
+    ///
+    /// A minimized window is left minimized, and a frameless window that is
+    /// not `ours` is exclusive fullscreen or the player's own borderless
+    /// setup, and is left alone (#853).
+    fn make_borderless(window: Hwnd, ours: bool) -> bool {
         // Sound: every call below takes the window handle found above and
         // plain values or pointers to locals; a window that closed meanwhile
         // makes them fail, which is harmless.
         unsafe {
+            if IsIconic(window) != 0 {
+                return false;
+            }
             let style = GetWindowLongPtrW(window, GWL_STYLE);
             let framed = style & FRAME != 0;
+            if !framed && !ours {
+                return false;
+            }
             let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
             let mut info = MonitorInfo {
                 size: std::mem::size_of::<MonitorInfo>() as u32,
@@ -401,26 +404,33 @@ mod system {
                 flags: 0,
             };
             if monitor == 0 || GetMonitorInfoW(monitor, &mut info) == 0 {
-                return;
+                return false;
             }
             let screen = info.monitor;
             let mut current = Rect::default();
             GetWindowRect(window, &mut current);
             if !framed && current == screen {
-                return;
+                return false;
             }
             if framed {
                 SetWindowLongPtrW(window, GWL_STYLE, style & !FRAME);
+                SetWindowPos(
+                    window,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+                );
             }
-            SetWindowPos(
-                window,
-                0,
-                screen.left,
-                screen.top,
-                screen.right - screen.left,
-                screen.bottom - screen.top,
-                SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOOWNERZORDER,
-            );
+            // A window maximized with its frame keeps that frame's smaller
+            // area until it is maximized again, so it is restored first.
+            if IsZoomed(window) != 0 {
+                ShowWindow(window, SW_RESTORE);
+            }
+            ShowWindow(window, SW_MAXIMIZE);
+            framed
         }
     }
 }

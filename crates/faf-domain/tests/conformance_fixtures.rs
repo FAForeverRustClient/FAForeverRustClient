@@ -800,6 +800,7 @@ fn tourney_team(id: &str, players: &[&str]) -> TourneyTeam {
         captain_renamed: false,
         join_requests: Vec::new(),
         invites: Vec::new(),
+        withdrawn_after: None,
     }
 }
 
@@ -928,6 +929,7 @@ fn tourney_match(
         replay_ids: Vec::new(),
         draw_replay_ids: Vec::new(),
         forfeit: None,
+        games: Vec::new(),
     }
 }
 
@@ -2727,6 +2729,7 @@ fn draft_case(
                 team_id: team_id.into(),
                 at_index,
             }),
+            auction: false,
         }),
         viewer: TourneyViewer {
             logged_in: true,
@@ -3072,6 +3075,7 @@ fn tourney_report_cases() -> Vec<TourneyReportCase> {
             replay_ids: Vec::new(),
             draw_replay_ids: Vec::new(),
             forfeit: None,
+            games: Vec::new(),
         };
     let ids = |count: usize| -> Vec<String> {
         (0..count).map(|index| format!("replay-{index}")).collect()
@@ -3182,6 +3186,7 @@ fn tourney_report_cases() -> Vec<TourneyReportCase> {
                 draw_replay_ids: Vec::new(),
                 winner: None,
                 forfeit: None,
+                games: None,
             };
             TourneyReportCase {
                 name: name.to_string(),
@@ -3365,6 +3370,7 @@ fn replay_lookups_kept_fixture() -> ReplayLookupsKeptFixture {
         game_version: None,
         validity: String::new(),
         victory_condition: String::new(),
+        leaderboard: String::new(),
     };
     let page: Vec<VaultReplay> = (1..=5).map(row).collect();
     // The page first, then batches the size the vault page asks in, past the
@@ -3448,6 +3454,7 @@ fn helper_fixture() -> HelperFixture {
         UploadStatus::Succeeded,
         UploadStatus::Failed {
             reason: "rejected".into(),
+            details: "PUT https://storage.example/bucket/mod.zip: 404 Not Found".into(),
         },
     ];
     let note_lookups = vec![
@@ -3845,6 +3852,7 @@ fn vault_replay(uid: i32) -> VaultReplay {
         game_version: None,
         validity: "VALID".into(),
         victory_condition: "DEMORALIZATION".into(),
+        leaderboard: String::new(),
     }
 }
 
@@ -4605,6 +4613,23 @@ fn cases() -> Vec<Case> {
             ],
         ),
         case(
+            "setting the offline game up shows its step and goes when it ends",
+            vec![
+                AuthEvent::LoggedIn { player: player() }.into(),
+                AuthEvent::OfflineGamePreparing {
+                    detail: "Setting up the game".into(),
+                    progress: None,
+                }
+                .into(),
+                AuthEvent::OfflineGamePreparing {
+                    detail: "Downloading ForgedAlliance.exe".into(),
+                    progress: Some(40),
+                }
+                .into(),
+                AuthEvent::OfflineGamePreparationEnded.into(),
+            ],
+        ),
+        case(
             "auth failure keeps the error",
             vec![
                 AuthEvent::LoginStarted.into(),
@@ -4729,9 +4754,44 @@ fn cases() -> Vec<Case> {
                     // Empty is the Windows answer, and these fixtures describe
                     // a Windows install.
                     wine_prefix: String::new(),
+                    original_game_dir: "D:/Games/Supreme Commander Forged Alliance".into(),
                 },
             }
             .into()],
+        ),
+        case(
+            "a companion program's latest result replaces its earlier one",
+            vec![
+                InstallEvent::CompanionReported {
+                    run: CompanionRun {
+                        id: "helper".into(),
+                        name: "Helper".into(),
+                        outcome: CompanionOutcome::Started { pid: 4100 },
+                        at: 1_700_000_000,
+                    },
+                }
+                .into(),
+                InstallEvent::CompanionReported {
+                    run: CompanionRun {
+                        id: "obs".into(),
+                        name: "obs64.exe".into(),
+                        outcome: CompanionOutcome::Failed {
+                            reason: "the program was not found".into(),
+                        },
+                        at: 1_700_000_005,
+                    },
+                }
+                .into(),
+                InstallEvent::CompanionReported {
+                    run: CompanionRun {
+                        id: "helper".into(),
+                        name: "Helper".into(),
+                        outcome: CompanionOutcome::Closed { pid: 4100 },
+                        at: 1_700_003_600,
+                    },
+                }
+                .into(),
+            ],
         ),
         // ── chat ─────────────────────────────────────────────────────────
         case(
@@ -4844,6 +4904,7 @@ fn cases() -> Vec<Case> {
                     user: ChatUser {
                         name: "Ada".into(),
                         elevation: String::new(),
+                        away: false,
                     },
                 }
                 .into(),
@@ -5029,6 +5090,56 @@ fn cases() -> Vec<Case> {
             ],
         ),
         case(
+            "history arrives in one step, laid in by time, earlier history in front, without repeats",
+            vec![
+                ChatEvent::MessageReceived {
+                    channel: "#aeolus".into(),
+                    message: ChatMessage {
+                        timestamp: "2026-01-01T00:03:00Z".into(),
+                        ..chat_message("Bob", "third")
+                    },
+                }
+                .into(),
+                // The line that opened a private conversation comes before
+                // its backfill, which is mostly older (#794): the older line
+                // goes in front of it, the newer one after.
+                ChatEvent::HistoryReceived {
+                    channel: "#aeolus".into(),
+                    messages: vec![
+                        ChatMessage {
+                            timestamp: "2026-01-01T00:02:00.000Z".into(),
+                            ..chat_message("Bob", "second")
+                        },
+                        ChatMessage {
+                            id: "replayed".into(),
+                            timestamp: "2026-01-01T00:03:00Z".into(),
+                            ..chat_message("Bob", "third")
+                        },
+                        ChatMessage {
+                            timestamp: "2026-01-01T00:04:00Z".into(),
+                            ..chat_message("Aurora", "fourth")
+                        },
+                    ],
+                    earlier: false,
+                    more_before: true,
+                }
+                .into(),
+                // Scrolled up: in front, a repeat in the answer dropped, and a
+                // short answer means there is nothing earlier.
+                ChatEvent::HistoryReceived {
+                    channel: "#aeolus".into(),
+                    messages: vec![
+                        chat_message("Ann", "first"),
+                        chat_message("Ann", "first"),
+                        chat_message("Bob", "second"),
+                    ],
+                    earlier: true,
+                    more_before: false,
+                }
+                .into(),
+            ],
+        ),
+        case(
             "someone composes, reacts, and their message clears the indicator",
             vec![
                 ChatEvent::Connected {
@@ -5172,6 +5283,17 @@ fn cases() -> Vec<Case> {
                 LobbyEvent::Disconnected.into(),
                 LobbyEvent::GameTerminated.into(),
                 LobbyEvent::Disconnected.into(),
+            ],
+        ),
+        case(
+            "a lobby the client lacks is disconnected with its reason until one is tried",
+            vec![
+                LobbyEvent::Connecting.into(),
+                LobbyEvent::Unavailable {
+                    reason: LobbyUnavailable::NotInAndroidClient,
+                }
+                .into(),
+                LobbyEvent::Connecting.into(),
             ],
         ),
         case(
@@ -5421,6 +5543,43 @@ fn cases() -> Vec<Case> {
                 .into(),
                 LobbyEvent::Disconnected.into(),
             ],
+        ),
+        case(
+            "a search counts the queue pops that found it no match",
+            {
+                let push = |at: &str| {
+                    LobbyEvent::MatchmakerQueuesUpdated {
+                        queues: vec![MatchmakerQueue {
+                            queue_name: "ladder1v1".into(),
+                            team_size: 1,
+                            num_players: 1,
+                            queue_pop_time_seconds: 90,
+                            queue_pops_at: at.into(),
+                            boundary_80s: Vec::new(),
+                            boundary_75s: Vec::new(),
+                        }],
+                    }
+                    .into()
+                };
+                let search = |queue_names: Vec<String>| {
+                    LobbyEvent::MatchmakingUpdated {
+                        state: MatchmakingState::Searching { queue_names },
+                    }
+                    .into()
+                };
+                vec![
+                    push("2026-10-01T12:00:00.000Z"),
+                    search(vec!["ladder1v1".into()]),
+                    // The same pop, named again when somebody joined.
+                    push("2026-10-01T12:00:00.400Z"),
+                    push("2026-10-01T12:01:30.000Z"),
+                    search(vec!["ladder1v1".into(), "tmm2v2".into()]),
+                    push("2026-10-01T12:03:00.000Z"),
+                    // The connection ends the search; the next one starts over.
+                    LobbyEvent::Connecting.into(),
+                    search(vec!["ladder1v1".into()]),
+                ]
+            },
         ),
         case(
             "lobby keeps the play mode across a disconnect",
@@ -6341,6 +6500,7 @@ fn cases() -> Vec<Case> {
                         system: false,
                         reply_to: None,
                         everyone: false,
+                        from_discord: false,
                     }],
                 }
                 .into(),
@@ -6367,6 +6527,7 @@ fn cases() -> Vec<Case> {
                         system: false,
                         reply_to: None,
                         everyone: false,
+                        from_discord: false,
                     }],
                 }
                 .into(),
@@ -8268,6 +8429,10 @@ fn cases() -> Vec<Case> {
                     },
                 }
                 .into(),
+                SettingsEvent::WebLinkChanged {
+                    preferences: WebLinkPreferences { enabled: true },
+                }
+                .into(),
                 SettingsEvent::DebugChanged {
                     preferences: DebugPreferences {
                         ice_adapter_debug_window: true,
@@ -9469,6 +9634,7 @@ fn transition_cases() -> Vec<Case> {
                         remember_typed_entries: true,
                         filter_memory: FilterMemory::Restart,
                         keep_running_during_game: false,
+                        navigation: faf_domain::state::settings::NavigationPreferences::default(),
                     },
                 }
                 .into(),

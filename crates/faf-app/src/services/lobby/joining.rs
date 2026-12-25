@@ -10,6 +10,7 @@ use crate::ports::{LobbySendError, ModPrepFailure};
 use crate::runtime::{EventSink, ServiceCtx};
 use crate::services::launcher;
 use crate::services::notifications;
+use crate::sync::LockExt;
 
 use super::launch::terminate_game;
 
@@ -19,8 +20,11 @@ use super::launch::terminate_game;
 /// game ended, and its preparation would update the install a running game is
 /// using. A join still being prepared is not counted: a second click on it is
 /// refused quietly by the join slot, as before.
+///
+/// An offline copy the player started beside the game slot, with several
+/// copies allowed in Settings, is not counted: that is what they allowed.
 fn a_game_is_starting_or_running(ctx: &ServiceCtx, out: &EventSink) -> bool {
-    ctx.ports.process.game_running()
+    ctx.ports.process.game_slot_taken()
         || ctx.lobby.running_game_id().is_some()
         || out.with_state(|state| {
             matches!(
@@ -172,11 +176,17 @@ pub(super) async fn host(config: HostGameConfig, ctx: &ServiceCtx, out: &EventSi
             let operations = &ctx.lobby.operations;
             let operation = operations.begin();
             // Newest map version and mod updates first, when asked for, so
-            // the preparation below downloads the map that is hosted. Not
-            // run under `operations.run`: a mod update replaces a folder and
-            // must not be dropped half-way, so a call-off is checked after.
+            // the preparation below downloads the map that is hosted. Scoped
+            // to this host's operation, so a call-off stops the lookups and
+            // downloads that follow it, while a mod swap already under way
+            // still finishes.
             let config = if ctx.ports.process.supports_live_launch() {
-                super::host_updates::bring_up_to_date(config, ctx, out).await
+                operations
+                    .run(
+                        operation,
+                        super::host_updates::bring_up_to_date(config, operation, ctx, out),
+                    )
+                    .await
             } else {
                 config
             };
@@ -275,7 +285,7 @@ pub(super) async fn host(config: HostGameConfig, ctx: &ServiceCtx, out: &EventSi
             let sent = operations.while_live(operation, || {
                 // A launch can answer immediately. It sees the host details
                 // only for a request the transport actually accepted.
-                let mut pending = ctx.lobby.hosted.lock().unwrap();
+                let mut pending = ctx.lobby.hosted.lock_or_recover();
                 ctx.ports.lobby.host(config)?;
                 *pending = Some(hosted);
                 Ok::<_, LobbySendError>(())
@@ -290,7 +300,8 @@ pub(super) async fn host(config: HostGameConfig, ctx: &ServiceCtx, out: &EventSi
                         });
                         notifications::add_required_failure(
                             out,
-                            notifications::Text::new("notifications.msg.hostFailed"),
+                            notifications::Text::new("notifications.msg.hostFailed")
+                                .with_cause(error.cause()),
                             "Could not host game",
                             reason,
                             None,

@@ -10,8 +10,11 @@
 //! `GET {api}/ice/session/game/{id}` and push them via `setIceServers`. Mirrors the
 //! Python client's `IceAdapterClient.py` / `IceAdapterProcess.py` / `IceServersPoller.py`.
 //!
-//! Located via `FAF_ICE_ADAPTER_JAR` (the `.jar`) + `FAF_JAVA_PATH` (default
-//! `java`). Select with `FAF_ICE_ADAPTER_KIND=java` or the connectivity setting.
+//! The official jar is FAForever's newest release, downloaded at runtime
+//! ([`ice_java_release`](crate::infra::ice_java_release)), or a jar of one's
+//! own in `FAF_ICE_ADAPTER_JAR`; the experimental one is bundled. Java comes
+//! from `FAF_JAVA_PATH` or the runtime search in `java_runtime`. Select with
+//! `FAF_ICE_ADAPTER_KIND=java` or the connectivity setting.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,6 +34,7 @@ use crate::infra::jsonrpc::{JsonRpcClient, RpcNotification};
 use crate::infra::session::TokenStore;
 use crate::infra::{console_window, free_ports};
 use crate::ports::{ConnectivitySession, IceDebugWindows, IceParams, IcePort, RelayMsg};
+use crate::sync::LockExt;
 
 /// How long to wait for the adapter's RPC port to come up.
 const RPC_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -44,8 +48,8 @@ const PORT_ATTEMPTS: u32 = 3;
 pub struct JavaConfig {
     /// Path to the `java` executable.
     pub java_path: String,
-    /// Path to `faf-ice-adapter.jar`.
-    pub jar_path: String,
+    /// Where `faf-ice-adapter.jar` comes from.
+    pub jar: AdapterJar,
     /// FAF API base (`api.faforever.com`); ICE servers come from `{base}/ice/session/game/{id}`.
     pub api_base: String,
     /// Private adapter diagnostics directory, outside the source/install tree.
@@ -56,7 +60,7 @@ impl JavaConfig {
     pub fn faf() -> Self {
         Self {
             java_path: super::java_runtime::preferred_java_path(),
-            jar_path: default_jar_path(),
+            jar: AdapterJar::LatestRelease,
             api_base: env_or("FAF_API_BASE", "https://api.faforever.com"),
             log_dir: log_directory().to_string_lossy().into_owned(),
         }
@@ -65,7 +69,7 @@ impl JavaConfig {
     pub fn exp_faf() -> Self {
         Self {
             java_path: super::java_runtime::preferred_java_path(),
-            jar_path: default_exp_jar_path(),
+            jar: AdapterJar::Bundled(default_exp_jar_path()),
             api_base: env_or("FAF_API_BASE", "https://api.faforever.com"),
             log_dir: log_directory().to_string_lossy().into_owned(),
         }
@@ -80,8 +84,19 @@ pub fn log_directory() -> PathBuf {
     PathBuf::from(env_or("FAF_ICE_LOG_DIR", default_log_dir()))
 }
 
-pub(crate) fn default_jar_path() -> String {
-    if let Ok(path) = std::env::var("FAF_ICE_ADAPTER_JAR") {
+/// Where an adapter's jar comes from.
+#[derive(Debug, Clone)]
+pub enum AdapterJar {
+    /// FAForever's newest release, fetched when a game starts: see
+    /// [`ice_java_release`](crate::infra::ice_java_release).
+    LatestRelease,
+    /// A jar shipped with the client, found once at startup. Empty when it is
+    /// not installed.
+    Bundled(String),
+}
+
+pub(crate) fn default_exp_jar_path() -> String {
+    if let Ok(path) = std::env::var("FAF_EXP_JAVA_ICE_ADAPTER_JAR") {
         if !path.trim().is_empty() {
             return path;
         }
@@ -92,42 +107,9 @@ pub(crate) fn default_jar_path() -> String {
     // from is code execution.
     let roots = crate::infra::helper_search_roots();
 
-    resolve_jar_from_roots(&roots)
-        .map(|path| path.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-pub(crate) fn default_exp_jar_path() -> String {
-    if let Ok(path) = std::env::var("FAF_EXP_JAVA_ICE_ADAPTER_JAR") {
-        if !path.trim().is_empty() {
-            return path;
-        }
-    }
-
-    let roots = crate::infra::helper_search_roots();
-
     resolve_exp_jar_from_roots(&roots)
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default()
-}
-
-fn resolve_jar_from_roots(roots: &[PathBuf]) -> Option<PathBuf> {
-    roots
-        .iter()
-        .flat_map(|root| {
-            [
-                root.join("natives")
-                    .join("java-ice-adapter")
-                    .join("faf-ice-adapter.jar"),
-                root.join("resources")
-                    .join("natives")
-                    .join("java-ice-adapter")
-                    .join("faf-ice-adapter.jar"),
-                root.join("java-ice-adapter").join("faf-ice-adapter.jar"),
-                root.join("faf-ice-adapter.jar"),
-            ]
-        })
-        .find(|candidate| candidate.is_file())
 }
 
 fn resolve_exp_jar_from_roots(roots: &[PathBuf]) -> Option<PathBuf> {
@@ -171,6 +153,19 @@ fn env_or(key: &str, fallback: impl Into<String>) -> String {
 /// Off unless somebody is debugging a connection. `--info-window` is the
 /// smaller of the two; the Java client offers exactly this pair. The console
 /// is not a flag: it is decided when the process is spawned.
+/// The JVM's own options, which go before `-jar`.
+///
+/// ice4j gathers IPv6 candidates unless told not to, and the Java client tells
+/// it not to unless the player allowed IPv6 (`IceAdapterImpl`): some players'
+/// connections fail on them (#771).
+fn jvm_args(allow_ipv6: bool) -> Vec<String> {
+    if allow_ipv6 {
+        Vec::new()
+    } else {
+        vec!["-Dorg.ice4j.ipv6.DISABLED=true".to_string()]
+    }
+}
+
 fn window_args(windows: IceDebugWindows) -> Vec<String> {
     let mut args = Vec::new();
     if windows.debug {
@@ -191,6 +186,9 @@ pub struct JavaAdapter {
     /// Pushed by the settings service. Read at launch rather than at
     /// construction so a switch flipped mid-session applies to the next game.
     debug_windows: Arc<Mutex<IceDebugWindows>>,
+    /// The connectivity setting of the same name, read at launch like
+    /// `debug_windows`.
+    allow_ipv6: Arc<AtomicBool>,
     /// Where the relay URLs of each session go, for the connectivity check.
     memory: IceSessionMemory,
     /// The `forceRelay` of the last session, which the next adapter is
@@ -213,6 +211,7 @@ impl JavaAdapter {
             child: Arc::new(Mutex::new(None)),
             rpc: Arc::new(Mutex::new(None)),
             debug_windows: Arc::new(Mutex::new(IceDebugWindows::default())),
+            allow_ipv6: Arc::new(AtomicBool::new(false)),
             memory: IceSessionMemory::default(),
             force_relay_seen: Arc::new(AtomicBool::new(false)),
             bring_up: Mutex::new(None),
@@ -235,7 +234,7 @@ impl JavaAdapter {
 
     /// Stop bringing an adapter up, and close the game's GPGNet port.
     fn halt_bring_up(&self) {
-        if let Some((running, proxy)) = self.bring_up.lock().unwrap().take() {
+        if let Some((running, proxy)) = self.bring_up.lock_or_recover().take() {
             running.abort();
             drop(proxy);
         }
@@ -251,9 +250,13 @@ const STATUS_TIMEOUT: Duration = Duration::from_secs(3);
 #[derive(Clone)]
 struct AdapterProcess {
     config: JavaConfig,
+    /// The jar this launch starts, resolved when the game was asked for.
+    jar_path: String,
     child: Arc<Mutex<Option<Child>>>,
     /// Read once per launch: a switch flipped mid-game applies to the next.
     windows: IceDebugWindows,
+    /// Read once per launch too.
+    allow_ipv6: bool,
 }
 
 impl AdapterProcess {
@@ -268,9 +271,10 @@ impl AdapterProcess {
         rpc_port: u16,
         gpg_port: u16,
     ) -> Result<(JsonRpcClient, mpsc::Receiver<RpcNotification>), String> {
-        let mut args: Vec<String> = vec![
+        let mut args = jvm_args(self.allow_ipv6);
+        args.extend([
             "-jar".into(),
-            self.config.jar_path.clone(),
+            self.jar_path.clone(),
             "--id".into(),
             params.player_id.to_string(),
             "--login".into(),
@@ -281,7 +285,7 @@ impl AdapterProcess {
             rpc_port.to_string(),
             "--gpgnet-port".into(),
             gpg_port.to_string(),
-        ];
+        ]);
         if force_relay {
             args.push("--force-relay".into());
         }
@@ -308,7 +312,7 @@ impl AdapterProcess {
             .args(&args)
             .env("LOG_DIR", &self.config.log_dir)
             .current_dir(
-                Path::new(&self.config.jar_path)
+                Path::new(&self.jar_path)
                     .parent()
                     .unwrap_or_else(|| Path::new(".")),
             )
@@ -331,7 +335,7 @@ impl AdapterProcess {
         }
         // An adapter still recorded here is one nothing speaks to any more:
         // stopped, not merely forgotten, which would leave its JVM running.
-        if let Some(mut previous) = self.child.lock().unwrap().replace(child) {
+        if let Some(mut previous) = self.child.lock_or_recover().replace(child) {
             let _ = previous.start_kill();
         }
 
@@ -397,7 +401,7 @@ impl AdapterProcess {
 
     /// Stop the adapter process this start launched, if one is running.
     fn kill_child(&self) {
-        if let Some(mut child) = self.child.lock().unwrap().take() {
+        if let Some(mut child) = self.child.lock_or_recover().take() {
             let _ = child.start_kill();
         }
     }
@@ -655,6 +659,32 @@ async fn forward_lobby_messages<R: RpcCalls>(
     }
 }
 
+/// Say where the adapter's GPGNet server listens once the adapter has
+/// `answered` a request on its control channel, and not before.
+///
+/// The control channel counts as connected here as soon as its socket is,
+/// before the adapter has taken it on. The adapter's GPGNet client waits for
+/// that (`RPCService.onConnectionStateChanged`) after its reader has started,
+/// and a `GameState` the reader handles in the meantime throws: the adapter
+/// drops the game's connection and the game stays on "Connecting…"
+/// (java-ice-adapter 3.3.16). An answer means the control channel was taken
+/// on, and that `setLobbyInitMode`, sent before it, was handled.
+///
+/// The port is said either way: an adapter that does not answer is no
+/// reason to keep the game from it.
+async fn hand_over_the_game_connection<Answer>(
+    answered: Answer,
+    adapter_port: &tokio::sync::watch::Sender<Option<u16>>,
+    gpg_port: u16,
+) where
+    Answer: std::future::Future<Output = Result<Value, String>>,
+{
+    if let Err(reason) = answered.await {
+        tracing::warn!(%reason, "the game's GPGNet connection goes through without the adapter's answer");
+    }
+    let _ = adapter_port.send(Some(gpg_port));
+}
+
 /// Everything [`JavaAdapter::start`] hands to the task that brings the
 /// adapter up behind the game.
 struct BringUp {
@@ -742,11 +772,16 @@ impl BringUp {
             tracing::warn!("Java ICE adapter notification stream ended");
         });
 
-        *rpc_slot.lock().unwrap() = Some(rpc.clone());
-        let _ = answered.send(rpc);
+        *rpc_slot.lock_or_recover() = Some(rpc.clone());
+        let _ = answered.send(rpc.clone());
         // The game's connection goes through from here, or right away when
         // the game connects later, which is the usual order.
-        let _ = adapter_port.send(Some(gpg_port));
+        hand_over_the_game_connection(
+            rpc.request("status", vec![], STATUS_TIMEOUT),
+            &adapter_port,
+            gpg_port,
+        )
+        .await;
 
         let Some((session, servers)) = late else {
             return;
@@ -766,9 +801,18 @@ impl IcePort for JavaAdapter {
         let Some(token) = self.tokens.get() else {
             return Err("no access token (not logged in?)".into());
         };
-        if self.config.jar_path.is_empty() {
-            return Err("the optional Java ICE adapter is not installed".into());
-        }
+        // Before the game is launched: without a jar there is no game to
+        // join. Instant whenever a jar is on disk; see `jar_for_launch`.
+        let jar_path = match &self.config.jar {
+            AdapterJar::Bundled(path) if path.is_empty() => {
+                return Err("the optional Java ICE adapter is not installed".into());
+            }
+            AdapterJar::Bundled(path) => path.clone(),
+            AdapterJar::LatestRelease => crate::infra::ice_java_release::jar_for_launch()
+                .await?
+                .to_string_lossy()
+                .into_owned(),
+        };
         // Whatever an earlier game left starting is no use to this one.
         self.halt_bring_up();
 
@@ -829,8 +873,10 @@ impl IcePort for JavaAdapter {
         let bring_up = BringUp {
             process: AdapterProcess {
                 config: self.config.clone(),
+                jar_path,
                 child: self.child.clone(),
-                windows: *self.debug_windows.lock().unwrap(),
+                windows: *self.debug_windows.lock_or_recover(),
+                allow_ipv6: self.allow_ipv6.load(Ordering::Relaxed),
             },
             params,
             asked,
@@ -844,7 +890,7 @@ impl IcePort for JavaAdapter {
             failed: failed_tx,
         };
         let running = tokio::spawn(bring_up.run(session));
-        *self.bring_up.lock().unwrap() = Some((running.abort_handle(), proxy));
+        *self.bring_up.lock_or_recover() = Some((running.abort_handle(), proxy));
         tracing::info!(
             game_id,
             milliseconds = asked.elapsed().as_millis() as u64,
@@ -862,22 +908,26 @@ impl IcePort for JavaAdapter {
     fn stop(&self) {
         // First, so that nothing it was about to start outlives the kill below.
         self.halt_bring_up();
-        if let Some(rpc) = self.rpc.lock().unwrap().take() {
+        if let Some(rpc) = self.rpc.lock_or_recover().take() {
             rpc.call("quit", vec![]);
         }
-        if let Some(mut child) = self.child.lock().unwrap().take() {
+        if let Some(mut child) = self.child.lock_or_recover().take() {
             let _ = child.start_kill();
         }
     }
 
     fn set_debug_windows(&self, windows: IceDebugWindows) {
-        *self.debug_windows.lock().unwrap() = windows;
+        *self.debug_windows.lock_or_recover() = windows;
+    }
+
+    fn set_allow_ipv6(&self, allow: bool) {
+        self.allow_ipv6.store(allow, Ordering::Relaxed);
     }
 
     /// The adapter's `status` call, read into the live relay view. The Python
     /// client's connectivity dialog polls the same call for the same table.
     async fn relay_status(&self) -> RelayStatus {
-        let Some(rpc) = self.rpc.lock().unwrap().clone() else {
+        let Some(rpc) = self.rpc.lock_or_recover().clone() else {
             return RelayStatus::Idle;
         };
         match rpc.request("status", vec![], STATUS_TIMEOUT).await {
@@ -1186,6 +1236,14 @@ fn rpc_call_for(msg: &RelayMsg) -> Option<(String, Vec<Value>)> {
 #[cfg(test)]
 mod tests {
     use crate::ports::IceDebugWindows;
+
+    /// #771: IPv6 off unless allowed, as the Java client starts it, and the
+    /// property is a JVM option, so it must not follow `-jar`.
+    #[test]
+    fn ipv6_is_off_unless_allowed() {
+        assert_eq!(super::jvm_args(false), ["-Dorg.ice4j.ipv6.DISABLED=true"]);
+        assert!(super::jvm_args(true).is_empty());
+    }
 
     #[test]
     fn no_windows_are_requested_by_default() {
@@ -1634,6 +1692,46 @@ mod tests {
         .expect("the messages are read and dropped, not left to fill the channel");
     }
 
+    #[tokio::test]
+    async fn the_games_connection_waits_for_the_adapters_answer() {
+        let (adapter_port, mut handed_over) = tokio::sync::watch::channel(None);
+        let (answer, answered) = oneshot::channel::<Result<Value, String>>();
+        let handing_over = tokio::spawn(async move {
+            hand_over_the_game_connection(async { answered.await.unwrap() }, &adapter_port, 7237)
+                .await;
+            adapter_port
+        });
+        settle().await;
+        assert_eq!(
+            *handed_over.borrow(),
+            None,
+            "the adapter has not taken the control channel on yet"
+        );
+
+        answer.send(Ok(json!("{}"))).unwrap();
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            handed_over.wait_for(Option::is_some),
+        )
+        .await
+        .expect("the port follows the answer")
+        .unwrap();
+        assert_eq!(*handed_over.borrow(), Some(7237));
+        handing_over.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_adapter_that_does_not_answer_still_gets_the_games_connection() {
+        let (adapter_port, handed_over) = tokio::sync::watch::channel(None);
+        hand_over_the_game_connection(
+            async { Err("the adapter did not answer `status` within 3 seconds".to_string()) },
+            &adapter_port,
+            7237,
+        )
+        .await;
+        assert_eq!(*handed_over.borrow(), Some(7237));
+    }
+
     #[test]
     fn only_the_not_now_answers_are_tried_again() {
         // Java's `apiRetrySpec` retries the first two; the gateway's 502 is
@@ -1825,18 +1923,18 @@ mod tests {
     }
 
     #[test]
-    fn finds_the_verified_adapter_in_the_development_native_directory() {
+    fn finds_the_experimental_adapter_in_the_development_native_directory() {
         let directory = tempfile::tempdir().unwrap();
         let jar = directory
             .path()
             .join("natives")
-            .join("java-ice-adapter")
+            .join("exp-java-ice-adapter")
             .join("faf-ice-adapter.jar");
         std::fs::create_dir_all(jar.parent().unwrap()).unwrap();
         std::fs::write(&jar, b"test adapter").unwrap();
 
         assert_eq!(
-            resolve_jar_from_roots(&[directory.path().to_path_buf()]),
+            resolve_exp_jar_from_roots(&[directory.path().to_path_buf()]),
             Some(jar)
         );
     }

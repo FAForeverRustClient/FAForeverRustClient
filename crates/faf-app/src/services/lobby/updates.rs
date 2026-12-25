@@ -9,7 +9,7 @@ use crate::ports::{LobbyUpdate, ServerNoticeStyle};
 use crate::runtime::{EventSink, ServiceCtx};
 use crate::services::notifications;
 
-use super::avatars::{load_avatars, reconcile_own_avatar};
+use super::avatars::{fetch_avatars, reconcile_own_avatar};
 use super::connection::restore_game_session;
 use super::game_notifications::{notify_game_signal, GameNotificationTracker};
 use super::launch::{on_game_relay, on_launch_order, terminate_game, Background, LaunchSlot};
@@ -33,7 +33,10 @@ pub(super) async fn handle_update<'a>(
             send_party_factions(ctx, out);
             restore_player_vetoes(ctx, out);
             restore_game_session(ctx);
-            load_avatars(ctx, out);
+            // Said here, in order with the rest of login; the list itself
+            // comes from the API in the background (#861).
+            out.emit(LobbyEvent::AvatarsLoading);
+            background.avatars = Some(Box::pin(fetch_avatars(ctx, out)));
         }
         // Back to the state the first attempt starts in. Deliberately not
         // `Disconnected`, which clears every list the lobby has sent: the
@@ -59,6 +62,7 @@ pub(super) async fn handle_update<'a>(
                     ctx.ports.process.supports_game_attention(),
                 );
             }
+            game_notifications.set_full_repeats(preferences.game_full_repeats);
             for signal in game_notifications.observe_open(&games, player_name.as_deref()) {
                 notify_game_signal(
                     out,
@@ -111,6 +115,7 @@ pub(super) async fn handle_update<'a>(
                         ctx.ports.process.supports_game_attention(),
                     );
                 }
+                game_notifications.set_full_repeats(preferences.game_full_repeats);
                 for signal in game_notifications.observe_open_delta(
                     &upserted,
                     &removed,
@@ -276,10 +281,6 @@ pub(super) async fn handle_update<'a>(
                 logins: players.into_iter().map(|player| player.login).collect(),
             });
         }
-        LobbyUpdate::Avatars(avatars) => {
-            out.emit(LobbyEvent::AvatarsLoaded { avatars });
-            reconcile_own_avatar(ctx, out).await;
-        }
         LobbyUpdate::Notice { style, text } => {
             let (kind, key, title) = match style {
                 ServerNoticeStyle::Info => (
@@ -327,7 +328,7 @@ pub(super) async fn handle_update<'a>(
                 // whatever caused the kick: signed in from another client,
                 // the two would take the session from each other every few
                 // seconds. A later explicit Connect arms the watchdog again.
-                ctx.lobby.auto_reconnect.disarm();
+                ctx.lifecycle.stop_lobby();
                 ctx.ports.lobby.disconnect();
             }
         }
@@ -349,8 +350,8 @@ pub(super) async fn handle_update<'a>(
             );
             // The session change cancels both sockets. The watchdog must
             // also leave them alone until the user signs in again.
-            ctx.lobby.auto_reconnect.disarm();
-            ctx.chat.disarm_reconnect();
+            ctx.lifecycle.stop_lobby();
+            ctx.lifecycle.stop_chat();
         }
         LobbyUpdate::ConnectionRejected { reason } => {
             notifications::add_required_text(
@@ -361,6 +362,22 @@ pub(super) async fn handle_update<'a>(
                 reason,
                 None,
             );
+        }
+        LobbyUpdate::MachineProofHelperMissing { reason } => {
+            // The reason names the OS error and the path; it stays in the
+            // log. The notice says what the player can do about it.
+            tracing::warn!(%reason, "lobby stopped: machine proof helper missing");
+            notifications::add_required_text(
+                out,
+                NotificationKind::Error,
+                notifications::Text::new("notifications.msg.machineProofMissing"),
+                "Can't connect to FAF",
+                "The client could not find faf-uid, which FAF needs to verify this computer. Reinstall the client, then connect again from the status bar.",
+                None,
+            );
+            // Retrying would only raise this again every minute. Connecting
+            // from the status bar arms the watchdog again.
+            ctx.lifecycle.stop_lobby();
         }
         LobbyUpdate::GameRelay { command, args } => {
             on_game_relay(command, args, launch, background).await

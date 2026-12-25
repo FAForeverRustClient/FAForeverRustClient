@@ -6,9 +6,13 @@
 //! spawns the game; the fake is inert.
 
 use async_trait::async_trait;
+use faf_domain::state::{CompanionOutcome, CompanionProgram, CompanionRun};
 use std::path::{Path, PathBuf};
+use tokio::sync::mpsc;
 
-/// Parameters for one game launch.
+/// Parameters for one online game's launch. Not in the Android client, which
+/// plays offline only (`services::lobby`).
+#[cfg(not(target_os = "android"))]
 #[derive(Debug, Clone)]
 pub struct GameLaunchParams {
     pub game_id: i32,
@@ -37,6 +41,9 @@ pub struct GameLaunchParams {
 ///
 /// The fields mirror the Python client's `fa.instance._info`, which is what both
 /// reference clients write and read.
+///
+/// Only an online game is recorded, so not in the Android client either.
+#[cfg(not(target_os = "android"))]
 #[derive(Debug, Clone, Default)]
 pub struct ReplayMetadata {
     pub uid: i32,
@@ -101,6 +108,7 @@ pub trait ProcessPort: Send + Sync {
     /// Whether this port is backed by a configured live-game launcher. The
     /// lobby service uses the capability instead of reading environment
     /// configuration directly, keeping deployment choices behind the port.
+    #[cfg(not(target_os = "android"))]
     fn supports_live_launch(&self) -> bool;
 
     /// Whether a replay window this port started is still open.
@@ -119,6 +127,33 @@ pub trait ProcessPort: Send + Sync {
     /// and ends the previous one. Java refuses instead (`GameRunner.startOffline`
     /// and every other launch check `isRunning`), and so does "Play offline".
     fn game_running(&self) -> bool {
+        false
+    }
+
+    /// Whether a launch that has to be *the* game, a live game or a lesson,
+    /// would find another one in its way.
+    ///
+    /// The same as [`Self::game_running`] unless the player allowed several
+    /// copies of the game ([`Self::set_multiple_instances`]). Then the games
+    /// "Play offline" and the tutorials start beside it do not count: they
+    /// were started as extra copies, and nothing waits for them to end. One
+    /// live game per account is still the server's rule, and a lesson reads
+    /// its result when its own game exits, so those two still take turns.
+    fn game_slot_taken(&self) -> bool {
+        self.game_running()
+    }
+
+    /// Whether the game is an app of its own here, FAF's game app on Android,
+    /// which keeps its own game files: then an offline game needs no install
+    /// of the client's and no update before it. A port that launches nothing
+    /// has none.
+    fn game_is_an_app(&self) -> bool {
+        false
+    }
+
+    /// Whether the player allowed more than one Forged Alliance at once
+    /// (Settings, Game). A port that launches nothing allows nothing.
+    fn multiple_instances(&self) -> bool {
         false
     }
 
@@ -143,8 +178,12 @@ pub trait ProcessPort: Send + Sync {
         false
     }
 
-    /// Launch the game. Returns once the process has been spawned. Errors if the
-    /// executable can't be resolved or started.
+    /// Launch an online game. Returns once the process has been spawned.
+    /// Errors if the executable can't be resolved or started.
+    ///
+    /// Not in the Android client, which never connects to the lobby that
+    /// orders one.
+    #[cfg(not(target_os = "android"))]
     async fn launch_game(&self, params: GameLaunchParams) -> Result<(), String>;
 
     /// Launch a single-player game on the *live* install: no lobby, no
@@ -193,6 +232,20 @@ pub trait ProcessPort: Send + Sync {
         std::future::pending::<()>().await
     }
 
+    /// Resolve when the currently running replay process exits.
+    ///
+    /// Separate from [`Self::wait_for_exit`]: a replay window closing ends the
+    /// replay status (`ReplayStatus::Playing` back to `Idle`), not a live game
+    /// session. Without this, watching one replay leaves the replay slice in
+    /// `Playing` for the rest of the session, keeping foreground UI timers
+    /// paused and update popups suppressed.
+    ///
+    /// The default never resolves, matching [`Self::wait_for_exit`] for fakes
+    /// that never start a process.
+    async fn wait_for_replay_exit(&self) {
+        std::future::pending::<()>().await
+    }
+
     /// Point the launcher at new install paths.
     ///
     /// Called by the settings service whenever either path changes, so picking
@@ -230,6 +283,50 @@ pub trait ProcessPort: Send + Sync {
     /// over its monitor (#445). Read at launch, like the Steam status, and
     /// defaulted to nothing for a launcher that starts no process.
     fn set_borderless_window(&self, _enabled: bool) {}
+
+    /// Whether the next launches go through FAF's debugger, FADeepProbe
+    /// (Settings, Game). Read at each launch, and defaulted to nothing for a
+    /// launcher that starts no process.
+    fn set_faf_debugger(&self, _enabled: bool) {}
+
+    /// Who is signed in, for the name a first `game.prefs` profile gets.
+    /// Defaulted to nothing for a launcher that starts no process.
+    fn set_player_login(&self, _login: String) {}
+
+    /// Whether the next launches may start beside a Forged Alliance this
+    /// launcher already runs (Settings, Game, "Allow multiple instances"):
+    /// another replay beside an open replay, "Play offline" or a tutorial
+    /// beside a running game, a game and a replay from one install. Read at
+    /// each launch; copies already running are left alone when it changes.
+    /// Defaulted to nothing for a launcher that starts no process.
+    fn set_multiple_instances(&self, _enabled: bool) {}
+
+    /// Replace the companion programs started alongside every game and
+    /// replay this launcher starts (Settings, Game). Read at each launch, and
+    /// defaulted to nothing for a launcher that starts no process.
+    fn set_companions(&self, _companions: Vec<CompanionProgram>) {}
+
+    /// Start one companion program now, without a game: Settings' "Test
+    /// start". The process is the entry's from then on, so the next game does
+    /// not start a second copy of it.
+    async fn start_companion(&self, companion: CompanionProgram) -> CompanionRun {
+        CompanionRun {
+            id: companion.id,
+            name: companion.name,
+            outcome: CompanionOutcome::Failed {
+                reason: "this client starts no programs".into(),
+            },
+            at: 0,
+        }
+    }
+
+    /// What became of the companion programs started with launches: every
+    /// start, skip, failure and close. Called once at startup; the receiver
+    /// stays open for the life of the client. A launcher that starts nothing
+    /// hands out a channel that is already closed.
+    async fn companion_reports(&self) -> mpsc::UnboundedReceiver<CompanionRun> {
+        mpsc::unbounded_channel().1
+    }
 
     /// Spell a path the way the game this launcher starts will be able to open
     /// it.
@@ -298,6 +395,13 @@ pub trait ProcessPort: Send + Sync {
         false
     }
 
+    /// Whether `path` is this client's own executable. Started as the game it
+    /// is a second client: it hands the game's arguments to this one and exits
+    /// at once, so the game never starts (#860).
+    fn is_this_client(&self, _path: &str) -> bool {
+        false
+    }
+
     /// The replay install belonging to the live install at `game_path`: the
     /// `replaydata` directory beside its `bin`.
     ///
@@ -324,6 +428,13 @@ pub trait ProcessPort: Send + Sync {
     /// Defaulted to doing nothing, like the rest of the process-shaped answers:
     /// a fake launcher has no process to end.
     async fn stop_replay(&self) {}
+
+    /// The replay stopped by [`Self::stop_replay`] will not be replaced after
+    /// all: the new one failed to prepare, could not start, or was called
+    /// off. Its launch then lets go of its companion programs, which close if
+    /// they asked to and nothing else holds them. A replay that does start
+    /// takes them over by itself, so calling this afterwards changes nothing.
+    fn release_replay_replacement(&self) {}
 
     /// Whether `path` names the install live games are launched from.
     ///

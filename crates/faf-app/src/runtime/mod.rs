@@ -23,6 +23,7 @@ mod cancellation;
 mod census;
 mod command_policy;
 mod policies;
+pub(crate) mod request_order;
 pub use cancellation::CancellationSlot;
 pub(crate) use command_policy::{end_turn, expect_admitted, Key};
 use command_policy::{CommandAdmission, Lane, Pair, PairHalf};
@@ -47,7 +48,9 @@ pub struct ServiceCtx {
     /// runtime loop alone so a service starting another service's command
     /// goes through it as well: see [`run_command`].
     pub(crate) admission: CommandAdmission,
+    pub(crate) lifecycle: Arc<services::lifecycle::LifecycleContext>,
     pub lobby: services::lobby::LobbyContext,
+    pub preparation: services::preparation::PreparationContext,
     pub chat: services::chat::ChatContext,
     pub settings: services::settings::SettingsContext,
     pub auth: services::auth::AuthContext,
@@ -90,6 +93,7 @@ pub struct EventSink {
     send_order: Arc<Mutex<()>>,
     account: Arc<Mutex<CancellationToken>>,
     account_scope: Option<CancellationToken>,
+    lifecycle: Arc<services::lifecycle::LifecycleContext>,
 }
 
 /// One state delta with the exact authoritative-state revision it produced.
@@ -205,6 +209,9 @@ impl EventSink {
 
     /// A transition caused by account-owned work can report into the session
     /// it just opened, without accidentally acquiring a later session.
+    ///
+    /// The lobby's ban is the one such work, so not in the Android client.
+    #[cfg(not(target_os = "android"))]
     pub(crate) fn transition_account(&self, event: faf_domain::state::AuthEvent) -> Option<Self> {
         self.emit_event(event.into())
             .map(|token| self.with_account_token(token))
@@ -246,6 +253,7 @@ impl EventSink {
         let (revision, update, next_account) = {
             let mut guard = write_state(&self.state, &self.revision);
             faf_domain::reduce(&mut guard, &event);
+            self.lifecycle.observe(&event);
             let next_account = if matches!(&event, AppEvent::Auth(auth) if auth.resets_account_activity())
             {
                 let mut current = lock_runtime(&self.account, "account session");
@@ -376,75 +384,20 @@ struct QueuedCommand {
 /// pair a command is comes from its policy: see [`command_policy::Pair`].
 #[derive(Debug, Default)]
 struct ReleaseOrder {
-    next: AtomicU64,
+    next: Mutex<u64>,
     released: std::sync::Mutex<std::collections::HashMap<Pair, u64>>,
-    analysis: std::sync::Mutex<Option<QueuedRead>>,
-    details: std::sync::Mutex<Option<QueuedRead>>,
-}
-
-#[derive(Debug)]
-struct QueuedRead {
-    seq: u64,
-    uid: i32,
-    path: Option<String>,
-    request_id: Option<u32>,
-    cancelled: bool,
+    reads: request_order::ReadOrder,
 }
 
 impl ReleaseOrder {
     fn stamp(&self, command: &AppCommand) -> u64 {
-        let seq = self.next.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
-        {
-            use faf_domain::state::ReplayCommand;
-            let read = match command {
-                AppCommand::Replays(ReplayCommand::LoadAnalysis {
-                    uid,
-                    local_path,
-                    request_id,
-                }) => Some((&self.analysis, *uid, local_path, *request_id, false)),
-                AppCommand::Replays(ReplayCommand::LoadDetails {
-                    uid,
-                    local_path,
-                    request_id,
-                }) => Some((&self.details, *uid, local_path, *request_id, false)),
-                AppCommand::Replays(ReplayCommand::CancelReads {
-                    uid,
-                    local_path,
-                    request_id,
-                }) => {
-                    for slot in [&self.analysis, &self.details] {
-                        let mut read = lock_runtime(slot, "replay read slot");
-                        if let Some(current) = read.as_mut().filter(|current| {
-                            current.seq < seq
-                                && faf_domain::state::replay_read_key(
-                                    current.uid,
-                                    current.path.as_deref(),
-                                ) == faf_domain::state::replay_read_key(
-                                    *uid,
-                                    local_path.as_deref(),
-                                )
-                                && (request_id.is_none() || current.request_id == *request_id)
-                        }) {
-                            current.cancelled = true;
-                        }
-                    }
-                    None
-                }
-                _ => None,
-            };
-            if let Some((slot, uid, path, request_id, cancelled)) = read {
-                let mut current = lock_runtime(slot, "replay read slot");
-                if current.as_ref().is_none_or(|current| current.seq < seq) {
-                    *current = Some(QueuedRead {
-                        seq,
-                        uid,
-                        path: path.clone(),
-                        request_id,
-                        cancelled,
-                    });
-                }
-            }
-        }
+        // Allocate and record under one guard. Otherwise a cancel can be
+        // recorded before the older start has installed its read identity.
+        let mut next = lock_runtime(&self.next, "command dispatch sequence");
+        *next += 1;
+        let seq = *next;
+        self.reads
+            .record(seq, services::commands::read_intent(command));
         if let Some(PairHalf::Release(pair)) = command_policy::policy(command).pair {
             self.record_release(pair, seq);
         }
@@ -460,19 +413,11 @@ impl ReleaseOrder {
     }
 
     fn superseded(&self, command: &AppCommand, seq: u64) -> bool {
-        let read_slot = match command {
-            AppCommand::Replays(faf_domain::state::ReplayCommand::LoadAnalysis { .. }) => {
-                Some(&self.analysis)
-            }
-            AppCommand::Replays(faf_domain::state::ReplayCommand::LoadDetails { .. }) => {
-                Some(&self.details)
-            }
-            _ => None,
-        };
-        if let Some(slot) = read_slot {
-            return lock_runtime(slot, "replay read slot")
-                .as_ref()
-                .is_none_or(|current| current.seq != seq || current.cancelled);
+        if let Some(superseded) = self
+            .reads
+            .superseded(seq, services::commands::read_intent(command))
+        {
+            return superseded;
         }
         let Some(PairHalf::Start(pair)) = command_policy::policy(command).pair else {
             return false;
@@ -501,6 +446,7 @@ impl App {
         let order = Arc::new(ReleaseOrder::default());
         let send_order = Arc::new(Mutex::new(()));
         let account = Arc::new(Mutex::new(CancellationToken::new()));
+        let lifecycle = Arc::new(services::lifecycle::LifecycleContext::default());
         let process = ports.process.clone();
         let settings = ports.settings.clone();
         let map_generator = ports.map_generator.clone();
@@ -513,12 +459,15 @@ impl App {
             send_order: send_order.clone(),
             account: account.clone(),
             account_scope: None,
+            lifecycle: lifecycle.clone(),
         };
         let ctx = ServiceCtx {
             backend_version: backend_version.into(),
             ports,
             admission: CommandAdmission::default(),
+            lifecycle,
             lobby: services::lobby::LobbyContext::default(),
+            preparation: services::preparation::PreparationContext::default(),
             chat: services::chat::ChatContext::default(),
             settings: services::settings::SettingsContext::default(),
             auth: services::auth::AuthContext::default(),
@@ -763,11 +712,20 @@ impl AppLoop {
     /// single [`EventSink::emit`] chokepoint.
     pub async fn run(self) {
         let ctx = Arc::new(self.ctx);
+        // Before anything that reads it, the web link among them: a client
+        // without a lobby says so from the start, not only once a sign-in
+        // tries to connect.
+        services::lobby::announce_unavailable(&ctx, &self.sink);
+        services::lifecycle::spawn(ctx.clone(), self.sink.clone());
 
         // Discord Rich Presence is the one feature no command drives: the
         // status mirrors state, so it observes the event stream instead. It
         // owns its own tasks and never blocks this loop.
         services::discord::spawn(ctx.clone(), self.sink.clone());
+
+        // The web client, likewise: connected while the player allows it and
+        // is signed in, and closed when either stops being true.
+        services::web_link::spawn(ctx.clone(), self.sink.clone());
 
         // Likewise state-driven: a socket that dropped while the user is still
         // signed in should come back without them asking.
@@ -776,6 +734,7 @@ impl AppLoop {
         // And likewise: a calendar reminder is due at a moment, not in answer
         // to anything the user just did.
         services::events::spawn(ctx.clone(), self.sink.clone());
+        services::tourney::spawn_draft_notifications(ctx.clone(), self.sink.clone());
 
         // And a channel goes live when it goes live. Starts no task at all on a
         // build whose Twitch credentials are absent, which is most of them.
@@ -794,6 +753,10 @@ impl AppLoop {
         // from: a sign-in, a finished replay scan, a game that just ended.
         services::training::spawn(ctx.clone(), self.sink.clone());
 
+        // And a companion program started with a game is reported when the
+        // launcher gets to it, not in answer to a command.
+        services::companions::spawn(ctx.clone(), self.sink.clone());
+
         let sink = self.sink.clone();
         // Admitted here, synchronously, as the command leaves its queue: see
         // `CommandAdmission` for why the place is taken before the task starts.
@@ -806,74 +769,14 @@ impl AppLoop {
             };
             let admission = command_policy::policy(&command).admission;
             let turn = ctx.admission.admit(admission);
-            // Claim analysis before spawning: a close or replacement can run
-            // before the executor ever polls this task.
-            let analysis = match &command {
-                AppCommand::Replays(faf_domain::state::ReplayCommand::LoadAnalysis {
-                    uid,
-                    local_path,
-                    request_id,
-                }) => services::replays::begin_analysis(
-                    *uid,
-                    local_path.clone(),
-                    *request_id,
-                    &ctx,
-                    &sink,
-                ),
-                _ => None,
-            };
-            let details = match &command {
-                AppCommand::Replays(faf_domain::state::ReplayCommand::LoadDetails {
-                    uid,
-                    local_path,
-                    request_id,
-                }) => Some(services::replays::begin_details(
-                    *uid,
-                    local_path.clone(),
-                    *request_id,
-                    &ctx,
-                    &sink,
-                )),
-                _ => None,
-            };
-            let unit_selection = match &command {
-                AppCommand::UnitHistory(faf_domain::state::UnitHistoryCommand::Select { id }) => {
-                    Some(services::unit_history::begin_selection(
-                        vec![id.clone()],
-                        &ctx,
-                        &sink,
-                    ))
-                }
-                AppCommand::UnitHistory(faf_domain::state::UnitHistoryCommand::SetSelection {
-                    ids,
-                }) => Some(services::unit_history::begin_selection(
-                    ids.clone(),
-                    &ctx,
-                    &sink,
-                )),
-                _ => None,
-            };
+            let prepared = services::commands::prepare(command, &ctx, &sink);
             async move {
                 let Some(mut turn) = turn else {
                     tracing::debug!("dropped a command whose kind is already running");
                     return;
                 };
                 turn.ready().await;
-                command_policy::run_admitted(admission, turn, async {
-                    if let Some(work) = analysis {
-                        services::replays::run_analysis(work, &ctx, &sink).await;
-                    } else if let Some(work) = details {
-                        services::replays::run_details(work, &ctx, &sink).await;
-                    } else if let Some(work) = unit_selection {
-                        services::unit_history::run_selection(work, &ctx, &sink).await;
-                    } else if !matches!(
-                        command,
-                        AppCommand::Replays(faf_domain::state::ReplayCommand::LoadAnalysis { .. })
-                    ) {
-                        dispatch(command, &ctx, &sink).await;
-                    }
-                })
-                .await;
+                command_policy::run_admitted(admission, turn, prepared.run(&ctx, &sink)).await;
             }
         };
         drive(
@@ -1005,18 +908,22 @@ impl Running {
         lock_runtime(&self.0, "running command registry")
     }
 
-    fn start(&self, name: String) -> u64 {
+    /// Record a command as running until the returned entry is dropped.
+    ///
+    /// An entry rather than a `finish` call after the work: a command that
+    /// panicked skipped that call, and stayed listed as running for the rest of
+    /// the session in every late-start warning after it.
+    fn start(&self, name: String) -> RunningEntry {
         let mut running = self.lock();
         running.next += 1;
         let id = running.next;
         running
             .commands
             .insert(id, (name, std::time::Instant::now()));
-        id
-    }
-
-    fn finish(&self, id: u64) {
-        self.lock().commands.remove(&id);
+        RunningEntry {
+            running: self.clone(),
+            id,
+        }
     }
 
     /// The longest-running few, as "Maps::LoadVault 12.3s".
@@ -1030,6 +937,19 @@ impl Running {
             .map(|(name, started)| format!("{name} {:.1}s", started.elapsed().as_secs_f32()))
             .collect();
         (all.len(), listed)
+    }
+}
+
+/// One command's place in [`Running`], removed when the command's task ends,
+/// whether it returned or unwound.
+struct RunningEntry {
+    running: Running,
+    id: u64,
+}
+
+impl Drop for RunningEntry {
+    fn drop(&mut self) {
+        self.running.lock().commands.remove(&self.id);
     }
 }
 
@@ -1093,14 +1013,13 @@ fn spawn_command<H, F>(
             "a command waited for a free slot before it could start"
         );
     }
-    let id = running.start(name);
+    let entry = running.start(name);
     let work = handle(queued.command, queued.account);
     let completion = queued.completion;
-    let running = running.clone();
     tokio::spawn(async move {
         let _permit = permit;
+        let _entry = entry;
         work.await;
-        running.finish(id);
         if let Some(completion) = completion {
             let _ = completion.send(());
         }
@@ -1124,17 +1043,18 @@ pub(crate) fn run_command<'a>(
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
     let admission = command_policy::policy(&command).admission;
     let turn = ctx.admission.admit(admission);
+    let prepared = services::commands::prepare(command, ctx, out);
     Box::pin(async move {
         let Some(mut turn) = turn else {
             return;
         };
         turn.ready().await;
-        command_policy::run_admitted(admission, turn, dispatch(command, ctx, out)).await;
+        command_policy::run_admitted(admission, turn, prepared.run(ctx, out)).await;
     })
 }
 
 /// Route a command to the owning service. One arm per slice (ARCHITECTURE.md §8).
-async fn dispatch(cmd: AppCommand, ctx: &ServiceCtx, sink: &EventSink) {
+pub(crate) async fn dispatch(cmd: AppCommand, ctx: &ServiceCtx, sink: &EventSink) {
     if sink
         .account_scope
         .as_ref()
@@ -1339,6 +1259,30 @@ mod tests {
             .unwrap();
         assert_eq!(app.snapshot().nav.active_tab, Tab::Replays);
         task.abort();
+    }
+
+    #[tokio::test]
+    async fn a_command_that_panics_is_no_longer_listed_as_running() {
+        let running = Running::default();
+        let (completion, finished) = oneshot::channel();
+        let queued = QueuedCommand {
+            command: faf_domain::state::MapsCommand::LoadVault.into(),
+            account: CancellationToken::new(),
+            completion: Some(completion),
+            seq: 1,
+            queued_at: std::time::Instant::now(),
+        };
+        let panicking = |_: AppCommand, _: CancellationToken| async {
+            panic!("simulated command panic");
+        };
+
+        spawn_command(queued, None, &panicking, &running);
+
+        assert!(
+            finished.await.is_err(),
+            "a panicked command never reports completion"
+        );
+        assert_eq!(running.longest(10), (0, Vec::new()));
     }
 
     #[test]
@@ -1749,6 +1693,16 @@ mod tests {
         .await;
     }
 
+    #[tokio::test]
+    async fn an_offline_game_launch_overtaken_by_its_cancel_is_dropped() {
+        use faf_domain::state::AuthCommand;
+        assert_a_start_overtaken_by_its_cancel_is_dropped(
+            AuthCommand::LaunchOfflineGame.into(),
+            AuthCommand::CancelOfflineGame.into(),
+        )
+        .await;
+    }
+
     /// Play installs first when it has to, so the install's cancel drops a
     /// queued Play as well as a queued Install.
     #[tokio::test]
@@ -2083,3 +2037,6 @@ mod client_update_tests;
 
 #[cfg(test)]
 mod poison_tests;
+
+#[cfg(test)]
+mod lifecycle_tests;

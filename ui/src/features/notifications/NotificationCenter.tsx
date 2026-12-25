@@ -4,6 +4,7 @@ import { Icon } from "../../design-system/Icon";
 import type { ClientNotification } from "../../ipc/bindings";
 import { ipc } from "../../ipc/client";
 import { requestSettingsSection } from "../settings/settingsNavigation";
+import { requestTournamentDraft } from "../../shared/tournamentNavigation";
 import { native } from "../../ipc/native";
 import { openHttpsUrl } from "../../shared/externalLinks";
 import { useClockPreference } from "../../shared/format/clock";
@@ -78,6 +79,10 @@ async function runAction(item: ClientNotification, openGame: (id: number) => voi
           command: { type: "select", payload: { occurrenceId: action.payload.occurrenceId } },
         });
         break;
+      case "openTournamentDraft":
+        requestTournamentDraft(action.payload.tournamentId);
+        await ipc.settle({ kind: "Nav", command: { type: "select", payload: { tab: "tournaments" } } });
+        break;
       case "openStream":
         // Out to the browser rather than into a frame: this client is not a
         // video player, and `openHttpsUrl` validates the address the backend
@@ -145,10 +150,16 @@ export function NotificationCenter() {
     hideToast(id);
     if (document.hasFocus()) markRead(id);
   }, [hideToast]);
-  const handleAction = useCallback((item: ClientNotification) => {
+  const handleAction = useCallback((item: ClientNotification, fromHistory = false) => {
     hideToast(item.id);
+    if (item.action && open) {
+      setOpen(false);
+      if (fromHistory) {
+        panelRef.current?.querySelector<HTMLButtonElement>(".notification-bell")?.focus();
+      }
+    }
     ipc.run(runAction(item, setGamePreviewId));
-  }, [hideToast]);
+  }, [hideToast, open]);
   const toggleOpen = () => {
     if (open) {
       setOpen(false);
@@ -212,7 +223,7 @@ export function NotificationCenter() {
       state: () => useAppStore.getState().state,
       report,
       showInside: (inside) => setToastIds((ids) => {
-        const immediate = inside.filter((item) => item.kind === "matchFound" || item.kind === "gameFull" || item.kind === "partyInvite").map((item) => item.id);
+        const immediate = inside.filter((item) => item.kind === "matchFound" || item.kind === "gameFull" || item.kind === "partyInvite" || item.kind === "draftTurn").map((item) => item.id);
         return [...new Set([...immediate, ...ids, ...inside.map((item) => item.id)])];
       }),
     }).catch((error: unknown) => {
@@ -307,7 +318,7 @@ export function NotificationCenter() {
               <p className="notification-empty muted">{t("notifications.empty")}</p>
             ) : items.map((item) => (
               <NotificationCard key={item.id} item={fresh.has(item.id) ? { ...item, read: false } : item} artwork={notificationArtwork(item, useAppStore.getState().state)}
-                history use24HourTime={use24HourTime} onActivate={() => handleAction(item)}
+                history use24HourTime={use24HourTime} onActivate={() => handleAction(item, true)}
                 onDismiss={() => { hideToast(item.id); dismiss(item.id); }}
                 recovery={item.kind === "error" ? <NotificationRecovery item={item} /> : undefined} />
             ))}

@@ -33,6 +33,7 @@ fn team(id: &str, name: &str, players: &[&str]) -> TourneyTeam {
         captain_renamed: false,
         join_requests: Vec::new(),
         invites: Vec::new(),
+        withdrawn_after: None,
     }
 }
 
@@ -64,6 +65,7 @@ fn playable_match() -> TourneyMatch {
         replay_ids: Vec::new(),
         draw_replay_ids: Vec::new(),
         forfeit: None,
+        games: Vec::new(),
     }
 }
 
@@ -223,6 +225,7 @@ fn only_the_other_side_confirms_a_submitted_score() {
             by_name: "Nuggets".into(),
             replay_ids: vec!["22334455".into()],
             at: None,
+            games: Vec::new(),
             draw_replay_ids: Vec::new(),
         }),
         ..playable_match()
@@ -546,6 +549,7 @@ fn switching_events_drops_the_previous_ones_conversation_at_once() {
                     system: false,
                     reply_to: None,
                     everyone: false,
+                    from_discord: false,
                 }],
             },
             TourneyEvent::Selected {
@@ -618,6 +622,7 @@ fn posts_for_a_room_that_is_no_longer_open_are_ignored() {
                     system: false,
                     reply_to: None,
                     everyone: false,
+                    from_discord: false,
                 }],
             },
         ],
@@ -988,6 +993,15 @@ fn unknown_wire_values_fall_back_without_inventing_meaning() {
     assert_eq!(BracketSide::from_wire(""), BracketSide::Winners);
     assert_eq!(BracketSide::from_wire("sw"), BracketSide::Swiss);
     assert_eq!(BracketSide::from_wire("ffa"), BracketSide::FreeForAll);
+    // The deciders and qualifying brackets (#820) used to read as winners.
+    for (wire, side) in [
+        ("dc", BracketSide::Decider),
+        ("qw", BracketSide::QualifierWinners),
+        ("ql", BracketSide::QualifierLosers),
+    ] {
+        assert_eq!(BracketSide::from_wire(wire), side);
+        assert_eq!(side.as_wire(), wire);
+    }
     assert_eq!(Formation::from_wire("premade"), Formation::Open);
     assert_eq!(BracketKind::from_wire("Double"), BracketKind::Double);
     assert_eq!(Competition::from_wire("FFA"), Competition::FreeForAll);

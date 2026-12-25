@@ -7,7 +7,7 @@
 // Entering is the primary action and sits in the header, not in a section. It
 // is the one thing a player opens this tab to do.
 
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../../../design-system/Button";
 import { Icon } from "../../../design-system/Icon";
@@ -37,6 +37,8 @@ import { PublishBanner } from "./PublishBanner";
 import { ProposalBox } from "./ProposalBox";
 import { proposalHoldsPublishing } from "../proposals";
 import { DisplaySettingsDialog } from "./DisplaySettingsDialog";
+import { useTournamentChatViewport } from "./useTournamentChatViewport";
+import { useTournamentSectionScroll } from "./useTournamentSectionScroll";
 import { PinButton, PinnedChat } from "./PinnedChat";
 import { swissShowsBracket } from "../bracket/swissPresentation";
 import {
@@ -59,7 +61,7 @@ import { EventToolsSlot } from "./eventToolsSlot";
 import "../../../design-system/section-tabs.css";
 import { BracketView } from "../bracket/BracketView";
 import { ChatPanel } from "./ChatPanel";
-import { DraftPanel } from "../bracket/DraftPanel";
+import { DraftPanel, showsDraft } from "../bracket/DraftPanel";
 import { EntrantsPanel } from "./EntrantsPanel";
 import { TeamsPanel } from "./TeamsPanel";
 import { ManagePanel } from "../manage/ManagePanel";
@@ -90,7 +92,6 @@ type Section =
   | "news"
   | "players"
   | "teams"
-  | "draft"
   | "bracket"
   | "matches"
   | "stats"
@@ -106,7 +107,6 @@ const SECTION_LABELS: Record<Section, MessageKey> = {
   news: "tournaments.section.news",
   players: "tournaments.section.players",
   teams: "tournaments.section.teams",
-  draft: "tournaments.section.draft",
   bracket: "tournaments.section.bracket",
   matches: "tournaments.section.matches",
   stats: "tournaments.section.stats",
@@ -153,6 +153,8 @@ interface TournamentDetailPaneProps {
    */
   jump?: { section: string; nonce: number } | null;
   detailLoading: boolean;
+  /** Shown beside the cached detail when a refresh of this event fails. */
+  detailError?: ReactNode;
   /** Every series, for the organiser's picker. Loaded when Manage is opened. */
   series: TourneySeries[];
   /** The list behind this detail, as candidates for a qualifier link. */
@@ -224,6 +226,10 @@ export function TournamentDetailPane(props: TournamentDetailPaneProps) {
     [showPlayers, streamer, shownMatchups, toggleMatchup],
   );
   const root = useRef<HTMLDivElement>(null);
+  const bodyRow = useRef<HTMLDivElement>(null);
+  const tabs = useRef<HTMLElement>(null);
+  const rememberSectionScroll = useTournamentSectionScroll(root, bodyRow, tabs);
+  useTournamentChatViewport(root, bodyRow, section === "chat");
 
   // The pinned room lets go of itself once its match is over, and says so:
   // a finished match's chat is read in the Chat tab, not kept beside it.
@@ -323,13 +329,16 @@ export function TournamentDetailPane(props: TournamentDetailPaneProps) {
 
   useEffect(() => {
     if (props.jump == null) return;
-    const wanted = props.jump.section as Section;
+    // The draft was a section of its own before it became the Teams section
+    // of a draft event; a jump still naming it lands there.
+    const wanted = (props.jump.section === "draft" ? "teams" : props.jump.section) as Section;
     if (wanted in SECTION_LABELS) openSection(wanted);
     // Only a new jump opens a section; everything else the reader chose.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.jump?.nonce]);
 
-  const openSection = (next: Section) => {
+  const openSection = (next: Section, fromTabs = false) => {
+    if (next !== section) rememberSectionScroll(fromTabs);
     setSection(next);
     // The rooms are loaded on demand rather than with the detail: chat is
     // beside the bracket, not the point of it, and a tab nobody opens should
@@ -480,7 +489,7 @@ export function TournamentDetailPane(props: TournamentDetailPaneProps) {
       {/* The shared section tabs' look (`section-tabs`), kept as a navigation
           of buttons: the sections are views of one event, and the tests and
           the pending bar's jumps address them as such. */}
-      <nav className="section-tabs tournament-sections" aria-label={t("tournaments.section.label")}>
+      <nav ref={tabs} className="section-tabs tournament-sections" aria-label={t("tournaments.section.label")}>
         {(Object.keys(SECTION_LABELS) as Section[])
           // Manage is an organiser's door out to the website; nobody else needs
           // to be told it exists. Teams only exist where there are teams to
@@ -493,18 +502,11 @@ export function TournamentDetailPane(props: TournamentDetailPaneProps) {
             (candidate) =>
               candidate !== "log" || (event.viewer.organiser && event.auditLog.length > 0),
           )
+          // A draft event's Teams section is the draft, so it is there for an
+          // organiser choosing the captains before any team exists.
           .filter(
             (candidate) =>
-              candidate !== "teams" || selfOrganised(event) || event.teams.length > 0,
-          )
-          // The draft is a section only where there is one: a draft-formation
-          // event before it starts, or one running. Everywhere else it would be
-          // a tab that opens on nothing.
-          .filter(
-            (candidate) =>
-              candidate !== "draft" ||
-              event.draft !== null ||
-              (event.viewer.organiser && event.formation === "draft"),
+              candidate !== "teams" || selfOrganised(event) || event.teams.length > 0 || showsDraft(event),
           )
           // Standings exist once there is something to stand on: a drawn
           // bracket, or an import that arrived with its own final table. Before
@@ -536,7 +538,7 @@ export function TournamentDetailPane(props: TournamentDetailPaneProps) {
               key={candidate}
               className={candidate === section ? "tournament-section is-active active" : "tournament-section"}
               aria-current={candidate === section}
-              onClick={() => openSection(candidate)}
+              onClick={() => openSection(candidate, true)}
             >
               <span className="section-tab-label">{t(sectionLabel(candidate, event))}</span>
               {candidate === "players" && <span className="section-tab-count">{event.playerCount}</span>}
@@ -590,8 +592,10 @@ export function TournamentDetailPane(props: TournamentDetailPaneProps) {
       )}
 
       {/* The one thing waiting on this account, above whichever section is
-          open: the section it points at is usually not that one. */}
-      {turn !== null && (
+          open: the section it points at is usually not that one. When it is,
+          the section itself is the prompt, and a banner offering to go where
+          the reader already is only takes room. */}
+      {turn !== null && turn.section !== section && (
         <div className="tournament-turn-banner" role="status">
           <span className="tournament-turn-dot" aria-hidden="true" />
           <span className="tournament-turn-text">{turn.text}</span>
@@ -607,6 +611,7 @@ export function TournamentDetailPane(props: TournamentDetailPaneProps) {
           the moment the refresh took and pulled it back up, a jump for a
           reload that changes nothing the reader is looking at. */}
       {props.detailLoading && <p className="tournament-refresh-status" role="status">{t("tournaments.detailLoading")}</p>}
+      {props.detailError}
 
       {/* Everything but the bracket reads at a measure rather than at the
           window's width. The pane is as wide as the client, which on a wide
@@ -622,6 +627,7 @@ export function TournamentDetailPane(props: TournamentDetailPaneProps) {
         </p>
       )}
       <div
+        ref={bodyRow}
         className={[
           "tournament-body-row",
           props.pinnedRoomId !== null ? "has-pin" : "",
@@ -687,7 +693,20 @@ export function TournamentDetailPane(props: TournamentDetailPaneProps) {
         />
       )}
 
-      {section === "teams" && (
+      {/* A draft event's teams are the draft's: its Teams section is the
+          draft until the bracket is drawn, and the two used to be separate
+          sections drawing the same teams twice. */}
+      {section === "teams" && showsDraft(event) && (
+        <DraftPanel
+          event={event}
+          profiles={props.profiles}
+          busy={busy}
+          teams={actions.teams}
+          organiser={actions.organiser}
+        />
+      )}
+
+      {section === "teams" && !showsDraft(event) && (
         <TeamsPanel
           event={event}
           profiles={props.profiles}
@@ -724,16 +743,6 @@ export function TournamentDetailPane(props: TournamentDetailPaneProps) {
           matches={actions.matches}
           onAdmin={actions.organiser.admin}
           onAssignPool={actions.maps.assignPool}
-        />
-      )}
-
-      {section === "draft" && (
-        <DraftPanel
-          event={event}
-          profiles={props.profiles}
-          busy={busy}
-          teams={actions.teams}
-          organiser={actions.organiser}
         />
       )}
 

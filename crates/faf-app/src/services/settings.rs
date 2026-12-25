@@ -259,12 +259,18 @@ pub async fn handle(cmd: SettingsCommand, ctx: &ServiceCtx, out: &EventSink) {
             persist(ctx, out).await;
         }
         SettingsCommand::SetGamePath { path } => {
+            if refuse_client_pick(&path, ctx, out) {
+                return;
+            }
             let path = redirect_retail_pick(&path, ctx, out, false);
             out.emit(SettingsEvent::GamePathChanged { path });
             persist(ctx, out).await;
             sync_installs(ctx, out);
         }
         SettingsCommand::SetReplayGamePath { path } => {
+            if refuse_client_pick(&path, ctx, out) {
+                return;
+            }
             let path = redirect_retail_pick(&path, ctx, out, true);
             let path = redirect_live_install_pick(&path, ctx, out);
             out.emit(SettingsEvent::ReplayGamePathChanged { path });
@@ -275,28 +281,8 @@ pub async fn handle(cmd: SettingsCommand, ctx: &ServiceCtx, out: &EventSink) {
         // *now*, not as the webview last saw it, and normalises after the
         // merge. That is the whole fix for two quick changes reverting each
         // other; see `preference_patch!` in the domain.
-        SettingsCommand::PatchPaths { patch } => {
-            merge(ctx, out, |settings| {
-                let mut next = settings.clone();
-                next.paths = patch.apply_to(next.paths);
-                let preferences = next.normalized().paths;
-                (SettingsEvent::PathsChanged { preferences }, ())
-            });
-            persist(ctx, out).await;
-            // Before anything else can look one up. The maps list in
-            // particular is read straight after this, and reading it out of
-            // the old directory would show the user their change did nothing.
-            sync_paths(ctx, out);
-            // Re-reports the resolved locations, which the overrides just
-            // moved: the tab shows those beside every field.
-            sync_installs(ctx, out);
-            // The Wine prefix is one of these paths and the launcher holds a
-            // copy of it, so changing it here has to reach the launcher too,
-            // or the next game runs in the prefix that was configured when the
-            // client started.
-            sync_launch_preferences(ctx, out);
-            refresh_content_after_path_change(ctx, out).await;
-        }
+        SettingsCommand::PatchPaths { patch } => apply_paths_patch(ctx, out, patch).await,
+        SettingsCommand::MoveVaultToFallback => move_vault_to_fallback(ctx, out).await,
         SettingsCommand::PatchGeneral { patch } => {
             merge(ctx, out, |settings| {
                 let preferences = patch.apply_to(settings.general.clone());
@@ -460,6 +446,15 @@ pub async fn handle(cmd: SettingsCommand, ctx: &ServiceCtx, out: &EventSink) {
             });
             persist(ctx, out).await;
         }
+        SettingsCommand::PatchWebLink { patch } => {
+            // Same as Discord: the web link service watches this event and
+            // connects, or closes the connection, from the new state.
+            merge(ctx, out, |settings| {
+                let preferences = patch.apply_to(settings.web_link);
+                (SettingsEvent::WebLinkChanged { preferences }, ())
+            });
+            persist(ctx, out).await;
+        }
         // One entry of a list or map, applied to the collection as state
         // holds it under the merge lock. The domain functions normalise the
         // group afterwards, exactly as a patch would.
@@ -518,21 +513,34 @@ pub async fn handle(cmd: SettingsCommand, ctx: &ServiceCtx, out: &EventSink) {
             persist(ctx, out).await;
         }
         SettingsCommand::PatchGame { patch } => {
-            let (old_lifetime, new_lifetime) = merge(ctx, out, |settings| {
+            // Companion programs change one entry at a time, where what an
+            // entry runs is checked as the change is applied. A whole list
+            // here would bring back entries removed since, and commands
+            // nobody confirmed against what is stored now.
+            let mut patch = *patch;
+            if patch.companions.take().is_some() {
+                tracing::warn!("ignored a companion list in a game settings change");
+            }
+            let (old_lifetime, new_lifetime, arguments_changed) = merge(ctx, out, |settings| {
                 let mut next = settings.clone();
                 let old_lifetime = next.game.cache_lifetime_days;
                 next.game = patch.apply_to(next.game);
                 let next_game = next.normalized().game;
                 let new_lifetime = next_game.cache_lifetime_days;
+                let arguments_changed =
+                    next_game.additional_arguments != settings.game.additional_arguments;
                 (
                     SettingsEvent::GameChanged {
                         preferences: next_game,
                     },
-                    (old_lifetime, new_lifetime),
+                    (old_lifetime, new_lifetime, arguments_changed),
                 )
             });
             persist(ctx, out).await;
             sync_launch_preferences(ctx, out);
+            if arguments_changed {
+                follow_prefs_argument(ctx, out).await;
+            }
             sync_generator_instances(ctx, out);
             if old_lifetime != new_lifetime {
                 if let Some(days) = new_lifetime {
@@ -549,7 +557,152 @@ pub async fn handle(cmd: SettingsCommand, ctx: &ServiceCtx, out: &EventSink) {
             ctx.ports.game_cache.clear().await;
             sync_game_cache(ctx, out).await;
         }
+        SettingsCommand::AddCompanion { companion } => {
+            update_companions(ctx, out, |companions| add_companion(companions, companion)).await;
+        }
+        SettingsCommand::PatchCompanion { id, base, patch } => {
+            update_companions(ctx, out, |companions| {
+                patch_companion(companions, &id, base.as_ref(), patch)
+            })
+            .await;
+        }
+        SettingsCommand::RemoveCompanion { id } => {
+            update_companions(ctx, out, |companions| {
+                companions.retain(|entry| entry.id != id);
+                Ok(())
+            })
+            .await;
+        }
+        SettingsCommand::TestCompanion { id, expected } => {
+            // The stored entry, never one from the page: see the command.
+            let companion = out.with_state(|state| {
+                state
+                    .settings
+                    .game
+                    .companions
+                    .iter()
+                    .find(|companion| companion.id == id)
+                    .cloned()
+            });
+            let Some(companion) = companion else {
+                tracing::warn!(%id, "no companion program to test with that id");
+                return;
+            };
+            if expected.is_some_and(|expected| !companion.runs(&expected)) {
+                // The change the page meant to test was refused or overtaken:
+                // what is stored now is not what the player asked to start.
+                let run = faf_domain::state::CompanionRun {
+                    id: companion.id.clone(),
+                    name: companion_name(&companion),
+                    outcome: faf_domain::state::CompanionOutcome::Failed {
+                        reason: "the entry changed before it was started, so nothing was started"
+                            .into(),
+                    },
+                    at: now_seconds(),
+                };
+                crate::services::companions::report(out, run);
+                return;
+            }
+            let run = ctx.ports.process.start_companion(companion).await;
+            crate::services::companions::report(out, run);
+        }
     }
+}
+
+/// Change the companion list in the backend's copy, as one step against
+/// every other settings command, then save it and hand it to the launcher.
+///
+/// The check of a change and its application happen under the one settings
+/// lock, against the list as it is at that moment: the shell confirmed the
+/// change against the list it saw earlier, and what decides whether it may
+/// run is what is stored when it lands. A refused change changes nothing.
+async fn update_companions(
+    ctx: &ServiceCtx,
+    out: &EventSink,
+    change: impl FnOnce(&mut Vec<domain::CompanionProgram>) -> Result<(), String>,
+) {
+    let applied = merge(ctx, out, |settings| {
+        let mut next = settings.clone();
+        match change(&mut next.game.companions) {
+            Ok(()) => (
+                Some(SettingsEvent::GameChanged {
+                    preferences: next.normalized().game,
+                }),
+                Ok(()),
+            ),
+            Err(reason) => (None, Err(reason)),
+        }
+    });
+    if let Err(reason) = applied {
+        tracing::warn!(%reason, "companion program change refused");
+        // Said where the player sees it: the page's fields still show the
+        // change, and a Test start after it is refused too (`TestCompanion`'s
+        // `expected`).
+        notifications::add_failure(
+            out,
+            notifications::Text::new("notifications.msg.companionChangeRefused"),
+            "A companion program change was not saved",
+            reason,
+        );
+        return;
+    }
+    persist(ctx, out).await;
+    sync_launch_preferences(ctx, out);
+}
+
+/// What a report calls the entry: its name, or its program's file name.
+fn companion_name(companion: &domain::CompanionProgram) -> String {
+    match companion.name.trim() {
+        "" => std::path::Path::new(companion.program.trim())
+            .file_name()
+            .map(|file| file.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        name => name.to_owned(),
+    }
+}
+
+fn now_seconds() -> u32 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| since.as_secs() as u32)
+        .unwrap_or(0)
+}
+
+/// A new entry starts with nothing to run. The program is set afterwards by a
+/// patch, which the shell confirms and [`patch_companion`] checks.
+fn add_companion(
+    companions: &mut Vec<domain::CompanionProgram>,
+    companion: domain::CompanionProgram,
+) -> Result<(), String> {
+    if companion.has_command() {
+        return Err("a new companion entry starts without a program".into());
+    }
+    if companions.iter().any(|entry| entry.id == companion.id) {
+        return Err("a companion entry with that id exists".into());
+    }
+    companions.push(companion);
+    Ok(())
+}
+
+/// Apply `patch` to the entry with `id`. A patch that changes what the entry
+/// runs is applied only while the entry still runs `base`, the command it
+/// was confirmed against: an entry that is missing, was removed and made
+/// again, or was changed in between is a different one now.
+fn patch_companion(
+    companions: &mut [domain::CompanionProgram],
+    id: &str,
+    base: Option<&domain::CompanionCommand>,
+    patch: domain::CompanionProgramPatch,
+) -> Result<(), String> {
+    let Some(entry) = companions.iter_mut().find(|entry| entry.id == id) else {
+        return Err("no companion entry with that id".into());
+    };
+    if patch.changes_command() && !base.is_some_and(|base| entry.runs(base)) {
+        return Err("the companion entry changed since this change was confirmed".into());
+    }
+    let patch = domain::CompanionProgramPatch { id: None, ..patch };
+    *entry = patch.apply_to(entry.clone());
+    Ok(())
 }
 
 /// Read the settings, work out the change, and emit it, as one step against
@@ -756,6 +909,105 @@ fn sync_debug_windows(ctx: &ServiceCtx, out: &EventSink) {
         .set_show_window(debug.map_generator_window);
 }
 
+/// Follow a change to the launch arguments to the `game.prefs` a `/prefs`
+/// among them names: Settings shows that path, and the Mods tab reads the
+/// active mods out of it, so a different file reloads the installed mods.
+async fn follow_prefs_argument(ctx: &ServiceCtx, out: &EventSink) {
+    let previous = out.with_state(|state| state.install.resolved.game_prefs_path.clone());
+    sync_paths(ctx, out);
+    sync_installs(ctx, out);
+    if out.with_state(|state| state.install.resolved.game_prefs_path != previous) {
+        crate::runtime::run_command(
+            faf_domain::state::ModsCommand::LoadInstalled.into(),
+            ctx,
+            out,
+        )
+        .await;
+    }
+}
+
+/// Merge a change to the path preferences and let everything that resolves a
+/// path see it.
+async fn apply_paths_patch(ctx: &ServiceCtx, out: &EventSink, patch: domain::PathPreferencesPatch) {
+    merge(ctx, out, |settings| {
+        let mut next = settings.clone();
+        next.paths = patch.apply_to(next.paths);
+        let preferences = next.normalized().paths;
+        (SettingsEvent::PathsChanged { preferences }, ())
+    });
+    persist(ctx, out).await;
+    // Before anything else can look one up. The maps list in particular is
+    // read straight after this, and reading it out of the old directory would
+    // show the user their change did nothing.
+    sync_paths(ctx, out);
+    // Re-reports the resolved locations, which the overrides just moved: the
+    // tab shows those beside every field.
+    sync_installs(ctx, out);
+    // The Wine prefix is one of these paths and the launcher holds a copy of
+    // it, so changing it here has to reach the launcher too, or the next game
+    // runs in the prefix that was configured when the client started.
+    sync_launch_preferences(ctx, out);
+    refresh_content_after_path_change(ctx, out).await;
+}
+
+/// Move the vault out of a folder the game cannot read and point the paths at
+/// its new place (#848).
+///
+/// The maps and mods move first, and the paths change only once both have
+/// arrived: a failure leaves the vault where it was, and says why. The vault
+/// then resolves its maps and mods under the new folder, so a maps or mods
+/// folder set on its own is cleared with it; that is the one the game could
+/// not read.
+async fn move_vault_to_fallback(ctx: &ServiceCtx, out: &EventSink) {
+    let failed = |reason: String| {
+        tracing::warn!(%reason, "the vault could not be moved");
+        notifications::add_required_failure(
+            out,
+            notifications::Text::new("notifications.msg.vaultMoveFailed"),
+            "Maps and mods were not moved",
+            reason,
+            Some(NotificationAction::OpenSettings {
+                section: Some("paths".to_string()),
+            }),
+        );
+    };
+    let Some(target) = ctx.ports.paths.fallback_vault_dir() else {
+        failed("this system has no fallback location for maps and mods".to_string());
+        return;
+    };
+    let resolved = ctx.ports.paths.resolved();
+    let paths = ctx.ports.paths.clone();
+    let (maps, mods, destination) = (resolved.maps_dir, resolved.mods_dir, target.clone());
+    let moved =
+        tokio::task::spawn_blocking(move || paths.move_vault_content(&maps, &mods, &destination))
+            .await
+            .unwrap_or_else(|_| Err("the move was interrupted".to_string()));
+    if let Err(reason) = moved {
+        failed(reason);
+        return;
+    }
+    apply_paths_patch(
+        ctx,
+        out,
+        domain::PathPreferencesPatch {
+            vault_dir: Some(target.clone()),
+            maps_dir: Some(String::new()),
+            mods_dir: Some(String::new()),
+            ..Default::default()
+        },
+    )
+    .await;
+    tracing::info!(%target, "moved the vault to the fallback location");
+    notifications::add_required_text(
+        out,
+        NotificationKind::GameInstall,
+        notifications::Text::new("notifications.msg.vaultMoved").with("path", &target),
+        "Maps and mods moved",
+        format!("Your maps and mods are now in {target}, where the game can read them."),
+        None,
+    );
+}
+
 /// Re-scan what the moved directories hold.
 ///
 /// A path change silently invalidates two lists the user is probably looking
@@ -797,6 +1049,29 @@ async fn refresh_content_after_path_change(ctx: &ServiceCtx, out: &EventSink) {
 ///
 /// A path that is already a managed install, or empty, is returned untouched:
 /// this only fires on the retail game.
+/// This client's own executable picked as the game (#860): refused with the
+/// reason, and the setting left as it was. Started as the game, it is a second
+/// client that hands the game's arguments to this one and exits.
+fn refuse_client_pick(path: &str, ctx: &ServiceCtx, out: &EventSink) -> bool {
+    if !ctx.ports.process.is_this_client(path) {
+        return false;
+    }
+    notifications::add_required_text(
+        out,
+        NotificationKind::Error,
+        notifications::Text::new("notifications.msg.clientAsGame").with("path", path),
+        "That is the FAF client, not the game",
+        format!(
+            "{path} is this client. The game is the ForgedAlliance.exe under FAForever\\bin, \
+             which the client downloads the first time you play."
+        ),
+        Some(NotificationAction::OpenSettings {
+            section: Some("paths".to_string()),
+        }),
+    );
+    true
+}
+
 fn redirect_retail_pick(path: &str, ctx: &ServiceCtx, out: &EventSink, replay: bool) -> String {
     if !ctx.ports.process.is_original_game_install(path) {
         return path.to_string();
@@ -921,15 +1196,22 @@ fn redirect_live_install_pick(path: &str, ctx: &ServiceCtx, out: &EventSink) -> 
     target
 }
 
-/// Hand the configured directories to the path resolver.
+/// Hand the configured directories to the path resolver, and the launch
+/// arguments too: a `/prefs` among them changes which file the client reads
+/// and edits as `game.prefs`.
 ///
 /// Applied on load as well as on change, for the same reason as
 /// [`sync_connectivity`]: a directory chosen in a previous session has to be
 /// honoured from the first lookup, not the second.
 fn sync_paths(ctx: &ServiceCtx, out: &EventSink) {
-    ctx.ports
-        .paths
-        .set_overrides(out.with_state(|state| state.settings.paths.clone()));
+    let (paths, arguments) = out.with_state(|state| {
+        (
+            state.settings.paths.clone(),
+            state.settings.game.additional_arguments.clone(),
+        )
+    });
+    ctx.ports.paths.set_overrides(paths);
+    ctx.ports.paths.set_launch_arguments(&arguments);
 }
 
 /// Tell the connectivity port which backend to start next.
@@ -940,6 +1222,7 @@ fn sync_connectivity(ctx: &ServiceCtx, out: &EventSink) {
     let connectivity = out.with_state(|state| state.settings.connectivity);
     ctx.ports.ice.set_backend(connectivity.adapter);
     ctx.ports.ice.set_host_backend(connectivity.hosting());
+    ctx.ports.ice.set_allow_ipv6(connectivity.allow_ipv6);
 }
 
 fn sync_launch_preferences(ctx: &ServiceCtx, out: &EventSink) {
@@ -954,17 +1237,24 @@ fn sync_launch_preferences(ctx: &ServiceCtx, out: &EventSink) {
                 state.settings.game.steam_presence,
             )
         });
-    let (borderless_window, force_affinity) = out.with_state(|state| {
-        (
-            state.settings.game.borderless_window,
-            state.settings.game.force_affinity,
-        )
-    });
+    let (borderless_window, multiple_instances, force_affinity, faf_debugger, companions) = out
+        .with_state(|state| {
+            (
+                state.settings.game.borderless_window,
+                state.settings.game.allow_multiple_instances,
+                state.settings.game.force_affinity,
+                state.settings.game.faf_debugger,
+                state.settings.game.companions.clone(),
+            )
+        });
     // Written into `fa_path.lua` by every install pass, replays included.
     ctx.ports.updater.set_force_affinity(force_affinity);
     ctx.ports.process.set_additional_arguments(arguments);
     ctx.ports.process.set_steam_presence(steam_presence);
     ctx.ports.process.set_borderless_window(borderless_window);
+    ctx.ports.process.set_faf_debugger(faf_debugger);
+    ctx.ports.process.set_multiple_instances(multiple_instances);
+    ctx.ports.process.set_companions(companions);
     // The two halves of "run a Windows game on Linux" arrive from two
     // different preference groups, because that is where each one belongs: the
     // wrapper is about launching, the prefix is a path. The launcher needs
@@ -981,7 +1271,7 @@ fn sync_launch_preferences(ctx: &ServiceCtx, out: &EventSink) {
 }
 
 /// Push the current paths into the launcher and report what actually exists.
-fn sync_installs(ctx: &ServiceCtx, out: &EventSink) {
+pub(crate) fn sync_installs(ctx: &ServiceCtx, out: &EventSink) {
     let settings = out.with_state(|state| state.settings.clone());
     ctx.ports
         .process

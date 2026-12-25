@@ -8,15 +8,19 @@
 // redraws that are about something else (a chat poll, the tab's minute tick).
 
 import { useMemo } from "react";
+import { StatusNotice } from "../../design-system/StatusNotice";
 import type { TourneyMatch } from "../../ipc/bindings";
 import { useTranslation } from "../../i18n/useTranslation";
 import { openHttpsUrl } from "../../shared/externalLinks";
+import { plainError } from "../../shared/plainError";
 import { busyMatchId, openEvent } from "../../shared/rules/tourneyRules";
 import { useAppStore } from "../../store/store";
 import { TournamentDetailPane } from "./detail/TournamentDetailPane";
 import type { MapImport } from "./manage/MapImportDialog";
 import type { SitePage } from "./site/sitePages";
 import { createTourneyActions } from "./tourneyActions";
+import { send } from "./tourneyCommands";
+import { useTourneyLiveRefresh } from "./useTourneyLiveRefresh";
 
 interface Props {
   /** A section the pending bar asked the detail to open. */
@@ -74,6 +78,7 @@ export function TournamentEventDetail({ jump, onOpenPage, onSignUp, onReport }: 
   const busyMatch = busyMatchId(pending);
 
   const tournamentId = open?.id ?? null;
+  useTourneyLiveRefresh(open);
   const actions = useMemo(
     () =>
       tournamentId === null
@@ -97,6 +102,16 @@ export function TournamentEventDetail({ jump, onOpenPage, onSignUp, onReport }: 
     [maps, copySources, copySourcesStatus, copySource, copySourceStatus],
   );
 
+  const errorNotice = detailStatus.type === "failed" ? (
+    <StatusNotice
+      tone="error"
+      action={selectedId ? { label: t("common.retry"), onClick: () => send({ type: "select", payload: { tournamentId: selectedId } }) } : undefined}
+      detail={detailStatus.payload.reason}
+    >
+      {plainError(detailStatus.payload.reason)}
+    </StatusNotice>
+  ) : null;
+
   return open !== null && actions !== null && mapImport !== null ? (
     <TournamentDetailPane
       event={open}
@@ -107,6 +122,7 @@ export function TournamentEventDetail({ jump, onOpenPage, onSignUp, onReport }: 
       siteAdmin={siteAdmin}
       pastedImage={descImage}
       detailLoading={detailStatus.type === "loading"}
+      detailError={errorNotice}
       series={series}
       events={events}
       profiles={entrantProfiles}
@@ -131,6 +147,8 @@ export function TournamentEventDetail({ jump, onOpenPage, onSignUp, onReport }: 
       playerRatingsStatus={playerRatingsStatus}
       mapImport={mapImport}
     />
+  ) : errorNotice !== null ? (
+    errorNotice
   ) : (
     <div className="surface tournaments-state muted">
       {detailStatus.type === "loading"

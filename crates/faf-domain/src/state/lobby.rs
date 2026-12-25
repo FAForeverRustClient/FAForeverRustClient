@@ -582,8 +582,8 @@ pub enum LobbyStatus {
     Connected,
 }
 
-/// One avatar the lobby server allows the authenticated player to select.
-/// The URL is also the protocol identifier used by `avatar/select`.
+/// One avatar the authenticated player may wear: one of their avatar
+/// assignments in the FAF API, which is also where it is chosen (#861).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AvailableAvatar {
@@ -711,6 +711,45 @@ fn merge_matchmaker_queues(known: &mut Vec<MatchmakerQueue>, incoming: &[Matchma
     });
 }
 
+/// How much later the next pop has to be for the last one to have happened.
+/// The server waits at least 15 seconds between two pops
+/// (`QUEUE_POP_TIME_MIN`), while updates in between name the same instant give
+/// or take the time the message took.
+const POP_HAPPENED_AFTER_MS: i64 = 10_000;
+
+/// Whether `next` was sent after the pop `known` was counting down to.
+fn queue_popped(known: &MatchmakerQueue, next: &MatchmakerQueue) -> bool {
+    let instant = |at: &str| {
+        chrono::DateTime::parse_from_rfc3339(at)
+            .ok()
+            .map(|at| at.timestamp_millis())
+    };
+    match (instant(&known.queue_pops_at), instant(&next.queue_pops_at)) {
+        (Some(known), Some(next)) => next - known >= POP_HAPPENED_AFTER_MS,
+        _ => false,
+    }
+}
+
+/// Count the pops `incoming` reports for the queues being searched.
+fn count_failed_pops(state: &mut LobbyState, incoming: &[MatchmakerQueue]) {
+    for queue in incoming {
+        let popped = state
+            .matchmaking
+            .searching_queues()
+            .contains(&queue.queue_name)
+            && state
+                .matchmaker_queues
+                .iter()
+                .any(|known| known.queue_name == queue.queue_name && queue_popped(known, queue));
+        if popped {
+            *state
+                .failed_pops
+                .entry(queue.queue_name.clone())
+                .or_insert(0) += 1;
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LobbyState {
@@ -722,6 +761,11 @@ pub struct LobbyState {
     pub join: JoinState,
     pub matchmaker_queues: Vec<MatchmakerQueue>,
     pub matchmaking: MatchmakingState,
+    /// How many times each searched queue has popped without finding this
+    /// search a match. The server widens the range it matches a 1v1 search in
+    /// with every such pop (`Search.search_expansion`), so this says how far
+    /// the range reaches now. Counted here because the server never says.
+    pub failed_pops: BTreeMap<String, i32>,
     pub party: PartyState,
     pub vetoes: Vec<PlayerVeto>,
     pub play_mode: PlayMode,
@@ -740,6 +784,20 @@ pub struct LobbyState {
     /// Only the title: the map, the featured mod and the password are the
     /// host's decision, and the existing dialog already asks for them properly.
     pub host_prefill: Option<String>,
+    /// Why this client has no lobby to connect to, decided before any socket
+    /// could open (`faf-app`'s `LobbyPort::unavailable`). While it is set the
+    /// lobby stays disconnected and the way to connect is not offered.
+    pub unavailable: Option<LobbyUnavailable>,
+}
+
+/// A reason this client has no lobby, for the page to say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LobbyUnavailable {
+    /// The Android client, which watches replays and plays against the AI.
+    /// Joining FAF games, custom or matchmade, hosted or not, is the desktop
+    /// client's, and the Android build has no lobby connection at all.
+    NotInAndroidClient,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -747,6 +805,11 @@ pub struct LobbyState {
 pub enum LobbyEvent {
     Connecting,
     Connected,
+    /// This client has no lobby, with the reason: see
+    /// [`LobbyState::unavailable`].
+    Unavailable {
+        reason: LobbyUnavailable,
+    },
     /// Another tab asked for the host dialog, with this title.
     HostPrepared {
         title: String,
@@ -981,8 +1044,14 @@ fn apply_game_changes(list: &mut Vec<Game>, upserted: &[Game], removed: &[i32]) 
 
 pub fn reduce(state: &mut LobbyState, event: &LobbyEvent) {
     match event {
+        LobbyEvent::Unavailable { reason } => {
+            state.status = LobbyStatus::Disconnected;
+            state.unavailable = Some(*reason);
+        }
         LobbyEvent::Connecting => {
             state.status = LobbyStatus::Connecting;
+            // A lobby being connected to is one this client has.
+            state.unavailable = None;
             // A join belongs to one connection. On the first attempt there is
             // nothing to clear; on a reconnect there may be a join the server
             // has already forgotten, and leaving it standing is how a client
@@ -1023,9 +1092,17 @@ pub fn reduce(state: &mut LobbyState, event: &LobbyEvent) {
             apply_game_changes(&mut state.live_games, upserted, removed)
         }
         LobbyEvent::MatchmakerQueuesUpdated { queues } => {
+            count_failed_pops(state, queues);
             merge_matchmaker_queues(&mut state.matchmaker_queues, queues)
         }
         LobbyEvent::MatchmakingUpdated { state: matchmaking } => {
+            // Only a search that goes on keeps its count: one that starts, or
+            // starts again, begins with the narrow range.
+            let before = state.matchmaking.searching_queues();
+            let after = matchmaking.searching_queues();
+            state
+                .failed_pops
+                .retain(|queue, _| before.contains(queue) && after.contains(queue));
             state.matchmaking = matchmaking.clone()
         }
         LobbyEvent::PartyUpdated { party } => state.party = party.clone(),
@@ -1544,6 +1621,48 @@ mod tests {
     }
 
     #[test]
+    fn a_search_counts_the_pops_that_found_it_no_match() {
+        let mut s = LobbyState::default();
+        let push = |s: &mut LobbyState, at: &str| {
+            let queues = vec![MatchmakerQueue {
+                queue_pops_at: at.into(),
+                ..queue("ladder1v1", 1, 2)
+            }];
+            reduce(s, &LobbyEvent::MatchmakerQueuesUpdated { queues });
+        };
+        let search = |s: &mut LobbyState, names: &[&str]| {
+            let state = MatchmakingState::Searching {
+                queue_names: names.iter().map(|name| name.to_string()).collect(),
+            };
+            reduce(s, &LobbyEvent::MatchmakingUpdated { state });
+        };
+
+        push(&mut s, "2026-10-01T12:00:00.000Z");
+        push(&mut s, "2026-10-01T12:01:30.000Z");
+        assert!(s.failed_pops.is_empty(), "nobody is searching yet");
+
+        search(&mut s, &["ladder1v1"]);
+        // Somebody joined the queue: the same pop, a little message delay.
+        push(&mut s, "2026-10-01T12:01:30.400Z");
+        assert!(s.failed_pops.is_empty());
+        push(&mut s, "2026-10-01T12:01:45.400Z");
+        push(&mut s, "2026-10-01T12:03:15.400Z");
+        assert_eq!(s.failed_pops.get("ladder1v1"), Some(&2));
+
+        // Another queue joining the search leaves this one's count alone.
+        search(&mut s, &["ladder1v1", "tmm2v2"]);
+        assert_eq!(s.failed_pops.get("ladder1v1"), Some(&2));
+
+        reduce(
+            &mut s,
+            &LobbyEvent::MatchmakingUpdated {
+                state: MatchmakingState::Idle,
+            },
+        );
+        assert!(s.failed_pops.is_empty());
+    }
+
+    #[test]
     fn a_partial_matchmaker_push_does_not_erase_the_other_queues() {
         // The regression this exists for: the server pushes only the queues
         // whose numbers changed, so replacing the list made queues flicker in
@@ -1881,6 +2000,29 @@ mod tests {
                 queue_name: "tmm_2v2".into(),
             }
         );
+    }
+
+    #[test]
+    fn a_lobby_the_client_lacks_is_disconnected_with_its_reason_until_a_connection_is_tried() {
+        let mut state = LobbyState {
+            status: LobbyStatus::Connecting,
+            ..LobbyState::default()
+        };
+
+        reduce(
+            &mut state,
+            &LobbyEvent::Unavailable {
+                reason: LobbyUnavailable::NotInAndroidClient,
+            },
+        );
+        assert_eq!(state.status, LobbyStatus::Disconnected);
+        assert_eq!(
+            state.unavailable,
+            Some(LobbyUnavailable::NotInAndroidClient)
+        );
+
+        reduce(&mut state, &LobbyEvent::Connecting);
+        assert_eq!(state.unavailable, None);
     }
 
     #[test]

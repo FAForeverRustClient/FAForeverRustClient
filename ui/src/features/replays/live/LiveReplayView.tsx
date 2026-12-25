@@ -16,6 +16,7 @@ import {
   DEFAULT_LIVE_FILTERS,
   LIVE_REPLAY_BATCH_SIZE,
   liveFeaturedModOptions,
+  liveLineupCount,
   liveSortValue,
   matchesFilterChoice,
   replayDelayRemaining,
@@ -27,12 +28,11 @@ import {
 import "./live-replays.css";
 import { useTranslation } from "../../../i18n/useTranslation";
 
-const connectLobby = () => ipc.send({ kind: "Lobby", command: { type: "connect" } });
-
 export function LiveReplayView({ busy }: { busy: boolean }) {
   const { t } = useTranslation();
   const liveGames = useAppStore((s) => s.state.lobby.liveGames);
   const lobbyStatus = useAppStore((s) => s.state.lobby.status);
+  const lobbyUnavailable = useAppStore((s) => s.state.lobby.unavailable);
   const mapVault = useAppStore((s) => s.state.maps.vault);
   // The mod catalogue, for the ranked filter below: a sim mod that is not
   // on the ranked list is one of the three things a client can see about
@@ -85,13 +85,9 @@ export function LiveReplayView({ busy }: { busy: boolean }) {
     });
   };
 
-  // The live-games feed only flows once the lobby websocket is connected;
-  // don't rely on the Play tab having been opened first (same auto-connect
-  // posture as LobbyView.tsx's own useEffect).
+  // The backend owns the live lobby feed. These catalogues provide map art
+  // and ranked-status metadata for the games already in state.
   useEffect(() => {
-    if (useAppStore.getState().state.lobby.status === "disconnected") {
-      connectLobby();
-    }
     ipc.send({ kind: "Maps", command: { type: "loadVault" } });
     // Both catalogues, for the same reason the Play tab loads both: "is
     // this rated" is a question about the map and about the sim mods.
@@ -104,7 +100,7 @@ export function LiveReplayView({ busy }: { busy: boolean }) {
   );
   const featuredMods = useMemo(() => liveFeaturedModOptions(liveGames), [liveGames]);
   const activePlayerOptions = useMemo(
-    () => [...new Set(liveGames.map((game) => game.players))].sort((a, b) => a - b),
+    () => [...new Set(liveGames.map(liveLineupCount))].sort((a, b) => a - b),
     [liveGames],
   );
   const maxPlayerOptions = useMemo(
@@ -144,10 +140,10 @@ export function LiveReplayView({ busy }: { busy: boolean }) {
           (!search || searchText.includes(search)) &&
           matchesFilterChoice(filters.gameType, game.gameType) &&
           matchesFilterChoice(filters.featuredMod, game.modName) &&
-          matchesFilterChoice(filters.activePlayers, game.players) &&
+          matchesFilterChoice(filters.activePlayers, liveLineupCount(game)) &&
           matchesFilterChoice(filters.maxPlayers, game.maxPlayers) &&
           (!filters.hideModded || simModCount === 0) &&
-          (!filters.hideSinglePlayer || game.players !== 1) &&
+          (!filters.hideSinglePlayer || liveLineupCount(game) !== 1) &&
           (!filters.hideUnranked || ranked) &&
           (!filters.friendsOnly || players.some((name) => friendSet.has(name.toLocaleLowerCase())))
         );
@@ -243,6 +239,18 @@ export function LiveReplayView({ busy }: { busy: boolean }) {
       setSortDirection(key === "title" || key === "host" ? "ascending" : "descending");
     }
   }, [sortKey]);
+
+  // The live games are the lobby's, and a client without one has none
+  // coming: it says why, as the Play tab does, rather than wait for them.
+  if (lobbyUnavailable !== null) {
+    return (
+      <div className="live-replay-empty surface-panel">
+        <Icon name="globe" size={22} />
+        <h3>{t("lobby.browser.unavailable")}</h3>
+        <p>{t(`lobby.unavailable.${lobbyUnavailable}`)}</p>
+      </div>
+    );
+  }
 
   if (lobbyStatus !== "connected") {
     return (

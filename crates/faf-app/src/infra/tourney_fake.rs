@@ -38,6 +38,7 @@ use crate::ports::{
     RequestError, TourneyChatPort, TourneyEntryPort, TourneyMapsPort, TourneyMatchPort,
     TourneyOrganiserPort, TourneyReadPort, TourneySitePort,
 };
+use crate::sync::LockExt;
 
 /// Whoever is signed in offline. Taken from the bundle's one identity rather
 /// than declared here: the fake stands in for the server's *session*, and a
@@ -239,7 +240,7 @@ impl FakeTourney {
         tournament_id: &str,
         act: impl FnOnce(&mut FakeEvent) -> Result<T, RequestError>,
     ) -> Result<T, RequestError> {
-        let mut events = self.events.lock().expect("fake tournaments poisoned");
+        let mut events = self.events.lock_or_recover();
         let event = events
             .iter_mut()
             .find(|held| held.event.id == tournament_id)
@@ -257,7 +258,7 @@ impl TourneyReadPort for FakeTourney {
     }
 
     async fn list(&self) -> Result<Vec<Tourney>, RequestError> {
-        let events = self.events.lock().expect("fake tournaments poisoned");
+        let events = self.events.lock_or_recover();
         Ok(events
             .iter()
             .map(|held| {
@@ -313,8 +314,8 @@ impl TourneyReadPort for FakeTourney {
     }
 
     async fn series(&self) -> Result<Vec<TourneySeries>, RequestError> {
-        let events = self.events.lock().expect("fake tournaments poisoned");
-        let series = self.series.lock().expect("fake series poisoned");
+        let events = self.events.lock_or_recover();
+        let series = self.series.lock_or_recover();
         let mut rows: Vec<TourneySeries> = series
             .iter()
             .map(|held| summarise_series(held, &events))
@@ -333,8 +334,8 @@ impl TourneyReadPort for FakeTourney {
     }
 
     async fn series_detail(&self, series_id: &str) -> Result<SeriesDetail, RequestError> {
-        let events = self.events.lock().expect("fake tournaments poisoned");
-        let series = self.series.lock().expect("fake series poisoned");
+        let events = self.events.lock_or_recover();
+        let series = self.series.lock_or_recover();
         let held = series
             .iter()
             .find(|held| held.id == series_id)
@@ -482,6 +483,7 @@ impl TourneyEntryPort for FakeTourney {
                 captain_renamed: false,
                 join_requests: Vec::new(),
                 invites: Vec::new(),
+                withdrawn_after: None,
             });
             join(&mut held.event, &me, &team_id);
             Ok(())
@@ -1646,6 +1648,7 @@ impl TourneyChatPort for FakeTourney {
                     system: false,
                     reply_to: None,
                     everyone: false,
+                    from_discord: false,
                 });
             Ok(())
         })
@@ -1699,7 +1702,7 @@ impl TourneyOrganiserPort for FakeTourney {
             return Err(RequestError::rejected("Name required"));
         }
         let id = {
-            let mut counter = self.next_event.lock().expect("fake tournaments poisoned");
+            let mut counter = self.next_event.lock_or_recover();
             *counter += 1;
             format!("new{:03}", *counter)
         };
@@ -1719,19 +1722,16 @@ impl TourneyOrganiserPort for FakeTourney {
         event.signup_mode = draft.signup_mode;
         event.rating_kind = draft.rating_kind;
         event.max_teams = draft.max_teams.max(0);
-        event.draft_snakes = draft.draft_snakes;
+        event.draft_order = draft.draft_order;
         event.veto = draft.veto.clone();
         event.veto_enabled = draft.veto.enabled;
         event.plan = draft.plan;
         event.series_id = draft.series_id.clone();
-        self.events
-            .lock()
-            .expect("fake tournaments poisoned")
-            .push(FakeEvent {
-                event,
-                chat: HashMap::new(),
-                next_id: 100,
-            });
+        self.events.lock_or_recover().push(FakeEvent {
+            event,
+            chat: HashMap::new(),
+            next_id: 100,
+        });
         Ok(id)
     }
 
@@ -1758,7 +1758,7 @@ impl TourneyOrganiserPort for FakeTourney {
     }
 
     async fn archive(&self, tournament_id: &str) -> Result<(), RequestError> {
-        let mut events = self.events.lock().expect("fake tournaments poisoned");
+        let mut events = self.events.lock_or_recover();
         let before = events.len();
         events.retain(|held| held.event.id != tournament_id);
         if events.len() == before {
@@ -1902,7 +1902,7 @@ impl TourneyOrganiserPort for FakeTourney {
         if draft.name.trim().is_empty() {
             return Err(RequestError::rejected("Enter a series name"));
         }
-        let mut series = self.series.lock().expect("fake series poisoned");
+        let mut series = self.series.lock_or_recover();
         // The service refuses a duplicate name outright, case-insensitively,
         // and it is the one refusal an organiser meets by accident: a series
         // per edition, all called the same thing.
@@ -1924,10 +1924,7 @@ impl TourneyOrganiserPort for FakeTourney {
             return Ok(());
         }
         let id = {
-            let mut next = self
-                .next_series
-                .lock()
-                .expect("fake series counter poisoned");
+            let mut next = self.next_series.lock_or_recover();
             *next += 1;
             format!("s{:04}", *next)
         };
@@ -1942,7 +1939,7 @@ impl TourneyOrganiserPort for FakeTourney {
     }
 
     async fn delete_series(&self, series_id: &str) -> Result<(), RequestError> {
-        let mut series = self.series.lock().expect("fake series poisoned");
+        let mut series = self.series.lock_or_recover();
         let before = series.len();
         series.retain(|held| held.id != series_id);
         if series.len() == before {
@@ -1950,7 +1947,7 @@ impl TourneyOrganiserPort for FakeTourney {
         }
         // Editions are unfiled, not deleted. The service does the same, and it
         // is the half an organiser worries about before pressing the button.
-        let mut events = self.events.lock().expect("fake tournaments poisoned");
+        let mut events = self.events.lock_or_recover();
         for held in events.iter_mut() {
             if held.event.series_id.as_deref() == Some(series_id) {
                 held.event.series_id = None;
@@ -1969,7 +1966,7 @@ impl TourneyOrganiserPort for FakeTourney {
         let named = match series_id {
             None => None,
             Some(id) => {
-                let series = self.series.lock().expect("fake series poisoned");
+                let series = self.series.lock_or_recover();
                 Some(
                     series
                         .iter()
@@ -2007,7 +2004,7 @@ impl TourneyOrganiserPort for FakeTourney {
                 "A tournament cannot qualify into itself",
             ));
         }
-        let mut events = self.events.lock().expect("fake tournaments poisoned");
+        let mut events = self.events.lock_or_recover();
         let child = events
             .iter()
             .map(|held| &held.event)
@@ -2112,7 +2109,7 @@ impl TourneyOrganiserPort for FakeTourney {
                 } else {
                     format.formation
                 };
-                held.event.draft_snakes = format.draft_snakes;
+                held.event.draft_order = format.draft_order;
             }
             held.event.bracket_kind = format.bracket_kind;
             Ok(())
@@ -2234,7 +2231,7 @@ impl TourneyOrganiserPort for FakeTourney {
 #[async_trait]
 impl TourneySitePort for FakeTourney {
     async fn profile(&self) -> Result<String, RequestError> {
-        Ok(self.discord.lock().expect("fake profile poisoned").clone())
+        Ok(self.discord.lock_or_recover().clone())
     }
 
     async fn set_discord(&self, handle: &str) -> Result<String, RequestError> {
@@ -2246,7 +2243,7 @@ impl TourneySitePort for FakeTourney {
             .filter(|held| !"<>\"'&\\".contains(*held))
             .take(40)
             .collect();
-        *self.discord.lock().expect("fake profile poisoned") = stored.clone();
+        *self.discord.lock_or_recover() = stored.clone();
         Ok(stored)
     }
 
@@ -2486,6 +2483,7 @@ fn form_teams(event: &mut Tourney) {
             captain_renamed: false,
             join_requests: Vec::new(),
             invites: Vec::new(),
+            withdrawn_after: None,
         })
         .collect();
     let owners: Vec<(String, String)> = event
@@ -2604,6 +2602,7 @@ fn team(id: &str, seed: i32, player_id: &str) -> TourneyTeam {
         captain_renamed: false,
         join_requests: Vec::new(),
         invites: Vec::new(),
+        withdrawn_after: None,
     }
 }
 
@@ -2639,6 +2638,7 @@ fn entry(id: &str, round: i32, index: i32, teams: (Option<&str>, Option<&str>)) 
         replay_ids: Vec::new(),
         draw_replay_ids: Vec::new(),
         forfeit: None,
+        games: Vec::new(),
     }
 }
 
@@ -2683,6 +2683,7 @@ fn build_draft(event: &mut Tourney, captains: &[String]) {
             captain_renamed: false,
             join_requests: Vec::new(),
             invites: Vec::new(),
+            withdrawn_after: None,
         })
         .collect();
     for team in &event.teams {
@@ -2701,7 +2702,12 @@ fn build_draft(event: &mut Tourney, captains: &[String]) {
     let mut order = Vec::new();
     for round in 0..event.team_size.max(1) - 1 {
         for position in 0..count {
-            let at = if event.draft_snakes && round % 2 == 1 {
+            let reversed = match event.draft_order {
+                faf_domain::state::DraftOrder::Snake => round % 2 == 1,
+                faf_domain::state::DraftOrder::SnakeLast => round % 2 == 0,
+                faf_domain::state::DraftOrder::Linear => false,
+            };
+            let at = if reversed {
                 count - 1 - position
             } else {
                 position
@@ -2713,6 +2719,7 @@ fn build_draft(event: &mut Tourney, captains: &[String]) {
         order,
         current: 0,
         last_pick: None,
+        auction: false,
     });
     event.pending_captains.clear();
 }
@@ -2942,6 +2949,7 @@ fn running_event() -> FakeEvent {
         by_name: "Alan".into(),
         replay_ids: vec!["22334455".into(), "22334456".into()],
         at: Some(1_786_215_600),
+        games: Vec::new(),
         draw_replay_ids: Vec::new(),
     });
     event.veto = faf_domain::state::VetoConfig {
@@ -3009,6 +3017,7 @@ fn running_event() -> FakeEvent {
             system: false,
             reply_to: None,
             everyone: false,
+            from_discord: false,
         }],
     );
 
@@ -3320,6 +3329,7 @@ mod tests {
             draw_replay_ids: Vec::new(),
             winner: None,
             forfeit: None,
+            games: None,
         }
     }
 

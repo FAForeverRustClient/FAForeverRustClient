@@ -26,16 +26,30 @@ use crate::ports::ChatUpdate;
 
 /// Capabilities worth asking for. Anything the server does not offer is
 /// dropped from the request rather than risking a `NAK`.
-pub(crate) const WANTED_CAPS: [&str; 8] = [
+pub(crate) const WANTED_CAPS: [&str; 10] = [
     "sasl",
     "server-time",
     "message-tags",
     "multi-prefix",
+    // FAF's Ergo keeps players "always on": one who disconnects stays in
+    // every channel, marked away, and no PART or QUIT is sent for them. The
+    // AWAY lines this asks for are the only sign they left (issue 743).
+    "away-notify",
+    // History arrives inside a `chathistory` batch only when this is on
+    // (Ergo leaves the framing out otherwise), and the batch is how backfill
+    // is told apart from live traffic.
+    "batch",
     "draft/chathistory",
     "echo-message",
     "draft/message-redaction",
     "draft/event-playback",
 ];
+
+mod history;
+mod membership;
+mod messages;
+mod registration;
+mod roster;
 
 const MAX_REACTION_EVENTS: usize = 4096;
 
@@ -43,6 +57,11 @@ const MAX_REACTION_EVENTS: usize = 4096;
 pub(crate) enum Outgoing {
     Line(String),
     PrivateHistory(String),
+    /// The history before the line with server id `before`, for scrolling up.
+    EarlierHistory {
+        channel: String,
+        before: String,
+    },
     ClosePrivate(String),
     Unreact {
         channel: String,
@@ -60,8 +79,23 @@ struct ReactionEvent {
     sender: String,
 }
 
-/// How much backlog to pull when a channel opens.
-pub(crate) const HISTORY_LINES: u32 = 500;
+/// How much backlog to pull when a channel opens: enough to see what the
+/// conversation is about, not a whole evening of #aeolus. Scrolling up loads
+/// more ([`EARLIER_HISTORY_LINES`] at a time).
+const CHANNEL_HISTORY_LINES: u32 = 200;
+
+/// How much earlier history one scroll to the top asks for.
+const EARLIER_HISTORY_LINES: u32 = 100;
+
+/// How much backlog to pull when a private conversation opens. Kept at the
+/// scrollback's own bound: these are the player's own conversations, and far
+/// quieter than a channel.
+const PRIVATE_HISTORY_LINES: u32 = 500;
+
+/// Bound on the lines one history batch holds back until it ends. Twice the
+/// largest request, so an honest server never reaches it; a batch that does
+/// keeps its first lines and drops the rest.
+const MAX_HELD_HISTORY: usize = 2 * PRIVATE_HISTORY_LINES as usize;
 
 /// Why a single connection attempt ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,7 +138,21 @@ pub(crate) enum Effect {
         /// The `msgid` this line answers (`+draft/reply`), empty when it
         /// answers nothing.
         reply_to: String,
-        history: bool,
+    },
+    /// A conversation's history, whole: every message of one history batch,
+    /// oldest first, handed over once the batch has ended.
+    ///
+    /// One update rather than one per line, so the chat view takes the
+    /// backfill in at once instead of scrolling through it line by line as
+    /// it arrives.
+    History {
+        channel: String,
+        lines: Vec<HistoryLine>,
+        /// Asked for by scrolling up: from before everything shown.
+        earlier: bool,
+        /// Whether the server may have more before these: it answered with
+        /// as many lines as were asked for.
+        more_before: bool,
     },
     /// Whether the server granted `message-tags`.
     ///
@@ -139,9 +187,20 @@ impl Effect {
             // so nothing can react to it. That is the correct outcome.
             msgid: String::new(),
             reply_to: String::new(),
-            history: false,
         }
     }
+}
+
+/// One message of an [`Effect::History`]: an [`Effect::Message`] without its
+/// channel, which the batch names once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HistoryLine {
+    pub sender: String,
+    pub content: String,
+    pub kind: ChatMessageKind,
+    pub timestamp: Option<String>,
+    pub msgid: String,
+    pub reply_to: String,
 }
 
 /// The connection's inputs that do not change while it runs.
@@ -161,6 +220,15 @@ pub(crate) struct SessionState {
     pub rosters: HashMap<String, BTreeMap<String, String>>,
     /// Names accumulated from `353` replies, flushed to `rosters` on `366`.
     pub pending_names: HashMap<String, BTreeMap<String, String>>,
+    /// Nicks the server reports as away, lowercased.
+    ///
+    /// On FAF's chat server that means disconnected: an always-on account
+    /// stays in its channels after its last connection closes and is marked
+    /// away instead of parting (issue 743). They stay in [`Self::rosters`],
+    /// which is the server's view, and are left out of every roster handed
+    /// to the client, which shows who is there. No FAF client sets away by
+    /// hand, so nobody connected is hidden by this.
+    pub away: BTreeSet<String>,
     /// Capabilities the server granted.
     pub caps: BTreeSet<String>,
     /// Capabilities the server advertised, accumulated across `CAP LS` lines.
@@ -174,7 +242,35 @@ pub(crate) struct SessionState {
     pub registered: bool,
     reaction_events: VecDeque<ReactionEvent>,
     redacted: VecDeque<String>,
-    history_batches: BTreeSet<String>,
+    /// Open history batches, each to the outermost history batch it sits in
+    /// (itself for that one). Event playback can nest a batch, a multiline
+    /// message say, inside the history it replays.
+    history_batches: BTreeMap<String, String>,
+    /// What each open outermost history batch has produced so far, handed
+    /// over when it ends. See [`handle_line`].
+    history_held: BTreeMap<String, Vec<Effect>>,
+    /// History asked for and not answered yet, by lowercased target.
+    history_requests: BTreeMap<String, HistoryRequest>,
+    /// What each open outermost history batch answers.
+    history_answers: BTreeMap<String, HistoryAnswer>,
+}
+
+/// One `CHATHISTORY` request still waiting for its batch.
+#[derive(Debug, Clone)]
+struct HistoryRequest {
+    /// The conversation as the client named it, so an empty answer lands in
+    /// the conversation that asked and not in one spelled the server's way.
+    channel: String,
+    earlier: bool,
+    limit: u32,
+}
+
+/// The request an open history batch answers, and how many lines it has
+/// brought so far.
+#[derive(Debug, Clone)]
+struct HistoryAnswer {
+    request: HistoryRequest,
+    lines: u32,
 }
 
 impl SessionState {
@@ -183,6 +279,7 @@ impl SessionState {
             nick,
             rosters: HashMap::new(),
             pending_names: HashMap::new(),
+            away: BTreeSet::new(),
             caps: BTreeSet::new(),
             offered_caps: BTreeSet::new(),
             history_asked: BTreeSet::new(),
@@ -190,12 +287,60 @@ impl SessionState {
             registered: false,
             reaction_events: VecDeque::new(),
             redacted: VecDeque::new(),
-            history_batches: BTreeSet::new(),
+            history_batches: BTreeMap::new(),
+            history_held: BTreeMap::new(),
+            history_requests: BTreeMap::new(),
+            history_answers: BTreeMap::new(),
         }
     }
 
     pub fn is_me(&self, nick: &str) -> bool {
         nick.eq_ignore_ascii_case(&self.nick)
+    }
+
+    fn is_away(&self, nick: &str) -> bool {
+        self.away.contains(&nick.to_ascii_lowercase())
+    }
+
+    /// A channel's members as the client shows them: everyone, the away
+    /// marked as such (issue 835; they were left out entirely until then).
+    fn visible_users(&self, channel: &str) -> Vec<ChatUser> {
+        self.rosters
+            .get(channel)
+            .map(|roster| {
+                roster
+                    .iter()
+                    .map(|(name, elevation)| {
+                        ChatUser::new(name, elevation).with_away(self.is_away(name))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Mark `nick` away or back, and say so in every channel it is in, quietly:
+    /// the member is sent again with the new mark. Nothing is emitted when
+    /// nothing changed.
+    fn set_away(&mut self, nick: &str, away: bool) -> Vec<Effect> {
+        let key = nick.to_ascii_lowercase();
+        let changed = if away {
+            self.away.insert(key)
+        } else {
+            self.away.remove(&key)
+        };
+        if !changed || self.is_me(nick) {
+            return Vec::new();
+        }
+        self.channels_with(nick)
+            .into_iter()
+            .map(|channel| {
+                let elevation = self.rosters[&channel][nick].clone();
+                Effect::Emit(ChatUpdate::UserJoined {
+                    channel,
+                    user: ChatUser::new(nick, &elevation).with_away(away),
+                })
+            })
+            .collect()
     }
 
     /// Every channel a nick is currently in: needed by `QUIT` and `NICK`,
@@ -215,16 +360,89 @@ impl SessionState {
     }
 }
 
+/// Membership, identity and channel-state changes, which only mean something
+/// when they happen now. See [`handle_line`].
+const REPLAY_ONLY_IN_LIVE: [&str; 11] = [
+    "JOIN", "PART", "QUIT", "KICK", "NICK", "MODE", "TOPIC", "AWAY", "CHGHOST", "SETNAME",
+    "ACCOUNT",
+];
+
+/// Whether `line` arrived inside a history batch, directly or nested.
+fn in_history_batch(line: &irc::IrcLine, state: &SessionState) -> bool {
+    line.tag("batch")
+        .is_some_and(|batch| state.history_batches.contains_key(batch))
+}
+
 fn request_history(channel: &str, state: &mut SessionState) -> Vec<Effect> {
+    // A private conversation's backfill is only safe with batch framing: an
+    // unframed old message reads as a new one, and a private message alerts.
+    // Channels have always asked, and their overlap with what is already on
+    // screen is dropped further on.
+    let private_without_framing = !channel.starts_with('#') && !state.caps.contains("batch");
     if !state.registered
         || !state.caps.contains("draft/chathistory")
+        || private_without_framing
         || !state.history_asked.insert(channel.to_ascii_lowercase())
     {
         return Vec::new();
     }
+    let limit = latest_history_lines(channel);
+    state.history_requests.insert(
+        channel.to_ascii_lowercase(),
+        HistoryRequest {
+            channel: channel.to_string(),
+            earlier: false,
+            limit,
+        },
+    );
     vec![Effect::Send(irc::format_line(
         "CHATHISTORY",
-        &["LATEST", channel, "*", &HISTORY_LINES.to_string()],
+        &["LATEST", channel, "*", &limit.to_string()],
+    ))]
+}
+
+/// How many lines opening `channel` asks for.
+fn latest_history_lines(channel: &str) -> u32 {
+    if channel.starts_with('#') {
+        CHANNEL_HISTORY_LINES
+    } else {
+        PRIVATE_HISTORY_LINES
+    }
+}
+
+/// Ask for the history before the line with server id `before`.
+///
+/// Only with batch framing: the answer has to be told apart from live lines,
+/// and an empty batch is how the server says there is nothing earlier. Both
+/// names end up inside the request line, so anything that could split it is
+/// refused rather than sent.
+fn request_earlier_history(channel: &str, before: &str, state: &mut SessionState) -> Vec<Effect> {
+    let splits =
+        |text: &str| text.is_empty() || text.starts_with(':') || text.contains(char::is_whitespace);
+    if !state.registered
+        || !state.caps.contains("draft/chathistory")
+        || !state.caps.contains("batch")
+        || splits(channel)
+        || splits(before)
+    {
+        return Vec::new();
+    }
+    state.history_requests.insert(
+        channel.to_ascii_lowercase(),
+        HistoryRequest {
+            channel: channel.to_string(),
+            earlier: true,
+            limit: EARLIER_HISTORY_LINES,
+        },
+    );
+    vec![Effect::Send(irc::format_line(
+        "CHATHISTORY",
+        &[
+            "BEFORE",
+            channel,
+            &format!("msgid={before}"),
+            &EARLIER_HISTORY_LINES.to_string(),
+        ],
     ))]
 }
 
@@ -232,6 +450,9 @@ pub(crate) fn outgoing(frame: Outgoing, state: &mut SessionState) -> Vec<Effect>
     match frame {
         Outgoing::Line(line) => vec![Effect::Send(line)],
         Outgoing::PrivateHistory(channel) => request_history(&channel, state),
+        Outgoing::EarlierHistory { channel, before } => {
+            request_earlier_history(&channel, &before, state)
+        }
         Outgoing::ClosePrivate(channel) => {
             state.history_asked.remove(&channel.to_ascii_lowercase());
             Vec::new()
@@ -294,512 +515,142 @@ fn conversation(target: &str, sender: &str, state: &SessionState) -> String {
 /// the state is updated *fully* before any effect runs, where the old code
 /// interleaved them; the difference is only observable when an effect fails,
 /// which means the session is ending and this state is about to be dropped.
+///
+/// What a history batch produces is held back until the batch ends, then
+/// handed over at once: its messages as one [`Effect::History`] per
+/// conversation, followed by the rest (reactions and redactions), which all
+/// refer to messages before them. Applied line by line as they arrived, a
+/// backfill of hundreds of lines scrolled the open channel through all of
+/// them.
 pub(crate) fn handle_line(
     line: &irc::IrcLine,
     state: &mut SessionState,
     ctx: &SessionContext,
 ) -> Vec<Effect> {
-    let mut effects = Vec::new();
+    // Both read before the line is applied, which opens or closes batches.
+    let held_by = line
+        .tag("batch")
+        .and_then(|batch| state.history_batches.get(batch))
+        .cloned();
+    let ending = (line.command == "BATCH")
+        .then(|| {
+            line.params
+                .first()
+                .and_then(|batch| batch.strip_prefix('-'))
+        })
+        .flatten()
+        .filter(|id| {
+            state
+                .history_batches
+                .get(*id)
+                .is_some_and(|root| root == id)
+        })
+        .map(str::to_string);
+
+    let mut effects = decide_line(line, state, ctx);
+    if let Some(root) = held_by {
+        if line.command != "BATCH" {
+            if let Some(answer) = state.history_answers.get_mut(&root) {
+                answer.lines = answer.lines.saturating_add(1);
+            }
+        }
+        let (live, held): (Vec<_>, Vec<_>) = effects
+            .into_iter()
+            .partition(|effect| !matches!(effect, Effect::Message { .. } | Effect::Emit(_)));
+        let pending = state.history_held.entry(root).or_default();
+        let room = MAX_HELD_HISTORY.saturating_sub(pending.len());
+        pending.extend(held.into_iter().take(room));
+        effects = live;
+    }
+    if let Some(root) = ending {
+        let held = state.history_held.remove(&root).unwrap_or_default();
+        let answer = state.history_answers.remove(&root);
+        let mut released = release_history(held, answer);
+        released.append(&mut effects);
+        effects = released;
+    }
+    effects
+}
+
+/// A finished history batch's effects, in the order [`handle_line`] hands
+/// them over: one [`Effect::History`] per conversation, in the order each
+/// first appeared, then everything else as it came.
+///
+/// An answer without a single message still says so, for the conversation
+/// that asked: that is how scrolling up learns there is nothing earlier.
+fn release_history(held: Vec<Effect>, answer: Option<HistoryAnswer>) -> Vec<Effect> {
+    let earlier = answer.as_ref().is_some_and(|answer| answer.request.earlier);
+    // Counted in lines the server sent, replayed joins and parts included,
+    // because its limit counts those too.
+    let more_before = answer
+        .as_ref()
+        .is_none_or(|answer| answer.lines >= answer.request.limit);
+    let mut histories: Vec<(String, Vec<HistoryLine>)> = Vec::new();
+    let mut rest = Vec::new();
+    for effect in held {
+        let Effect::Message {
+            channel,
+            sender,
+            content,
+            kind,
+            timestamp,
+            msgid,
+            reply_to,
+        } = effect
+        else {
+            rest.push(effect);
+            continue;
+        };
+        let line = HistoryLine {
+            sender,
+            content,
+            kind,
+            timestamp,
+            msgid,
+            reply_to,
+        };
+        match histories.iter_mut().find(|(name, _)| *name == channel) {
+            Some((_, lines)) => lines.push(line),
+            None => histories.push((channel, vec![line])),
+        }
+    }
+    if histories.is_empty() {
+        if let Some(answer) = answer {
+            histories.push((answer.request.channel, Vec::new()));
+        }
+    }
+    histories
+        .into_iter()
+        .map(|(channel, lines)| Effect::History {
+            channel,
+            lines,
+            earlier,
+            more_before,
+        })
+        .chain(rest)
+        .collect()
+}
+
+fn decide_line(line: &irc::IrcLine, state: &mut SessionState, ctx: &SessionContext) -> Vec<Effect> {
+    // Event playback replays joins, parts, renames and mode or topic changes
+    // from the past. They describe who was where then, not now: applied, a
+    // replayed part of our own closed the open channel and a replayed rename
+    // gave us our old nick back. Messages, reactions and redactions in
+    // history are still handled below.
+    if in_history_batch(line, state) && REPLAY_ONLY_IN_LIVE.contains(&line.command.as_str()) {
+        return vec![];
+    }
 
     match line.command.as_str() {
-        "BATCH" => {
-            if let Some(batch) = line.params.first() {
-                if let Some(id) = batch.strip_prefix('-') {
-                    state.history_batches.remove(id);
-                } else if line
-                    .params
-                    .get(1)
-                    .is_some_and(|kind| kind.contains("chathistory"))
-                    && state.history_batches.len() < 64
-                {
-                    if let Some(id) = batch.strip_prefix('+') {
-                        state.history_batches.insert(id.to_string());
-                    }
-                }
-            }
+        "BATCH" => history::decide(line, state),
+        "PING" | "PONG" | "CAP" | "AUTHENTICATE" | "903" | "904" | "905" | "433" | "001" => {
+            registration::decide(line, state, ctx)
         }
-        "PING" => {
-            let payload = line.params.first().cloned().unwrap_or_default();
-            effects.push(Effect::Send(irc::format_line("PONG", &[&payload])));
+        "JOIN" | "PART" | "KICK" | "QUIT" | "NICK" => membership::decide(line, state),
+        "353" | "366" | "352" | "315" | "AWAY" | "332" | "331" | "TOPIC" | "MODE" => {
+            roster::decide(line, state)
         }
-        "PONG" => {}
-        "CAP" => match line.params.get(1).map(String::as_str) {
-            Some("LS") => {
-                // `CAP * LS * :<caps>` means more lines follow; the final line
-                // omits the `*`. The capability list is always the trailing param.
-                let more = line.params.get(2).map(String::as_str) == Some("*");
-                if let Some(caps) = line.params.last() {
-                    state.offered_caps.extend(capability_names(caps));
-                }
-                if more {
-                    return effects;
-                }
-                if !state.offered_caps.contains("sasl") {
-                    effects.push(Effect::Stop(SessionEnd::AuthFailed));
-                    return effects;
-                }
-                let requested: Vec<&str> = WANTED_CAPS
-                    .iter()
-                    .copied()
-                    .filter(|c| state.offered_caps.contains(*c))
-                    .collect();
-                effects.push(Effect::Send(irc::format_line(
-                    "CAP",
-                    &["REQ", &requested.join(" ")],
-                )));
-            }
-            Some("ACK") => {
-                if let Some(caps) = line.params.last() {
-                    state.caps.extend(capability_names(caps));
-                }
-                effects.push(Effect::TagsEnabled(state.caps.contains("message-tags")));
-                effects.push(Effect::EchoEnabled(state.caps.contains("echo-message")));
-                effects.push(Effect::Send("AUTHENTICATE PLAIN".to_string()));
-            }
-            Some("NAK") => {
-                // An optional capability must never cost us the connection:
-                // drop back to the bare `sasl` request the client used before
-                // it negotiated anything else. Only a second NAK is fatal.
-                if state.sasl_only_retry {
-                    effects.push(Effect::Stop(SessionEnd::AuthFailed));
-                    return effects;
-                }
-                state.sasl_only_retry = true;
-                effects.push(Effect::Send(irc::format_line("CAP", &["REQ", "sasl"])));
-            }
-            _ => {}
-        },
-        "AUTHENTICATE" => {
-            if line.params.first().map(String::as_str) == Some("+") {
-                let payload = irc::sasl_plain_payload(
-                    "",
-                    &ctx.username,
-                    &format!("token:{}", ctx.sasl_token),
-                );
-                effects.push(Effect::Send(irc::format_line("AUTHENTICATE", &[&payload])));
-            }
-        }
-        // RPL_SASLSUCCESS
-        "903" => {
-            effects.push(Effect::Send("CAP END".to_string()));
-            effects.push(Effect::Send(irc::format_line("NICK", &[&state.nick])));
-            effects.push(Effect::Send(irc::format_line(
-                "USER",
-                &[&state.nick, "0", "*", &state.nick],
-            )));
-        }
-        "904" | "905" => {
-            effects.push(Effect::Stop(SessionEnd::AuthFailed));
-        }
-        // ERR_NICKNAMEINUSE: take the same escape hatch as the Python client.
-        "433" => {
-            state.nick.push('_');
-            effects.push(Effect::NickChanged(state.nick.clone()));
-            effects.push(Effect::Send(irc::format_line("NICK", &[&state.nick])));
-        }
-        // RPL_WELCOME: registered. The server's idea of our nick wins.
-        "001" => {
-            if let Some(nick) = line.params.first() {
-                state.nick = nick.clone();
-                effects.push(Effect::NickChanged(nick.clone()));
-            }
-            state.registered = true;
-            effects.push(Effect::Emit(ChatUpdate::Status(
-                ChatStatus::Connected,
-                state.nick.clone(),
-            )));
-            for channel in &ctx.wanted_channels {
-                if channel.starts_with('#') {
-                    effects.push(Effect::Send(irc::format_line("JOIN", &[channel])));
-                } else {
-                    effects.extend(request_history(channel, state));
-                }
-            }
-        }
-        // RPL_NAMREPLY: the trailing param is a space-separated nick list.
-        "353" => {
-            let (Some(channel), Some(names)) = (line.params.get(2), line.params.last()) else {
-                return effects;
-            };
-            let pending = state.pending_names.entry(channel.clone()).or_default();
-            for entry in names.split_whitespace() {
-                pending.insert(
-                    irc::strip_nick_prefix(entry).to_string(),
-                    irc::nick_prefix(entry).to_string(),
-                );
-            }
-        }
-        // RPL_ENDOFNAMES
-        "366" => {
-            let Some(channel) = line.params.get(1) else {
-                return effects;
-            };
-            let roster = state.pending_names.remove(channel).unwrap_or_default();
-            effects.push(Effect::Emit(ChatUpdate::Users {
-                channel: channel.clone(),
-                users: roster
-                    .iter()
-                    .map(|(name, elevation)| ChatUser::new(name, elevation))
-                    .collect(),
-            }));
-            state.rosters.insert(channel.clone(), roster);
-        }
-        // RPL_TOPIC on join, and RPL_NOTOPIC.
-        "332" | "331" => {
-            let Some(channel) = line.params.get(1) else {
-                return effects;
-            };
-            let topic = if line.command == "332" {
-                line.params.last().cloned().unwrap_or_default()
-            } else {
-                String::new()
-            };
-            effects.push(Effect::Emit(ChatUpdate::Topic {
-                channel: channel.clone(),
-                topic,
-            }));
-        }
-        "TOPIC" => {
-            let (Some(channel), Some(topic)) = (line.params.first(), line.params.get(1)) else {
-                return effects;
-            };
-            effects.push(Effect::Emit(ChatUpdate::Topic {
-                channel: channel.clone(),
-                topic: topic.clone(),
-            }));
-            if let Some(nick) = line.prefix_nick() {
-                effects.push(Effect::info(
-                    channel,
-                    nick,
-                    format!("changed the topic to: {topic}"),
-                    line.server_time(),
-                ));
-            }
-        }
-        "JOIN" => {
-            let (Some(nick), Some(channel)) = (line.prefix_nick(), line.params.first()) else {
-                return effects;
-            };
-            if state.is_me(nick) {
-                effects.push(Effect::Emit(ChatUpdate::ChannelJoined(channel.clone())));
-                state.rosters.entry(channel.clone()).or_default();
-                // Backfill the conversation so the tab doesn't open empty.
-                effects.extend(request_history(channel, state));
-            } else {
-                state
-                    .rosters
-                    .entry(channel.clone())
-                    .or_default()
-                    .insert(nick.to_string(), String::new());
-                effects.push(Effect::Emit(ChatUpdate::UserJoined {
-                    channel: channel.clone(),
-                    user: ChatUser::new(nick, ""),
-                }));
-                effects.push(Effect::info(
-                    channel,
-                    nick,
-                    "joined the channel.",
-                    line.server_time(),
-                ));
-            }
-        }
-        "PART" => {
-            let (Some(nick), Some(channel)) = (line.prefix_nick(), line.params.first()) else {
-                return effects;
-            };
-            if state.is_me(nick) {
-                state.rosters.remove(channel);
-                state.history_asked.remove(&channel.to_ascii_lowercase());
-                effects.push(Effect::Emit(ChatUpdate::ChannelLeft(channel.clone())));
-            } else {
-                if let Some(roster) = state.rosters.get_mut(channel) {
-                    roster.remove(nick);
-                }
-                effects.push(Effect::Emit(ChatUpdate::UserLeft {
-                    channel: channel.clone(),
-                    user: nick.to_string(),
-                }));
-                effects.push(Effect::info(
-                    channel,
-                    nick,
-                    "left the channel.",
-                    line.server_time(),
-                ));
-            }
-        }
-        "KICK" => {
-            let (Some(channel), Some(nick)) = (line.params.first(), line.params.get(1)) else {
-                return effects;
-            };
-            if state.is_me(nick) {
-                state.rosters.remove(channel);
-                state.history_asked.remove(&channel.to_ascii_lowercase());
-                effects.push(Effect::ForgetChannel(channel.clone()));
-                effects.push(Effect::Emit(ChatUpdate::ChannelLeft(channel.clone())));
-            } else {
-                if let Some(roster) = state.rosters.get_mut(channel) {
-                    roster.remove(nick);
-                }
-                effects.push(Effect::Emit(ChatUpdate::UserLeft {
-                    channel: channel.clone(),
-                    user: nick.clone(),
-                }));
-                effects.push(Effect::info(
-                    channel,
-                    nick,
-                    "was kicked from the channel.",
-                    line.server_time(),
-                ));
-            }
-        }
-        "QUIT" => {
-            let Some(nick) = line.prefix_nick() else {
-                return effects;
-            };
-            let reason = line.params.first().cloned().unwrap_or_default();
-            // The Python client silences the server's default "Quit: <nick>"
-            // text, which carries no information.
-            let text = if reason.is_empty() || reason.contains(nick) {
-                "quit.".to_string()
-            } else {
-                format!("quit: {reason}")
-            };
-            for channel in state.channels_with(nick) {
-                if let Some(roster) = state.rosters.get_mut(&channel) {
-                    roster.remove(nick);
-                }
-                effects.push(Effect::Emit(ChatUpdate::UserLeft {
-                    channel: channel.clone(),
-                    user: nick.to_string(),
-                }));
-                effects.push(Effect::info(
-                    &channel,
-                    nick,
-                    text.clone(),
-                    line.server_time(),
-                ));
-            }
-        }
-        "NICK" => {
-            let (Some(old), Some(new)) = (line.prefix_nick(), line.params.first()) else {
-                return effects;
-            };
-            if state.is_me(old) {
-                state.nick = new.clone();
-                effects.push(Effect::NickChanged(new.clone()));
-            }
-            for roster in state.rosters.values_mut() {
-                if let Some(elevation) = roster.remove(old) {
-                    roster.insert(new.clone(), elevation);
-                }
-            }
-            effects.push(Effect::Emit(ChatUpdate::UserRenamed {
-                old_name: old.to_string(),
-                new_name: new.clone(),
-            }));
-        }
-        "MODE" => {
-            let Some(channel) = line.params.first() else {
-                return effects;
-            };
-            if !channel.starts_with('#') {
-                return effects; // a user mode on ourselves: nothing to show
-            }
-            let Some(modes) = line.params.get(1) else {
-                return effects;
-            };
-            for (nick, modes) in membership_mode_changes(modes, &line.params[2..]) {
-                let current = state
-                    .rosters
-                    .get(channel)
-                    .and_then(|r| r.get(&nick))
-                    .cloned()
-                    .unwrap_or_default();
-                let elevation = irc::apply_mode(&current, &modes);
-                if let Some(roster) = state.rosters.get_mut(channel) {
-                    if let Some(slot) = roster.get_mut(&nick) {
-                        *slot = elevation.clone();
-                    }
-                }
-                effects.push(Effect::Emit(ChatUpdate::UserElevation {
-                    channel: channel.clone(),
-                    user: nick,
-                    elevation,
-                }));
-            }
-        }
-        "PRIVMSG" | "NOTICE" => {
-            let (Some(sender), Some(target), Some(content)) =
-                (line.prefix_nick(), line.params.first(), line.params.get(1))
-            else {
-                return effects;
-            };
-            // Server notices (a prefix with no `!user@host`) are MOTD-style
-            // chatter that belongs in a log, not in a channel: the Java client
-            // doesn't surface them either.
-            let from_server = line.prefix.as_deref().is_none_or(|p| !p.contains('!'));
-            if from_server || sender.starts_with("HistServ") {
-                return effects;
-            }
-
-            // A message addressed to us personally opens a conversation named
-            // after the sender; anything else belongs to its channel.
-            let channel = conversation(target, sender, state);
-            if line
-                .tag("msgid")
-                .is_some_and(|id| state.redacted.iter().any(|held| held == id))
-            {
-                return effects;
-            }
-            let (kind, text) = match irc::parse_ctcp_action(content) {
-                Some(action) => (ChatMessageKind::Action, action.to_string()),
-                None if line.command == "NOTICE" => (ChatMessageKind::Notice, content.clone()),
-                // A non-ACTION CTCP request (VERSION, PING, …) is not chat.
-                None if content.starts_with('\u{1}') => return effects,
-                None => (ChatMessageKind::Message, content.clone()),
-            };
-            effects.push(Effect::Message {
-                channel,
-                sender: sender.to_string(),
-                content: text,
-                kind,
-                timestamp: line.server_time().map(str::to_string),
-                msgid: line.tag("msgid").unwrap_or_default().to_string(),
-                reply_to: line.tag("+draft/reply").unwrap_or_default().to_string(),
-                history: line
-                    .tag("batch")
-                    .is_some_and(|batch| state.history_batches.contains(batch)),
-            });
-        }
-        // A message that is nothing but tags. Two client tags matter here:
-        // `+typing` and `+draft/react`. Anything else is another client's
-        // feature we do not implement, and is dropped rather than guessed at.
-        "TAGMSG" => {
-            let (Some(sender), Some(target)) = (line.prefix_nick(), line.params.first()) else {
-                return effects;
-            };
-            let channel = conversation(target, sender, state);
-            if line
-                .tag("msgid")
-                .is_some_and(|id| state.redacted.iter().any(|held| held == id))
-            {
-                return effects;
-            }
-
-            // With echo-message our own typing notices come back, and event
-            // playback can replay old ones inside a history batch. Neither is
-            // somebody composing now.
-            let replayed = line
-                .tag("batch")
-                .is_some_and(|batch| state.history_batches.contains(batch));
-            let typing = line
-                .tag("+typing")
-                .filter(|_| !replayed && !state.is_me(sender));
-            if let Some(state) = typing {
-                effects.push(Effect::Emit(ChatUpdate::Typing {
-                    channel: channel.clone(),
-                    nickname: sender.to_string(),
-                    // `paused` and `done` both mean "take it down"; only
-                    // `active` means someone is still composing.
-                    composing: state.eq_ignore_ascii_case("active"),
-                }));
-            }
-
-            if let Some(emoji) = line.tag("+draft/unreact") {
-                let msgid = line.tag("+draft/reply").unwrap_or_default();
-                if !msgid.is_empty() && !emoji.is_empty() {
-                    effects.push(Effect::Emit(ChatUpdate::ReactionRemoved {
-                        channel: channel.clone(),
-                        msgid: msgid.to_string(),
-                        emoji: emoji.to_string(),
-                        sender: sender.to_string(),
-                    }));
-                }
-            }
-
-            if let Some(emoji) = line.tag("+draft/react") {
-                // Without a reply tag the reaction has nothing to attach to.
-                // Ergochat relays the tags verbatim, so a client that omits it
-                // produces exactly this, and dropping is the only honest
-                // response: guessing "the newest message" would put the emoji
-                // on whatever happened to arrive last.
-                let msgid = line.tag("+draft/reply").unwrap_or_default();
-                if !msgid.is_empty() && !emoji.is_empty() {
-                    if let Some(id) = line.tag("msgid").filter(|id| !id.is_empty()) {
-                        if !state.reaction_events.iter().any(|event| event.id == id) {
-                            state.reaction_events.push_back(ReactionEvent {
-                                id: id.to_string(),
-                                channel: channel.clone(),
-                                msgid: msgid.to_string(),
-                                emoji: emoji.to_string(),
-                                sender: sender.to_string(),
-                            });
-                            if state.reaction_events.len() > MAX_REACTION_EVENTS {
-                                state.reaction_events.pop_front();
-                            }
-                        }
-                    }
-                    effects.push(Effect::Emit(ChatUpdate::Reaction {
-                        channel,
-                        msgid: msgid.to_string(),
-                        emoji: emoji.to_string(),
-                        sender: sender.to_string(),
-                    }));
-                }
-            }
-        }
-        "REDACT" => {
-            let (Some(target), Some(id)) = (line.params.first(), line.params.get(1)) else {
-                return effects;
-            };
-            let sender = line.prefix_nick().unwrap_or_default();
-            let channel = conversation(target, sender, state);
-            if !state.redacted.iter().any(|held| held == id) {
-                state.redacted.push_back(id.clone());
-                if state.redacted.len() > MAX_REACTION_EVENTS {
-                    state.redacted.pop_front();
-                }
-            }
-            if let Some(index) = state
-                .reaction_events
-                .iter()
-                .position(|event| event.id == *id && event.channel.eq_ignore_ascii_case(&channel))
-            {
-                let event = state
-                    .reaction_events
-                    .remove(index)
-                    .expect("reaction index exists");
-                if !state.reaction_events.iter().any(|other| {
-                    other.channel.eq_ignore_ascii_case(&event.channel)
-                        && other.msgid == event.msgid
-                        && other.emoji == event.emoji
-                        && other.sender.eq_ignore_ascii_case(&event.sender)
-                }) {
-                    effects.push(Effect::Emit(ChatUpdate::ReactionRemoved {
-                        channel: event.channel,
-                        msgid: event.msgid,
-                        emoji: event.emoji,
-                        sender: event.sender,
-                    }));
-                }
-            } else {
-                state.reaction_events.retain(|event| {
-                    !(event.channel.eq_ignore_ascii_case(&channel) && event.msgid == *id)
-                });
-                effects.push(Effect::Emit(ChatUpdate::MessageRedacted {
-                    channel,
-                    msgid: id.clone(),
-                }));
-            }
-        }
-        // A refused JOIN, and the rest of the channel-command errors that
-        // arrive in the same shape. Ergochat answers such a request with one
-        // of these numerics and nothing else: no echo, no `ChannelJoined`, and
-        // nothing anywhere in the client that says why. A panel waiting for
-        // the channel then waits forever, which is exactly how the matchmaker
-        // party chat gets stuck on "Joining the party channel". Only logged,
-        // because the state these numerics describe is the absence of a
-        // channel and there is nothing to put in the store.
+        "PRIVMSG" | "NOTICE" | "TAGMSG" | "REDACT" => messages::decide(line, state),
         "403" | "405" | "435" | "437" | "471" | "473" | "474" | "475" | "476" | "477" | "479"
         | "480" | "485" => {
             tracing::warn!(
@@ -808,11 +659,10 @@ pub(crate) fn handle_line(
                 reason = %line.params.last().map(String::as_str).unwrap_or_default(),
                 "the chat server refused a channel command",
             );
+            vec![]
         }
-        _ => {} // numeric replies we don't need yet
+        _ => vec![],
     }
-
-    effects
 }
 
 /// Capability *names* from a `CAP LS`/`CAP ACK` list.
@@ -1079,6 +929,84 @@ mod tests {
         assert_eq!(state.rosters["#aeolus"].len(), 3);
     }
 
+    fn names(update: &ChatUpdate) -> Vec<&str> {
+        let ChatUpdate::Users { users, .. } = update else {
+            panic!("expected a roster, got {update:?}");
+        };
+        users.iter().map(|user| user.name.as_str()).collect()
+    }
+
+    /// Issue 743: FAF's chat server keeps a disconnected player in the
+    /// channel, marked away. WHO finds those already gone when we join, and
+    /// they are listed as away (issue 835).
+    #[test]
+    fn players_away_when_we_join_are_marked_away() {
+        let mut state = registered();
+        state.caps.insert("away-notify".into());
+        run(&mut state, ":srv 353 Ada = #aeolus :@Bob Cid Dee");
+        let end = run(&mut state, ":srv 366 Ada #aeolus :End of /NAMES");
+        assert_eq!(sent(&end), vec!["WHO #aeolus"]);
+
+        assert!(emitted(&run(
+            &mut state,
+            ":srv 352 Ada #aeolus u h srv Bob H@ :0 Bob"
+        ))
+        .is_empty());
+        run(&mut state, ":srv 352 Ada #aeolus u h srv Cid G :0 Cid");
+        run(&mut state, ":srv 352 Ada #aeolus u h srv Dee H :0 Dee");
+        let done = run(&mut state, ":srv 315 Ada #aeolus :End of WHO list");
+        assert_eq!(names(emitted(&done)[0]), vec!["Bob", "Cid", "Dee"]);
+        let ChatUpdate::Users { users, .. } = emitted(&done)[0] else {
+            unreachable!()
+        };
+        let away: Vec<&str> = users
+            .iter()
+            .filter(|user| user.away)
+            .map(|user| user.name.as_str())
+            .collect();
+        assert_eq!(away, vec!["Cid"]);
+        // The server's view is kept whole, for when Cid comes back.
+        assert_eq!(state.rosters["#aeolus"].len(), 3);
+    }
+
+    #[test]
+    fn going_away_and_coming_back_change_the_mark() {
+        let mut state = registered();
+        state.caps.insert("away-notify".into());
+        run(&mut state, ":srv 353 Ada = #aeolus :@Bob Cid");
+        run(&mut state, ":srv 366 Ada #aeolus :End of /NAMES");
+
+        let gone = run(&mut state, ":Bob!u@h AWAY :User is currently disconnected");
+        assert_eq!(
+            emitted(&gone),
+            vec![&ChatUpdate::UserJoined {
+                channel: "#aeolus".into(),
+                user: ChatUser::new("Bob", "@").with_away(true),
+            }]
+        );
+        // Quietly: a disconnect is not a line in the conversation.
+        assert!(!gone.iter().any(|e| matches!(e, Effect::Message { .. })));
+        // Said twice, changed once.
+        assert!(emitted(&run(&mut state, ":Bob!u@h AWAY :still gone")).is_empty());
+
+        let back = run(&mut state, ":Bob!u@h AWAY");
+        assert_eq!(
+            emitted(&back),
+            vec![&ChatUpdate::UserJoined {
+                channel: "#aeolus".into(),
+                user: ChatUser::new("Bob", "@"),
+            }]
+        );
+    }
+
+    #[test]
+    fn without_away_notify_no_who_is_sent() {
+        let mut state = registered();
+        run(&mut state, ":srv 353 Ada = #aeolus :Bob");
+        let end = run(&mut state, ":srv 366 Ada #aeolus :End of /NAMES");
+        assert!(sent(&end).is_empty());
+    }
+
     #[test]
     fn joining_ourselves_opens_the_channel_and_backfills_once() {
         let mut state = registered();
@@ -1086,7 +1014,7 @@ mod tests {
         assert!(emitted(&first).contains(&&ChatUpdate::ChannelJoined("#uef".into())));
         assert_eq!(
             sent(&first),
-            vec!["CHATHISTORY LATEST #uef * 500"],
+            vec!["CHATHISTORY LATEST #uef * 200"],
             "the tab must not open empty"
         );
 
@@ -1249,7 +1177,6 @@ mod tests {
                 timestamp: None,
                 msgid: String::new(),
                 reply_to: String::new(),
-                history: false,
             }]
         );
     }
@@ -1363,7 +1290,6 @@ mod tests {
                 timestamp: None,
                 msgid: "srv-1".into(),
                 reply_to: String::new(),
-                history: false,
             }]
         );
     }
@@ -1622,11 +1548,253 @@ mod reference_chat_tests {
                 "message-tags",
                 "echo-message",
                 "draft/message-redaction",
+                "batch",
                 "draft/chathistory",
             ]
             .map(str::to_string),
         );
         state
+    }
+
+    #[test]
+    fn reference_chat_asks_for_batch_framing() {
+        assert!(WANTED_CAPS.contains(&"batch"));
+    }
+
+    #[test]
+    fn reference_chat_withholds_private_history_without_batch_framing() {
+        let mut state = state();
+        state.caps.remove("batch");
+        assert!(outgoing(Outgoing::PrivateHistory("Bob".into()), &mut state).is_empty());
+        // Channels keep asking, as they always have.
+        assert_eq!(
+            request_history("#aeolus", &mut state),
+            vec![Effect::Send("CHATHISTORY LATEST #aeolus * 200".into())]
+        );
+    }
+
+    #[test]
+    fn reference_chat_replayed_part_and_rename_leave_the_live_session_alone() {
+        let mut state = state();
+        state.rosters.entry("#aeolus".into()).or_default();
+        line(&mut state, "BATCH +h1 chathistory #aeolus");
+        assert!(line(&mut state, "@batch=h1 :Ada!u@h PART #aeolus").is_empty());
+        assert!(line(&mut state, "@batch=h1 :Ada!u@h NICK OldAda").is_empty());
+        assert!(line(&mut state, "@batch=h1 :Bob!u@h JOIN #aeolus").is_empty());
+        assert_eq!(state.nick, "Ada");
+        assert!(state.rosters.contains_key("#aeolus"));
+        // A message replayed in the same batch still arrives, as history,
+        // once the batch ends.
+        assert!(line(
+            &mut state,
+            "@batch=h1;msgid=m1 :Bob!u@h PRIVMSG #aeolus :hello"
+        )
+        .is_empty());
+        assert!(matches!(
+            line(&mut state, "BATCH -h1").as_slice(),
+            [Effect::History { channel, lines, .. }] if channel == "#aeolus" && lines.len() == 1
+        ));
+        // Live again once the batch ends.
+        assert!(!line(&mut state, ":Ada!u@h PART #aeolus").is_empty());
+    }
+
+    #[test]
+    fn reference_chat_a_batch_nested_in_history_is_history_too() {
+        let mut state = state();
+        line(&mut state, "BATCH +h1 chathistory Bob");
+        line(&mut state, "@batch=h1 BATCH +m1 draft/multiline Bob");
+        assert!(line(&mut state, "@batch=m1;msgid=m2 :Bob!u@h PRIVMSG Ada :old").is_empty());
+        // The inner batch ending releases nothing; the history ending does.
+        assert!(line(&mut state, "@batch=h1 BATCH -m1").is_empty());
+        assert!(matches!(
+            line(&mut state, "BATCH -h1").as_slice(),
+            [Effect::History { channel, lines, .. }] if channel == "Bob" && lines[0].content == "old"
+        ));
+    }
+
+    #[test]
+    fn a_history_batch_arrives_whole_once_it_ends() {
+        let mut state = state();
+        line(&mut state, "BATCH +h1 chathistory #aeolus");
+        for (id, text) in [("m1", "first"), ("m2", "second"), ("m3", "third")] {
+            let raw = format!(
+                "@batch=h1;msgid={id};time=2026-01-01T00:00:0{}Z :Bob!u@h PRIVMSG #aeolus :{text}",
+                &id[1..]
+            );
+            assert!(
+                line(&mut state, &raw).is_empty(),
+                "held until the batch ends"
+            );
+        }
+        // A reaction replayed with them comes after the messages it is on.
+        assert!(line(
+            &mut state,
+            "@batch=h1;msgid=r1;+draft/react=👍;+draft/reply=m2 :Cid!u@h TAGMSG #aeolus"
+        )
+        .is_empty());
+        // Live traffic meanwhile is not held back.
+        assert!(!line(&mut state, ":Dan!u@h PRIVMSG #aeolus :live").is_empty());
+
+        let released = line(&mut state, "BATCH -h1");
+        let [Effect::History { channel, lines, .. }, Effect::Emit(ChatUpdate::Reaction { msgid, .. })] =
+            released.as_slice()
+        else {
+            panic!("expected the history, then the reaction: {released:?}");
+        };
+        assert_eq!(channel, "#aeolus");
+        assert_eq!(msgid, "m2");
+        assert_eq!(
+            lines.iter().map(|l| l.content.as_str()).collect::<Vec<_>>(),
+            ["first", "second", "third"]
+        );
+        assert_eq!(lines[0].timestamp.as_deref(), Some("2026-01-01T00:00:01Z"));
+        assert!(state.history_held.is_empty(), "nothing left over");
+    }
+
+    #[test]
+    fn a_history_batch_holds_no_more_than_its_bound() {
+        let mut state = state();
+        line(&mut state, "BATCH +h1 chathistory #aeolus");
+        for i in 0..MAX_HELD_HISTORY + 5 {
+            line(
+                &mut state,
+                &format!("@batch=h1;msgid=m{i} :Bob!u@h PRIVMSG #aeolus :{i}"),
+            );
+        }
+        let released = line(&mut state, "BATCH -h1");
+        let [Effect::History { lines, .. }] = released.as_slice() else {
+            panic!("expected one history: {released:?}");
+        };
+        assert_eq!(lines.len(), MAX_HELD_HISTORY);
+        assert_eq!(lines[0].content, "0", "the first lines are the ones kept");
+    }
+
+    #[test]
+    fn scrolling_up_asks_for_the_hundred_lines_before_the_oldest() {
+        let mut state = state();
+        assert_eq!(
+            outgoing(
+                Outgoing::EarlierHistory {
+                    channel: "#aeolus".into(),
+                    before: "m1".into(),
+                },
+                &mut state,
+            ),
+            vec![Effect::Send(
+                "CHATHISTORY BEFORE #aeolus msgid=m1 100".into()
+            )]
+        );
+        // Nothing that could split the request line, and nothing without
+        // batch framing to tell the answer apart.
+        for (channel, before) in [("#aeolus", "m 1"), ("#aeolus", ":m1"), ("", "m1")] {
+            let earlier = Outgoing::EarlierHistory {
+                channel: channel.into(),
+                before: before.into(),
+            };
+            assert!(
+                outgoing(earlier, &mut state).is_empty(),
+                "{channel:?} {before:?}"
+            );
+        }
+        state.caps.remove("batch");
+        let earlier = Outgoing::EarlierHistory {
+            channel: "#aeolus".into(),
+            before: "m1".into(),
+        };
+        assert!(outgoing(earlier, &mut state).is_empty());
+    }
+
+    #[test]
+    fn an_earlier_answer_is_marked_and_says_whether_there_is_more() {
+        let mut state = state();
+        let earlier = || Outgoing::EarlierHistory {
+            channel: "#aeolus".into(),
+            before: "m500".into(),
+        };
+        outgoing(earlier(), &mut state);
+        line(&mut state, "BATCH +e1 chathistory #aeolus");
+        for i in 0..EARLIER_HISTORY_LINES {
+            line(
+                &mut state,
+                &format!("@batch=e1;msgid=e{i} :Bob!u@h PRIVMSG #aeolus :{i}"),
+            );
+        }
+        assert!(matches!(
+            line(&mut state, "BATCH -e1").as_slice(),
+            [Effect::History { earlier: true, more_before: true, lines, .. }]
+                if lines.len() == EARLIER_HISTORY_LINES as usize
+        ));
+
+        // A short answer means the server has nothing before it.
+        outgoing(earlier(), &mut state);
+        line(&mut state, "BATCH +e2 chathistory #aeolus");
+        line(
+            &mut state,
+            "@batch=e2;msgid=x :Bob!u@h PRIVMSG #aeolus :first ever",
+        );
+        assert!(matches!(
+            line(&mut state, "BATCH -e2").as_slice(),
+            [Effect::History {
+                earlier: true,
+                more_before: false,
+                ..
+            }]
+        ));
+    }
+
+    #[test]
+    fn an_empty_answer_still_reaches_the_conversation_that_asked() {
+        let mut state = state();
+        outgoing(
+            Outgoing::EarlierHistory {
+                channel: "Bob".into(),
+                before: "m1".into(),
+            },
+            &mut state,
+        );
+        // The server spells the target its own way.
+        line(&mut state, "BATCH +e1 chathistory bob");
+        assert_eq!(
+            line(&mut state, "BATCH -e1"),
+            vec![Effect::History {
+                channel: "Bob".into(),
+                lines: Vec::new(),
+                earlier: true,
+                more_before: false,
+            }]
+        );
+    }
+
+    #[test]
+    fn opening_a_channel_is_not_earlier_history() {
+        let mut state = state();
+        request_history("#aeolus", &mut state);
+        line(&mut state, "BATCH +h1 chathistory #aeolus");
+        line(
+            &mut state,
+            "@batch=h1;msgid=m1 :Bob!u@h PRIVMSG #aeolus :hi",
+        );
+        assert!(matches!(
+            line(&mut state, "BATCH -h1").as_slice(),
+            [Effect::History {
+                earlier: false,
+                more_before: false,
+                ..
+            }]
+        ));
+    }
+
+    #[test]
+    fn private_conversations_ask_for_more_history_than_channels() {
+        let mut state = state();
+        assert_eq!(
+            request_history("Bob", &mut state),
+            vec![Effect::Send("CHATHISTORY LATEST Bob * 500".into())]
+        );
+        assert_eq!(
+            request_history("#aeolus", &mut state),
+            vec![Effect::Send("CHATHISTORY LATEST #aeolus * 200".into())]
+        );
     }
     #[test]
     fn reference_chat_retracts_java_reactions_by_their_server_event_id() {
@@ -1725,6 +1893,9 @@ mod reference_chat_tests {
         other.registered = true;
         assert!(outgoing(request(), &mut other).is_empty());
         other.caps.insert("draft/chathistory".into());
+        // History without batch framing would arrive looking live.
+        assert!(outgoing(request(), &mut other).is_empty());
+        other.caps.insert("batch".into());
         assert_eq!(
             outgoing(request(), &mut other),
             vec![Effect::Send("CHATHISTORY LATEST Bob * 500".into())]
@@ -1733,7 +1904,7 @@ mod reference_chat_tests {
             line(&mut state, ":Ada!u@h JOIN #MixedCase");
             line(&mut state, departure);
             assert!(line(&mut state, ":Ada!u@h JOIN #MixedCase")
-                .contains(&Effect::Send("CHATHISTORY LATEST #MixedCase * 500".into())));
+                .contains(&Effect::Send("CHATHISTORY LATEST #MixedCase * 200".into())));
         }
     }
     #[test]
@@ -1747,12 +1918,16 @@ mod reference_chat_tests {
     fn reference_chat_backfill_is_quiet_and_own_private_echo_uses_the_recipient() {
         let mut state = state();
         line(&mut state, ":srv BATCH +old chathistory Bob");
+        assert!(line(
+            &mut state,
+            "@batch=old;msgid=m1 :Bob!u@h PRIVMSG Ada :earlier"
+        )
+        .is_empty());
         assert!(
-            matches!(&line(&mut state, "@batch=old;msgid=m1 :Bob!u@h PRIVMSG Ada :earlier")[0], Effect::Message { channel, history: true, .. } if channel == "Bob")
+            matches!(&line(&mut state, ":srv BATCH -old")[0], Effect::History { channel, .. } if channel == "Bob")
         );
-        line(&mut state, ":srv BATCH -old");
         assert!(
-            matches!(&line(&mut state, "@msgid=m2 :Ada!u@h PRIVMSG Bob :new")[0], Effect::Message { channel, history: false, .. } if channel == "Bob")
+            matches!(&line(&mut state, "@msgid=m2 :Ada!u@h PRIVMSG Bob :new")[0], Effect::Message { channel, .. } if channel == "Bob")
         );
     }
 }

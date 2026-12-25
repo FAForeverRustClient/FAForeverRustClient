@@ -35,12 +35,13 @@ use tokio::net::{TcpStream, UdpSocket};
 
 use crate::infra::ice_java::{self, IceSessionError};
 use crate::infra::session::TokenStore;
-use crate::infra::{env_or, ice_pioneer, ice_select, java_runtime};
+use crate::infra::{env_or, ice_java_release, ice_pioneer, ice_select, java_runtime};
 use crate::ports::{
     AdapterInventory, AdapterLogTail, ConnectivityPort, JavaAdapterJar, JavaRuntimeInfo,
     JavaRuntimeProblem, KnownRelayAddresses, ProbeAnswer, RelayAddresses, RelayListError,
     RelayServer,
 };
+use crate::sync::LockExt;
 
 /// How long a relay name may take to resolve.
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -78,7 +79,7 @@ impl IceSessionMemory {
     /// A game started; its URLs, if they were remembered for an earlier game,
     /// no longer describe it.
     pub(crate) fn remember_game(&self, game_id: i32) {
-        let mut held = self.0.lock().unwrap();
+        let mut held = self.0.lock_or_recover();
         if held.as_ref().is_some_and(|held| held.game_id == game_id) {
             return;
         }
@@ -90,7 +91,7 @@ impl IceSessionMemory {
 
     /// The ICE servers of `game_id`'s session, as the API sent them.
     pub(crate) fn remember_servers(&self, game_id: i32, servers: &[Value]) {
-        *self.0.lock().unwrap() = Some(Remembered {
+        *self.0.lock_or_recover() = Some(Remembered {
             game_id,
             urls: Some(urls_of(servers)),
         });
@@ -102,7 +103,7 @@ impl IceSessionMemory {
     /// answer used to put the earlier game back, so every later check
     /// probed that game's relays and never asked about the new one.
     fn fill_in_servers(&self, game_id: i32, servers: &[Value]) {
-        if let Some(held) = self.0.lock().unwrap().as_mut() {
+        if let Some(held) = self.0.lock_or_recover().as_mut() {
             if held.game_id == game_id {
                 held.urls = Some(urls_of(servers));
             }
@@ -110,7 +111,7 @@ impl IceSessionMemory {
     }
 
     fn recall(&self) -> Option<Remembered> {
-        self.0.lock().unwrap().clone()
+        self.0.lock_or_recover().clone()
     }
 }
 
@@ -189,20 +190,22 @@ impl ConnectivityPort for ConnectivityProbe {
             }),
         };
 
-        let jar = ice_java::default_jar_path();
-        let java_adapter = if jar.is_empty() || !Path::new(&jar).is_file() {
-            None
-        } else {
-            let read = PathBuf::from(&jar);
+        // The jar on disk, without asking GitHub: the check reports what the
+        // next game starts on, and before the first download that is nothing.
+        let jar = ice_java_release::current_jar().filter(|jar| jar.is_file());
+        let java_adapter = if let Some(jar) = jar {
+            let read = jar.clone();
             let required_java =
                 tokio::task::spawn_blocking(move || java_runtime::jar_required_java(&read))
                     .await
                     .ok()
                     .flatten();
             Some(JavaAdapterJar {
-                path: jar,
+                path: jar.to_string_lossy().into_owned(),
                 required_java,
             })
+        } else {
+            None
         };
 
         let pioneer = ice_pioneer::IceConfig::faf().adapter_path;
@@ -482,67 +485,6 @@ fn tail_lines(bytes: &[u8], mid_file: bool, max_lines: usize) -> (String, bool) 
     }
     let kept = &lines[lines.len().saturating_sub(max_lines)..];
     (kept.join("\n"), truncated)
-}
-
-/// The offline check: every adapter present, two relays listed, both
-/// answering. What `FAF_FAKE_AUTH=1` shows, so the view can be worked on
-/// without a network; the addresses are from the documentation ranges.
-pub struct FakeConnectivity;
-
-#[async_trait]
-impl ConnectivityPort for FakeConnectivity {
-    async fn adapter_inventory(&self) -> AdapterInventory {
-        AdapterInventory {
-            forced: None,
-            java_runtime: Ok(JavaRuntimeInfo {
-                path: "natives/jre/bin/java".into(),
-                version: Some("25.0.3".into()),
-                major: Some(25),
-            }),
-            java_adapter: Some(JavaAdapterJar {
-                path: "natives/java-ice-adapter/faf-ice-adapter.jar".into(),
-                required_java: Some(21),
-            }),
-            pioneer: Some("natives/faf-pioneer".into()),
-        }
-    }
-
-    async fn relay_list(&self) -> Result<Vec<RelayServer>, RelayListError> {
-        Ok(vec![
-            RelayServer {
-                id: "1".into(),
-                region: "Europe".into(),
-            },
-            RelayServer {
-                id: "2".into(),
-                region: "North America".into(),
-            },
-        ])
-    }
-
-    async fn relay_addresses(&self) -> KnownRelayAddresses {
-        KnownRelayAddresses::Known(RelayAddresses {
-            game_id: 1,
-            urls: vec![
-                "stun:relay.example.org".into(),
-                "turn:relay.example.org?transport=tcp".into(),
-            ],
-        })
-    }
-
-    async fn probe(&self, url: &IceUrl) -> Result<ProbeAnswer, ProbeFailure> {
-        Ok(match url.transport {
-            IceTransport::Udp => ProbeAnswer::Binding {
-                round_trip_ms: 24,
-                public_address: Some(SocketAddr::from(([203, 0, 113, 7], 51_234))),
-            },
-            IceTransport::Tcp | IceTransport::Tls => ProbeAnswer::Connected { round_trip_ms: 31 },
-        })
-    }
-
-    async fn adapter_log(&self) -> Option<AdapterLogTail> {
-        None
-    }
 }
 
 #[cfg(test)]

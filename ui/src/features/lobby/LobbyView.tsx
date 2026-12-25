@@ -29,6 +29,7 @@ import { useLocale } from "../../i18n/useTranslation";
 import { joinGame } from "../../shared/joinGame";
 import { useRememberedFilter } from "../../shared/filterMemory";
 import { onlineCommanders } from "./galactic-war/galacticWarOnline";
+import { galacticWarIsSupported } from "../../shared/platform";
 
 /// How often the Galactic War player count is re-asked while the Play tab is
 /// open. A minute: often enough that the number is not stale advice about
@@ -170,7 +171,8 @@ export function LobbyView() {
     updateGameBrowser,
   });
 
-  const { hostOpen, coopMissionToHost, hostPrefill, openHostDialog, closeHostDialog } = useHostDialog();
+  const { hostOpen, coopMissionToHost, mapToHost, hostPrefill, openHostDialog, openHostDialogOnMap, closeHostDialog } =
+    useHostDialog();
 
   // How many people are in Galactic War, kept current for as long as the Play
   // tab is the tab being looked at.
@@ -181,7 +183,12 @@ export function LobbyView() {
   // nobody" is what that looks like from outside. Only the statistics are
   // asked for, not the install check, and only while this tab is mounted: the
   // gateway is a service outside FAF and this is not a background poller.
-  useForegroundInterval(() => ipc.send({ kind: "GalacticWar", command: { type: "refreshStatistics" } }), GALACTIC_WAR_POLL_MS);
+  // Nor where Galactic War is not offered, which has no number to print.
+  useForegroundInterval(
+    () => ipc.send({ kind: "GalacticWar", command: { type: "refreshStatistics" } }),
+    GALACTIC_WAR_POLL_MS,
+    galacticWarIsSupported(),
+  );
 
   return (
     <div className="play-view">
@@ -210,6 +217,7 @@ export function LobbyView() {
           matchmaking={lobby.matchmaking}
           party={lobby.party}
           panelProps={playModePanelProps("matchmaking")}
+          onHostMap={openHostDialogOnMap}
         />
       ) : inCoop ? (
         <CoopPanel
@@ -287,6 +295,7 @@ export function LobbyView() {
           vault={maps.vault}
           viewMode={gameView}
           status={lobby.status}
+          unavailable={lobby.unavailable}
           join={lobby.join}
           onJoin={requestJoin}
           onPreview={setPreviewGame}
@@ -332,7 +341,11 @@ export function LobbyView() {
             onClose={closeHostDialog}
           />
         ) : (
-          <HostGameModal initialTitle={hostPrefill ?? undefined} onClose={closeHostDialog} />
+          <HostGameModal
+            initialTitle={hostPrefill ?? undefined}
+            initialMap={mapToHost ?? undefined}
+            onClose={closeHostDialog}
+          />
         ))}
       {passwordGame && (
         <PrivateGameDialog

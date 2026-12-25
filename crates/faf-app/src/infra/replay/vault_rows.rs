@@ -158,11 +158,18 @@ fn resolve_map_thumbnail(
 /// `game.relationships.playerStats[] -> playerStats.relationships.player ->
 /// player.attributes.login`, grouped by `playerStats.attributes.team`.
 ///
+/// The avatar a player wears in a vault game: its URL and the name the API
+/// gives it (`tooltip`), which the roster shows on hover (issue 760).
+///
+/// The name only comes with a selected assignment; the legacy flat
+/// `avatarUrl` attribute carries no name.
 fn resolve_player_avatar(
     player: Option<&JsonApiResource>,
     index: &HashMap<(String, String), &JsonApiResource>,
-) -> Option<String> {
-    let player = player?;
+) -> (Option<String>, Option<String>) {
+    let Some(player) = player else {
+        return (None, None);
+    };
     let selected = rel_targets(&player.relationships, "avatarAssignments")
         .into_iter()
         .filter_map(|key| index.get(&key).copied())
@@ -173,21 +180,22 @@ fn resolve_player_avatar(
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
         });
-    let selected_url = selected
+    let avatar = selected
         .and_then(|assignment| rel_target(&assignment.relationships, "avatar"))
-        .and_then(|key| index.get(&key).copied())
-        .and_then(|avatar| avatar.attributes.get("url"))
-        .and_then(Value::as_str)
-        .filter(|url| !url.trim().is_empty())
-        .map(str::to_string);
-    selected_url.or_else(|| {
-        player
+        .and_then(|key| index.get(&key).copied());
+    let text = |resource: &JsonApiResource, field: &str| {
+        resource
             .attributes
-            .get("avatarUrl")
+            .get(field)
             .and_then(Value::as_str)
-            .filter(|url| !url.trim().is_empty())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
             .map(str::to_string)
-    })
+    };
+    if let Some(url) = avatar.and_then(|avatar| text(avatar, "url")) {
+        return (Some(url), avatar.and_then(|avatar| text(avatar, "tooltip")));
+    }
+    (text(player, "avatarUrl"), None)
 }
 
 fn resolve_teams(
@@ -210,7 +218,7 @@ fn resolve_teams(
             .and_then(Value::as_str)
             .unwrap_or("unknown")
             .to_string();
-        let avatar_url = resolve_player_avatar(player, index);
+        let (avatar_url, avatar_tooltip) = resolve_player_avatar(player, index);
         let faction = stat.attributes.get("faction").and_then(faction_value);
         let journals: Vec<&JsonApiResource> = rel_targets(&stat.relationships, "ratingChanges")
             .into_iter()
@@ -231,6 +239,7 @@ fn resolve_teams(
         by_team.entry(team).or_default().push(ReplayPlayer {
             name,
             avatar_url,
+            avatar_tooltip,
             faction,
             rating,
             rating_change,
@@ -242,6 +251,8 @@ fn resolve_teams(
                 .to_string(),
             score: value_i32(&stat.attributes, "score"),
             country: None,
+            // 0 is what the server stores when it recorded no slot.
+            start_spot: value_i32(&stat.attributes, "startSpot").filter(|spot| *spot > 0),
         });
     }
     let mut teams: Vec<ReplayTeam> = by_team
@@ -252,6 +263,36 @@ fn resolve_teams(
     // competitive lineup, matching the reference clients' scoreboards.
     teams.sort_by_key(|team| (team.team < 0, team.team));
     teams
+}
+
+/// The leaderboard the game was rated on, by technical name (see
+/// `VaultReplay::leaderboard`). Every journal of one game names the same
+/// board in practice; one that is not `global` wins over one that is, since
+/// it is the matchmaker board that has to be found.
+fn resolve_leaderboard(
+    relationships: &Value,
+    index: &HashMap<(String, String), &JsonApiResource>,
+) -> String {
+    let mut found = String::new();
+    let journals = rel_targets(relationships, "playerStats")
+        .into_iter()
+        .filter_map(|key| index.get(&key).copied())
+        .flat_map(|stat| rel_targets(&stat.relationships, "ratingChanges"))
+        .filter_map(|key| index.get(&key).copied());
+    for journal in journals {
+        let Some(board) = rel_target(&journal.relationships, "leaderboard")
+            .and_then(|key| index.get(&key).copied())
+            .and_then(|board| board.attributes.get("technicalName"))
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        if board != "global" {
+            return board.to_string();
+        }
+        found = board.to_string();
+    }
+    found
 }
 
 /// Match quality uses the same TrueSkill parameters as the Java client. The
@@ -536,6 +577,7 @@ pub(super) fn parse_vault_replays(doc: &JsonApiDoc) -> Vec<VaultReplay> {
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_string(),
+                leaderboard: resolve_leaderboard(&game.relationships, &index),
             })
         })
         .collect()
@@ -611,7 +653,9 @@ mod tests {
                 {
                     "type": "gamePlayerStats",
                     "id": "100",
-                    "attributes": { "team": 2, "faction": 1, "result": "VICTORY", "score": 3210 },
+                    "attributes": {
+                        "team": 2, "faction": 1, "result": "VICTORY", "score": 3210, "startSpot": 8
+                    },
                     "relationships": {
                         "player": { "data": { "type": "player", "id": "500" } },
                         "ratingChanges": { "data": [{ "type": "leaderboardRatingJournal", "id": "700" }] }
@@ -622,6 +666,7 @@ mod tests {
                     "id": "101",
                     "attributes": {
                         "team": 3,
+                        "startSpot": 0,
                         "faction": "RANDOM",
                         "beforeMean": 1600.0,
                         "beforeDeviation": 100.0
@@ -653,7 +698,10 @@ mod tests {
                 {
                     "type": "avatar",
                     "id": "901",
-                    "attributes": { "url": "https://content.faforever.com/faf/avatars/GW_Seraphim.png" }
+                    "attributes": {
+                        "url": "https://content.faforever.com/faf/avatars/GW_Seraphim.png",
+                        "tooltip": "GW Seraphim"
+                    }
                 },
                 {
                     "type": "leaderboardRatingJournal",
@@ -697,12 +745,19 @@ mod tests {
             replay.teams[0].players[0].avatar_url.as_deref(),
             Some("https://content.faforever.com/faf/avatars/GW_Seraphim.png")
         );
+        assert_eq!(
+            replay.teams[0].players[0].avatar_tooltip.as_deref(),
+            Some("GW Seraphim")
+        );
         assert_eq!(replay.teams[0].players[0].faction, Some(1));
         assert_eq!(replay.teams[0].players[0].rating, Some(1300));
         // 1615 - 3*98 = 1321, against 1600 - 3*100 = 1300.
         assert_eq!(replay.teams[0].players[0].rating_change, Some(21));
         assert_eq!(replay.teams[0].players[0].outcome, "VICTORY");
         assert_eq!(replay.teams[0].players[0].score, Some(3210));
+        assert_eq!(replay.teams[0].players[0].start_spot, Some(8));
+        // 0 is the server's "no slot recorded", not a slot.
+        assert_eq!(replay.teams[1].players[0].start_spot, None);
         assert_eq!(replay.average_rating, Some(1300));
         assert_eq!(replay.teams[1].team, 3);
         assert_eq!(replay.teams[1].players[0].name, "Nomander");
@@ -769,6 +824,57 @@ mod tests {
         assert_eq!(replay.average_rating, None);
         assert_eq!(replay.reviews_average, None);
         assert_eq!(replay.reviews_count, None);
+        assert_eq!(replay.leaderboard, "", "an unrated game names no board");
+    }
+
+    #[test]
+    fn the_leaderboard_is_read_from_the_rating_journals() {
+        let stat = |id: &str, journal: &str| {
+            json!({
+                "type": "gamePlayerStats",
+                "id": id,
+                "attributes": { "team": 2 },
+                "relationships": {
+                    "ratingChanges": { "data": [{ "type": "leaderboardRatingJournal", "id": journal }] }
+                }
+            })
+        };
+        let journal = |id: &str, board: &str| {
+            json!({
+                "type": "leaderboardRatingJournal",
+                "id": id,
+                "attributes": {},
+                "relationships": { "leaderboard": { "data": { "type": "leaderboard", "id": board } } }
+            })
+        };
+        let doc: JsonApiDoc = serde_json::from_value(json!({
+            "data": [{
+                "type": "game",
+                "id": "7",
+                "attributes": { "name": "Team Alice Vs Team Bob" },
+                "relationships": {
+                    "playerStats": { "data": [
+                        { "type": "gamePlayerStats", "id": "1" },
+                        { "type": "gamePlayerStats", "id": "2" }
+                    ] }
+                }
+            }],
+            "included": [
+                stat("1", "10"),
+                stat("2", "11"),
+                journal("10", "1"),
+                journal("11", "3"),
+                { "type": "leaderboard", "id": "1", "attributes": { "technicalName": "global" } },
+                { "type": "leaderboard", "id": "3", "attributes": { "technicalName": "tmm_2v2" } }
+            ]
+        }))
+        .unwrap();
+
+        let replays = parse_vault_replays(&doc);
+        assert_eq!(
+            replays[0].leaderboard, "tmm_2v2",
+            "a matchmaker board wins over global"
+        );
     }
 
     #[test]

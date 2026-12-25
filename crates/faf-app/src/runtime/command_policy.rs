@@ -33,7 +33,7 @@ use faf_domain::state::{
     ConnectivityCommand, CoopCommand, EventsCommand, GalacticWarCommand, GuidesCommand,
     LeaderboardCommand, LinuxRuntimeCommand, LobbyCommand, MapGeneratorCommand, MapsCommand,
     ModsCommand, NavCommand, NotificationCommand, PlayerCardCommand, ReplayCommand,
-    ReportingCommand, ReviewsCommand, SessionCommand, SettingsCommand, SocialCommand,
+    ReportingCommand, ReviewsCommand, SessionCommand, SettingsCommand, SiteRead, SocialCommand,
     StreamsCommand, TourneyCommand, TourneyRead, TrainingCommand, TutorialsCommand,
     UnitHistoryCommand, UploadsCommand,
 };
@@ -105,6 +105,9 @@ pub(crate) enum Key {
     GuidesVerdict,
     /// Launching a tutorial or a catalogue lesson.
     TutorialLaunch,
+    /// "Play offline": a second press while the first one is still setting
+    /// the game up would only start the same update again.
+    OfflineGameLaunch,
     /// Loading the training hub: one at a time, since a second load repeats
     /// every request and the replay scan.
     TrainingLoad,
@@ -112,6 +115,8 @@ pub(crate) enum Key {
     ClanWrite,
     /// Tournament writes: the server recomputes the bracket on every one.
     TourneyWrite,
+    /// The Hall of Fame board and its profile lookup refresh together.
+    TourneyHall,
     /// Party placement lookups: serialising them turns "already known" into
     /// "asked once".
     PartyPlacements,
@@ -212,6 +217,8 @@ pub(crate) enum Pair {
     /// A tutorial's launch. Apart from [`Self::LessonLaunch`]: each has a
     /// cancel of its own, which reaches only its own kind.
     TutorialLaunch,
+    /// "Play offline" setting the game up before it starts it.
+    OfflineGame,
     /// Galactic War's install, alone or as the first step of Play.
     GalacticWarInstall,
     /// Checking and setting up the Linux runtime.
@@ -372,7 +379,11 @@ fn auth(command: &AuthCommand) -> CommandPolicy {
             service_guarded(ServiceGuard::Login).starts(Pair::Auth)
         }
         AuthCommand::CancelLogin => release(Pair::Auth),
-        AuthCommand::PlayOffline | AuthCommand::LaunchOfflineGame => ORDINARY,
+        AuthCommand::PlayOffline => ORDINARY,
+        AuthCommand::LaunchOfflineGame => {
+            single_flight(Key::OfflineGameLaunch).starts(Pair::OfflineGame)
+        }
+        AuthCommand::CancelOfflineGame => release(Pair::OfflineGame),
         AuthCommand::LoginTest => ORDINARY.starts(Pair::Auth),
         // In the ordinary lane, behind the test sign-in it ends; still the
         // release, so a test sign-in queued before it is dropped.
@@ -422,7 +433,8 @@ fn chat(command: &ChatCommand) -> CommandPolicy {
         | ChatCommand::SetShowJoinsParts { .. }
         | ChatCommand::SetTyping { .. }
         | ChatCommand::React { .. }
-        | ChatCommand::Unreact { .. } => ORDINARY,
+        | ChatCommand::Unreact { .. }
+        | ChatCommand::LoadEarlierHistory { .. } => ORDINARY,
         ChatCommand::Disconnect => release(Pair::Chat),
     }
 }
@@ -656,6 +668,7 @@ fn tourney(command: &TourneyCommand) -> CommandPolicy {
 
 fn tourney_read(command: &TourneyRead) -> CommandPolicy {
     match command {
+        TourneyRead::LoadSite { read } => tourney_site_read(read),
         TourneyRead::Load
         | TourneyRead::Select { .. }
         | TourneyRead::RefreshDetail { .. }
@@ -663,7 +676,6 @@ fn tourney_read(command: &TourneyRead) -> CommandPolicy {
         | TourneyRead::LoadPlayerRatings { .. }
         | TourneyRead::LoadCopySources
         | TourneyRead::LoadPresets
-        | TourneyRead::LoadSite { .. }
         | TourneyRead::LoadTemplate { .. }
         | TourneyRead::LoadCopySource { .. }
         | TourneyRead::LoadChat { .. }
@@ -682,6 +694,15 @@ fn tourney_read(command: &TourneyRead) -> CommandPolicy {
         | TourneyRead::CloseSeries
         | TourneyRead::MarkNewsRead { .. }
         | TourneyRead::DismissActionError => ORDINARY,
+    }
+}
+
+fn tourney_site_read(command: &SiteRead) -> CommandPolicy {
+    match command {
+        SiteRead::HallOfFame => single_flight(Key::TourneyHall),
+        SiteRead::Account | SiteRead::Pending | SiteRead::Console | SiteRead::Access { .. } => {
+            ORDINARY
+        }
     }
 }
 
@@ -812,6 +833,7 @@ fn settings(command: &SettingsCommand) -> CommandPolicy {
         | SettingsCommand::SetGamePath { .. }
         | SettingsCommand::SetReplayGamePath { .. }
         | SettingsCommand::PatchPaths { .. }
+        | SettingsCommand::MoveVaultToFallback
         | SettingsCommand::PatchGeneral { .. }
         | SettingsCommand::PatchAppearance { .. }
         | SettingsCommand::SetPlayerNote { .. }
@@ -822,6 +844,7 @@ fn settings(command: &SettingsCommand) -> CommandPolicy {
         | SettingsCommand::PatchChat { .. }
         | SettingsCommand::PatchGame { .. }
         | SettingsCommand::PatchDiscord { .. }
+        | SettingsCommand::PatchWebLink { .. }
         | SettingsCommand::PatchConnectivity { .. }
         | SettingsCommand::PatchDebug { .. }
         | SettingsCommand::PatchUpdates { .. }
@@ -836,7 +859,11 @@ fn settings(command: &SettingsCommand) -> CommandPolicy {
         | SettingsCommand::DeleteSearchPreset { .. }
         | SettingsCommand::CheckInstalls
         | SettingsCommand::RefreshGameCache
-        | SettingsCommand::ClearGameCache => service_guarded(ServiceGuard::Settings),
+        | SettingsCommand::ClearGameCache
+        | SettingsCommand::AddCompanion { .. }
+        | SettingsCommand::PatchCompanion { .. }
+        | SettingsCommand::RemoveCompanion { .. }
+        | SettingsCommand::TestCompanion { .. } => service_guarded(ServiceGuard::Settings),
     }
 }
 
@@ -1654,6 +1681,10 @@ mod tests {
                     TutorialsCommand::Launch { tutorial_id: 7 }.into(),
                     TutorialsCommand::CancelLaunch.into(),
                 ),
+                Pair::OfflineGame => (
+                    AuthCommand::LaunchOfflineGame.into(),
+                    AuthCommand::CancelOfflineGame.into(),
+                ),
                 Pair::GalacticWarInstall => (
                     GalacticWarCommand::Play.into(),
                     GalacticWarCommand::CancelInstall.into(),
@@ -1684,6 +1715,7 @@ mod tests {
             Pair::ModVault,
             Pair::LessonLaunch,
             Pair::TutorialLaunch,
+            Pair::OfflineGame,
             Pair::GalacticWarInstall,
             Pair::LinuxRuntime,
         ];
