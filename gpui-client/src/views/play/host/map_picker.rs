@@ -3,7 +3,9 @@ use std::ops::Range;
 
 use faf_domain::state::maps::MapInstallStatus;
 use faf_domain::state::settings::PreferenceList;
+use gpui_kit::component::button::ButtonCustomVariant;
 use gpui_kit::component::popover::Popover;
+use gpui_kit::component::slider::SliderValue;
 use serde_json::{json, Value};
 
 use super::*;
@@ -76,7 +78,7 @@ enum Ranking {
     Unranked,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct MapRange {
     low: Option<i32>,
     high: Option<i32>,
@@ -93,40 +95,50 @@ impl MapRange {
     }
 }
 
-pub(super) struct RangeInputs {
-    pub low: Entity<InputState>,
-    pub high: Entity<InputState>,
+/// The three ranges of the filter popup as sliders with two handles; a handle
+/// at the end of its scale sets no bound (`RangeSlider.tsx`).
+pub(super) fn range_sliders(ranges: [MapRange; 3], cx: &mut App) -> [Entity<SliderState>; 3] {
+    let mut bounds = RANGES.iter();
+    ranges.map(|range| {
+        let max = bounds.next().map_or(0, |(_, max)| *max);
+        cx.new(|_| {
+            SliderState::new()
+                .min(0.)
+                .max(max as f32)
+                .step(1.)
+                .default_value(range.on_scale(max))
+        })
+    })
 }
 
-impl RangeInputs {
-    pub fn new(range: MapRange, window: &mut Window, cx: &mut App) -> Self {
-        let mut make = |key, value: Option<i32>, cx: &mut App| {
-            new_input(
-                window,
-                cx,
-                key,
-                value.map(|n| n.to_string()).unwrap_or_default(),
-            )
+impl MapRange {
+    fn on_scale(self, max: i32) -> SliderValue {
+        let high = self.high.unwrap_or(max).clamp(0, max);
+        SliderValue::Range(self.low.unwrap_or(0).clamp(0, high) as f32, high as f32)
+    }
+
+    fn from_scale(value: SliderValue, max: i32) -> Self {
+        let (low, high) = match value {
+            SliderValue::Range(low, high) => (low.round() as i32, high.round() as i32),
+            SliderValue::Single(high) => (0, high.round() as i32),
         };
         Self {
-            low: make("lobby.host.minRatingPlaceholder", range.low, cx),
-            high: make("lobby.host.maxRatingPlaceholder", range.high, cx),
+            low: (low > 0).then_some(low),
+            high: (high < max).then_some(high),
         }
     }
 
-    fn value(&self, max: i32, cx: &App) -> MapRange {
-        let read = |input: &Entity<InputState>| {
-            input
-                .read(cx)
-                .value()
-                .trim()
-                .parse::<i32>()
-                .ok()
-                .map(|value| value.clamp(1, max))
-        };
-        MapRange {
-            low: read(&self.low),
-            high: read(&self.high),
+    /// "20 km to 40 km", or nothing without a bound.
+    fn readout(self, unit: impl Fn(i32) -> String) -> Option<String> {
+        match (self.low, self.high) {
+            (None, None) => None,
+            (Some(low), Some(high)) if low == high => Some(unit(low)),
+            (Some(low), None) => Some(t_args("common.rangeFrom", &[("low", &unit(low))])),
+            (None, Some(high)) => Some(t_args("common.rangeUpTo", &[("high", &unit(high))])),
+            (Some(low), Some(high)) => Some(t_args(
+                "common.rangeBetween",
+                &[("low", &unit(low)), ("high", &unit(high))],
+            )),
         }
     }
 }
@@ -195,11 +207,14 @@ impl MapFilters {
 
 impl HostEditor {
     fn read_map_filters(&self, cx: &App) -> MapFilters {
+        let range = |index: usize| {
+            MapRange::from_scale(self.map_ranges[index].read(cx).value(), RANGES[index].1)
+        };
         MapFilters {
             map_search: self.search.read(cx).value().to_string(),
-            width_km: self.map_ranges[0].value(RANGES[0].1, cx),
-            height_km: self.map_ranges[1].value(RANGES[1].1, cx),
-            player_count: self.map_ranges[2].value(RANGES[2].1, cx),
+            width_km: range(0),
+            height_km: range(1),
+            player_count: range(2),
             ..self.filters.clone()
         }
     }
@@ -214,7 +229,7 @@ impl HostEditor {
         }
         let filters = HostFilters {
             maps: self.read_map_filters(cx),
-            mod_search: self.mod_picker.search.read(cx).value().to_string(),
+            mod_search: self.mods.read(cx).search_text(cx),
         };
         if memory == FilterMemory::Restart {
             self.core
@@ -295,109 +310,92 @@ impl HostEditor {
         let shown = entries.len();
         let chosen = self.chosen_map(cx).map(|map| map.folder.clone());
         let random_entries = entries.clone();
+        let uef = colors.color("faction-uef");
         let view = cx.weak_entity();
         let active = filters.active();
-        let filter_label = t("lobby.host.filter");
-        let filter_label = if active > 0 {
-            format!("{filter_label} ({active})")
-        } else {
-            filter_label
-        };
         dialog::host_column(&colors)
             .h_full()
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .items_center()
                     .justify_between()
+                    .gap(px(6.))
                     .child(dialog::column_title("lobby.host.map", "maps", &colors))
                     .child(
                         div()
                             .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(colors.muted)
                             .child(crate::i18n::t_count("lobby.host.mapCount", shown as i64)),
                     ),
             )
             .child(
-                div()
-                    .id("host-map-tabs")
-                    .role(Role::TabList)
-                    .aria_label(crate::i18n::label("lobby.host.map"))
-                    .flex()
-                    // The web `.section-tabs` gap between tabs.
-                    .gap(px(4.))
-                    .border_b_1()
-                    .border_color(colors.border)
-                    .children(MAP_TABS.into_iter().zip([total, stars]).enumerate().map(
-                        |(index, ((tab, key), count))| {
+                dialog::host_tabs("host-map-tabs", "lobby.host.map", &colors).children(
+                    MAP_TABS
+                        .into_iter()
+                        .zip([total, stars])
+                        .enumerate()
+                        .map(|(index, ((tab, key), count))| {
                             let focus = self.map_tab_focus.clone();
-                            let selected = filters.map_tab == tab;
-                            crate::controls::button(key)
-                                .h(px(30.))
-                                .flex_1()
-                                .ghost()
-                                .rounded_none()
-                                .border_b_2()
-                                .border_color(if selected {
-                                    colors.accent
-                                } else {
-                                    colors.border.opacity(0.)
-                                })
-                                .label(t_args(key, &[("count", &count.to_string())]))
-                                .role(Role::Tab)
-                                .selected(selected)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.filters.map_tab = tab;
+                            dialog::host_tab(
+                                key,
+                                t_args(key, &[("count", &count.to_string())]),
+                                filters.map_tab == tab,
+                                &focus[index],
+                                &colors,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.filters.map_tab = tab;
+                                cx.notify();
+                            }))
+                            .on_key_down(cx.listener(
+                                move |this, event: &KeyDownEvent, window, cx| {
+                                    let Some(next) = tab_key_target(event, index, MAP_TABS.len())
+                                    else {
+                                        return;
+                                    };
+                                    focus[next].focus(window, cx);
+                                    this.filters.map_tab = MAP_TABS[next].0;
                                     cx.notify();
-                                }))
-                                .track_focus(&focus[index])
-                                // One Tab stop for the strip; arrows move between the tabs.
-                                .tab_stop(selected)
-                                .on_key_down(cx.listener(
-                                    move |this, event: &KeyDownEvent, window, cx| {
-                                        let Some(next) =
-                                            tab_key_target(event, index, MAP_TABS.len())
-                                        else {
-                                            return;
-                                        };
-                                        focus[next].focus(window, cx);
-                                        this.filters.map_tab = MAP_TABS[next].0;
-                                        cx.notify();
-                                        cx.stop_propagation();
-                                    },
-                                ))
-                        },
-                    )),
+                                    cx.stop_propagation();
+                                },
+                            ))
+                        }),
+                ),
             )
             .child(
                 div()
                     .flex()
-                    .gap(colors.space(1))
-                    .child(
-                        div().min_w_0().flex_1().child(
-                            input(&self.search, "lobby.host.searchMapsAria")
-                                .gap(px(8.))
-                                .bg(colors.bg)
-                                .prefix(
-                                    crate::theme::icon("search")
-                                        .size(px(13.))
-                                        .text_color(colors.muted),
-                                ),
-                        ),
-                    )
+                    .flex_none()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(div().min_w_0().flex_1().child(dialog::host_search(
+                        &self.search,
+                        "lobby.host.searchMapsAria",
+                        &colors,
+                    )))
                     .child(
                         Popover::new("host-map-filters")
+                            .anchor(Anchor::TopRight)
+                            .offset(px(6.))
+                            .p(px(12.))
+                            .rounded(colors.radius("lg"))
                             .open(self.filters_open)
                             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                                 this.filters_open = *open;
                                 cx.notify();
                             }))
                             .trigger(
-                                crate::controls::button("host-map-filter")
-                                    .h(px(32.))
-                                    .label(filter_label)
-                                    .icon(crate::theme::icon("filter").size(px(13.)))
-                                    .aria_expanded(self.filters_open),
+                                dialog::host_menu_button(
+                                    "host-map-filter",
+                                    "lobby.host.filter",
+                                    "filter",
+                                    active,
+                                    &colors,
+                                )
+                                .aria_expanded(self.filters_open),
                             )
                             .content(move |_, _, cx| {
                                 view.update(cx, |editor, cx| editor.map_filter_controls(cx))
@@ -419,10 +417,10 @@ impl HostEditor {
                     .when(shown == 0, |node| {
                         node.child(
                             div()
-                                .p(colors.space(3))
+                                .p(px(18.))
                                 .text_center()
                                 .text_size(px(12.))
-                                .text_color(colors.muted)
+                                .text_color(colors.subtle)
                                 .child(t(
                                     if filters.map_tab == MapTab::Favorites
                                         && self.favorites.is_empty()
@@ -467,6 +465,10 @@ impl HostEditor {
                                                     );
                                                     let select_folder = folder.clone();
                                                     let metadata = map_metadata(map);
+                                                    let (accent, hover) = (
+ colors.accent,
+ if selected { colors.surface_raised } else { colors.surface_hover },
+ );
                                                     Some(
                                                         div()
                                                             .w_full()
@@ -478,52 +480,58 @@ impl HostEditor {
                                                             })
                                                             .border_b_1()
                                                             .border_color(colors.border)
+                                                            .relative()
                                                             .flex()
                                                             .items_center()
+                                                            .hover(move |style| style.bg(hover))
+                                                            .when(selected, |row| {
+                                                                row.child(dialog::chosen_edge(&colors))
+                                                            })
                                                             .child(
-                                                                crate::controls::button(
-                                                                    SharedString::from(format!(
-                                                                        "host-map-{index}"
-                                                                    )),
-                                                                )
-                                                                .h(px(33.))
-                                                                .rounded_none()
-                                                                .flex_1()
-                                                                .min_w_0()
-                                                                .justify_start()
-                                                                .ghost()
-                                                                .role(Role::ListBoxOption)
-                                                                .selected(selected)
-                                                                .accessibility_label(
-                                                                    map.title.clone(),
-                                                                )
-                                                                .child(
-                                                                    div()
-                                                                        .w_full()
-                                                                        .truncate()
-                                                                        .text_left()
-                                                                        .flex()
-                                                                        .items_center()
-                                                                        .gap(colors.space(1))
-                                                                        .child(
-                                                                            div()
-                                                                                .flex_1()
-                                                                                .min_w_0()
-                                                                                .truncate()
-                                                                                .child(
-                                                                                    map.title
-                                                                                        .clone(),
-                                                                                ),
-                                                                        )
-                                                                        .child(
-                                                                            div()
-                                                                                .text_size(px(11.))
-                                                                                .text_color(
-                                                                                    colors.muted,
-                                                                                )
-                                                                                .child(metadata),
-                                                                        ),
-                                                                )
+                                                                div()
+                                                                    .id(("host-map", index))
+                                                                    .role(Role::ListBoxOption)
+                                                                    .aria_label(map.title.clone())
+                                                                    .aria_selected(selected)
+                                                                    .tab_index(0)
+                                                                    .h(px(33.))
+                                                                    .flex_1()
+                                                                    .min_w_0()
+                                                                    .pl(px(10.))
+                                                                    .pr(px(4.))
+                                                                    .flex()
+                                                                    .items_center()
+                                                                    .gap(px(8.))
+                                                                    .cursor_pointer()
+                                                                    .focus_visible(move |style| {
+                                                                        style.border_1().border_color(accent)
+                                                                    })
+                                                                    .child(
+                                                                        div()
+                                                                            .flex_1()
+                                                                            .min_w_0()
+                                                                            .truncate()
+                                                                            .text_size(px(12.))
+                                                                            .font_weight(FontWeight(550.))
+                                                                            .child(map.title.clone()),
+                                                                    )
+                                                                    .child(
+                                                                        div()
+                                                                            .flex_none()
+                                                                            .text_size(px(11.))
+                                                                            .text_color(colors.muted)
+                                                                            .child(metadata),
+                                                                    )
+                                                                    .on_key_down(cx.listener({
+                                                                        let folder = folder.clone();
+                                                                        move |this, event: &KeyDownEvent, _, cx| {
+                                                                            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                                                                                this.map.clone_from(&folder);
+                                                                                cx.notify();
+                                                                                cx.stop_propagation();
+                                                                            }
+                                                                        }
+                                                                    }))
                                                                 .on_click(cx.listener(
                                                                     move |this, _, _, cx| {
                                                                         this.map.clone_from(
@@ -539,14 +547,21 @@ impl HostEditor {
                                                                     index,
                                                                 ))
                                                                 .ghost()
-                                                                .h(px(32.))
-                                                                .w(px(32.))
+                                                                .h(px(28.))
+                                                                .w(px(28.))
+                                                                .p_0()
+                                                                .mr(px(6.))
+                                                                .rounded(colors.radius("sm"))
                                                                 .icon(
-                                                                    crate::theme::icon("star")
-                                                                        .size(px(14.)),
+                                                                    crate::theme::star(member)
+                                                                        .size(px(13.))
+                                                                        .text_color(if member {
+                                                                            colors.color("rating")
+                                                                        } else {
+                                                                            colors.subtle
+                                                                        }),
                                                                 )
                                                                 .tooltip(star)
-                                                                .selected(member)
                                                                 .on_click(cx.listener(
                                                                     move |this, _, _, cx| {
                                                                         this.toggle_favorite(
@@ -564,7 +579,8 @@ impl HostEditor {
                                     .flex_1()
                                     .min_h_0(),
                                     None,
-                                )),
+                                )
+                                .with_gutter()),
                         )
                     }),
             )
@@ -572,10 +588,10 @@ impl HostEditor {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(colors.space(1))
+                    .flex_none()
+                    .gap(px(6.))
                     .child(
-                        button("host-random-map", "lobby.host.randomMap")
-                            .icon(crate::theme::icon("refresh").size(px(14.)))
+                        dialog::host_action("host-random-map", "lobby.host.randomMap", Some(crate::theme::icon("refresh").size(px(14.))))
                             .tooltip(crate::i18n::label("lobby.host.randomTitle"))
                             .disabled(shown == 0)
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -592,8 +608,28 @@ impl HostEditor {
                             })),
                     )
                     .child(
-                        button("host-generate-map", "lobby.host.generateMap")
-                            .icon(crate::theme::icon("plus").size(px(14.)))
+                        dialog::host_action(
+                            "host-generate-map",
+                            "lobby.host.generateMap",
+                            Some(crate::theme::icon("plus").size(px(14.)).text_color(uef)),
+                        )
+                            .custom(tinted(uef, 0.08, 0.16, colors.text, cx))
+                            .border_1()
+                            .border_color(uef.opacity(0.35))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .px(px(6.))
+                                    .py(px(1.))
+                                    .rounded(colors.radius("pill"))
+                                    .bg(uef.opacity(0.15))
+                                    .border_1()
+                                    .border_color(uef.opacity(0.35))
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(uef)
+                                    .child("Neroxis"),
+                            )
                             .tooltip(crate::i18n::label("lobby.host.generateTitle"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.open_generator(window, cx)),
@@ -604,78 +640,116 @@ impl HostEditor {
 
     fn map_filter_controls(&self, cx: &mut Context<Self>) -> Div {
         let colors = tokens(cx).clone();
+        let filters = self.read_map_filters(cx);
         let view = cx.weak_entity();
-        let ranked = filters::choice_menu(
-            "host-rated-filter",
-            None,
-            self.filters.ranked_filter,
-            &RANKING,
-            move |ranked, _, cx| {
-                let _ = view.update(cx, |this, cx| {
-                    this.filters.ranked_filter = ranked;
-                    cx.notify();
-                });
-            },
-        );
+        let label = |key: &str| {
+            div()
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.subtle)
+                .child(t(key).to_uppercase())
+        };
         div()
             .flex()
             .flex_col()
-            .gap(colors.space(2))
-            .w(px(240.))
-            .child(field("lobby.host.filterRanked", ranked, cx))
+            .gap(px(12.))
+            .w(px(234.))
             .children(
                 self.map_ranges
                     .iter()
                     .zip(RANGES)
-                    .map(|(range, (label, _))| {
+                    .zip([filters.width_km, filters.height_km, filters.player_count])
+                    .enumerate()
+                    .map(|(index, ((slider, (key, _)), range))| {
+                        let readout = range.readout(|value| {
+                            if index < 2 {
+                                t_args("common.kilometres", &[("size", &value.to_string())])
+                            } else {
+                                value.to_string()
+                            }
+                        });
+                        let unbounded = readout.is_none();
                         div()
                             .flex()
                             .flex_col()
-                            .gap(colors.space(1))
-                            .child(div().text_color(colors.muted).child(t(label)))
+                            .gap(px(3.))
                             .child(
                                 div()
                                     .flex()
-                                    .gap(colors.space(1))
-                                    .child(div().flex_1().min_w_0().child(
-                                        Input::new(&range.low).h(px(32.)).bg(colors.bg).aria_label(
-                                            format!(
-                                                "{} {}",
-                                                t(label),
-                                                t("lobby.host.minRatingPlaceholder")
-                                            ),
-                                        ),
-                                    ))
+                                    .items_baseline()
+                                    .justify_between()
+                                    .gap(px(8.))
+                                    .child(label(key))
                                     .child(
-                                        div().flex_1().min_w_0().child(
-                                            Input::new(&range.high)
-                                                .h(px(32.))
-                                                .bg(colors.bg)
-                                                .aria_label(format!(
-                                                    "{} {}",
-                                                    t(label),
-                                                    t("lobby.host.maxRatingPlaceholder")
-                                                )),
-                                        ),
+                                        div()
+                                            .flex_none()
+                                            .text_size(px(12.))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(if unbounded {
+                                                colors.subtle
+                                            } else {
+                                                colors.text
+                                            })
+                                            .child(readout.unwrap_or_else(|| t("common.any"))),
                                     ),
                             )
+                            .child(div().h(px(34.)).mx(px(4.)).flex().items_center().child(
+                                crate::views::replays::slider::ReplaySlider {
+                                    state: slider.clone(),
+                                    label: t(key),
+                                    unbounded,
+                                },
+                            ))
                     }),
             )
             .child(
-                button("reset-host-map-filters", "lobby.host.filterReset").on_click(cx.listener(
-                    |this, _, window, cx| {
-                        this.filters.ranked_filter = Ranking::All;
-                        for input in [&this.search].into_iter().chain(
-                            this.map_ranges
-                                .iter()
-                                .flat_map(|range| [&range.low, &range.high]),
-                        ) {
-                            input.update(cx, |input, cx| input.set_value("", window, cx));
-                        }
-                        cx.notify();
-                    },
-                )),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(5.))
+                    .child(label("lobby.host.filterRanked"))
+                    .child(crate::views::settings::filling_segmented_control(
+                        "host-rated-filter",
+                        t("lobby.host.filterRanked"),
+                        RANKING.map(|(ranking, key)| (ranking, t(key))).into(),
+                        self.filters.ranked_filter,
+                        move |ranked, _, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.filters.ranked_filter = ranked;
+                                cx.notify();
+                            });
+                        },
+                        &colors,
+                    )),
             )
+            .child(
+                crate::controls::button("reset-host-map-filters")
+                    .h(px(28.))
+                    .rounded(colors.radius("sm"))
+                    .bg(colors.surface_raised)
+                    .disabled(filters.active() == 0)
+                    .accessibility_label(crate::i18n::label("lobby.host.filterReset"))
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight(550.))
+                            .child(t("lobby.host.filterReset")),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.reset_map_filters(window, cx);
+                        cx.notify();
+                    })),
+            )
+    }
+
+    /// The sliders and the ranked choice back to any map; the search stays.
+    fn reset_map_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.filters.ranked_filter = Ranking::All;
+        for (slider, (_, max)) in self.map_ranges.iter().zip(RANGES) {
+            slider.update(cx, |state, cx| {
+                state.set_value(MapRange::default().on_scale(max), window, cx)
+            });
+        }
     }
 
     fn open_generator(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -689,14 +763,10 @@ impl HostEditor {
                     editor.uncatalogued = Some(first.clone());
                     editor.map.clone_from(&first);
                     editor.filters = MapFilters::default();
-                    for input in [&editor.search].into_iter().chain(
-                        editor
-                            .map_ranges
-                            .iter()
-                            .flat_map(|range| [&range.low, &range.high]),
-                    ) {
-                        input.update(cx, |input, cx| input.set_value("", window, cx));
-                    }
+                    editor.reset_map_filters(window, cx);
+                    editor
+                        .search
+                        .update(cx, |input, cx| input.set_value("", window, cx));
                     editor.refresh(&StateChanged([Slice::Maps].into()), cx);
                     editor.core.read(cx).dispatch(MapsCommand::LoadInstalled);
                 });
@@ -712,7 +782,7 @@ impl HostEditor {
     ) -> impl IntoElement {
         let colors = tokens(cx).clone();
         let title = dialog::column_title("lobby.host.selectedMap", "info", &colors);
-        let preview_size = (width - 44.).clamp(100., 260.);
+        let preview_size = (width - 48.).clamp(100., 260.);
         let mut column = crate::scrollbars::panel(
             div()
                 .id("host-map-details-body")
@@ -722,7 +792,9 @@ impl HostEditor {
                 .min_h_0()
                 .overflow_y_scroll()
                 .gap(colors.space(3))
-                .p(px(10.))
+                .px(px(10.))
+                .pt(px(16.))
+                .pb(px(10.))
                 .bg(colors.bg)
                 .rounded(colors.radius("md"))
                 .border_1()
@@ -754,14 +826,12 @@ impl HostEditor {
         let art = self
             .art
             .image(&self.core, &self.map_index, &map.folder, true, cx);
-        let favorite = self.favorite(&map.folder);
         let copy_title = map.title.clone();
         let copied = self.copied_map.as_ref() == Some(&map.folder);
         let copy_folder = map.folder.clone();
         let zoom_map = map.clone();
         let delete_map = map.clone();
         let generated_folder = map.folder.clone();
-        let favorite_folder = map.folder.clone();
         let can_generate = is_generated_map(&map.folder) && !map.installed;
         let (installing, generating) = self.core.read(cx).read(|state| {
             (
@@ -774,21 +844,32 @@ impl HostEditor {
         });
         let name_row = div()
             .flex()
+            .flex_none()
             .items_center()
-            .gap(colors.space(1))
+            .gap(px(8.))
+            .px(px(6.))
             .child(
                 div()
                     .min_w_0()
-                    .flex_1()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .truncate()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight(650.))
                     .child(map.title.clone()),
             )
             .child(
                 crate::controls::button("copy-host-map-name")
                     .ghost()
-                    .h(px(30.))
-                    .icon(crate::theme::icon(if copied { "check" } else { "copy" }).size(px(14.)))
-                    .tooltip(t(if copied {
+                    .flex_none()
+                    .h(px(21.))
+                    .w(px(21.))
+                    .p_0()
+                    .rounded(colors.radius("sm"))
+                    .icon(
+                        crate::theme::icon(if copied { "check" } else { "copy" })
+                            .size(px(13.))
+                            .text_color(colors.muted),
+                    )
+                    .tooltip(crate::i18n::label(if copied {
                         "lobby.host.mapTitleCopied"
                     } else {
                         "lobby.host.copyMapTitle"
@@ -802,7 +883,9 @@ impl HostEditor {
             .child(
                 div()
                     .flex_none()
-                    .px(colors.space(1))
+                    .ml_auto()
+                    .px(px(6.))
+                    .py(px(2.))
                     .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .rounded(colors.radius("sm"))
@@ -819,10 +902,52 @@ impl HostEditor {
                         .to_uppercase(),
                     ),
             );
+        let generate = can_generate.then(|| {
+            let label = t(if generating {
+                "lobby.details.generatingMap"
+            } else {
+                "lobby.details.generateMap"
+            });
+            crate::controls::button("host-regenerate-map")
+                .absolute()
+                .right(px(8.))
+                .bottom(px(8.))
+                .h(px(28.))
+                .px(px(9.))
+                .rounded(colors.radius("sm"))
+                .bg(colors.bg)
+                .border_color(colors.border)
+                .disabled(generating)
+                .accessibility_label(label.clone())
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(px(12.))
+                        .child(
+                            crate::theme::icon(if generating { "refresh" } else { "plus" })
+                                .size(px(13.)),
+                        )
+                        .child(label),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    crate::views::maps::generator::start_run(
+                        &this.core,
+                        MapGeneratorCommand::GenerateNamed {
+                            map_name: generated_folder.clone(),
+                        },
+                        cx,
+                    );
+                }))
+        });
+        let facts = crate::views::maps::generator::description_rows(&map.description);
         column = column
             .child(
                 div()
                     .id("enlarge-host-map")
+                    .relative()
                     .role(Role::Button)
                     .aria_label(t_args("maps.preview.enlarge", &[("name", &map.title)]))
                     .tab_index(0)
@@ -831,12 +956,13 @@ impl HostEditor {
                     .flex_none()
                     .bg(colors.bg)
                     .overflow_hidden()
-                    .rounded(colors.radius("sm"))
+                    .rounded(colors.radius("md"))
                     .cursor_pointer()
                     .border_1()
                     .border_color(colors.border)
                     .focus_visible(|s| s.border_color(colors.accent))
                     .child(art)
+                    .children(generate)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_map_zoom(&zoom_map, window, cx)
                     }))
@@ -854,8 +980,10 @@ impl HostEditor {
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .flex_col()
-                    .gap(px(2.))
+                    .px(px(6.))
+                    .gap(px(3.))
                     .child({
                         let players = map.meta.map_or(0, |(players, _, _)| players);
                         detail(
@@ -890,69 +1018,64 @@ impl HostEditor {
                             ))
                     }),
             )
-            .child(div().text_size(px(11.)).text_color(colors.muted).child(
-                if map.description.is_empty() {
-                    t("lobby.host.noDescription")
-                } else {
-                    map.description
-                },
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(colors.space(1))
-                    .child(
-                        button(
-                            "host-favorite",
-                            if favorite {
-                                "lobby.browser.removeFavoriteMap"
-                            } else {
-                                "lobby.browser.addFavoriteMap"
-                            },
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_favorite(&favorite_folder, cx)
-                        })),
-                    )
-                    .when(can_generate, |row| {
-                        row.child(
-                            button(
-                                "host-regenerate-map",
-                                if generating {
-                                    "lobby.details.generatingMap"
-                                } else {
-                                    "lobby.details.generateMap"
-                                },
+            .when(!facts.is_empty(), |column| {
+                column.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .flex_col()
+                        .mx(px(6.))
+                        .gap(px(3.))
+                        .pt(px(6.))
+                        .border_t_1()
+                        .border_color(colors.border)
+                        .children(
+                            facts
+                                .iter()
+                                .map(|(label, value)| fact(label.clone(), value.clone(), cx)),
+                        ),
+                )
+            })
+            .when(facts.is_empty() && !map.description.is_empty(), |column| {
+                column.child(
+                    div()
+                        .flex_none()
+                        .px(px(6.))
+                        .text_size(px(11.5))
+                        .line_height(relative(1.45))
+                        .text_color(colors.muted)
+                        .child(map.description),
+                )
+            })
+            .when(map.installed, |column| {
+                let error = colors.error;
+                column.child(
+                    div().flex().flex_none().px(px(6.)).child(
+                        crate::controls::button("host-delete-map")
+                            .custom(tinted(error, 0., 0.14, colors.color("error-text"), cx))
+                            .h(px(26.))
+                            .px(px(8.))
+                            .rounded(colors.radius("sm"))
+                            .border_1()
+                            .border_color(error.opacity(0.35))
+                            .disabled(installing)
+                            .accessibility_label(crate::i18n::label("lobby.host.deleteMap"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .text_size(px(11.5))
+                                    .font_weight(FontWeight::NORMAL)
+                                    .child(crate::theme::icon("trash").size(px(13.)))
+                                    .child(t("lobby.host.deleteMap")),
                             )
-                            .disabled(generating)
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    crate::views::maps::generator::start_run(
-                                        &this.core,
-                                        MapGeneratorCommand::GenerateNamed {
-                                            map_name: generated_folder.clone(),
-                                        },
-                                        cx,
-                                    );
-                                },
-                            )),
-                        )
-                    })
-                    .when(map.installed, |row| {
-                        row.child(
-                            crate::controls::button("host-delete-map")
-                                .ghost()
-                                .h(px(32.))
-                                .icon(crate::theme::icon("trash").size(px(14.)))
-                                .tooltip(crate::i18n::label("lobby.host.deleteMap"))
-                                .disabled(installing)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.confirm_delete(&delete_map, window, cx)
-                                })),
-                        )
-                    }),
-            );
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.confirm_delete(&delete_map, window, cx)
+                            })),
+                    ),
+                )
+            });
         dialog::host_column(&colors)
             .h_full()
             .child(title)
@@ -1082,18 +1205,38 @@ fn map_metadata(map: &HostMap) -> String {
     }
 }
 
+/// A button in a colour of its own: its tint at rest and under the pointer.
+fn tinted(color: Hsla, rest: f32, hover: f32, text: Hsla, cx: &App) -> ButtonCustomVariant {
+    ButtonCustomVariant::new(cx)
+        .color(color.opacity(rest))
+        .foreground(text)
+        .hover(color.opacity(hover))
+        .active(color.opacity(hover))
+}
+
 fn detail(label: &str, value: String, cx: &App) -> Div {
+    fact(t(label), value, cx)
+}
+
+fn fact(label: String, value: String, cx: &App) -> Div {
     div()
         .flex()
         .justify_between()
         .items_baseline()
-        .gap(tokens(cx).space(2))
-        .text_size(px(11.))
-        .child(div().text_color(tokens(cx).muted).child(t(label)))
+        .gap(px(10.))
         .child(
             div()
+                .flex_none()
+                .text_size(px(11.))
+                .text_color(tokens(cx).muted)
+                .child(label),
+        )
+        .child(
+            div()
+                .min_w_0()
                 .text_right()
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(11.5))
+                .font_weight(FontWeight(550.))
                 .child(value),
         )
 }
@@ -1114,6 +1257,12 @@ fn host_map_ranges_are_inclusive_and_unknown_sizes_require_unbounded_filters() {
     assert!(!range.contains(21));
     assert!(!range.contains(0));
     assert!(MapRange::default().contains(0));
+
+    assert_eq!(MapRange::from_scale(range.on_scale(80), 80), range);
+    assert_eq!(
+        MapRange::from_scale(MapRange::default().on_scale(80), 80),
+        MapRange::default()
+    );
 
     let map = HostMap {
         folder: "test_map.v0001".into(),

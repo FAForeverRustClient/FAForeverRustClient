@@ -300,6 +300,35 @@ pub fn segmented_control<T: PartialEq + Copy + 'static>(
     on_select: impl Fn(T, &mut Window, &mut App) + 'static,
     colors: &Tokens,
 ) -> impl IntoElement {
+    segments(
+        group_id, accessible, options, selected, on_select, colors, false,
+    )
+}
+
+/// The same strip over the full width of a narrow popup, its choices closer
+/// together and sharing the room (`.host-map-filter-choice`).
+pub fn filling_segmented_control<T: PartialEq + Copy + 'static>(
+    group_id: &'static str,
+    accessible: String,
+    options: Vec<(T, String)>,
+    selected: T,
+    on_select: impl Fn(T, &mut Window, &mut App) + 'static,
+    colors: &Tokens,
+) -> impl IntoElement {
+    segments(
+        group_id, accessible, options, selected, on_select, colors, true,
+    )
+}
+
+fn segments<T: PartialEq + Copy + 'static>(
+    group_id: &'static str,
+    accessible: String,
+    options: Vec<(T, String)>,
+    selected: T,
+    on_select: impl Fn(T, &mut Window, &mut App) + 'static,
+    colors: &Tokens,
+    filling: bool,
+) -> impl IntoElement {
     let on_select = Rc::new(on_select);
     div()
         .id(group_id)
@@ -327,9 +356,10 @@ pub fn segmented_control<T: PartialEq + Copy + 'static>(
                 })
                 .tab_index(0)
                 .min_h(px(30.))
-                .px(px(11.))
+                .px(px(if filling { 7. } else { 11. }))
                 .flex()
                 .items_center()
+                .when(filling, |item| item.flex_grow(1.).justify_center())
                 .text_size(px(14.))
                 .rounded(colors.radius("sm"))
                 .cursor_pointer()

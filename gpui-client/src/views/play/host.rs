@@ -1,11 +1,12 @@
 mod map_picker;
-mod mods;
+pub(super) mod mods;
 
 use faf_domain::protocol::map_generator::is_generated_map;
 use faf_domain::state::settings::{FilterMemory, HostGamePreferencesPatch};
 use gpui_kit::component::scroll::ScrollableElement;
-use map_picker::{MapFilters, RangeInputs};
-use mods::ModPicker;
+use gpui_kit::component::slider::SliderState;
+use map_picker::MapFilters;
+use mods::ModsColumn;
 
 use crate::checkbox::CheckboxText;
 use faf_domain::state::training::OFFICIAL_MAPS;
@@ -168,8 +169,8 @@ struct HostEditor {
     min: Entity<InputState>,
     max: Entity<InputState>,
     search: Entity<InputState>,
-    mod_picker: ModPicker,
-    map_ranges: [RangeInputs; 3],
+    mods: Entity<ModsColumn>,
+    map_ranges: [Entity<SliderState>; 3],
     filters: MapFilters,
     filters_open: bool,
     /// The All and Favorites map tabs, for arrow key focus.
@@ -184,8 +185,6 @@ struct HostEditor {
     art: PreviewCache,
     map_index: MapIndex,
     favorites: HashSet<String>,
-    mods: Vec<InstalledMod>,
-    presets: Vec<faf_domain::state::mods::ModPreset>,
     connected: bool,
     remembered: bool,
     _subscriptions: Vec<Subscription>,
@@ -241,36 +240,32 @@ impl HostEditor {
             "lobby.host.searchMapsPlaceholder",
             filters.maps.map_search.clone(),
         );
-        let mod_picker = ModPicker::new(filters.mod_search, window, cx);
-        let map_ranges = [
-            filters.maps.width_km,
-            filters.maps.height_km,
-            filters.maps.player_count,
-        ]
-        .map(|range| RangeInputs::new(range, window, cx));
-        let mut subscriptions: Vec<_> =
-            [&title, &password, &min, &max, &search, &mod_picker.search]
-                .into_iter()
-                .chain(
-                    map_ranges
-                        .iter()
-                        .flat_map(|range| [&range.low, &range.high]),
-                )
-                .map(|input| {
-                    let settle = input == &mod_picker.search;
-                    cx.subscribe(input, move |this, _, event, cx| {
-                        if matches!(event, InputEvent::Change) {
-                            if settle {
-                                this.mod_picker.held.clear();
-                            }
-                            cx.notify();
-                        }
-                    })
+        let mods = cx.new(|cx| ModsColumn::new(core.clone(), filters.mod_search, window, cx));
+        let map_ranges = map_picker::range_sliders(
+            [
+                filters.maps.width_km,
+                filters.maps.height_km,
+                filters.maps.player_count,
+            ],
+            cx,
+        );
+        let mut subscriptions: Vec<_> = [&title, &password, &min, &max, &search]
+            .into_iter()
+            .map(|input| {
+                cx.subscribe(input, |_, _, event, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        cx.notify();
+                    }
                 })
-                .collect();
+            })
+            .collect();
+        subscriptions.extend(
+            map_ranges
+                .iter()
+                .map(|slider| cx.observe(slider, |_, _, cx| cx.notify())),
+        );
         subscriptions.push(cx.subscribe(&core, |this, _, event: &StateChanged, cx| {
             if event.touches(Slice::Maps)
-                || event.touches(Slice::Mods)
                 || event.touches(Slice::Settings)
                 || (event.touches(Slice::Lobby)
                     && this.connected
@@ -293,7 +288,7 @@ impl HostEditor {
             min,
             max,
             search,
-            mod_picker,
+            mods,
             map_ranges,
             filters: filters.maps,
             filters_open: false,
@@ -313,8 +308,6 @@ impl HostEditor {
             art: PreviewCache::default(),
             map_index: MapIndex::default(),
             favorites: HashSet::new(),
-            mods: Vec::new(),
-            presets: Vec::new(),
             connected: false,
             remembered: false,
             _subscriptions: subscriptions,
@@ -334,10 +327,6 @@ impl HostEditor {
                     .iter()
                     .map(|folder| folder.to_lowercase())
                     .collect();
-                self.presets = state.settings.browsing.mod_presets.clone();
-            }
-            if event.touches(Slice::Mods) {
-                self.mods.clone_from(&state.mods.installed);
             }
             if event.touches(Slice::Maps) || event.touches(Slice::Settings) {
                 self.map_index.refresh(&state.maps.vault);
@@ -582,6 +571,7 @@ impl Render for HostEditor {
                         )))
                         .w_full()
                         .min_h(px(52.))
+                        .px(px(10.))
                         .bg(if active {
                             colors.surface_raised
                         } else {
@@ -598,13 +588,13 @@ impl Render for HostEditor {
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(colors.space(2))
+                                .gap(px(10.))
                                 .w_full()
                                 .text_left()
                                 .child(
                                     gpui_kit::component::Icon::default()
                                         .data(mark)
-                                        .size(px(30.))
+                                        .size(px(34.))
                                         .text_color(if active {
                                             colors.accent
                                         } else {
@@ -621,14 +611,25 @@ impl Render for HostEditor {
                                         .child(
                                             div()
                                                 .flex()
-                                                .flex_wrap()
+                                                .items_center()
                                                 .justify_between()
+                                                .gap(px(6.))
+                                                .text_size(px(12.))
+                                                .font_weight(FontWeight::SEMIBOLD)
                                                 .child(browser::featured_mod(id))
                                                 .when(id == "faf", |row| {
                                                     row.child(
                                                         div()
+                                                            .flex_none()
+                                                            .px(px(6.))
+                                                            .py(px(1.))
+                                                            .rounded(colors.radius("pill"))
+                                                            .bg(colors.surface_hover)
+                                                            .border_1()
+                                                            .border_color(colors.border)
                                                             .text_size(px(11.))
-                                                            .text_color(colors.muted)
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .text_color(colors.subtle)
                                                             .child(t("lobby.host.defaultBadge")),
                                                     )
                                                 }),
@@ -636,6 +637,7 @@ impl Render for HostEditor {
                                         .child(
                                             div()
                                                 .text_size(px(11.))
+                                                .font_weight(FontWeight::NORMAL)
                                                 .text_color(colors.muted)
                                                 .child(t(desc)),
                                         ),
@@ -722,9 +724,14 @@ impl Render for HostEditor {
                                             .text_color(colors.muted)
                                             .child(t("lobby.host.gameTitle").to_uppercase()),
                                     )
-                                    .child(div().flex_1().min_w_0().child(
-                                        input(&self.title, "lobby.host.gameTitle").bg(colors.bg),
-                                    )),
+                                    .child(
+                                        div().flex_1().min_w_0().child(
+                                            input(&self.title, "lobby.host.gameTitle")
+                                                .text_size(px(12.5))
+                                                .font_weight(FontWeight(550.))
+                                                .bg(colors.bg),
+                                        ),
+                                    ),
                             )
                             .child(
                                 div()
@@ -736,10 +743,11 @@ impl Render for HostEditor {
                                         ))
                                         .build(window, cx)
                                     })
-                                    .child(
-                                        input(&self.password, "lobby.host.passwordAria")
-                                            .bg(colors.bg),
-                                    ),
+                                    .child(dialog::small_input(
+                                        &self.password,
+                                        "lobby.host.passwordAria",
+                                        &colors,
+                                    )),
                             )
                             .child(
                                 Checkbox::new("host-friends-only")
@@ -766,16 +774,22 @@ impl Render for HostEditor {
                                     )
                                     .child(
                                         div().w(px(58.)).child(
-                                            input(&self.min, "lobby.host.minRating")
-                                                .bg(colors.bg)
-                                                .disabled(!self.enforce),
+                                            dialog::small_input(
+                                                &self.min,
+                                                "lobby.host.minRating",
+                                                &colors,
+                                            )
+                                            .disabled(!self.enforce),
                                         ),
                                     )
                                     .child(
                                         div().w(px(58.)).child(
-                                            input(&self.max, "lobby.host.maxRating")
-                                                .bg(colors.bg)
-                                                .disabled(!self.enforce),
+                                            dialog::small_input(
+                                                &self.max,
+                                                "lobby.host.maxRating",
+                                                &colors,
+                                            )
+                                            .disabled(!self.enforce),
                                         ),
                                     ),
                             ),
@@ -790,7 +804,7 @@ impl Render for HostEditor {
                                 div()
                                     .w(px(mods_width))
                                     .h(px(column_height))
-                                    .child(self.mods(cx)),
+                                    .child(self.mods.clone()),
                             )
                             .child(
                                 div()
@@ -829,20 +843,6 @@ impl Render for HostEditor {
                     ),
             )
     }
-}
-
-fn field(key: &str, control: impl IntoElement, cx: &App) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(tokens(cx).space(1))
-        .child(
-            div()
-                .text_size(px(11.))
-                .text_color(tokens(cx).muted)
-                .child(t(key)),
-        )
-        .child(control)
 }
 
 fn rating_bounds() -> String {
