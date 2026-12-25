@@ -21,6 +21,7 @@ export const GPUI_INPUTS = [
   /^ui\/src\/features\/nav\/tabs\.tsx$/,
   /^ui\/src\/features\/notifications\/assets\//,
   /^ui\/src\/shared\/(?:chatEmoticons|mapPresentation)\.ts$/,
+  /^ui\/src\/shared\/map3d\/shaders\//,
 ];
 
 export function selectChecks(paths) {

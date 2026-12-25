@@ -852,7 +852,7 @@ impl Render for TrainingView {
 }
 
 #[cfg(test)]
-mod live_tests {
+pub(crate) mod live_tests {
     use super::*;
     use faf_domain::state::guides::read_draft_images;
     use faf_domain::state::training::TrainingDocument;
@@ -1415,7 +1415,7 @@ mod live_tests {
     }
 
     #[cfg(windows)]
-    fn capture_window_png(
+    pub(crate) fn capture_window_png(
         window_handle: &AnyWindowHandle,
         path: &std::path::Path,
         cx: &mut AsyncApp,
@@ -1514,5 +1514,5 @@ mod live_tests {
     }
 
     #[cfg(not(windows))]
-    fn capture_window_png(_: &AnyWindowHandle, _: &std::path::Path, _: &mut AsyncApp) {}
+    pub(crate) fn capture_window_png(_: &AnyWindowHandle, _: &std::path::Path, _: &mut AsyncApp) {}
 }

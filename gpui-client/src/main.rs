@@ -26,6 +26,7 @@ mod install_banner;
 mod instance;
 mod interface_scale;
 mod local_save;
+mod map3d;
 mod menu;
 mod notifications;
 mod register;

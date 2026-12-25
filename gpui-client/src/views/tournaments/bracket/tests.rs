@@ -30,6 +30,7 @@ fn entry(id: &str, side: BracketSide, round: i32, index: i32) -> TourneyMatch {
         replay_ids: Vec::new(),
         draw_replay_ids: Vec::new(),
         forfeit: None,
+        games: Vec::new(),
     }
 }
 

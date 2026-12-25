@@ -56,6 +56,7 @@ enum GallerySurface {
 enum ResultOutcome {
     Delivery(DeliveryOutcome),
     Activated,
+    Muted,
     Dismissed,
     Expired,
     Error,
@@ -66,6 +67,7 @@ impl ResultOutcome {
         match self {
             Self::Delivery(d) => d.i18n_key(),
             Self::Activated => "notifications.test.result.activated",
+            Self::Muted => "notifications.test.result.muted",
             Self::Dismissed => "notifications.test.result.dismissed",
             Self::Expired => "notifications.test.result.expired",
             Self::Error => "notifications.test.result.error",
@@ -316,6 +318,11 @@ impl NotificationTestDialogView {
                 self.read.insert(id.to_string());
                 ResultOutcome::Activated
             }
+            PopupInteraction::Mute => {
+                self.hidden.insert(id.to_string());
+                self.gallery_timers.remove(id);
+                ResultOutcome::Muted
+            }
             PopupInteraction::Dismiss => {
                 self.hidden.insert(id.to_string());
                 self.gallery_timers.remove(id);
@@ -346,6 +353,7 @@ impl NotificationTestDialogView {
         }
         let outcome = match interaction {
             PopupInteraction::Activate => ResultOutcome::Activated,
+            PopupInteraction::Mute => ResultOutcome::Muted,
             PopupInteraction::Dismiss => ResultOutcome::Dismissed,
             PopupInteraction::Expire => ResultOutcome::Expired,
         };
@@ -712,6 +720,8 @@ impl NotificationTestDialogView {
                     let is_read = self.read.contains(&id);
                     let id_act = id.clone();
                     let id_dis = id.clone();
+                    let id_mute = id.clone();
+                    let weak_m = cx.entity().downgrade();
                     let id_hov = id.clone();
                     let weak_a = cx.entity().downgrade();
                     let weak_d = cx.entity().downgrade();
@@ -739,6 +749,11 @@ impl NotificationTestDialogView {
                             on_dismiss: Rc::new(move |_, cx| {
                                 let _ = weak_d.update(cx, |v, cx| {
                                     v.gallery_interact(&id_dis, PopupInteraction::Dismiss, cx);
+                                });
+                            }),
+                            on_mute: Rc::new(move |cx| {
+                                let _ = weak_m.update(cx, |v, cx| {
+                                    v.gallery_interact(&id_mute, PopupInteraction::Mute, cx);
                                 });
                             }),
                             on_hover: (!history).then(|| {
@@ -798,6 +813,8 @@ impl NotificationTestDialogView {
             let id = sample.item.id.clone();
             let id_act = id.clone();
             let id_dis = id.clone();
+            let id_mute = id.clone();
+            let weak_m = cx.entity().downgrade();
             let id_hov = id.clone();
             let weak_a = cx.entity().downgrade();
             let weak_d = cx.entity().downgrade();
@@ -832,6 +849,18 @@ impl NotificationTestDialogView {
                             v.push_result(TestResultEntry {
                                 label: v.labels.get(&id_dis).cloned(),
                                 outcome: ResultOutcome::Dismissed,
+                                detail: None,
+                            });
+                            cx.notify();
+                        });
+                    }),
+                    on_mute: Rc::new(move |cx| {
+                        let _ = weak_m.update(cx, |v, cx| {
+                            v.local_toast_timers.remove(&id_mute);
+                            v.local_toasts.retain(|t| t.item.id != id_mute);
+                            v.push_result(TestResultEntry {
+                                label: v.labels.get(&id_mute).cloned(),
+                                outcome: ResultOutcome::Muted,
                                 detail: None,
                             });
                             cx.notify();

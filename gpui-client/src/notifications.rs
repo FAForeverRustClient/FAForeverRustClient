@@ -754,6 +754,20 @@ impl NotificationCenter {
                     self.popup_host.set_card_failure(item_id, msg, cx);
                 }
             }
+            // Leaves the client where it is: what confirms this is a
+            // notification itself.
+            (PopupInteraction::Mute, _) => {
+                self.popup_queue.remove(&id);
+                let _ = self.popup_host.sync(
+                    self.popup_queue.visible.clone(),
+                    prefs.desktop_monitor.as_deref(),
+                    prefs.desktop_position,
+                    cx,
+                );
+                self.core
+                    .read(cx)
+                    .dispatch(NotificationCommand::MuteQueueOpponent);
+            }
             (PopupInteraction::Dismiss, _) => {
                 // Dismissing a desktop popup marks it read without deleting it
                 // from the bell history.
@@ -1015,6 +1029,7 @@ impl NotificationCenter {
                                 center.dismiss_notification(&id_dis, cx);
                             });
                         }),
+                        on_mute: mute_queue_opponent(&self.core),
                         on_hover: None,
                         on_copy_details: Some(Rc::new(move |cx| {
                             let _ = weak_c.update(cx, |center, cx| {
@@ -1146,6 +1161,7 @@ impl NotificationCenter {
                             center.dismiss_notification(&id_dis, cx);
                         });
                     }),
+                    on_mute: mute_queue_opponent(&self.core),
                     on_hover: Some(Rc::new(move |hovered, cx| {
                         let _ = weak_h.update(cx, |center, cx| {
                             center.set_toast_hovered(&id_hov, hovered, cx);
@@ -1213,6 +1229,15 @@ pub fn settings_section_for_notification(section: &str) -> Option<SettingsSectio
     }
 }
 
+/// "Don't tell me again" on a card about somebody else's search.
+fn mute_queue_opponent(core: &Entity<Core>) -> cards::AppAction {
+    let core = core.clone();
+    Rc::new(move |cx| {
+        core.read(cx)
+            .dispatch(NotificationCommand::MuteQueueOpponent)
+    })
+}
+
 /// Execute a notification's action and mark it read (except `AcceptPartyInvite`,
 /// which the backend marks read upon admission).
 fn run_action(
@@ -1244,12 +1269,20 @@ fn run_action(
             NotificationAction::FocusGame => {
                 core.read(cx).focus_game()?;
             }
-            NotificationAction::OpenMatchmaking => {
+            NotificationAction::OpenMatchmaking | NotificationAction::StartSearch { .. } => {
                 core.read(cx)
                     .dispatch(NavCommand::Select { tab: Tab::Play });
                 core.read(cx).dispatch(LobbyCommand::SetPlayMode {
                     mode: PlayMode::Matchmaking,
                 });
+                // The Start button's own command, for this one queue: the
+                // core prepares the game and the maps, and says so when it
+                // cannot search.
+                if let NotificationAction::StartSearch { queue_name } = action {
+                    core.read(cx).dispatch(LobbyCommand::StartSearch {
+                        queue_names: vec![queue_name.clone()],
+                    });
+                }
             }
             NotificationAction::OpenCustomGames => {
                 core.read(cx)

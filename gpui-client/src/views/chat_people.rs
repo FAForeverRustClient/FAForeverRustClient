@@ -1021,8 +1021,6 @@ impl ChatView {
                                 .flex_none()
                                 .w(px(40.0))
                                 .h(px(20.0))
-                                .overflow_hidden()
-                                .rounded(theme.radius("sm"))
                                 .when(!avatar_url.is_empty(), |slot| {
                                     slot.child(crate::avatar::avatar(avatar_url.clone(), 40., 20.))
                                 });

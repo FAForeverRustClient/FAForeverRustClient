@@ -259,9 +259,12 @@ fn sample_action(kind: NotificationKind) -> Option<NotificationAction> {
         map: "notification-test".into(),
     };
     match kind {
-        NotificationKind::MatchFound
-        | NotificationKind::QueueOpponent
-        | NotificationKind::MapPoolReleased => Some(NotificationAction::OpenMatchmaking),
+        NotificationKind::MatchFound | NotificationKind::MapPoolReleased => {
+            Some(NotificationAction::OpenMatchmaking)
+        }
+        NotificationKind::QueueOpponent => Some(NotificationAction::StartSearch {
+            queue_name: "notification-test".into(),
+        }),
         NotificationKind::DraftTurn => Some(NotificationAction::OpenTournamentDraft {
             tournament_id: "notification-test".into(),
         }),
@@ -390,7 +393,7 @@ pub fn sample_event_enabled(kind: NotificationKind, preferences: &NotificationPr
         NotificationKind::PartyInvite => preferences.party_invites,
         NotificationKind::MapGenerated => preferences.map_generated,
         NotificationKind::StreamLive => preferences.stream_live,
-        NotificationKind::QueueOpponent => !preferences.queue_opponent_queues.is_empty(),
+        NotificationKind::QueueOpponent => preferences.queue_opponent,
         _ => true,
     }
 }

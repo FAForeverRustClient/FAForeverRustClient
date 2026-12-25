@@ -979,7 +979,15 @@ impl HostEditor {
                     editor.map_index.find(&map.folder),
                     cx,
                 );
+                let open = crate::views::map_3d::view_button(
+                    "host-map-zoom-3d",
+                    &editor.core,
+                    &map.folder,
+                    &map.title,
+                    cx,
+                );
                 zoomable(&zoom, art, source, px(side), cx)
+                    .children(open.map(|open| div().flex().justify_end().child(open)))
             });
             let copy_text = map.title.clone();
             let mark = copied.clone();

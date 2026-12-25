@@ -37,6 +37,8 @@ pub struct PopupCard {
     pub title: String,
     pub body: String,
     pub action_label: Option<String>,
+    /// The quieter button that switches the event off, on a card that has one.
+    pub mute_label: Option<String>,
     pub tone: NotificationTone,
     pub artwork: Option<NotificationArtwork>,
 }
@@ -45,6 +47,8 @@ pub struct PopupCard {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PopupInteraction {
     Activate,
+    /// Switch the event the card is about off.
+    Mute,
     Dismiss,
     Expire,
 }
@@ -743,7 +747,8 @@ pub fn render_desktop_card(
     };
     let on_interact = Rc::new(on_interact);
     let main_interact = on_interact.clone();
-    let action_interact = on_interact;
+    let action_interact = on_interact.clone();
+    let mute_interact = on_interact;
 
     let main_interaction = if has_action {
         PopupInteraction::Dismiss
@@ -813,6 +818,7 @@ pub fn render_desktop_card(
     let id: ElementId = id.into();
     let main_id = SharedString::from(format!("{id:?}-main"));
     let action_id = SharedString::from(format!("{id:?}-action"));
+    let mute_id = SharedString::from(format!("{id:?}-mute"));
 
     let main_area = div()
         .id(main_id)
@@ -832,9 +838,8 @@ pub fn render_desktop_card(
                 crate::http::pictures::img(source)
                     .flex_none()
                     .w(px(40.))
-                    .h(px(40.))
+                    .max_h(px(40.))
                     .object_fit(ObjectFit::Cover)
-                    .rounded(colors.radius("sm"))
                     .with_fallback(|| div().into_any_element()),
             )
         })
@@ -855,33 +860,60 @@ pub fn render_desktop_card(
         .on_hover(move |hovered, _, cx| on_hover(*hovered, cx))
         .child(main_area)
         .when_some(card.action_label.clone(), |row, label| {
-            row.child(
+            let action = div()
+                .id(action_id)
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .flex_none()
+                .max_w(px(128.))
+                .min_h(px(28.))
+                .px(px(9.))
+                .py(px(5.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(colors.surface_raised)
+                .border_1()
+                .border_color(colors.border_strong)
+                .rounded(colors.radius("sm"))
+                .text_size(px(12.))
+                .line_height(relative(1.25))
+                .text_center()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.text)
+                .cursor_pointer()
+                .hover(|b| b.border_color(colors.muted))
+                .on_click(move |_, _, cx| action_interact(PopupInteraction::Activate, cx))
+                .child(label);
+            // Switching the event off sits under the action, as plain text:
+            // it is the way out, not the thing the card offers.
+            let mute = card.mute_label.clone().map(|label| {
                 div()
-                    .id(action_id)
+                    .id(mute_id)
                     .role(Role::Button)
                     .aria_label(label.clone())
-                    .flex_none()
                     .max_w(px(128.))
-                    .min_h(px(28.))
-                    .mr(colors.space(3))
                     .px(px(9.))
-                    .py(px(5.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(colors.surface_raised)
-                    .border_1()
-                    .border_color(colors.border_strong)
+                    .py(px(4.))
                     .rounded(colors.radius("sm"))
-                    .text_size(px(12.))
+                    .text_size(px(11.))
                     .line_height(relative(1.25))
                     .text_center()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.text)
+                    .text_color(colors.muted)
                     .cursor_pointer()
-                    .hover(|b| b.border_color(colors.muted))
-                    .on_click(move |_, _, cx| action_interact(PopupInteraction::Activate, cx))
-                    .child(label),
+                    .hover(|button| button.text_color(colors.text))
+                    .on_click(move |_, _, cx| mute_interact(PopupInteraction::Mute, cx))
+                    .child(label)
+            });
+            row.child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .mr(colors.space(3))
+                    .child(action)
+                    .children(mute),
             )
         })
 }
@@ -899,6 +931,7 @@ mod tests {
             title: "Example".into(),
             body: "Example".into(),
             action_label: None,
+            mute_label: None,
             tone: NotificationTone::Default,
             artwork: None,
         }

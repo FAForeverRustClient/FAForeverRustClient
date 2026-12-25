@@ -17,7 +17,8 @@ use crate::i18n::{t, t_args};
 use crate::theme::{icon, Tokens};
 
 use super::presentation::{
-    action_label, is_twitch_url, notification_tone, NotificationArtwork, NotificationTone,
+    action_label, is_twitch_url, mute_label, notification_tone, NotificationArtwork,
+    NotificationTone,
 };
 use super::text::{
     format_notification_time, notification_body, notification_body_detail, notification_title,
@@ -42,6 +43,8 @@ pub type AppAction = Rc<dyn Fn(&mut App)>;
 pub struct CardHandlers {
     pub on_activate: WindowAction,
     pub on_dismiss: WindowAction,
+    /// Switch the event off, for a card whose action offers it.
+    pub on_mute: AppAction,
     pub on_hover: Option<HoverAction>,
     pub on_copy_details: Option<AppAction>,
     pub on_open_logs: Option<AppAction>,
@@ -76,6 +79,7 @@ pub fn render_notification_card(
     let content_id = SharedString::from(format!("{id:?}-content"));
     let body_id = SharedString::from(format!("{id:?}-body"));
     let dismiss_id = SharedString::from(format!("{id:?}-dismiss"));
+    let mute_id = SharedString::from(format!("{id:?}-mute"));
     let open_logs_id = SharedString::from(format!("{id:?}-logs"));
     let copy_id = SharedString::from(format!("{id:?}-copy"));
 
@@ -153,12 +157,8 @@ pub fn render_notification_card(
                 crate::http::pictures::img(source)
                     .flex_none()
                     .w(px(40.))
-                    .h(px(40.))
+                    .max_h(px(40.))
                     .object_fit(ObjectFit::Cover)
-                    .bg(colors.surface_raised)
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("md"))
                     .with_fallback(|| div().into_any_element()),
             )
         })
@@ -310,7 +310,30 @@ pub fn render_notification_card(
         card = card.on_hover(move |hovered, _, cx| on_hover(*hovered, cx));
     }
 
+    // The way out of an event, on its card: plain text under the action, so it
+    // does not compete with what the card offers.
+    let on_mute = handlers.on_mute;
+    let mute = mute_label(item.action.as_ref()).map(|label| {
+        div().flex().justify_end().pr(px(40.)).pb(px(8.)).child(
+            base::Button::new(mute_id)
+                .accessibility_label(label.clone())
+                .px(px(6.))
+                .py(px(2.))
+                .rounded(colors.radius("sm"))
+                .text_size(px(11.))
+                .text_color(colors.subtle)
+                .cursor_pointer()
+                .hover(|button| button.text_color(colors.text))
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    on_mute(cx);
+                })
+                .child(label),
+        )
+    });
+
     card.child(entry_row)
+        .children(mute)
         .when_some(recovery, |c, rec| c.child(rec))
 }
 

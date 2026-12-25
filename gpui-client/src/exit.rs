@@ -73,6 +73,21 @@ fn may_exit(since_game_ended: Duration, replay_pending: bool) -> bool {
     since_game_ended >= MIN_GRACE && (!replay_pending || since_game_ended >= MAX_GRACE)
 }
 
+/// Start the client again. Refused while a game runs or its replay uploads: a
+/// restart would cut either short.
+pub fn restart(core: &Entity<Core>, cx: &mut App) -> Result<(), String> {
+    if restart_would_interrupt(core, cx) {
+        return Err("A game is running or its replay is still uploading.".into());
+    }
+    cx.restart();
+    Ok(())
+}
+
+fn restart_would_interrupt(core: &Entity<Core>, cx: &App) -> bool {
+    let core = core.read(cx);
+    core.game_active() || core.replay_upload_pending()
+}
+
 /// Quit from the Windows tray when the close policy permits it.
 #[cfg(windows)]
 pub fn request_close(core: &Entity<Core>, origin: Origin, cx: &mut App) {

@@ -1,6 +1,7 @@
 #[path = "../bracket/mod.rs"]
 mod bracket;
 mod chat;
+mod games;
 mod maps;
 pub(in crate::views::tournaments) mod matches;
 mod news;

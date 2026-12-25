@@ -1312,6 +1312,7 @@ mod tests {
             replay_ids: Vec::new(),
             draw_replay_ids: Vec::new(),
             forfeit: None,
+            games: Vec::new(),
         }
     }
 

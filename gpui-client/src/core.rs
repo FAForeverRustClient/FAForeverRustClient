@@ -277,6 +277,9 @@ pub fn start(cx: &mut gpui_kit::App) -> (Entity<Core>, Runtime) {
     // `FAF_FAKE_AUTH=1` for a fully offline session. Updates come from the
     // same releases, but from this client's own beta installers.
     faf_app::infra::offer_native_beta_installers();
+    // The environment first: the ports read their addresses as they are built.
+    let environment = faf_app::infra::environment::load();
+    tracing::info!(?environment, "FAF environment");
     let (core, runtime) = start_with_ports(faf_app::infra::ports_from_env, cx);
     {
         let _entered = runtime.0.enter();

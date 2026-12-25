@@ -471,6 +471,8 @@ fn multi_queue_picker(
 ) -> impl IntoElement {
     let summary = if selected.is_empty() {
         t("settings.notifications.queueOpponentOff")
+    } else if options.iter().all(|(value, _)| selected.contains(value)) {
+        t("settings.notifications.queueOpponentAll")
     } else {
         options
             .iter()
@@ -1289,38 +1291,74 @@ pub fn render_notifications_panels(
         }
     }
     let core_qo = core.clone();
-    let current_opp = prefs.queue_opponent_queues.clone();
+    let core_qs = core.clone();
+    // Nothing stored is every queue, so all of them are ticked.
+    let all_opp: Vec<String> = opp_options.iter().map(|(name, _)| name.clone()).collect();
+    let current_opp = if prefs.queue_opponent_queues.is_empty() {
+        all_opp.clone()
+    } else {
+        prefs.queue_opponent_queues.clone()
+    };
     group5.push(
         setting_row(
             t("settings.notifications.queueOpponent"),
             Some(t("settings.notifications.queueOpponentHint")),
             None,
             None,
-            multi_queue_picker(
-                "settings-notif-queue-opponent",
-                t("settings.notifications.queueOpponent"),
-                opp_options,
-                current_opp.clone(),
-                !prefs.enabled,
-                move |queue_name, add, _, cx| {
-                    let mut next = current_opp.clone();
-                    if add {
-                        if !next.contains(&queue_name) {
-                            next.push(queue_name);
+            div()
+                .flex()
+                .items_center()
+                .gap(colors.space(2))
+                .child(multi_queue_picker(
+                    "settings-notif-queue-opponent",
+                    t("settings.notifications.queueOpponent"),
+                    opp_options,
+                    current_opp.clone(),
+                    !prefs.enabled || !prefs.queue_opponent,
+                    move |queue_name, add, _, cx| {
+                        let mut next = current_opp.clone();
+                        if add {
+                            if !next.contains(&queue_name) {
+                                next.push(queue_name);
+                            }
+                        } else {
+                            next.retain(|q| q != &queue_name);
                         }
-                    } else {
-                        next.retain(|q| q != &queue_name);
-                    }
-                    dispatch_notifications(
-                        &core_qo,
-                        NotificationPreferencesPatch {
-                            queue_opponent_queues: Some(next),
-                            ..Default::default()
-                        },
-                        cx,
-                    );
-                },
-            ),
+                        // Unticking the last queue switches the event off; all of
+                        // them are stored as none, so a later one is included.
+                        let patch = if next.is_empty() {
+                            NotificationPreferencesPatch {
+                                queue_opponent: Some(false),
+                                ..Default::default()
+                            }
+                        } else {
+                            if all_opp.iter().all(|name| next.contains(name)) {
+                                next.clear();
+                            }
+                            NotificationPreferencesPatch {
+                                queue_opponent_queues: Some(next),
+                                ..Default::default()
+                            }
+                        };
+                        dispatch_notifications(&core_qo, patch, cx);
+                    },
+                ))
+                .child(setting_switch(
+                    "settings-notif-queue-opponent-sw",
+                    prefs.queue_opponent,
+                    !prefs.enabled,
+                    t("settings.notifications.queueOpponent"),
+                    move |queue_opponent, _, cx| {
+                        dispatch_notifications(
+                            &core_qs,
+                            NotificationPreferencesPatch {
+                                queue_opponent: Some(queue_opponent),
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                    },
+                )),
             colors,
         )
         .into_any_element(),

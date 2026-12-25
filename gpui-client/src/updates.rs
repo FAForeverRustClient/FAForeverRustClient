@@ -143,10 +143,13 @@ impl Updates {
         let updates = cx.entity();
         let body = cx.new(|cx| GateBody::new(updates, cx));
         window.open_dialog(cx, move |dialog, window, _| {
-            let width = (window.viewport_size().width - px(32.)).clamp(px(0.), px(460.));
+            // `.modal-panel.update-gate`: 440 px, 24 px inside, 20 at the foot.
+            let width = (window.viewport_size().width - px(32.)).clamp(px(0.), px(440.));
             dialog
                 .w(width)
-                .title(t("updates.required.title"))
+                .pt(px(24.))
+                .px(px(24.))
+                .pb(px(20.))
                 .close_button(false)
                 .overlay_closable(false)
                 .keyboard(false)
@@ -605,10 +608,7 @@ impl Render for GateBody {
                 Some(percent) => t_args(key, &[("percent", &percent.to_string())]),
                 None => t(key),
             })
-        }
-        .or_else(|| {
-            (!size.is_empty()).then(|| t_args("updates.installerSize", &[("size", &size)]))
-        });
+        };
 
         let primary = match status {
             ClientUpdateStatus::Ready { .. } | ClientUpdateStatus::Installing => {
@@ -661,44 +661,151 @@ impl Render for GateBody {
                 })
         });
 
+        let title = t("updates.required.title");
+        let downloading = matches!(status, ClientUpdateStatus::Downloading { .. });
+        let mark = if failed {
+            colors.error
+        } else {
+            colors.border_strong
+        };
+        let header = div()
+            .flex()
+            .items_start()
+            .gap(px(14.))
+            .child(
+                div()
+                    .size(px(36.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(colors.radius("md"))
+                    .border_1()
+                    .border_color(if failed {
+                        colors.border.blend(mark.opacity(0.35))
+                    } else {
+                        mark
+                    })
+                    .bg(if failed {
+                        colors.surface_raised.blend(colors.error.opacity(0.12))
+                    } else {
+                        colors.surface_raised
+                    })
+                    .text_color(if failed {
+                        colors.color("error-text")
+                    } else {
+                        colors.text
+                    })
+                    .child(icon(if failed { "alert" } else { "download" }).size(px(18.))),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .justify_between()
+                            .gap(colors.space(3))
+                            .child(
+                                div()
+                                    .id("update-gate-title")
+                                    .role(Role::Heading)
+                                    .aria_level(2)
+                                    .aria_label(title.clone())
+                                    .text_size(px(16.))
+                                    .line_height(relative(1.3))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(title),
+                            )
+                            .when(!size.is_empty(), |row| {
+                                row.child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(12.))
+                                        .text_color(colors.subtle)
+                                        .child(size),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .mt(px(4.))
+                            .text_size(px(13.))
+                            .line_height(relative(1.5))
+                            .text_color(colors.muted)
+                            .child(t_args(
+                                "updates.required.why",
+                                &[("version", &release.version)],
+                            )),
+                    ),
+            );
+        // Whatever the client is doing about it right now: the download, what
+        // to do after it, or a failure with its way on. A failure leaves the
+        // gate up and turns the primary button into a retry.
+        let live = if failed {
+            Some(
+                div()
+                    .px(px(12.))
+                    .py(px(10.))
+                    .rounded(colors.radius("md"))
+                    .border_1()
+                    .border_color(colors.border.blend(colors.error.opacity(0.3)))
+                    .bg(colors.surface_raised.blend(colors.error.opacity(0.08)))
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .line_height(relative(1.45))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(colors.color("error-text"))
+                            .children(status_text),
+                    )
+                    .child(
+                        div()
+                            .mt(px(4.))
+                            .text_size(px(12.))
+                            .line_height(relative(1.45))
+                            .text_color(colors.muted)
+                            .child(t("updates.required.failedHint")),
+                    ),
+            )
+        } else {
+            status_text.map(|text| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(colors.space(2))
+                    .text_size(px(12.5))
+                    .line_height(relative(1.45))
+                    .text_color(colors.muted)
+                    .child(text)
+                    .when(downloading, |live| {
+                        live.child(progress_bar(percent, &colors))
+                    })
+            })
+        };
+
         div()
             .flex()
             .flex_col()
-            .gap(colors.space(3))
-            .child(div().child(t_args(
-                "updates.required.why",
-                &[("version", &release.version)],
-            )))
-            .when_some(status_text, |body, text| {
-                body.child(
-                    div()
-                        .text_color(if failed {
-                            colors.color("error-text")
-                        } else {
-                            colors.muted
-                        })
-                        .child(text),
-                )
-            })
-            .when(percent.is_some(), |body| {
-                body.child(progress_bar(percent, &colors))
-            })
+            .child(header)
+            .children(live.map(|live| live.mt(colors.space(4))))
             .child(
                 div()
+                    .mt(px(20.))
+                    .pt(colors.space(4))
+                    .border_t_1()
+                    .border_color(colors.border)
                     .flex()
                     .flex_wrap()
+                    .items_center()
+                    .justify_end()
                     .gap(colors.space(2))
-                    .child(primary)
+                    .children(later.map(|later| div().mr_auto().child(later)))
                     .children(page)
-                    .children(later),
+                    .child(primary),
             )
-            .when(failed, |body| {
-                body.child(
-                    div()
-                        .text_color(colors.muted)
-                        .child(t("updates.required.failedHint")),
-                )
-            })
             .into_any_element()
     }
 }

@@ -10,6 +10,11 @@ use crate::views::play::maps::png_data_bytes;
 use super::*;
 
 impl MapsView {
+    pub(super) fn show_in_3d(&self, item: &MapItem, window: &mut Window, cx: &mut App) {
+        let (folder, name) = (item.folder().to_owned(), item.name().to_owned());
+        crate::views::map_3d::open(&self.core, folder, name, window, cx);
+    }
+
     pub(super) fn show_analysis(
         &self,
         item: &MapItem,

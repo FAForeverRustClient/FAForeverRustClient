@@ -33,6 +33,8 @@ Both put the helpers (`natives/`) beside the executable, where a release build l
 - `src/views/<tab>.rs` holds one view per tab, mirroring `ui/src/features/<tab>/`, with its parts in `src/views/<tab>/`. `src/views/mod.rs` builds each tab's view.
 - Desktop integration lives next to them: tray, window state, single instance, updates, notifications, the log file and the panic hook.
 
+The 3D map view (`src/map3d/`, its dialog in `src/views/map_3d.rs`) draws with OpenGL on a thread of its own and hands GPUI finished pictures. Its shaders are the web client's: `build/shaders.rs` takes them from `ui/src/shared/map3d/shaders/`, so a change there reaches both. The passes are ported by hand from the TypeScript beside them.
+
 The Units tab is a native version of the community unit database (FAForever/etfreeman-db) instead of an embedded page: a WebView2 added about 260 MiB of memory while shown. `faf_app::infra::unit_database` reads the units from the installed game, `faf_domain::protocol::unit_database` holds the calculations, and `src/views/units/` draws them.
 
 ## Rules

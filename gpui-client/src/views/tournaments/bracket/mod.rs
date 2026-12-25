@@ -19,9 +19,9 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::i18n::{t_args, t_count};
 pub(super) use pools::choice;
-pub(super) use presentation::division_label;
 use presentation::never_played;
 pub(super) use presentation::{bye, division_event, record_of, records_before, swiss_divisions};
+pub(super) use presentation::{division_label, round_pool};
 
 pub(in crate::views::tournaments::event_frame) use draft::shows_draft;
 

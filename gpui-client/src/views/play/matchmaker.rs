@@ -70,6 +70,11 @@ pub(super) struct MatchmakerView {
     friends: HashSet<String>,
     foes: HashSet<String>,
     unselected_queues: Vec<String>,
+    /// What the player asked of the running search and its queues do not show
+    /// yet.
+    asked_of_search: BTreeMap<String, bool>,
+    /// Pops each searched queue has been through without a match.
+    failed_pops: BTreeMap<String, i32>,
     selected_factions: Vec<String>,
     pending_factions: Option<Vec<String>>,
     faction_confirm_open: bool,
@@ -190,6 +195,8 @@ impl MatchmakerView {
             friends: HashSet::new(),
             foes: HashSet::new(),
             unselected_queues: Vec::new(),
+            asked_of_search: BTreeMap::new(),
+            failed_pops: BTreeMap::new(),
             selected_factions: MATCHMAKER_FACTIONS
                 .iter()
                 .map(|faction| (*faction).to_owned())
@@ -340,6 +347,10 @@ impl MatchmakerView {
                 });
                 self.queues = queues;
                 self.matchmaking = state.lobby.matchmaking.clone();
+                self.failed_pops = state.lobby.failed_pops.clone();
+                let active = active_search_queues(&self.matchmaking).to_vec();
+                self.asked_of_search
+                    .retain(|name, wanted| !active.is_empty() && *wanted != active.contains(name));
                 self.party = state.lobby.party.clone();
                 self.games = self
                     .core
@@ -587,13 +598,29 @@ impl MatchmakerView {
         self.apply_factions(next, cx);
     }
 
+    /// The cards show the search while there is one: it can cover other queues
+    /// than the saved selection, which an alert's button does not touch. A
+    /// queue the party has outgrown is in no search, so its card keeps to the
+    /// selection.
+    fn is_selected(&self, queue: &MatchmakerQueue) -> bool {
+        let name = &queue.queue_name;
+        let active = active_search_queues(&self.matchmaking);
+        if !active.is_empty() && self.party.members.len() as i32 <= queue.team_size {
+            return self
+                .asked_of_search
+                .get(name)
+                .copied()
+                .unwrap_or_else(|| active.contains(name));
+        }
+        !self.unselected_queues.contains(name)
+    }
+
     fn toggle_queue(&mut self, queue: &MatchmakerQueue, cx: &mut Context<Self>) {
-        let selected = !self.unselected_queues.contains(&queue.queue_name);
+        let selected = self.is_selected(queue);
         let mut next = self.unselected_queues.clone();
+        next.retain(|name| name != &queue.queue_name);
         if selected {
             next.push(queue.queue_name.clone());
-        } else {
-            next.retain(|name| name != &queue.queue_name);
         }
         self.unselected_queues = next.clone();
         self.send(
@@ -609,6 +636,8 @@ impl MatchmakerView {
         if matches!(self.matchmaking, MatchmakingState::Searching { .. })
             && (self.party.members.len() as i32) <= queue.team_size
         {
+            self.asked_of_search
+                .insert(queue.queue_name.clone(), !selected);
             self.send(
                 LobbyCommand::Matchmake {
                     queue_name: queue.queue_name.clone(),
@@ -1114,15 +1143,20 @@ impl MatchmakerView {
                             MatchmakingState::Searching { queue_names }
                                 if queue_names.iter().any(|name| name == &queue.queue_name)
                         );
+                        let failed_pops = searching_this
+                            .then(|| self.failed_pops.get(&queue.queue_name).copied())
+                            .flatten()
+                            .unwrap_or(0);
                         let in_range = players_in_rating_range(
                             queue,
                             queue_rating.as_ref(),
                             usize::from(searching_this),
+                            failed_pops,
                         );
-                        let graph = queue_rating_graph(queue, queue_rating.as_ref());
+                        let graph = queue_rating_graph(queue, queue_rating.as_ref(), failed_pops);
                         self.render_queue_card(
                             queue,
-                            !self.unselected_queues.contains(&queue.queue_name),
+                            self.is_selected(queue),
                             party_needs_leader || search_locked || preparing,
                             party_size > queue.team_size,
                             state_for_queue(&self.matchmaking, &queue.queue_name),
@@ -1513,28 +1547,32 @@ impl MatchmakerView {
                                 "play",
                                 t_count("lobby.matchmaker.activeCount", active_games as i64),
                             ))
-                            // Reserve the in-range row height even before ratings load.
-                            .child(
-                                fact(
-                                    "check",
-                                    t_args(
-                                        "lobby.matchmaker.inRange",
-                                        &[("count", &in_range.unwrap_or(0).to_string())],
-                                    ),
+                            // 1v1 only: a team queue balances whole teams, and no
+                            // rating range says who ends up in one (#871). Its row
+                            // height is reserved even before ratings load.
+                            .when(queue.team_size == 1, |facts| {
+                                facts.child(
+                                    fact(
+                                        "check",
+                                        t_args(
+                                            "lobby.matchmaker.inRange",
+                                            &[("count", &in_range.unwrap_or(0).to_string())],
+                                        ),
+                                    )
+                                    .map(|el| match in_range {
+                                        Some(_) => el
+                                            .id("queue-in-range")
+                                            .tooltip(|window, cx| {
+                                                gpui_kit::component::tooltip::Tooltip::new(t(
+                                                    "lobby.matchmaker.inRangeHint",
+                                                ))
+                                                .build(window, cx)
+                                            })
+                                            .into_any_element(),
+                                        None => el.opacity(0.).into_any_element(),
+                                    }),
                                 )
-                                .map(|el| match in_range {
-                                    Some(_) => el
-                                        .id("queue-in-range")
-                                        .tooltip(|window, cx| {
-                                            gpui_kit::component::tooltip::Tooltip::new(t(
-                                                "lobby.matchmaker.inRangeHint",
-                                            ))
-                                            .build(window, cx)
-                                        })
-                                        .into_any_element(),
-                                    None => el.opacity(0.).into_any_element(),
-                                }),
-                            )
+                            })
                             .when(incompatible, |el| {
                                 el.child(
                                     div().text_size(px(12.)).text_color(colors.muted).child(
@@ -1579,6 +1617,7 @@ fn render_rating_sparkline(graph: &QueueRatingGraph, cx: &App) -> Div {
         .gap(px(2.))
         .child(
             div()
+                .relative()
                 .h(px(28.))
                 .w_full()
                 .flex()
@@ -1586,6 +1625,18 @@ fn render_rating_sparkline(graph: &QueueRatingGraph, cx: &App) -> Div {
                 .gap(px(2.))
                 .border_b_1()
                 .border_color(colors.border)
+                // Behind the curve: the ratings this search can be matched
+                // with now.
+                .children(graph.range.map(|(min, max)| {
+                    let at = |rating: f64| relative((rating / 2400.0) as f32);
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(at(min))
+                        .w(at(max - min))
+                        .bg(colors.text.opacity(0.09))
+                }))
                 .children((0..buckets).map(|ix| {
                     let point_ix = (ix * step).min(graph.points.len() - 1);
                     let value = graph.points[point_ix].value;

@@ -246,11 +246,14 @@ pub(crate) fn raise_windows(cx: &mut App) {
     crate::exit::restore(cx);
 }
 
-/// The replay file among `argv`, if any (`startup::replay_argument`).
+/// The replay file among `argv`, if any (`startup::replay_argument`). An
+/// address is not a file: a client started as the game (#860) is given the
+/// game's `/savereplay gpgnet://…/<name>.SCFAreplay`.
 pub fn replay_argument(argv: &[String]) -> Option<&str> {
     argv.iter().skip(1).map(String::as_str).find(|argument| {
         let lowered = argument.to_ascii_lowercase();
-        lowered.ends_with(".fafreplay") || lowered.ends_with(".scfareplay")
+        !lowered.contains("://")
+            && (lowered.ends_with(".fafreplay") || lowered.ends_with(".scfareplay"))
     })
 }
 
@@ -322,6 +325,14 @@ mod tests {
         let argv = args(&["client.exe", "--flag", "C:/games/Match.FAFReplay"]);
         assert_eq!(replay_argument(&argv), Some("C:/games/Match.FAFReplay"));
         assert_eq!(replay_argument(&args(&["game.fafreplay"])), None);
+        assert_eq!(
+            replay_argument(&args(&[
+                "c",
+                "/savereplay",
+                "gpgnet://localhost/1/a.SCFAreplay"
+            ])),
+            None
+        );
         assert_eq!(replay_argument(&args(&["client.exe", "notes.txt"])), None);
     }
 

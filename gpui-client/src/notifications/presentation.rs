@@ -47,6 +47,8 @@ pub fn action_label(action: Option<&NotificationAction>) -> Option<String> {
         NotificationAction::OpenReview { .. } => "notifications.action.openReview",
         NotificationAction::UpdateClient => "notifications.action.updateClient",
         NotificationAction::OpenTournamentDraft { .. } => "notifications.action.openDraft",
+        // Labelled: the click joins a matchmaker queue.
+        NotificationAction::StartSearch { .. } => "notifications.action.startSearch",
         NotificationAction::OpenChat { .. }
         | NotificationAction::OpenMatchmaking
         | NotificationAction::OpenCustomGames
@@ -54,6 +56,14 @@ pub fn action_label(action: Option<&NotificationAction>) -> Option<String> {
         | NotificationAction::OpenEvent { .. } => return None,
     };
     Some(t(key))
+}
+
+/// The label of the quieter button that switches this event off. Only the
+/// notice about somebody else's search has it: it is on without having been
+/// asked for, so the way out belongs on the card itself.
+pub fn mute_label(action: Option<&NotificationAction>) -> Option<String> {
+    matches!(action, Some(NotificationAction::StartSearch { .. }))
+        .then(|| t("notifications.action.muteQueueOpponent"))
 }
 
 /// Whether `url` points at `twitch.tv` or a subdomain of it.
@@ -274,6 +284,12 @@ mod tests {
     #[test]
     fn action_labels_match_web_policy() {
         assert!(action_label(Some(&NotificationAction::OpenMatchmaking)).is_none());
+        assert!(mute_label(Some(&NotificationAction::OpenMatchmaking)).is_none());
+        let search = NotificationAction::StartSearch {
+            queue_name: "ladder1v1".into(),
+        };
+        assert!(action_label(Some(&search)).is_some());
+        assert!(mute_label(Some(&search)).is_some());
         assert!(action_label(Some(&NotificationAction::OpenChat {
             channel: "#aeolus".into()
         }))

@@ -86,6 +86,8 @@ struct MatchTools {
     match_id: String,
     title: String,
     replays: Vec<(usize, i32)>,
+    /// Streamer mode: the replay button does not say how many there are.
+    hide_count: bool,
     vetoes: i32,
     has_veto: bool,
     /// The streamer's eye: `Some(shown)` while a hidden result fills a slot.
@@ -327,6 +329,7 @@ impl Card {
                 match_id: entry.id.clone(),
                 title: match_tag(entry),
                 replays,
+                hide_count: d.display.streamer,
                 has_veto: !masked && matches::has_veto(event, entry),
                 vetoes: if masked {
                     0
@@ -529,7 +532,7 @@ impl MatchTools {
             .flex_none()
             .items_center()
             .gap(px(1.))
-            .children(replay_menu(&self.replays, &self.core))
+            .children(replay_menu(&self.replays, self.hide_count, &self.core))
             .children(self.reveal.map(|shown| self.reveal_button(shown)));
         if let Some(question) = &self.answer {
             row = row
@@ -795,7 +798,14 @@ pub(super) fn replay_uid(id: &str) -> Option<i32> {
         .filter(|&uid| uid > 0)
 }
 
-pub(super) fn replay_menu(replays: &[(usize, i32)], core: &Entity<Core>) -> Option<AnyElement> {
+/// The replays of a match: one plays at once, several open a list. With
+/// `hide_count`, streamer mode, the button looks the same for one game as for
+/// several: how many a series took gives away how it went (#864).
+pub(super) fn replay_menu(
+    replays: &[(usize, i32)],
+    hide_count: bool,
+    core: &Entity<Core>,
+) -> Option<AnyElement> {
     let icon = |button: Button| button.icon(IconName::Play).compact().h(px(22.)).ghost();
     let label = |number: usize, uid: i32| {
         t_args(
@@ -806,7 +816,7 @@ pub(super) fn replay_menu(replays: &[(usize, i32)], core: &Entity<Core>) -> Opti
     let core = core.clone();
     match replays {
         [] => None,
-        &[(number, uid)] => {
+        &[(number, uid)] if !hide_count => {
             let label = label(number, uid);
             Some(
                 icon(button("bracket-replay", ""))
@@ -825,19 +835,26 @@ pub(super) fn replay_menu(replays: &[(usize, i32)], core: &Entity<Core>) -> Opti
                 .collect();
             let title = t("tournaments.bracket.replaysTitle");
             Some(
-                icon(button("bracket-replay", replays.len().to_string()))
-                    .tooltip(title.clone())
-                    .accessibility_label(title)
-                    .accessible_menu(move |menu, _, _| {
-                        items.iter().fold(menu, |menu, (name, uid)| {
-                            let core = core.clone();
-                            let uid = *uid;
-                            menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
-                                core.read(cx).dispatch(ReplayCommand::WatchVault { uid });
-                            }))
-                        })
+                icon(button(
+                    "bracket-replay",
+                    if hide_count {
+                        String::new()
+                    } else {
+                        replays.len().to_string()
+                    },
+                ))
+                .tooltip(title.clone())
+                .accessibility_label(title)
+                .accessible_menu(move |menu, _, _| {
+                    items.iter().fold(menu, |menu, (name, uid)| {
+                        let core = core.clone();
+                        let uid = *uid;
+                        menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
+                            core.read(cx).dispatch(ReplayCommand::WatchVault { uid });
+                        }))
                     })
-                    .into_any_element(),
+                })
+                .into_any_element(),
             )
         }
     }

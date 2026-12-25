@@ -3,7 +3,7 @@ name = "faf-gpui"
 description = "Native GPUI frontend for the FAForever Rust Client, built on the shared faf-app core."
 # The client version, in step with the root `Cargo.toml`: the update check
 # compares it with the published releases, and the status bar shows it.
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 license = "MIT"
 publish = false
@@ -79,6 +79,11 @@ regex = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
+# The 3D map view (`src/map3d/`) draws with OpenGL into a picture of its own:
+# the function bindings the web view gets from WebGL, already in the tree
+# through GPUI (wgpu).
+glow = "0.17"
+
 [dev-dependencies]
 tempfile = "3"
 
@@ -93,6 +98,7 @@ windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_OpenGL",
     "Win32_Media_Audio",
     "Win32_Media_MediaFoundation",
     "Win32_System_Com",
@@ -106,6 +112,11 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+# The OpenGL context of the 3D map view on Linux, loaded when it is opened;
+# in the tree through GPUI (wgpu) too.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+khronos-egl = { version = "6", features = ["dynamic"] }
 
 # GPUI's Windows platform with an interface zoom on top of the display scale
 # (`vendor/gpui-pre-windows/src/interface_zoom.rs`), so Settings, Appearance,

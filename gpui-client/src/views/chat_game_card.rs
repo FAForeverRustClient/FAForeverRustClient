@@ -477,13 +477,11 @@ pub(super) fn render_player_rating_card(
         .map(|p| p.avatar_url.as_str())
         .filter(|url| !url.is_empty())
     {
-        header = header.child(
-            div()
-                .flex_none()
-                .rounded(colors.radius("sm"))
-                .overflow_hidden()
-                .child(crate::avatar::avatar(avatar_url.to_owned(), 40., 20.)),
-        );
+        header = header.child(div().flex_none().child(crate::avatar::avatar(
+            avatar_url.to_owned(),
+            40.,
+            20.,
+        )));
     }
     if let Some(country) = profile
         .map(|p| p.country.as_str())
@@ -1160,6 +1158,13 @@ impl ChatView {
                     cx.notify();
                 }));
 
+        let view_3d = crate::views::map_3d::view_button(
+            "chat-map-preview-3d",
+            &self.core,
+            &map_folder,
+            &display_name,
+            cx,
+        );
         let panel = div()
             .id("chat-map-preview-modal")
             .role(Role::Dialog)
@@ -1185,6 +1190,7 @@ impl ChatView {
                 cx,
             ))
             .child(map_zoom::zoomable(&zoom, picture, copy, px(side), cx))
+            .children(view_3d.map(|open| div().flex().justify_end().child(open)))
             .child(
                 // `.modal-close`: top right, clear of the heading.
                 div().absolute().top(px(12.)).right(px(12.)).child(

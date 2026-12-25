@@ -444,9 +444,17 @@ impl MapPoolDialog {
                 .update(cx, |this, cx| {
                     let art = this.art.image(&this.core, &this.maps, &folder, true, cx);
                     let copy = large_preview_copy(&this.core, &folder, this.maps.find(&folder), cx);
-                    zoomable(&zoom, art, copy, px(side), cx)
+                    let open = crate::views::map_3d::view_button(
+                        "map-pool-3d",
+                        &this.core,
+                        &folder,
+                        &map.display_name,
+                        cx,
+                    );
+                    (zoomable(&zoom, art, copy, px(side), cx), open)
                 })
                 .ok();
+            let (picture, view_3d) = picture.unzip();
             let play = play.clone();
             let colors = tokens(cx).clone();
             let copy_text = map.display_name.clone();
@@ -482,18 +490,24 @@ impl MapPoolDialog {
                     ))
                     .children(picture)
                     .child(
-                        div().flex().justify_end().pt(colors.space(2)).child(
-                            crate::controls::button("map-pool-host-map")
-                                .primary()
-                                .label(crate::i18n::label("lobby.mapPool.hostOnMap"))
-                                .on_click(move |_, window, cx| {
-                                    window.close_dialog(cx);
-                                    window.close_dialog(cx);
-                                    let _ = play.update(cx, |play, cx| {
-                                        play.host_on_map(folder.clone(), window, cx);
-                                    });
-                                }),
-                        ),
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(colors.space(2))
+                            .pt(colors.space(2))
+                            .children(view_3d.flatten())
+                            .child(
+                                crate::controls::button("map-pool-host-map")
+                                    .primary()
+                                    .label(crate::i18n::label("lobby.mapPool.hostOnMap"))
+                                    .on_click(move |_, window, cx| {
+                                        window.close_dialog(cx);
+                                        window.close_dialog(cx);
+                                        let _ = play.update(cx, |play, cx| {
+                                            play.host_on_map(folder.clone(), window, cx);
+                                        });
+                                    }),
+                            ),
                     ),
             )
         });

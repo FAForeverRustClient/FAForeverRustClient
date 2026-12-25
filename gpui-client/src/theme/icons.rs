@@ -110,6 +110,7 @@ icon_table! {
     "note" => "note.svg",
     "info" => "info.svg",
     "check" => "check.svg",
+    "box" => "box.svg",
     "folder" => "folder.svg",
     "trash" => "trash.svg",
     "user" => "user.svg",

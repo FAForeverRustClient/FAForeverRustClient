@@ -12,9 +12,12 @@ use std::path::PathBuf;
 
 #[path = "build/catalogs.rs"]
 mod catalogs;
+#[path = "build/shaders.rs"]
+mod shaders;
 
 fn main() {
     catalogs::generate();
+    shaders::generate();
     println!("cargo:rerun-if-changed=build.rs");
     flags();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {

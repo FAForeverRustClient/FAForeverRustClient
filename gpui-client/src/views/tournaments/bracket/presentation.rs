@@ -442,14 +442,14 @@ pub(super) fn pairing_problems<'a>(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PoolSource {
+pub(in crate::views::tournaments) enum PoolSource {
     Match,
     Round,
     Semis,
     Default,
 }
 
-pub(super) fn round_pool<'a>(
+pub(in crate::views::tournaments) fn round_pool<'a>(
     event: &'a Tourney,
     side: BracketSide,
     round: i32,

@@ -641,42 +641,36 @@ impl Frame {
                 linear_color_stop(colors.surface.blend(tone_for_series.opacity(0.13)), 1.),
             ))
             .children(self.banner.as_ref().map(|src| {
-                div()
-                    .absolute()
-                    .inset_0()
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .right_0()
-                            .bottom_0()
-                            // Whole rather than cropped: banners are drawn for the
-                            // website at about 3:1, with artwork over all of it,
-                            // and cropped to the hero only a middle band survived.
-                            // As wide as the picture at the hero's height and
-                            // anchored right; a hero too narrow caps the width,
-                            // and the picture letterboxes evenly.
-                            .aspect_ratio(BANNER_ASPECT)
-                            .max_w(relative(0.78))
-                            .opacity(0.55)
-                            .child(
-                                crate::http::pictures::img(src.clone())
-                                    .size_full()
-                                    .object_fit(ObjectFit::Contain),
-                            )
-                            // The picture's left edge melts into the surface
-                            // instead of standing as a hard line mid-hero.
-                            .child(div().absolute().inset_0().bg(linear_gradient(
-                                90.,
-                                linear_color_stop(colors.surface, 0.),
-                                linear_color_stop(colors.surface.opacity(0.), 0.3),
-                            ))),
-                    )
-                    .child(div().absolute().inset_0().bg(linear_gradient(
-                        90.,
-                        linear_color_stop(colors.surface, 0.22),
-                        linear_color_stop(colors.surface.opacity(0.3), 1.),
-                    )))
+                div().absolute().inset_0().child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .bottom_0()
+                        // Whole rather than cropped: banners are drawn for the
+                        // website at about 3:1, with artwork over all of it,
+                        // and cropped to the hero only a middle band survived.
+                        // As wide as the picture at the hero's height and
+                        // anchored left, where no button stands in front of it;
+                        // a hero too narrow caps the width, and the picture
+                        // letterboxes evenly. Dimmed, so the title in front
+                        // reads whatever the artwork is.
+                        .aspect_ratio(BANNER_ASPECT)
+                        .max_w(relative(0.78))
+                        .opacity(0.28)
+                        .child(
+                            crate::http::pictures::img(src.clone())
+                                .size_full()
+                                .object_fit(ObjectFit::Contain),
+                        )
+                        // The picture's right edge melts into the surface
+                        // instead of standing as a hard line mid-hero.
+                        .child(div().absolute().inset_0().bg(linear_gradient(
+                            90.,
+                            linear_color_stop(colors.surface.opacity(0.), 0.75),
+                            linear_color_stop(colors.surface, 1.),
+                        ))),
+                )
             }))
             .child(
                 div()

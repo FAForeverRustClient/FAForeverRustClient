@@ -5,12 +5,14 @@
 use std::time::Duration;
 
 use faf_domain::state::settings::GeneralPreferencesPatch;
-use faf_domain::state::{AuthCommand, AuthStatus, NavCommand, SettingsCommand, Tab};
+use faf_domain::state::{
+    AuthCommand, AuthStatus, FafEnvironment, NavCommand, SettingsCommand, Tab,
+};
 use gpui_kit::accesskit::Live;
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{Disableable, Sizable};
+use gpui_kit::component::{Disableable, Selectable, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -58,6 +60,15 @@ pub struct LoginView {
     /// the client will download it.
     game_missing: bool,
     game_pending: bool,
+    /// The reason as it was sent is unfolded under the failure.
+    error_detail: bool,
+    /// Which FAF deployment this run talks to, and why it could not be
+    /// switched.
+    environment: FafEnvironment,
+    environment_error: Option<String>,
+    /// The developers' section, once it was opened or closed by hand: folded
+    /// away by default, and open while the client is not on the live servers.
+    developers: Option<bool>,
     /// The sign-in link was just copied; reset after two seconds.
     link_copied: bool,
     /// Shared by Sign in and Cancel sign-in, which take each other's place:
@@ -91,6 +102,10 @@ impl LoginView {
             offline_auth: false,
             game_missing: false,
             game_pending: false,
+            error_detail: false,
+            environment: FafEnvironment::default(),
+            environment_error: None,
+            developers: None,
             link_copied: false,
             action_focus: cx.focus_handle(),
             _subscription: subscription,
@@ -100,13 +115,14 @@ impl LoginView {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let (status, error, link, offline_auth, game_missing, game_pending) =
+        let (status, error, link, offline_auth, environment, game_missing, game_pending) =
             self.core.read(cx).read(|state| {
                 (
                     state.auth.status,
                     state.auth.error.clone(),
                     state.auth.sign_in_link.clone(),
                     state.session.offline_auth,
+                    state.session.environment,
                     // Only after the first look at the disk, so the note does
                     // not flash up at every start.
                     state.install.checked && !state.install.game_ready,
@@ -117,6 +133,7 @@ impl LoginView {
         self.error = error;
         self.link = link;
         self.offline_auth = offline_auth;
+        self.environment = environment;
         self.game_missing = game_missing;
         self.game_pending = game_pending;
         cx.notify();
@@ -171,6 +188,120 @@ impl LoginView {
             });
         })
         .detach();
+    }
+
+    /// Remember another FAF deployment and start again, which is when the
+    /// core reads it.
+    fn switch_environment(&mut self, environment: FafEnvironment, cx: &mut Context<Self>) {
+        if environment == self.environment {
+            return;
+        }
+        let switched = faf_app::infra::environment::choose(environment)
+            .and_then(|()| crate::exit::restart(&self.core, cx));
+        self.environment_error = switched.err();
+        cx.notify();
+    }
+
+    /// A line that folds something open, as the web's `details`.
+    fn disclosure(
+        id: &'static str,
+        label: String,
+        open: bool,
+        tokens: &Tokens,
+    ) -> gpui_kit::base::Button {
+        base::Button::new(id)
+            .accessibility_label(label.clone())
+            .aria_expanded(open)
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .text_size(px(12.))
+            .text_color(tokens.muted)
+            .cursor_pointer()
+            .hover(|line| line.text_color(tokens.text))
+            .child(icon(if open { "chevronDown" } else { "chevronRight" }).size(px(12.)))
+            .child(label)
+    }
+
+    /// Which FAF servers to use (`EnvironmentChoice.tsx`). Only offered signed
+    /// out, since every deployment has accounts of its own.
+    fn render_environment(&self, busy: bool, tokens: &Tokens, cx: &mut Context<Self>) -> Div {
+        let open = self
+            .developers
+            .unwrap_or(self.environment != FafEnvironment::Production);
+        let choice = |environment: FafEnvironment, id: &'static str, key: &'static str| {
+            crate::controls::button(id)
+                .small()
+                .h(px(28.))
+                .label(t(key))
+                .selected(self.environment == environment)
+                .disabled(busy)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.switch_environment(environment, cx);
+                }))
+        };
+        div()
+            .w_full()
+            .mt(px(14.))
+            .flex()
+            .flex_col()
+            .items_center()
+            .text_size(px(12.))
+            .line_height(relative(1.45))
+            .text_color(tokens.muted)
+            .child(
+                Self::disclosure("login-developers", t("auth.developers"), open, tokens).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.developers = Some(!open);
+                        cx.notify();
+                    }),
+                ),
+            )
+            .when(open, |section| {
+                section
+                    .child(
+                        div()
+                            .id("login-environment")
+                            .role(Role::Group)
+                            .aria_label(t("auth.environment"))
+                            .mt(px(10.))
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(8.))
+                            .child(t("auth.environment"))
+                            .child(choice(
+                                FafEnvironment::Production,
+                                "environment-live",
+                                "auth.environment.production",
+                            ))
+                            .child(choice(
+                                FafEnvironment::Test,
+                                "environment-test",
+                                "auth.environment.test",
+                            ))
+                            .child(choice(
+                                FafEnvironment::Local,
+                                "environment-local",
+                                "auth.environment.local",
+                            )),
+                    )
+                    .child(div().mt(px(8.)).child(t("auth.environmentHint")))
+            })
+            .when_some(self.environment_error.clone(), |section, reason| {
+                section.child(
+                    div().w_full().mt(px(8.)).child(
+                        Self::notice(tokens, true)
+                            .id("login-environment-error")
+                            .role(Role::Alert)
+                            .child(crate::i18n::t_args(
+                                "auth.environmentFailed",
+                                &[("reason", &reason)],
+                            )),
+                    ),
+                )
+            })
     }
 
     /// The address the browser sign-in waits on, for when no browser appears.
@@ -508,6 +639,8 @@ impl Render for LoginView {
                 // In a sentence a player can act on; the reason as it was
                 // sent stays on hover, for whoever reads a bug report.
                 let plain = plain_error(&error);
+                let detail = error.clone();
+                let detail_open = self.error_detail;
                 card.child(
                     div().w_full().mt(px(18.0)).child(
                         Self::notice(&tokens, true)
@@ -544,6 +677,38 @@ impl Render for LoginView {
                             }),
                     ),
                 )
+                // The same reason behind a press, to read and copy whole.
+                .child(
+                    div()
+                        .w_full()
+                        .mt(px(6.))
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .text_left()
+                        .child(
+                            Self::disclosure(
+                                "login-error-detail",
+                                t("auth.errorDetail"),
+                                detail_open,
+                                &tokens,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.error_detail = !this.error_detail;
+                                cx.notify();
+                            })),
+                        )
+                        .when(detail_open, |section| {
+                            section.child(
+                                div()
+                                    .w_full()
+                                    .mt(px(4.))
+                                    .text_size(px(12.))
+                                    .text_color(tokens.muted)
+                                    .child(SelectableText::new("login-error-reason", detail)),
+                            )
+                        }),
+                )
             })
             .child(
                 div()
@@ -574,6 +739,7 @@ impl Render for LoginView {
                             .child(t(key))
                     })),
             )
+            .child(self.render_environment(busy, &tokens, cx))
             .when(self.offline_auth, |card| {
                 // Development builds only, made to look like scaffolding
                 // rather than a second way to sign in.

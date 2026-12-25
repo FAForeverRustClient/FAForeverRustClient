@@ -219,6 +219,7 @@ impl GeneratorDialog {
         });
 
         // Clickable large square preview (opens zoom dialog when real preview is available)
+        let zoom_core = self.core.clone();
         let zoom_map = current_map.clone();
         let zoom_image = real_preview.clone();
         let zoom_facts = current_facts.clone();
@@ -241,6 +242,7 @@ impl GeneratorDialog {
                     .on_click(move |_, window, cx| {
                         if let Some(image) = zoom_image.clone() {
                             open_zoom_dialog(
+                                zoom_core.clone(),
                                 zoom_map.clone(),
                                 image,
                                 zoom_facts.clone(),
@@ -446,6 +448,7 @@ fn render_facts_grid(decoded: &DecodedMapName, columns: usize, dense: bool, cx: 
 /// Stacked enlarged preview dialog matching `MapPreviewDialog` in
 /// `GenerateMapModal.tsx`.
 fn open_zoom_dialog(
+    core: Entity<crate::core::Core>,
     map_name: String,
     image: Arc<Image>,
     facts: Option<DecodedMapName>,
@@ -494,6 +497,16 @@ fn open_zoom_dialog(
                     px(side),
                     cx,
                 ))
+                .children(
+                    crate::views::map_3d::view_button(
+                        "generate-map-zoom-3d",
+                        &core,
+                        &map_name,
+                        &title,
+                        cx,
+                    )
+                    .map(|open| div().flex().justify_end().child(open)),
+                )
                 .children(
                     facts
                         .as_ref()

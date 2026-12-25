@@ -15,6 +15,7 @@ pub mod events;
 pub mod leaderboard;
 pub mod links;
 pub mod login;
+pub mod map_3d;
 pub mod map_zoom;
 pub mod maps;
 pub mod mods;

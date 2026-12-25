@@ -733,6 +733,7 @@ impl MapsView {
         };
         let busy = active_folder.is_some_and(|f| f.eq_ignore_ascii_case(&folder));
         let zoom_item = item.clone();
+        let view3d_item = item.clone();
         let analysis_item = item.clone();
         let remove_item = item.clone();
         let folder_for_open = folder.clone();
@@ -824,6 +825,25 @@ impl MapsView {
                             .flex()
                             .items_center()
                             .gap(colors.space(1))
+                            .child(
+                                vault::square_icon_button(
+                                    SharedString::from(format!("installed-map-view3d-{folder}")),
+                                    "box",
+                                    px(28.),
+                                    false,
+                                    cx,
+                                )
+                                .accessibility_label(t_args(
+                                    "maps.view3d.openNamed",
+                                    &[("name", &name)],
+                                ))
+                                .tooltip(crate::i18n::label("maps.view3d.open"))
+                                .on_click(cx.listener(
+                                    move |view, _, window, cx| {
+                                        view.show_in_3d(&view3d_item, window, cx)
+                                    },
+                                )),
+                            )
                             .child(
                                 vault::square_icon_button(
                                     SharedString::from(format!("installed-map-analyse-{folder}")),
@@ -1222,6 +1242,20 @@ impl MapsView {
             view.replay_search(replay_name.clone(), cx);
         }));
 
+        let view3d_item = item.clone();
+        let view3d_row =
+            vault::detail_action("map-detail-view3d", "box", t("maps.view3d.open"), false, cx)
+                .accessibility_label(t_args("maps.view3d.openNamed", &[("name", item.name())]))
+                .disabled(!installed)
+                .tooltip(t(if installed {
+                    "maps.view3d.open"
+                } else {
+                    "maps.view3d.needsInstall"
+                }))
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.show_in_3d(&view3d_item, window, cx);
+                }));
+
         let analysis_item = item.clone();
         let analysis_row = vault::detail_action(
             "map-detail-analysis",
@@ -1334,6 +1368,7 @@ impl MapsView {
         actions.push(favorite_row);
         actions.extend(reviews);
         actions.push(replays_row);
+        actions.push(view3d_row);
         actions.push(analysis_row);
         actions.extend(open_folder_row);
         actions.extend(uninstall_row);
@@ -1762,6 +1797,7 @@ impl Render for MapInspector {
                     .into_any_element();
                 let installed = view.has_map(item.folder());
                 let analysis_item = item.clone();
+                let view3d_item = item.clone();
                 div()
                     .flex()
                     .flex_col()
@@ -1784,16 +1820,30 @@ impl Render for MapInspector {
                     .when(installed, |column| {
                         // `.map-analysis-entry`: Analyse map, at the right.
                         column.child(
-                            div().flex().justify_end().pt(colors.space(2)).child(
-                                crate::controls::button("map-preview-analyse")
-                                    .ghost()
-                                    .icon(crate::theme::icon("grid").size(px(15.)))
-                                    .label(crate::i18n::label("maps.analysis.open"))
-                                    .on_click(cx.listener(move |view, _, window, cx| {
-                                        window.close_dialog(cx);
-                                        view.show_analysis(&analysis_item, window, cx);
-                                    })),
-                            ),
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap(colors.space(2))
+                                .pt(colors.space(2))
+                                .child(
+                                    crate::controls::button("map-preview-view3d")
+                                        .ghost()
+                                        .icon(crate::theme::icon("box").size(px(15.)))
+                                        .label(crate::i18n::label("maps.view3d.open"))
+                                        .on_click(cx.listener(move |view, _, window, cx| {
+                                            view.show_in_3d(&view3d_item, window, cx);
+                                        })),
+                                )
+                                .child(
+                                    crate::controls::button("map-preview-analyse")
+                                        .ghost()
+                                        .icon(crate::theme::icon("grid").size(px(15.)))
+                                        .label(crate::i18n::label("maps.analysis.open"))
+                                        .on_click(cx.listener(move |view, _, window, cx| {
+                                            window.close_dialog(cx);
+                                            view.show_analysis(&analysis_item, window, cx);
+                                        })),
+                                ),
                         )
                     })
                     .into_any_element()

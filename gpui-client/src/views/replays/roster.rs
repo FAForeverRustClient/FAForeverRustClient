@@ -1506,17 +1506,15 @@ fn render_detail_member(
             div()
                 .id(SharedString::from(format!("replay-avatar-{key}")))
                 .flex_none()
-                .w(px(36.))
-                .h(px(18.))
-                .rounded(colors.radius("sm"))
-                .overflow_hidden()
+                .w(px(40.))
+                .h(px(20.))
                 .when_some(url.as_ref().and(tooltip), |slot, tooltip| {
                     slot.tooltip(move |window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(tooltip.clone())
                             .build(window, cx)
                     })
                 })
-                .children(url.map(|url| crate::avatar::avatar(url, 36., 18.)))
+                .children(url.map(|url| crate::avatar::avatar(url, 40., 20.)))
                 .into_any_element(),
         );
     }

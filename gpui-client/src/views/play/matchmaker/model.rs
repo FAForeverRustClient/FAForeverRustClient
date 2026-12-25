@@ -34,8 +34,14 @@ const FACTION_DISPLAY_ORDER: [u8; 4] = [1, 3, 2, 4];
 const UNCERTAIN_ABOVE: f64 = 200.0;
 const CONFIDENT_BELOW: f64 = 100.0;
 const TRUESKILL_BETA: f64 = 240.0;
-const SEARCH_EXPANSION_MAX: f64 = 0.25;
-const SEARCH_EXPANSION_STEP: f64 = 0.05;
+/// How far a search's threshold drops per pop that fails to match it, and at
+/// most, as `(step, max)`: for most, for top players, and for new accounts,
+/// whose opponents are harder to find.
+const SEARCH_EXPANSION: (f64, f64) = (0.05, 0.25);
+const TOP_PLAYER_SEARCH_EXPANSION: (f64, f64) = (0.15, 0.3);
+const NEWBIE_SEARCH_EXPANSION: (f64, f64) = (0.1, 0.6);
+/// In the displayed rating.
+const TOP_PLAYER_MIN_RATING: i32 = 2000;
 const NEWBIE_MIN_GAMES: i32 = 10;
 const NEWBIE_BASE_MEAN: f64 = 500.0;
 
@@ -364,51 +370,58 @@ pub(super) fn match_reach(deviation: f64, expansion: f64) -> f64 {
     (-2.0 * c2 * ratio.ln()).sqrt()
 }
 
-pub(super) fn match_reaches(rating: &PlayerRatingSummary) -> Option<(f64, f64, f64)> {
-    if !rating.deviation.is_finite() {
-        return None;
-    }
-    let now = match_reach(rating.deviation, 0.0);
-    let waited = match_reach(rating.deviation, SEARCH_EXPANSION_MAX);
-    let per_pop = (waited - now) / (SEARCH_EXPANSION_MAX / SEARCH_EXPANSION_STEP);
-    Some((now, waited, per_pop))
+/// How far the server has lowered its bar for this search.
+fn search_expansion(rating: &PlayerRatingSummary, failed_pops: i32) -> f64 {
+    let (step, max) = if rating.rating >= TOP_PLAYER_MIN_RATING {
+        TOP_PLAYER_SEARCH_EXPANSION
+    } else if rating.games_played <= NEWBIE_MIN_GAMES {
+        NEWBIE_SEARCH_EXPANSION
+    } else {
+        SEARCH_EXPANSION
+    };
+    (f64::from(failed_pops) * step).min(max)
 }
 
-/// Queued searches that could match with you, or `None` when no honest answer
-/// can be given. Mirrors `playersInRatingRange` in `queueRatingRange.ts`.
+/// The ratings a 1v1 search can be matched with at the next pop, in means, or
+/// `None` when that cannot honestly be said: a team queue, no rating, or one
+/// the server is still unsure of. `failed_pops` is how many pops the search has
+/// been through without a match; the range widens with each (#871). Mirrors
+/// `matchRange` in `queueRatingRange.ts`.
+pub(super) fn match_range(
+    queue: &MatchmakerQueue,
+    rating: Option<&PlayerRatingSummary>,
+    failed_pops: i32,
+) -> Option<(f64, f64)> {
+    let rating = rating.filter(|rating| {
+        queue.team_size == 1 && rating.deviation.is_finite() && rating.deviation <= UNCERTAIN_ABOVE
+    })?;
+    let mean = matchmaking_mean(rating)?;
+    let reach = match_reach(rating.deviation, search_expansion(rating, failed_pops));
+    Some((mean - reach, mean + reach))
+}
+
+/// Queued searches inside `match_range`, or `None` when there is no such range
+/// or the queue published nobody. Mirrors `playersInRatingRange` in
+/// `queueRatingRange.ts`.
 pub(super) fn players_in_rating_range(
     queue: &MatchmakerQueue,
     rating: Option<&PlayerRatingSummary>,
     own_searches: usize,
+    failed_pops: i32,
 ) -> Option<usize> {
-    let rating = rating?;
-    if !rating.mean.is_finite()
-        || !rating.deviation.is_finite()
-        || rating.deviation > UNCERTAIN_ABOVE
-    {
-        return None;
-    }
-    let windows = windows_for(queue, Some(rating));
+    let (min, max) = match_range(queue, rating, failed_pops)?;
+    let windows = windows_for(queue, rating);
     if windows.is_empty() {
         return None;
     }
-    let in_range = if queue.team_size == 1 {
-        let mean = matchmaking_mean(rating)?;
-        let (_, waited, _) = match_reaches(rating)?;
-        windows
-            .iter()
-            .filter(|window| {
-                let middle = (f64::from(window.min) + f64::from(window.max)) / 2.0;
-                (middle - mean).abs() <= waited
-            })
-            .count()
-    } else {
-        let mean = rating.mean;
-        windows
-            .iter()
-            .filter(|window| f64::from(window.min) < mean && mean < f64::from(window.max))
-            .count()
-    };
+    let in_range = windows
+        .iter()
+        .filter(|window| {
+            // The middle of a published window is that search's rating.
+            let middle = (f64::from(window.min) + f64::from(window.max)) / 2.0;
+            min <= middle && middle <= max
+        })
+        .count();
     Some(in_range.saturating_sub(own_searches))
 }
 
@@ -422,6 +435,8 @@ pub(super) struct RatingGraphPoint {
 pub(super) struct QueueRatingGraph {
     pub points: Vec<RatingGraphPoint>,
     pub marker: Option<RatingGraphPoint>,
+    /// The part of the axis you can be matched in, 1v1 only: `match_range`.
+    pub range: Option<(f64, f64)>,
 }
 
 /// Smooth Gaussian density curve across `[0, 2400]` for a queue's waiting
@@ -429,6 +444,7 @@ pub(super) struct QueueRatingGraph {
 pub(super) fn queue_rating_graph(
     queue: &MatchmakerQueue,
     rating: Option<&PlayerRatingSummary>,
+    failed_pops: i32,
 ) -> Option<QueueRatingGraph> {
     let windows = windows_for(queue, rating);
     let (from, to) = RATING_GRAPH_DOMAIN;
@@ -473,19 +489,31 @@ pub(super) fn queue_rating_graph(
         })
         .collect();
 
-    let marker = if players_in_rating_range(queue, rating, 0).is_some() {
-        rating.map(|r| {
-            let marker_rating = clamp(r.mean);
-            RatingGraphPoint {
-                rating: marker_rating,
-                value: (raw_density(marker_rating) / peak).min(1.0),
+    // An uncertain or absent rating has no marker on the axis. In 1v1 the mean
+    // the server matches on, so the marker is the middle of the range.
+    let marker = rating
+        .filter(|rating| rating.deviation.is_finite() && rating.deviation <= UNCERTAIN_ABOVE)
+        .and_then(|rating| {
+            if queue.team_size == 1 {
+                matchmaking_mean(rating)
+            } else {
+                rating.mean.is_finite().then_some(rating.mean)
             }
         })
-    } else {
-        None
-    };
+        .map(|mean| {
+            let rating = clamp(mean);
+            RatingGraphPoint {
+                rating,
+                value: (raw_density(rating) / peak).min(1.0),
+            }
+        });
+    let range = match_range(queue, rating, failed_pops).map(|(min, max)| (clamp(min), clamp(max)));
 
-    Some(QueueRatingGraph { points, marker })
+    Some(QueueRatingGraph {
+        points,
+        marker,
+        range,
+    })
 }
 
 fn is_matchmaker_lobby(game: &Game) -> bool {
@@ -1146,12 +1174,13 @@ mod tests {
 
     use super::{
         bracket_title, filter_and_sort_invite_candidates, find_matching_bracket,
-        format_clock_duration, format_map_size, invite_queue_rating, match_reach, members_in_game,
-        order_faction_names, parse_rfc3339_ms, party_channel_label, party_chat_channel,
-        party_chat_width, placement_for_queue, players_in_games, players_in_rating_range,
-        queue_rating_graph, queue_title, rating_for_queue, recent_game_side, sort_maps_by_size,
-        state_for_queue, toggle_faction, with_party_chat_resized, InviteFilter, InviteSort,
-        InviteSortKey, OutcomeKind, PopTime, QueueBoard, QueueDisplayState, RATING_GRAPH_DOMAIN,
+        format_clock_duration, format_map_size, invite_queue_rating, match_range, match_reach,
+        members_in_game, order_faction_names, parse_rfc3339_ms, party_channel_label,
+        party_chat_channel, party_chat_width, placement_for_queue, players_in_games,
+        players_in_rating_range, queue_rating_graph, queue_title, rating_for_queue,
+        recent_game_side, sort_maps_by_size, state_for_queue, toggle_faction,
+        with_party_chat_resized, InviteFilter, InviteSort, InviteSortKey, OutcomeKind, PopTime,
+        QueueBoard, QueueDisplayState, RATING_GRAPH_DOMAIN,
     };
 
     fn sample_queue() -> MatchmakerQueue {
@@ -1210,40 +1239,35 @@ mod tests {
         let queue = sample_queue();
         assert_eq!(match_reach(60.0, 0.0).round() as i32, 234);
         assert_eq!(match_reach(60.0, 0.25).round() as i32, 387);
-        assert_eq!(
-            players_in_rating_range(&queue, Some(&sample_rating(1150.0, 60.0)), 0),
-            Some(2)
-        );
-        assert_eq!(
-            players_in_rating_range(&queue, Some(&sample_rating(1050.0, 60.0)), 0),
-            Some(2)
-        );
-        assert_eq!(
-            players_in_rating_range(&queue, Some(&sample_rating(1150.0, 60.0)), 1),
-            Some(1)
-        );
-        assert_eq!(
-            players_in_rating_range(&queue, Some(&sample_rating(1150.0, 60.0)), 5),
-            Some(0)
-        );
-        assert_eq!(
-            players_in_rating_range(&queue, Some(&sample_rating(1150.0, 201.0)), 0),
-            None
-        );
+        let count = |mean, deviation, own, pops| {
+            players_in_rating_range(&queue, Some(&sample_rating(mean, deviation)), own, pops)
+        };
+        assert_eq!(count(1150.0, 60.0, 0, 0), Some(2));
+        assert_eq!(count(1150.0, 60.0, 1, 0), Some(1));
+        assert_eq!(count(1150.0, 60.0, 5, 0), Some(0));
+        assert_eq!(count(1150.0, 201.0, 0, 0), None);
+        // The range widens with every pop that found no match (#871).
+        assert_eq!(count(1050.0, 60.0, 0, 0), Some(1));
+        assert_eq!(count(1050.0, 60.0, 0, 5), Some(2));
+        let reach = |pops| {
+            let rating = sample_rating(1050.0, 60.0);
+            let (min, max) = match_range(&queue, Some(&rating), pops).unwrap();
+            ((max - min) / 2.0).round() as i32
+        };
+        assert_eq!((reach(0), reach(5), reach(50)), (234, 387, 387));
 
+        // A team queue balances whole teams: no range says who ends up in one.
         let mut team = sample_queue();
         team.team_size = 2;
         team.queue_name = "tmm2v2".into();
-        assert_eq!(
-            players_in_rating_range(&team, Some(&sample_rating(1050.0, 60.0)), 0),
-            Some(1)
-        );
-        assert_eq!(
-            players_in_rating_range(&team, Some(&sample_rating(1050.0, 150.0)), 0),
-            Some(2)
-        );
+        let certain = sample_rating(1050.0, 60.0);
+        assert_eq!(players_in_rating_range(&team, Some(&certain), 0, 0), None);
+        let graph = queue_rating_graph(&team, Some(&certain), 0).unwrap();
+        assert!(graph.range.is_none() && graph.marker.is_some());
 
-        let graph = queue_rating_graph(&queue, Some(&sample_rating(1150.0, 60.0))).unwrap();
+        let graph = queue_rating_graph(&queue, Some(&sample_rating(1150.0, 60.0)), 0).unwrap();
+        let (min, max) = graph.range.unwrap();
+        assert_eq!((min.round(), max.round()), (916.0, 1384.0));
         assert_eq!(graph.points.first().unwrap().rating, RATING_GRAPH_DOMAIN.0);
         assert_eq!(graph.points.last().unwrap().rating, RATING_GRAPH_DOMAIN.1);
         assert!(graph.marker.as_ref().unwrap().rating == 1150.0);

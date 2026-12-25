@@ -307,6 +307,13 @@ impl Render for Preview {
             .flex_wrap()
             .gap(colors.space(2))
             .justify_end()
+            .children(crate::views::map_3d::view_button(
+                "preview-view-3d",
+                &self.core,
+                &folder,
+                &vault_title,
+                cx,
+            ))
             .when(!generated, |row| {
                 let vault_name = vault_title.clone();
                 row.child(

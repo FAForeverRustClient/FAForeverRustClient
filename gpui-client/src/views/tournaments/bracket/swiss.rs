@@ -326,6 +326,7 @@ fn round_block(
         )));
     }
     let grouped = side == BracketSide::Swiss && number > 1 && !d.display.streamer;
+    let hide_count = d.display.streamer;
     let mut last = None;
     let rows = entries
         .into_iter()
@@ -540,7 +541,7 @@ fn round_block(
                                 .max_w(px(84.))
                                 .truncate(),
                         )
-                        .children(elimination::replay_menu(replays, &core))
+                        .children(elimination::replay_menu(replays, hide_count, &core))
                         .when(!is_bye, |row| {
                             let id = id.clone();
                             row.child(

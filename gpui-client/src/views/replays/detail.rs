@@ -2084,6 +2084,16 @@ impl Render for ReplayMapPreview {
                         })),
                 )
                 .child(map_zoom::zoomable(&self.zoom, picture, copy, side, cx))
+                .children(
+                    crate::views::map_3d::view_button(
+                        "replay-map-3d",
+                        &parent.core,
+                        &self.preview.map,
+                        &self.preview.label,
+                        cx,
+                    )
+                    .map(|open| div().flex().justify_end().child(open)),
+                )
                 .when(!self.preview.map.is_empty(), |view| {
                     // `.replay-preview-overlay-name`
                     view.child(

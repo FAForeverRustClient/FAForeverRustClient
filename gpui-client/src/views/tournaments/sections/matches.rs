@@ -11,6 +11,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{Selectable, Sizable, WindowExt};
 
 use super::super::turn;
+use super::games::{self, GameEdit, GameProblem, GameRow, GamesContext, GamesEditor};
 use super::*;
 use crate::core::{Slice, StateChanged};
 use crate::i18n::{t_args, t_count};
@@ -719,6 +720,44 @@ fn detail(
             .when(m.veto.as_ref().is_some_and(|run| run.step_index > 0), |p| {
                 p.child(muted(t("tournaments.matches.poolVetoStarted"), colors))
             });
+    }
+    // Each game's winner is the result, so the tables wait for the result to
+    // be shown (#866).
+    if !d.display.masked(m) {
+        if !m.games.is_empty() {
+            body = body.child(games::games_table(
+                "match-games",
+                &games::game_lines(event, &m.games),
+                Some(d.core),
+                colors,
+            ));
+        }
+        if let Some(report) = m
+            .pending_report
+            .as_ref()
+            .filter(|report| !report.games.is_empty())
+        {
+            let who = if report.by_name.is_empty() {
+                &report.by_team
+            } else {
+                &report.by_name
+            };
+            let score = format!("{}–{}", report.score1, report.score2);
+            body = body
+                .child(muted(
+                    t_args(
+                        "tournaments.games.pending",
+                        &[("who", who), ("score", &score)],
+                    ),
+                    colors,
+                ))
+                .child(games::games_table(
+                    "pending-games",
+                    &games::game_lines(event, &report.games),
+                    Some(d.core),
+                    colors,
+                ));
+        }
     }
     for (key, ids) in [
         ("tournaments.matches.replays", &m.replay_ids),
@@ -2073,7 +2112,7 @@ pub(super) fn open_report(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let (names, mine) = core.read(cx).read(|state| {
+    let (names, mine, context) = core.read(cx).read(|state| {
         let event = state
             .tourney
             .open_event()
@@ -2089,6 +2128,9 @@ pub(super) fn open_report(
         (
             [name(&entry.team1), name(&entry.team2)],
             event.and_then(|event| event.viewer.member_team_id.clone()),
+            event
+                .filter(|event| event.game_results)
+                .map(|event| GamesContext::new(event, &entry, organiser)),
         )
     });
     let floors = if organiser {
@@ -2100,6 +2142,18 @@ pub(super) fn open_report(
                 .unwrap_or(if entry.handicap > 0 { 1 } else { 0 }),
             entry.score2.unwrap_or(0),
         ]
+    };
+    let by_games = context.is_some();
+    let rows = match &context {
+        // An organiser corrects the whole series, a player adds to it.
+        Some(_) if organiser => games::rows_of(&entry, &entry.games),
+        Some(context) => vec![games::next_row(
+            &entry,
+            context.start,
+            &context.planned,
+            &[],
+        )],
+        None => Vec::new(),
     };
     let editor = cx.new(|cx| {
         let values = if organiser {
@@ -2131,7 +2185,7 @@ pub(super) fn open_report(
             .iter()
             .map(|field| cx.subscribe(field, |_, _, _: &InputEvent, cx| cx.notify()))
             .collect();
-        ReportEditor {
+        let mut editor = ReportEditor {
             core,
             event_id,
             entry,
@@ -2141,22 +2195,32 @@ pub(super) fn open_report(
             floors,
             fields,
             games: Vec::new(),
+            context,
+            rows: Vec::new(),
             drawn: false,
             winner: None,
             forfeit: None,
             submitted: false,
             _subscriptions: subscriptions,
+        };
+        for row in rows {
+            editor.push_row(row, window, cx);
         }
+        editor
     });
     let title = t(if organiser {
         "tournaments.match.report"
+    } else if by_games {
+        "tournaments.submit.gamesTitle"
     } else {
         "tournaments.submit.title"
     });
     window.open_dialog(cx, move |dialog, window, _| {
         dialog
             .title(title.clone())
-            .width(px(480.).min(window.viewport_size().width - px(32.)))
+            .width(
+                px(if by_games { 640. } else { 480. }).min(window.viewport_size().width - px(32.)),
+            )
             .child(editor.clone())
     });
 }
@@ -2176,7 +2240,11 @@ struct ReportEditor {
     fields: [Entity<InputState>; 4],
     /// The player's replay id fields, one per new game, kept by index so
     /// lowering a score does not throw away what was pasted.
+    /// Where the event reports game by game: the replay id of each row.
     games: Vec<Entity<InputState>>,
+    /// Set where the event reports game by game (#866).
+    context: Option<GamesContext>,
+    rows: Vec<GameRow>,
     /// Whether the player attaches replays of drawn games.
     drawn: bool,
     winner: Option<usize>,
@@ -2214,10 +2282,137 @@ impl ReportEditor {
         added.clamp(0, self.entry.best_of.max(0)) as usize
     }
 
+    fn push_row(&mut self, row: GameRow, window: &mut Window, cx: &mut Context<Self>) {
+        let replay = row.replay.clone();
+        let field = cx.new(|cx| InputState::new(window, cx).default_value(replay));
+        self._subscriptions
+            .push(cx.subscribe(&field, |_, _, _: &InputEvent, cx| cx.notify()));
+        self.games.push(field);
+        self.rows.push(row);
+    }
+
+    /// The rows with the replay ids their fields hold.
+    fn game_rows(&self, cx: &App) -> Vec<GameRow> {
+        self.rows
+            .iter()
+            .zip(&self.games)
+            .map(|(row, field)| GameRow {
+                replay: games::replay_digits(&field.read(cx).value()),
+                ..row.clone()
+            })
+            .collect()
+    }
+
+    fn edit_games(&mut self, edit: GameEdit, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(context) = &self.context else {
+            return;
+        };
+        let start = context.start;
+        match edit {
+            GameEdit::Map(index, map) => {
+                if let Some(row) = self.rows.get_mut(index) {
+                    row.map = map;
+                }
+            }
+            GameEdit::Winner(index, winner) => {
+                games::set_winner(&self.entry, start, &mut self.rows, index, winner);
+            }
+            GameEdit::Add => {
+                let row = games::next_row(&self.entry, start, &context.planned, &self.rows);
+                self.push_row(row, window, cx);
+            }
+            GameEdit::RemoveLast => {
+                self.rows.pop();
+            }
+        }
+        self.games.truncate(self.rows.len());
+        // Games that decide the series take the declared winner with them.
+        let score = games::tally(&self.entry, start, &self.rows).score;
+        let won = score
+            .iter()
+            .position(|score| *score >= games::needed(&self.entry));
+        if won.is_some() && self.winner.is_some() {
+            self.winner = won;
+        }
+        cx.notify();
+    }
+
+    fn game_problem(&self, context: &GamesContext, rows: &[GameRow]) -> Option<GameProblem> {
+        games::game_problem(
+            &self.entry,
+            context.start,
+            rows,
+            !context.choices.is_empty(),
+            !self.organiser,
+        )
+    }
+
+    /// The whole report, where the event takes the games: the score is counted
+    /// from them.
+    fn games_report(&self, context: &GamesContext, cx: &App) -> Option<MatchReport> {
+        let rows = self.game_rows(cx);
+        if self.game_problem(context, &rows).is_some() {
+            return None;
+        }
+        // A forfeit with no games is sent with no score, which is how the
+        // service tells the shorthand apart.
+        let bare =
+            self.organiser && rows.is_empty() && self.forfeit.is_some() && self.winner.is_none();
+        if rows.is_empty() && !bare && (!self.organiser || self.winner.is_none()) {
+            return None;
+        }
+        let score = if bare {
+            [0, 0]
+        } else {
+            games::tally(&self.entry, context.start, &rows).score
+        };
+        let teams = [&self.entry.team1, &self.entry.team2];
+        let named = |side: Option<usize>| {
+            side.filter(|_| self.organiser)
+                .and_then(|side| teams[side].clone())
+        };
+        Some(MatchReport {
+            match_id: self.entry.id.clone(),
+            score1: score[0],
+            score2: score[1],
+            replay_ids: Vec::new(),
+            draw_replay_ids: Vec::new(),
+            winner: named(self.winner),
+            forfeit: named(self.forfeit),
+            games: Some(games::games_of(&self.entry, context.start, &rows)),
+        })
+    }
+
     fn report(&self, cx: &App) -> Option<MatchReport> {
         if self.submitted {
             return None;
         }
+        let report = match &self.context {
+            Some(context) => self.games_report(context, cx)?,
+            None => self.score_report(cx)?,
+        };
+        self.core.read(cx).read(|state| {
+            let event = state
+                .tourney
+                .open_event()
+                .filter(|event| event.id == self.event_id)?;
+            let entry = event
+                .matches
+                .iter()
+                .find(|entry| entry.id == self.entry.id)?;
+            (ready_write(&state.tourney)
+                && if self.organiser {
+                    event.may_report(entry) && report.is_submittable(entry)
+                } else {
+                    // The replays of a game-by-game report are in its games.
+                    event.may_submit(entry)
+                        && (report.games.is_some() || report.is_player_submittable(entry))
+                })
+            .then_some(report)
+        })
+    }
+
+    fn score_report(&self, cx: &App) -> Option<MatchReport> {
         let text = |i: usize| self.fields[i].read(cx).value().to_string();
         let teams = [&self.entry.team1, &self.entry.team2];
         let (replay_ids, draw_replay_ids) = if self.organiser {
@@ -2244,7 +2439,7 @@ impl ReportEditor {
             };
             (games, drawn)
         };
-        let report = MatchReport {
+        Some(MatchReport {
             match_id: self.entry.id.clone(),
             score1: self.score(0, cx)?,
             score2: self.score(1, cx)?,
@@ -2252,23 +2447,7 @@ impl ReportEditor {
             draw_replay_ids,
             winner: self.winner.and_then(|i| teams[i].clone()),
             forfeit: self.forfeit.and_then(|i| teams[i].clone()),
-        };
-        self.core.read(cx).read(|state| {
-            let event = state
-                .tourney
-                .open_event()
-                .filter(|event| event.id == self.event_id)?;
-            let entry = event
-                .matches
-                .iter()
-                .find(|entry| entry.id == self.entry.id)?;
-            (ready_write(&state.tourney)
-                && if self.organiser {
-                    event.may_report(entry) && report.is_submittable(entry)
-                } else {
-                    event.may_submit(entry) && report.is_player_submittable(entry)
-                })
-            .then_some(report)
+            games: None,
         })
     }
 
@@ -2327,7 +2506,12 @@ impl ReportEditor {
 impl Render for ReportEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let fresh = if self.organiser { 0 } else { self.fresh(cx) };
+        let by_games = self.context.is_some();
+        let fresh = if self.organiser || by_games {
+            0
+        } else {
+            self.fresh(cx)
+        };
         while self.games.len() < fresh {
             let game = self.floors[0] + self.floors[1] + self.games.len() as i32 + 1;
             let placeholder = t_args(
@@ -2345,7 +2529,11 @@ impl Render for ReportEditor {
         let score = |a: i32, b: i32| format!("{a}–{b}");
         let mut body = stack(&colors).child(muted(
             t_args(
-                "tournaments.report.bestOf",
+                if by_games && !self.organiser {
+                    "tournaments.report.bestOfGames"
+                } else {
+                    "tournaments.report.bestOf"
+                },
                 &[("count", &self.entry.best_of.to_string())],
             ),
             &colors,
@@ -2395,6 +2583,14 @@ impl Render for ReportEditor {
                             }),
                         ),
                 );
+                if let Some(context) = self.context.as_ref().filter(|c| !c.pending.is_empty()) {
+                    body = body.child(games::games_table(
+                        "report-pending-games",
+                        &context.pending,
+                        None,
+                        &colors,
+                    ));
+                }
             }
         } else {
             body = body.child(muted(
@@ -2404,7 +2600,11 @@ impl Render for ReportEditor {
                         "tournaments.submit.confirmed",
                         &[("score", &score(self.floors[0], self.floors[1]))],
                     ),
-                    t("tournaments.submit.intro")
+                    t(if by_games {
+                        "tournaments.games.submitIntro"
+                    } else {
+                        "tournaments.submit.intro"
+                    })
                 ),
                 &colors,
             ));
@@ -2417,48 +2617,104 @@ impl Render for ReportEditor {
                 )));
             }
         }
-        body = body.child(div().flex().gap(colors.space(2)).children((0..2).map(|i| {
-            stack(&colors)
-                .flex_1()
-                .child(div().truncate().child(self.names[i].clone()))
-                .child(
-                    Input::new(&self.fields[i])
-                        .small()
-                        .min_h(px(32.))
-                        .bg(colors.bg)
-                        .text_size(crate::text_scale::body())
-                        .aria_label(format!(
-                            "{}: {}",
-                            t(["tournaments.matches.team1", "tournaments.matches.team2"][i]),
-                            self.names[i]
-                        )),
-                )
-        })));
+        if let Some(context) = &self.context {
+            if self.organiser {
+                body = body.child(muted(t("tournaments.games.reportIntro"), &colors));
+                // A series stored as a score before it was reported game by
+                // game.
+                let stored = [
+                    self.entry.score1.unwrap_or(0),
+                    self.entry.score2.unwrap_or(0),
+                ];
+                if context.confirmed.is_empty()
+                    && (stored[0] > context.start.score[0] || stored[1] > 0)
+                {
+                    body = body.child(muted(
+                        t_args(
+                            "tournaments.games.noGamesYet",
+                            &[("score", &score(stored[0], stored[1]))],
+                        ),
+                        &colors,
+                    ));
+                }
+            } else if !context.confirmed.is_empty() {
+                body = body
+                    .child(muted(t("tournaments.games.confirmed"), &colors))
+                    .child(games::games_table(
+                        "report-confirmed-games",
+                        &context.confirmed,
+                        None,
+                        &colors,
+                    ));
+            }
+            let rows = self.game_rows(cx);
+            let editor = cx.entity().downgrade();
+            body = body.child(
+                GamesEditor {
+                    entry: &self.entry,
+                    context,
+                    names: &self.names,
+                    rows: &rows,
+                    fields: &self.games,
+                    organiser: self.organiser,
+                    problem: self.game_problem(context, &rows),
+                    on_edit: std::rc::Rc::new(move |edit, window, cx| {
+                        let _ = editor.update(cx, |this, cx| this.edit_games(edit, window, cx));
+                    }),
+                }
+                .render(&colors),
+            );
+        }
+        body = body.when(!by_games, |body| {
+            body.child(div().flex().gap(colors.space(2)).children((0..2).map(|i| {
+                stack(&colors)
+                    .flex_1()
+                    .child(div().truncate().child(self.names[i].clone()))
+                    .child(
+                        Input::new(&self.fields[i])
+                            .small()
+                            .min_h(px(32.))
+                            .bg(colors.bg)
+                            .text_size(crate::text_scale::body())
+                            .aria_label(format!(
+                                "{}: {}",
+                                t(["tournaments.matches.team1", "tournaments.matches.team2"][i]),
+                                self.names[i]
+                            )),
+                    )
+            })))
+        });
         if self.organiser {
             let bare_forfeit = self.forfeit.is_some()
                 && self.winner.is_none()
-                && self.score(0, cx) == Some(0)
-                && self.score(1, cx) == Some(0);
+                && if by_games {
+                    self.rows.is_empty()
+                } else {
+                    self.score(0, cx) == Some(0) && self.score(1, cx) == Some(0)
+                };
             body = body
                 .child(self.team_choice(false, cx))
                 .when(bare_forfeit, |p| {
                     p.child(muted(t("tournaments.report.forfeitHint"), &colors))
                 })
                 .child(self.team_choice(true, cx))
-                .child(muted(t("tournaments.report.winnerHint"), &colors))
-                .child(self.field(
-                    "tournaments.report.replayIds",
-                    &self.fields[2],
-                    Some("tournaments.report.replayIdsHint"),
-                    &colors,
-                ))
-                .child(self.field(
-                    "tournaments.report.drawReplayIds",
-                    &self.fields[3],
-                    Some("tournaments.report.drawReplayIdsHint"),
-                    &colors,
-                ));
-        } else {
+                .child(muted(t("tournaments.report.winnerHint"), &colors));
+            if !by_games {
+                body = body
+                    .child(self.field(
+                        "tournaments.report.replayIds",
+                        &self.fields[2],
+                        Some("tournaments.report.replayIdsHint"),
+                        &colors,
+                    ))
+                    .child(self.field(
+                        "tournaments.report.drawReplayIds",
+                        &self.fields[3],
+                        Some("tournaments.report.drawReplayIdsHint"),
+                        &colors,
+                    ));
+            }
+        } else if !by_games {
             body = if fresh == 0 {
                 body.child(muted(t("tournaments.submit.raise"), &colors))
             } else {

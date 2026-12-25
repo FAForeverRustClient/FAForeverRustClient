@@ -10,7 +10,7 @@ use faf_domain::state::{
 
 use super::gate::{happens_in_view, now_epoch_ms, RepeatCooldown};
 use super::popup::PopupCard;
-use super::presentation::{action_label, notification_tone, NotificationArtwork};
+use super::presentation::{action_label, mute_label, notification_tone, NotificationArtwork};
 use super::sound::{play_notification_sound, sound_for_kind};
 use super::text::{notification_body, notification_title, strip_html_tags};
 
@@ -125,6 +125,7 @@ pub fn popup_card(item: &ClientNotification, artwork: Option<NotificationArtwork
         title: notification_title(item),
         body: strip_html_tags(&notification_body(item)),
         action_label: action_label(item.action.as_ref()),
+        mute_label: mute_label(item.action.as_ref()),
         tone: notification_tone(item),
         artwork,
     }

@@ -85,6 +85,10 @@ function gpuiInputs() {
     // A folder, such as the flags: any file in it.
     found.push(`${repoPath(crate, match[1])}/any.png`);
   }
+  const shaders = readFileSync(join(crate, "build", "shaders.rs"), "utf8");
+  for (const match of shaders.matchAll(/const SOURCES: &str = "([^"]+)"/g)) {
+    found.push(`${repoPath(crate, match[1])}/any.ts`);
+  }
   return found.filter((path) => path.startsWith("ui/"));
 }
 
