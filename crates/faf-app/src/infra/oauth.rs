@@ -39,6 +39,18 @@ use crate::sync::LockExt;
 /// How long we wait for the user to finish the browser login before giving up.
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 
+/// How often a request of the interactive sign-in is tried before its failure
+/// counts. Android takes the network from an app a few seconds after another
+/// one covers it, and the browser covers this one for the whole sign-in: the
+/// redirect arrives over loopback, but no name resolves until the player comes
+/// back (#856). So on Android the requests wait for that, up to two minutes.
+/// Counted in attempts rather than by the clock, because Android may also
+/// freeze the process, and that time must not use up the wait.
+const SIGN_IN_ATTEMPTS: u32 = if cfg!(target_os = "android") { 120 } else { 1 };
+
+/// The pause between two of those attempts.
+const SIGN_IN_RETRY_DELAY: Duration = Duration::from_secs(1);
+
 /// This client's own public PKCE client with FAF Hydra, "FAF Rust Client",
 /// registered by FAForever/gitops-stack#335.
 const CLIENT_ID: &str = "03c2132b-b5f8-4cbd-9901-499e83700f45";
@@ -526,13 +538,20 @@ impl OAuthAuth {
             ("client_id", self.config.client_id.as_str()),
             ("redirect_uri", redirect_uri),
         ];
-        let resp = self
-            .http
-            .post(format!("{}/oauth2/token", self.config.hydra_base))
-            .form(&params)
-            .send()
-            .await
-            .map_err(|e| AuthError::new(format!("Token request failed: {}", with_causes(&e))))?;
+        // Only a connection that was never made is tried again: the code is good
+        // for one use, and a request that got further may have spent it.
+        let resp = send_when_reachable(
+            SIGN_IN_ATTEMPTS,
+            SIGN_IN_RETRY_DELAY,
+            reqwest::Error::is_connect,
+            || {
+                self.http
+                    .post(format!("{}/oauth2/token", self.config.hydra_base))
+                    .form(&params)
+            },
+        )
+        .await
+        .map_err(|e| AuthError::new(format!("Token request failed: {}", with_causes(&e))))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -552,14 +571,21 @@ impl OAuthAuth {
     }
 
     async fn fetch_me(&self, access_token: &str) -> AuthResult<Player> {
-        let resp = self
-            .http
-            .get(format!("{}/me", self.config.api_base))
-            .bearer_auth(access_token)
-            .header(reqwest::header::ACCEPT, "application/json")
-            .send()
-            .await
-            .map_err(|e| AuthError::new(format!("/me request failed: {}", with_causes(&e))))?;
+        // Reading the profile twice does no harm, so any failure to send it is
+        // tried again, also a connection Android cut half-way.
+        let resp = send_when_reachable(
+            SIGN_IN_ATTEMPTS,
+            SIGN_IN_RETRY_DELAY,
+            |_| true,
+            || {
+                self.http
+                    .get(format!("{}/me", self.config.api_base))
+                    .bearer_auth(access_token)
+                    .header(reqwest::header::ACCEPT, "application/json")
+            },
+        )
+        .await
+        .map_err(|e| AuthError::new(format!("/me request failed: {}", with_causes(&e))))?;
 
         if !resp.status().is_success() {
             return Err(AuthError::new(format!(
@@ -592,6 +618,28 @@ impl OAuthAuth {
 
     fn clear_refresh_token(&self) {
         self.credentials.clear();
+    }
+}
+
+/// Send a request, and again after `delay` while it fails in a way `retry`
+/// accepts, up to `attempts` times. An answer of any status ends it: this waits
+/// for the network, not for the server to change its mind.
+async fn send_when_reachable(
+    attempts: u32,
+    delay: Duration,
+    retry: impl Fn(&reqwest::Error) -> bool,
+    request: impl Fn() -> reqwest::RequestBuilder,
+) -> reqwest::Result<reqwest::Response> {
+    let mut attempt = 1;
+    loop {
+        match request().send().await {
+            Err(error) if attempt < attempts && retry(&error) => {
+                tracing::debug!(attempt, error = %with_causes(&error), "sign-in waits for the network");
+                attempt += 1;
+                tokio::time::sleep(delay).await;
+            }
+            outcome => return outcome,
+        }
     }
 }
 
@@ -1392,6 +1440,90 @@ mod tests {
         let mut answer = String::new();
         let _ = browser.read_to_string(&mut answer).await;
         assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    }
+
+    /// A local address nothing listens on yet.
+    async fn free_address() -> std::net::SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap()
+    }
+
+    fn direct_client() -> reqwest::Client {
+        reqwest::Client::builder().no_proxy().build().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_request_waits_until_the_network_is_back() {
+        let address = free_address().await;
+        let server = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let listener = TcpListener::bind(address).await.unwrap();
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0u8; 1024];
+            let _ = stream.read(&mut request).await.unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+        });
+        let http = direct_client();
+        let answer = send_when_reachable(
+            1000,
+            Duration::from_millis(20),
+            reqwest::Error::is_connect,
+            || http.post(format!("http://{address}/oauth2/token")),
+        )
+        .await
+        .expect("answered once the server could be reached");
+        assert!(answer.status().is_success());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_server_fails_after_the_last_attempt() {
+        let address = free_address().await;
+        let http = direct_client();
+        let sent = std::cell::Cell::new(0);
+        let error = send_when_reachable(
+            3,
+            Duration::from_millis(1),
+            reqwest::Error::is_connect,
+            || {
+                sent.set(sent.get() + 1);
+                http.get(format!("http://{address}/"))
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(error.is_connect(), "{error:?}");
+        assert_eq!(sent.get(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_code_that_may_have_been_spent_is_not_sent_again() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        // Takes the request, then hangs up without an answer.
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0u8; 1024];
+            let _ = stream.read(&mut request).await.unwrap();
+        });
+        let http = direct_client();
+        let sent = std::cell::Cell::new(0);
+        send_when_reachable(
+            5,
+            Duration::from_millis(1),
+            reqwest::Error::is_connect,
+            || {
+                sent.set(sent.get() + 1);
+                http.post(format!("http://{address}/oauth2/token"))
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(sent.get(), 1);
+        server.await.unwrap();
     }
 
     fn adapter() -> Arc<OAuthAuth> {
