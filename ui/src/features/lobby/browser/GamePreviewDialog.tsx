@@ -22,6 +22,7 @@ import { displayedRating, gameLeaderboard, ratingGateBlocks } from "../../../sha
 import { toggleFavoriteMap, useIsFavoriteMap } from "../../../shared/favoriteMaps";
 import { SaveGeneratorPresetForm } from "../../../shared/components/SaveGeneratorPresetForm";
 import { GeneratorFactsStrip } from "../../../shared/components/GeneratorFactsStrip";
+import { View3dButton } from "../../../shared/map3d/View3dButton";
 // After the components above, so these rules still follow the map zoom's.
 import "./game-preview-dialog.css";
 
@@ -202,6 +203,7 @@ export const GamePreviewDialog = memo(function GamePreviewDialog({
           // generated, then the star; Copy image closes the row.
           actions={(
             <>
+              <View3dButton folderName={game.map} title={presentation.displayName || game.map} />
               {!isGenerated && (
                 <OpenMapInVaultButton
                   name={presentation.displayName || game.map}
