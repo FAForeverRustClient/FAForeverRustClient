@@ -13,7 +13,7 @@ use gpui_kit::*;
 use crate::i18n::{t, t_args};
 use crate::theme::tokens;
 use crate::views::leaderboard::player_card;
-use crate::views::replays::columns::{fit, trade, valid_order, Ghost, Resize, COUNT};
+use crate::views::replays::columns::{fit, on_release, trade, valid_order, Ghost, Resize, COUNT};
 
 use super::model::{format_signed_rating, recent_game_side, OutcomeKind};
 use super::party::player_context_menu_for_game;
@@ -43,6 +43,8 @@ pub(super) struct Columns {
     viewport: u32,
     origin: Pixels,
     resizing: Option<[u32; COUNT]>,
+    /// The widths a drag ended on, shown until the saved ones catch up.
+    released: Option<[u32; COUNT]>,
 }
 
 #[derive(Clone, Copy)]
@@ -56,6 +58,11 @@ impl MatchmakerView {
                 .recent_columns
                 .resizing
                 .filter(|_| cx.has_active_drag())
+                .or_else(|| {
+                    self.recent_columns
+                        .released
+                        .filter(|widths| saved.matchmaker_recent_columns.as_slice() != widths)
+                })
                 .unwrap_or_else(|| {
                     fit(
                         &saved.matchmaker_recent_columns,
@@ -69,7 +76,10 @@ impl MatchmakerView {
         })
     }
 
-    fn save_recent_columns(&self, order: Option<Vec<u32>>, widths: Option<Vec<u32>>, cx: &App) {
+    fn save_recent_columns(&mut self, order: Option<Vec<u32>>, widths: Option<Vec<u32>>, cx: &App) {
+        if let Some(widths) = &widths {
+            self.recent_columns.released = widths.as_slice().try_into().ok();
+        }
         self.send(
             SettingsCommand::PatchBrowsing {
                 patch: Box::new(BrowsingPreferencesPatch {
@@ -82,7 +92,7 @@ impl MatchmakerView {
         );
     }
 
-    fn move_recent_column(&self, from: usize, to: usize, cx: &App) {
+    fn move_recent_column(&mut self, from: usize, to: usize, cx: &App) {
         let mut order = self.recent_layout(cx).0.to_vec();
         let place = |order: &[usize], column| order.iter().position(|entry| *entry == column);
         let (Some(source), Some(target)) = (place(&order, from), place(&order, to)) else {
@@ -269,6 +279,12 @@ impl MatchmakerView {
                 .absolute()
                 .size_full(),
             )
+            .child(on_release(cx, |this, cx| {
+                if let Some(widths) = this.recent_columns.resizing.take() {
+                    this.save_recent_columns(None, Some(widths.to_vec()), cx);
+                    cx.notify();
+                }
+            }))
             .child(
                 div()
                     .id("recent-mm-scroll")
@@ -279,12 +295,6 @@ impl MatchmakerView {
                         let delta =
                             f32::from(event.event.position.x - columns.origin).round() as i32;
                         columns.resizing = Some(trade(*event.drag(cx), FLOORS, delta));
-                        cx.notify();
-                    }))
-                    .on_drop(cx.listener(|this, _: &Resize, _, cx| {
-                        if let Some(widths) = this.recent_columns.resizing.take() {
-                            this.save_recent_columns(None, Some(widths.to_vec()), cx);
-                        }
                         cx.notify();
                     }))
                     .child(

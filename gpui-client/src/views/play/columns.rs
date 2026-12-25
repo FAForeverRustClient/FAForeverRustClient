@@ -163,12 +163,16 @@ impl PlayView {
                     cx.notify();
                 }),
             )
-            .on_drop(cx.listener(|this, _: &ResizeColumn, _, cx| {
-                if let Some(widths) = this.column_resizing.take() {
-                    this.save_widths(widths, cx);
-                }
-                cx.notify();
-            }))
+            .relative()
+            .child(crate::views::replays::columns::on_release(
+                cx,
+                |this, cx| {
+                    if let Some(widths) = this.column_resizing.take() {
+                        this.save_widths(widths, cx);
+                        cx.notify();
+                    }
+                },
+            ))
             .child(contents.w(px(width)).h_full())
     }
 

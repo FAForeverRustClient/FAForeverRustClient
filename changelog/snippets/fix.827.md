@@ -38,3 +38,4 @@
 - Vetoed maps in the native beta's map pool are shown in black and white.
 - Training pictures in the native beta fit their tiles over a blurred copy of themselves, and channel logos are round.
 - The Maps, Mods and Leaderboard detail panels in the native beta are laid out as in the standard client, with large previews, whole descriptions, one action to a line and every rating readable.
+- Resized columns in the native beta's game, replay and recent results lists stay where the divider is released.

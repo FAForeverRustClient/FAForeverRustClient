@@ -33,6 +33,9 @@ pub(super) struct Columns {
     viewport: u32,
     origin: Pixels,
     resizing: Option<[u32; COUNT]>,
+    /// The widths a drag ended on and whether they are the live list's,
+    /// shown until the saved ones catch up.
+    released: Option<(bool, [u32; COUNT])>,
 }
 
 #[derive(Clone, Copy)]
@@ -43,6 +46,29 @@ pub(in crate::views) struct Resize {
     pub widths: [u32; COUNT],
     pub left: usize,
     pub right: usize,
+}
+
+/// Runs `finish` when the mouse button is released during a drag, wherever the
+/// pointer is. A drop target is not enough for a resize: the handle under the
+/// pointer blocks the table behind it, so the drop never reached the table and
+/// the columns sprang back.
+pub(in crate::views) fn on_release<V: 'static>(
+    cx: &Context<V>,
+    finish: fn(&mut V, &mut Context<V>),
+) -> impl IntoElement {
+    let view = cx.weak_entity();
+    canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && cx.has_active_drag() {
+                    let _ = view.update(cx, finish);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
 }
 
 pub(in crate::views) struct Ghost(pub String);
@@ -181,6 +207,10 @@ impl ReplaysView {
                 .columns
                 .resizing
                 .filter(|_| cx.has_active_drag())
+                .or_else(|| {
+                    let (live, widths) = self.columns.released?;
+                    (live == self.is_live() && saved.as_slice() != widths).then_some(widths)
+                })
                 .unwrap_or_else(|| {
                     fit(
                         saved,
@@ -194,7 +224,11 @@ impl ReplaysView {
         })
     }
 
-    fn patch_columns(&self, order: Option<Vec<u32>>, widths: Option<Vec<u32>>, cx: &App) {
+    fn patch_columns(&mut self, order: Option<Vec<u32>>, widths: Option<Vec<u32>>, cx: &App) {
+        if let Some(widths) = &widths {
+            let widths = <[u32; COUNT]>::try_from(widths.as_slice()).ok();
+            self.columns.released = widths.map(|widths| (self.is_live(), widths));
+        }
         self.patch(
             if self.is_live() {
                 BrowsingPreferencesPatch {
@@ -213,7 +247,7 @@ impl ReplaysView {
         );
     }
 
-    fn move_column(&self, from: usize, to: usize, cx: &App) {
+    fn move_column(&mut self, from: usize, to: usize, cx: &App) {
         let (order, _) = self.column_layout(cx);
         let mut order = order.to_vec();
         let from = order
@@ -269,6 +303,12 @@ impl ReplaysView {
                 .absolute()
                 .size_full(),
             )
+            .child(on_release(cx, |view, cx| {
+                if let Some(widths) = view.columns.resizing.take() {
+                    view.patch_columns(None, Some(widths.to_vec()), cx);
+                    cx.notify();
+                }
+            }))
             .child(
                 div()
                     .id("replay-column-scroll")
@@ -279,12 +319,6 @@ impl ReplaysView {
                             f32::from(event.event.position.x - view.columns.origin).round() as i32;
                         view.columns.resizing =
                             Some(trade(*event.drag(cx), view.width_floor(), delta));
-                        cx.notify();
-                    }))
-                    .on_drop(cx.listener(|view, _: &Resize, _, cx| {
-                        if let Some(widths) = view.columns.resizing.take() {
-                            view.patch_columns(None, Some(widths.to_vec()), cx);
-                        }
                         cx.notify();
                     }))
                     .child(
