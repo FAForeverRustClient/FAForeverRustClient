@@ -92,26 +92,20 @@ impl ReplayItem {
             return Some(crate::datetime::time(started));
         }
         let seconds = now_seconds().saturating_sub(started.max(0) as u64);
-        let minutes = seconds / 60;
-        if minutes == 0 {
+        if seconds < 60 {
             return Some(t("replays.card.justNow"));
         }
         if seconds >= 7 * 86_400 {
             return Some(crate::datetime::short_date(started));
         }
-        let elapsed = if minutes < 60 {
-            t_args("duration.minutes", &[("minutes", &minutes.to_string())])
-        } else if minutes < 1440 {
-            t_args(
-                "duration.hoursMinutes",
-                &[
-                    ("hours", &(minutes / 60).to_string()),
-                    ("minutes", &(minutes % 60).to_string()),
-                ],
-            )
-        } else {
-            t_args("duration.days", &[("days", &(minutes / 1440).to_string())])
-        };
+        let elapsed = elapsed_text(seconds);
+        Some(t_args("replays.card.ago", &[("duration", &elapsed)]))
+    }
+
+    /// How long ago a live game started, "0m" in its first minute
+    /// (`liveReplayAgeLabel`).
+    fn running_since(&self) -> Option<String> {
+        let elapsed = elapsed_text(self.length()?.max(0) as u64);
         Some(t_args("replays.card.ago", &[("duration", &elapsed)]))
     }
 
@@ -340,6 +334,24 @@ pub(super) fn live_target(game: &Game) -> LiveReplayTarget {
         uid: game.id,
         map: game.map.clone(),
         mod_name: game.mod_name.clone(),
+    }
+}
+
+/// A stretch of time in its largest units: "12m", "1h 5m", "3d".
+pub(super) fn elapsed_text(seconds: u64) -> String {
+    let minutes = seconds / 60;
+    if minutes < 60 {
+        t_args("duration.minutes", &[("minutes", &minutes.to_string())])
+    } else if minutes < 1440 {
+        t_args(
+            "duration.hoursMinutes",
+            &[
+                ("hours", &(minutes / 60).to_string()),
+                ("minutes", &(minutes % 60).to_string()),
+            ],
+        )
+    } else {
+        t_args("duration.days", &[("days", &(minutes / 1440).to_string())])
     }
 }
 
@@ -898,7 +910,7 @@ impl ReplaysView {
             });
         let count = click.player_count();
         let rating = click.rating();
-        let additional = if !is_live {
+        let additional = {
             // The web card's fact grid (`ReplayMetaGrid`): an icon and a value
             // each, the label on hover and for screen readers. The date shows
             // the time of day on hover; the cell has no room for both.
@@ -910,44 +922,110 @@ impl ReplaysView {
                 ReplayItem::Local(replay) => (replay.duration_seconds, None),
                 ReplayItem::Live(_) => (None, None),
             };
-            let facts = [
-                (
-                    "users",
-                    "replays.card.players",
-                    Some(count.to_string()),
-                    None,
-                ),
-                (
-                    "calendar",
-                    "replays.card.played",
-                    started.map(crate::datetime::short_date),
-                    started.map(crate::datetime::short_date_time),
-                ),
-                (
+            let mut host = None;
+            let facts = if let ReplayItem::Live(game) = click.as_ref() {
+                // `LiveReplayCards.tsx`: only what is known, the host last
+                // across both columns.
+                let mods = game.sim_mods.len();
+                host = (!game.host.is_empty()).then(|| {
+                    (
+                        "crown",
+                        "replays.column.host",
+                        Some(game.host.clone()),
+                        None,
+                    )
+                });
+                let mut facts = vec![
+                    (
+                        "users",
+                        "replays.card.players",
+                        Some(format!("{count} / {}", game.max_players)),
+                        None,
+                    ),
+                    (
+                        "clock",
+                        "replays.column.started",
+                        Some(
+                            click
+                                .running_since()
+                                .unwrap_or_else(|| t("replays.live.startUnavailable")),
+                        ),
+                        started.map(crate::datetime::short_date_time),
+                    ),
+                ];
+                if let Some(rating) = rating {
+                    facts.push((
+                        "activity",
+                        "replays.card.averageRating",
+                        Some(format!("~{rating}")),
+                        None,
+                    ));
+                }
+                facts.push((
                     "mods",
                     "replays.card.featuredMod",
-                    (!click.mod_name().is_empty()).then(|| live::mod_label(click.mod_name())),
+                    Some(live::mod_label(click.mod_name())),
                     None,
-                ),
-                (
-                    "activity",
-                    "replays.card.averageRating",
-                    rating.map(|rating| format!("~{rating}")),
+                ));
+                facts.push((
+                    "play",
+                    "replays.live.gameType",
+                    Some(live::game_type_label(&game.game_type)),
                     None,
-                ),
-                (
-                    "hourglass",
-                    "replays.card.gameTime",
-                    game.map(duration_text),
-                    None,
-                ),
-                (
-                    "clock",
-                    "replays.card.realTime",
-                    real.map(duration_text),
-                    None,
-                ),
-            ];
+                ));
+                if mods > 0 {
+                    let names: Vec<_> = game.sim_mods.values().cloned().collect();
+                    facts.push((
+                        "mods",
+                        "replays.detail.simMods",
+                        Some(crate::i18n::t_count(
+                            "replays.live.simModCount",
+                            mods as i64,
+                        )),
+                        Some(names.join(", ")),
+                    ));
+                }
+                facts
+            } else {
+                vec![
+                    (
+                        "users",
+                        "replays.card.players",
+                        Some(count.to_string()),
+                        None,
+                    ),
+                    (
+                        "calendar",
+                        "replays.card.played",
+                        started.map(crate::datetime::short_date),
+                        started.map(crate::datetime::short_date_time),
+                    ),
+                    (
+                        "mods",
+                        "replays.card.featuredMod",
+                        (!click.mod_name().is_empty()).then(|| live::mod_label(click.mod_name())),
+                        None,
+                    ),
+                    (
+                        "activity",
+                        "replays.card.averageRating",
+                        rating.map(|rating| format!("~{rating}")),
+                        None,
+                    ),
+                    (
+                        "hourglass",
+                        "replays.card.gameTime",
+                        game.map(duration_text),
+                        None,
+                    ),
+                    (
+                        "clock",
+                        "replays.card.realTime",
+                        real.map(duration_text),
+                        None,
+                    ),
+                ]
+            };
             let card_id = click.identity();
             let render_fact = |ix: usize,
                                (glyph, label, value, detail): (
@@ -979,8 +1057,9 @@ impl ReplaysView {
             // Matches `.replay-meta-grid`: `66px minmax(0, 1fr)` so dates on
             // the right have enough room without truncating.
             let mut fact_iter = facts.into_iter().enumerate();
-            let mut rows = Vec::with_capacity(3);
-            while let (Some((i1, left)), Some((i2, right))) = (fact_iter.next(), fact_iter.next()) {
+            let mut rows = Vec::with_capacity(4);
+            while let Some((i1, left)) = fact_iter.next() {
+                let right = fact_iter.next();
                 rows.push(
                     div()
                         .w_full()
@@ -988,8 +1067,16 @@ impl ReplaysView {
                         .items_center()
                         .gap(px(10.))
                         .child(div().w(px(66.)).flex_none().child(render_fact(i1, left)))
-                        .child(div().flex_1().min_w_0().child(render_fact(i2, right))),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .children(right.map(|(i2, right)| render_fact(i2, right))),
+                        ),
                 );
+            }
+            if let Some(host) = host {
+                rows.push(div().w_full().child(render_fact(99, host)));
             }
             div()
                 .w_full()
@@ -1000,35 +1087,24 @@ impl ReplaysView {
                 .text_color(colors.muted)
                 .children(rows)
                 .into_any_element()
-        } else {
-            let rating =
-                rating.map_or_else(|| t("common.notAvailable"), |rating| rating.to_string());
-            let time = click
-                .length()
-                .map_or_else(|| t("common.notAvailable"), duration_text);
-            let values = [
-                format!("{} {count}", t("replays.column.players")),
-                format!("{} {rating}", t("replays.column.rating")),
-                time,
-            ];
-            div()
-                .flex()
-                .gap(colors.space(2))
-                .text_size(px(11.))
-                .text_color(colors.muted)
-                .children(
-                    values
-                        .into_iter()
-                        .map(|value| div().truncate().child(value)),
-                )
-                .into_any_element()
         };
         let map_name = if preview.label.is_empty() {
             click.game_map()
         } else {
             &preview.label
         };
-        let mut facts = vec![t_args("replays.card.onMap", &[("map", map_name)])];
+        let map_size = is_live
+            .then(|| {
+                self.core.read(cx).read(|state| {
+                    crate::views::play::maps::compact_map_size(&self.maps, &preview.map, state)
+                })
+            })
+            .flatten();
+        let map_name = match map_size {
+            Some(size) => format!("{map_name} ({size})"),
+            None => map_name.to_owned(),
+        };
+        let mut facts = vec![t_args("replays.card.onMap", &[("map", &map_name)])];
         let note = match click.as_ref() {
             ReplayItem::Online(replay) if !replay.replay_available => {
                 Some(t("replays.card.notUploaded"))
@@ -1038,26 +1114,6 @@ impl ReplaysView {
         };
         if let Some(uid) = click.uid() {
             facts.push(format!("#{uid}"));
-        }
-        if let ReplayItem::Live(game) = click.as_ref() {
-            facts.push(
-                click
-                    .age()
-                    .unwrap_or_else(|| t("replays.live.startUnavailable")),
-            );
-            facts.push(game.host.clone());
-            facts.push(live::mod_label(click.mod_name()));
-            facts.push(live::game_type_label(&game.game_type));
-            facts.push(crate::i18n::t_count(
-                "replays.live.slots",
-                game.max_players.into(),
-            ));
-            let mods = if game.sim_mods.is_empty() {
-                t("replays.live.noSimMods")
-            } else {
-                crate::i18n::t_count("replays.live.simModCount", game.sim_mods.len() as i64)
-            };
-            facts.push(mods);
         }
         facts.retain(|value| !value.is_empty());
         let metadata = facts.join(" · ");
@@ -1167,31 +1223,40 @@ impl ReplaysView {
         is_card: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut label = t("replays.detail.watch");
-        let mut disabled = actions.busy || !item.watchable();
-        let mut view_tracking = false;
         if let ReplayItem::Live(game) = item {
             let wait = live::delay(game);
-            if let Some(tracking) = actions
-                .tracking
-                .filter(|tracking| tracking.target.uid == game.id)
-            {
-                label = t(match tracking.action {
-                    LiveReplayTrackingAction::Notify => "replays.live.notificationSet",
-                    LiveReplayTrackingAction::Watch => "replays.live.autoWatchSet",
+            if wait > 0 {
+                let button = live::delay_button(
+                    SharedString::from(format!("{id}-delay")),
+                    game,
+                    actions.tracking,
+                    wait,
+                    cx,
+                )
+                .map(|button| {
+                    if is_card {
+                        button.min_w(px(112.)).h(px(36.)).px(px(18.))
+                    } else {
+                        button.min_w(px(92.)).min_h(px(32.)).small()
+                    }
                 });
-                view_tracking = true;
-            } else if wait > 0 {
-                label = t_args(
-                    "replays.live.readyIn",
-                    &[("time", &duration_text(wait as i32))],
-                );
-                view_tracking = true;
-            }
-            if view_tracking {
-                disabled = false;
+                // The card opens its details on a click; the menu's is not one.
+                return div()
+                    .id(SharedString::from(format!("{id}-delay-actions")))
+                    .flex_none()
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(live::delay_menu(
+                        button,
+                        &self.core,
+                        game,
+                        actions.tracking,
+                        actions.busy,
+                    ))
+                    .into_any_element();
             }
         }
+        let label = t("replays.detail.watch");
+        let disabled = actions.busy || !item.watchable();
         let item = item.clone();
         let title = if matches!(item, ReplayItem::Live(_)) {
             t_args("replays.live.watchTitle", &[("title", item.title())])
@@ -1204,25 +1269,17 @@ impl ReplaysView {
                 btn.h(px(36.))
                     .px(px(18.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .when(!view_tracking, |btn| {
-                        btn.icon(crate::theme::icon("play").size(px(15.)))
-                    })
+                    .icon(crate::theme::icon("play").size(px(15.)))
             })
             .when(!is_card, |btn| btn.min_h(px(32.)).small())
-            .label(label.clone())
-            .accessibility_label(if view_tracking { label } else { title.clone() })
-            .tooltip(if view_tracking {
-                t("replays.live.whenReady")
-            } else {
-                title
-            })
-            .when(!view_tracking, |button| button.primary())
+            .label(label)
+            .accessibility_label(title.clone())
+            .tooltip(title)
+            .primary()
             .disabled(disabled)
-            .on_click(cx.listener(move |view, _, window, cx| {
+            .on_click(cx.listener(move |view, _, _, cx| {
                 cx.stop_propagation();
-                if view_tracking {
-                    view.open_detail(item.clone(), window, cx);
-                } else if !view.playback_busy(cx) && item.watchable() {
+                if !view.playback_busy(cx) && item.watchable() {
                     view.watched
                         .update(cx, |marks, cx| marks.set(&item, true, cx));
                     view.send(item.watch(), cx);

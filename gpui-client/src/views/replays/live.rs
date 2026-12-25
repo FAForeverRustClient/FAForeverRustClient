@@ -6,6 +6,7 @@ use crate::checkbox::CheckboxText;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::menu::PopupMenuItem;
 
+use super::rows::live_target;
 use super::*;
 
 pub(super) const BATCH: usize = 75;
@@ -245,6 +246,94 @@ fn live_indices(
     indices
 }
 
+/// The button of a game still inside the five-minute delay (`LiveWatchButton`):
+/// the countdown, or what was asked for, over a menu that asks for it.
+pub(super) fn delay_button(
+    id: impl Into<ElementId>,
+    game: &Game,
+    tracking: Option<&LiveReplayTracking>,
+    wait: u32,
+    cx: &App,
+) -> Button {
+    let colors = tokens(cx);
+    let tracked = tracking
+        .filter(|tracking| tracking.target.uid == game.id)
+        .map(|tracking| tracking.action);
+    let label = match tracked {
+        Some(LiveReplayTrackingAction::Notify) => t("replays.live.notificationSet"),
+        Some(LiveReplayTrackingAction::Watch) => t("replays.live.autoWatchSet"),
+        None => t_args(
+            "replays.live.readyIn",
+            &[("time", &duration_text(wait as i32))],
+        ),
+    };
+    let (background, border) = if tracked.is_some() {
+        (colors.surface_hover, colors.subtle)
+    } else {
+        (colors.surface, colors.border_strong)
+    };
+    crate::controls::button(id)
+        .flex_none()
+        .bg(background)
+        .border_color(border)
+        .text_color(colors.text)
+        .font_weight(FontWeight::SEMIBOLD)
+        .label(label.clone())
+        .accessibility_label(label)
+        .tooltip(t("replays.live.delayHint"))
+}
+
+/// The menu under [`delay_button`].
+pub(super) fn delay_menu(
+    button: Button,
+    core: &Entity<Core>,
+    game: &Game,
+    tracking: Option<&LiveReplayTracking>,
+    busy: bool,
+) -> impl IntoElement {
+    let core = core.clone();
+    let target = live_target(game);
+    let tracked = tracking
+        .filter(|tracking| tracking.target.uid == game.id)
+        .map(|tracking| tracking.action);
+    button.accessible_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+        let choices = [
+            (LiveReplayTrackingAction::Notify, "replays.live.notifyMe"),
+            (
+                LiveReplayTrackingAction::Watch,
+                "replays.live.watchAutomatically",
+            ),
+        ];
+        let menu = choices.into_iter().fold(
+            menu.label(t("replays.live.whenReady")),
+            |menu, (action, key)| {
+                let core = core.clone();
+                let target = target.clone();
+                menu.item(
+                    PopupMenuItem::new(t(key))
+                        .checked(tracked == Some(action))
+                        .disabled(busy || tracked == Some(action))
+                        .on_click(move |_, _, cx| {
+                            core.read(cx).dispatch(ReplayCommand::TrackLive {
+                                target: target.clone(),
+                                action,
+                            });
+                        }),
+                )
+            },
+        );
+        if tracked.is_none() {
+            return menu;
+        }
+        let core = core.clone();
+        menu.item(
+            PopupMenuItem::new(t("replays.live.cancelTracking")).on_click(move |_, _, cx| {
+                core.read(cx).dispatch(ReplayCommand::CancelLiveTracking);
+            }),
+        )
+    })
+}
+
 pub(super) fn delay(game: &Game) -> u32 {
     live_replay_delay_remaining(game.launched_at, now_seconds() as u32)
         .min(faf_domain::state::replays::LIVE_REPLAY_DELAY_SECONDS)
@@ -405,7 +494,7 @@ impl ReplaysView {
             .flex_grow(1.)
             .flex_shrink(1.)
             .flex_basis(px(260.))
-            .max_w(px(440.))
+            .max_w(px(480.))
             .min_w(px(180.))
             .child(
                 Input::new(&self.live.search)
@@ -484,8 +573,11 @@ impl ReplaysView {
                 .then(|| live_options(&state.lobby.live_games));
             (state.lobby.status == LobbyStatus::Connected, groups)
         });
+        // On the right edge, on whichever line they wrap to
+        // (`.live-replay-stream-status { margin-left: auto }`).
+        let mut trailing: Vec<AnyElement> = Vec::new();
         if connected {
-            actions.push(
+            trailing.push(
                 div()
                     .id("live-replay-stream-status")
                     .role(Role::Status)
@@ -500,8 +592,11 @@ impl ReplaysView {
                     .into_any_element(),
             );
         }
-        actions.push(self.live_sort_menu(cx));
-        actions.push(self.layout_button(cx));
+        // The list sorts by its headings; the cards have none.
+        if self.layout == CustomGameView::Tiles {
+            actions.push(self.live_sort_menu(cx));
+        }
+        trailing.push(self.layout_button(cx));
         let extra = groups
             .into_iter()
             .flatten()
@@ -541,7 +636,15 @@ impl ReplaysView {
                     .items_center()
                     .gap(colors.space(2))
                     .child(search)
-                    .children(actions),
+                    .children(actions)
+                    .child(
+                        div()
+                            .ml_auto()
+                            .flex()
+                            .items_center()
+                            .gap(colors.space(2))
+                            .children(trailing),
+                    ),
             )
             .when(!extra.is_empty(), |panel| {
                 panel.child(vault::search_panel(extra, Vec::new(), Vec::new(), cx))

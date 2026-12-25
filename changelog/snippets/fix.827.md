@@ -34,3 +34,4 @@
 - Disconnected players in the native beta chat list are in their own Away group, folded until opened, and are not counted as online.
 - Recent results in the native beta Matchmaker use the standard client's columns, which can be resized, moved and are remembered, and their replay button opens the game's replay details.
 - Browse replays on a leaderboard player in the native beta searches the Replay Vault for exactly that player.
+- Replay cards in one row of the native beta are equally tall, and live replay cards, their toolbar and their details are laid out as in the standard client.

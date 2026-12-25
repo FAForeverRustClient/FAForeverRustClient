@@ -1400,7 +1400,8 @@ impl Grid {
 
     pub fn row_element(&self, children: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
         let theme = tokens(cx);
-        let cell = || div().flex_1().min_w_0();
+        // A flex box of its own, so a card fills the height of its row.
+        let cell = || div().flex().flex_1().min_w_0();
         div()
             .w_full()
             .flex()

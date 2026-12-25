@@ -1415,7 +1415,13 @@ fn render_detail(
                             .children(right),
                     )
             } else {
-                div().flex().flex_col().children(rows)
+                div()
+                    .flex()
+                    .flex_col()
+                    // As wide as one half of a split list, so a lone lineup's
+                    // slots stay beside the names.
+                    .when(sole, |list| list.max_w(px(420.)))
+                    .children(rows)
             };
 
             let card = div()

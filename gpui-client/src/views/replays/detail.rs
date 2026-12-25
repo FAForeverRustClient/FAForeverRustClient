@@ -9,7 +9,7 @@ use faf_domain::state::settings::{REPLAY_TAGS_PER_REPLAY, REPLAY_TAG_CHARACTER_L
 
 use super::{
     analysis,
-    rows::{live_target, ReplayItem},
+    rows::{elapsed_text, ReplayItem},
     *,
 };
 
@@ -448,56 +448,12 @@ impl ReplayDetail {
                 .accessibility_label(t_args("replays.live.watchTitle", &[("title", &game.title)]))
                 .into_any_element()];
         }
-        let mut actions = vec![div()
-            .self_center()
-            .text_color(tokens(cx).muted)
-            .child(t_args(
-                "replays.live.readyIn",
-                &[("time", &duration_text(wait as i32))],
-            ))
-            .into_any_element()];
-        if let Some(tracking) = tracking.filter(|tracking| tracking.target.uid == game.id) {
-            actions.push(
-                div()
-                    .self_center()
-                    .child(t(match tracking.action {
-                        LiveReplayTrackingAction::Notify => "replays.live.notificationSet",
-                        LiveReplayTrackingAction::Watch => "replays.live.autoWatchSet",
-                    }))
-                    .into_any_element(),
-            );
-            actions.push(
-                vault::button("replay-track-cancel", "replays.live.cancelTracking")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.send(ReplayCommand::CancelLiveTracking, cx)
-                    }))
-                    .into_any_element(),
-            );
-        } else {
-            for (action, key) in [
-                (LiveReplayTrackingAction::Notify, "replays.live.notifyMe"),
-                (
-                    LiveReplayTrackingAction::Watch,
-                    "replays.live.watchAutomatically",
-                ),
-            ] {
-                let target = live_target(game);
-                actions.push(
-                    vault::button(key, key)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.send(
-                                ReplayCommand::TrackLive {
-                                    target: target.clone(),
-                                    action,
-                                },
-                                cx,
-                            );
-                        }))
-                        .into_any_element(),
-                );
-            }
-        }
-        actions
+        // One button, sized as the vault's Watch, over its menu.
+        let button = live::delay_button("replay-live-delay", game, tracking, wait, cx)
+            .min_w(px(200.))
+            .h(px(52.))
+            .px(px(20.));
+        vec![live::delay_menu(button, &self.core, game, tracking, busy).into_any_element()]
     }
 
     fn copy_button(
@@ -1631,51 +1587,36 @@ impl Render for ReplayDetail {
         let text = |value: String| value.into_any_element();
         let mut fields: Vec<(&'static str, AnyElement)> = Vec::new();
         if let ReplayItem::Live(game) = &self.item {
-            fields.push((
-                "replays.column.started",
-                text(
-                    game.launched_at
-                        .filter(|time| *time > 0)
-                        .map(|time| crate::datetime::short_date_time(time.into()))
-                        .unwrap_or_else(|| t("replays.live.startUnavailable")),
-                ),
-            ));
+            // `LiveReplayDetail.tsx`, in its order: only what this game has.
+            if let Some(started) = self.item.timestamp() {
+                fields.push(("replays.detail.time", text(crate::datetime::time(started))));
+            }
+            if let Some(elapsed) = self.item.length() {
+                fields.push((
+                    "replays.live.runningFor",
+                    text(elapsed_text(elapsed.max(0) as u64)),
+                ));
+            }
             fields.push((
                 "replays.detail.players",
-                text(self.item.player_count().to_string()),
+                text(format!(
+                    "{} / {}",
+                    self.item.player_count(),
+                    game.max_players
+                )),
             ));
-            fields.push((
-                "replays.detail.avgRating",
-                text(
-                    self.item
-                        .rating()
-                        .map_or_else(|| t("replays.detail.unrated"), |rating| rating.to_string()),
-                ),
-            ));
-            fields.push((
-                "replays.live.runningFor",
-                text(
-                    self.item
-                        .length()
-                        .map_or_else(|| t("common.notAvailable"), format_duration),
-                ),
-            ));
+            if let Some(rating) = self.item.rating() {
+                fields.push(("replays.detail.avgRating", text(rating.to_string())));
+            }
             fields.push((
                 "replays.detail.featuredMod",
                 text(live::mod_label(self.item.mod_name())),
             ));
-            fields.push(("replays.column.host", text(game.host.clone())));
             fields.push((
                 "replays.live.gameType",
                 text(live::game_type_label(&game.game_type)),
             ));
-            fields.push((
-                "replays.live.gameSize",
-                text(crate::i18n::t_count(
-                    "replays.live.slots",
-                    game.max_players.into(),
-                )),
-            ));
+            fields.push(("replays.column.host", text(game.host.clone())));
             let visibility = t(if game.visibility.eq_ignore_ascii_case("friends") {
                 "lobby.host.visibility.friends"
             } else {
@@ -1687,18 +1628,29 @@ impl Render for ReplayDetail {
                 visibility
             };
             fields.push(("lobby.details.visibility", text(visibility)));
-            if game.rating_min.is_some() || game.rating_max.is_some() {
-                let min = game
-                    .rating_min
-                    .map_or_else(|| t("common.notAvailable"), |value| value.to_string());
-                let max = game
-                    .rating_max
-                    .map_or_else(|| t("common.notAvailable"), |value| value.to_string());
-                let mut range = format!("{min} - {max}");
-                if game.enforce_rating_range {
-                    range = format!("{} ({})", range, t("replays.live.ratingEnforced"));
-                }
+            let (low, high) = (
+                game.rating_min.map(|value| value.to_string()),
+                game.rating_max.map(|value| value.to_string()),
+            );
+            let range = match (&low, &high) {
+                (Some(low), Some(high)) => Some(t_args(
+                    "common.rangeBetween",
+                    &[("low", low), ("high", high)],
+                )),
+                (Some(low), None) => Some(t_args("common.rangeFrom", &[("low", low)])),
+                (None, Some(high)) => Some(t_args("common.rangeUpTo", &[("high", high)])),
+                (None, None) => None,
+            };
+            if let Some(range) = range {
+                let range = if game.enforce_rating_range {
+                    format!("{range} \u{b7} {}", t("replays.live.ratingEnforced"))
+                } else {
+                    range
+                };
                 fields.push(("lobby.details.ratingRange", text(range)));
+            }
+            if let Some(size) = map_size {
+                fields.push(("replays.filters.mapSize", text(size)));
             }
         } else {
             // `ReplayDetailFacts`, in its order: the date over the time, the
@@ -1787,7 +1739,42 @@ impl Render for ReplayDetail {
         } else {
             dialog_width > 960.
         };
-        let sim_mods_row = (!sim_mods.is_empty()).then(|| {
+        // A live game's mods follow its lineup, as tags with their count.
+        let live_mods = (live && !sim_mods.is_empty()).then(|| {
+            div()
+                .pt(colors.space(4))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(colors.space(2))
+                .child(
+                    div()
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(t("replays.detail.simMods")),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(colors.muted)
+                        .child(format!("({})", sim_mods.len())),
+                )
+                .children(sim_mods.iter().enumerate().map(|(ix, name)| {
+                    crate::views::mods::vault_link(
+                        &self.core,
+                        ("replay-live-sim-mod", ix),
+                        name.clone(),
+                        true,
+                    )
+                    .h(px(20.))
+                    .px(px(7.))
+                    .rounded(colors.radius("sm"))
+                    .bg(colors.surface_raised)
+                    .text_size(px(11.))
+                    .text_color(colors.muted)
+                }))
+        });
+        let sim_mods_row = (!live && !sim_mods.is_empty()).then(|| {
             div()
                 .flex()
                 .flex_col()
@@ -1961,15 +1948,8 @@ impl Render for ReplayDetail {
                         body.child(div().pt(colors.space(3)).child(self.delete_prompt(cx)))
                     })
                     .child(facts)
-                    .when(wait > 0, |body| {
-                        body.child(
-                            div()
-                                .pt(colors.space(3))
-                                .text_color(colors.muted)
-                                .child(crate::i18n::label("replays.live.delayHint")),
-                        )
-                    })
                     .child(lineup)
+                    .children(live_mods)
                     .when(self.show_notes, |body| {
                         body.child(div().pt(colors.space(4)).child(self.notes(cx)))
                     }),
