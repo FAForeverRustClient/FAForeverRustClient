@@ -1,19 +1,16 @@
 //! Co-op host dialog: campaign picker, mission list with search, mission art
 //! preview (via `views/play/maps.rs`), and installed mods.
 
-use crate::menu::AccessibleMenu;
 use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::HashSet;
 
 use crate::checkbox::CheckboxText;
-use faf_domain::state::mods::ModType;
 use faf_domain::state::settings::{BrowsingPreferencesPatch, HostGamePreferencesPatch};
 use faf_domain::state::*;
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::{Disableable, Selectable, WindowExt};
+use gpui_kit::component::{Disableable, WindowExt};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -21,6 +18,7 @@ use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::{t, t_args, t_count};
 use crate::theme::{icon, tokens};
 
+use super::super::host::mods::ModsColumn;
 use super::super::maps::{MapIndex, PreviewCache};
 use super::super::{button, dialog, input, new_input};
 use super::model::{
@@ -90,7 +88,7 @@ struct HostCoopEditor {
     mission_search: Entity<InputState>,
     mission_list_focus: FocusHandle,
     mission_scroll: UniformListScrollHandle,
-    mod_search: Entity<InputState>,
+    mods: Entity<ModsColumn>,
     friends: bool,
     enforce: bool,
     scenarios: Vec<CoopScenario>,
@@ -101,9 +99,6 @@ struct HostCoopEditor {
     requested_preview_batches: HashSet<i32>,
     art: PreviewCache,
     map_index: MapIndex,
-    mods: Vec<InstalledMod>,
-    mod_kind: ModType,
-    presets: Vec<faf_domain::state::mods::ModPreset>,
     connected: bool,
     remembered: bool,
     initial_prefs: HostGamePreferences,
@@ -174,12 +169,7 @@ impl HostCoopEditor {
             "lobby.coop.searchMissionsPlaceholder",
             String::new(),
         );
-        let mod_search = new_input(
-            window,
-            cx,
-            "lobby.host.searchModsPlaceholder",
-            String::new(),
-        );
+        let mods = cx.new(|cx| ModsColumn::new(core.clone(), String::new(), window, cx));
 
         let mut subscriptions = vec![cx.subscribe(&title, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
@@ -187,7 +177,7 @@ impl HostCoopEditor {
                 cx.notify();
             }
         })];
-        for field in [&password, &min, &max, &mission_search, &mod_search] {
+        for field in [&password, &min, &max, &mission_search] {
             subscriptions.push(cx.subscribe(field, |_, _, event, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -200,8 +190,6 @@ impl HostCoopEditor {
             |this, _, event: &StateChanged, window, cx| {
                 if event.touches(Slice::Coop)
                     || event.touches(Slice::Maps)
-                    || event.touches(Slice::Mods)
-                    || event.touches(Slice::Settings)
                     || event.touches(Slice::Lobby)
                 {
                     this.refresh(event, window, cx);
@@ -221,7 +209,7 @@ impl HostCoopEditor {
             mission_search,
             mission_list_focus: cx.focus_handle(),
             mission_scroll: UniformListScrollHandle::new(),
-            mod_search,
+            mods,
             friends: prefs.visibility == "friends",
             enforce: prefs.enforce_rating_range,
             scenarios: Vec::new(),
@@ -232,9 +220,6 @@ impl HostCoopEditor {
             requested_preview_batches: HashSet::new(),
             art: PreviewCache::default(),
             map_index: MapIndex::default(),
-            mods: Vec::new(),
-            mod_kind: ModType::Ui,
-            presets: Vec::new(),
             connected: false,
             remembered: false,
             initial_prefs: prefs,
@@ -253,12 +238,6 @@ impl HostCoopEditor {
             }
             if event.touches(Slice::Maps) {
                 self.map_index.refresh(&state.maps.vault);
-            }
-            if event.touches(Slice::Mods) {
-                self.mods.clone_from(&state.mods.installed);
-            }
-            if event.touches(Slice::Settings) {
-                self.presets = state.settings.browsing.mod_presets.clone();
             }
         });
         if self.campaign_id.is_none() {
@@ -642,12 +621,11 @@ impl HostCoopEditor {
                             .child(t_count("lobby.coop.missionCount", count as i64)),
                     ),
             )
-            .child(
-                input(&self.mission_search, "lobby.coop.searchMissionsAria")
-                    .gap(px(8.))
-                    .bg(colors.bg)
-                    .prefix(icon("search").size(px(13.)).text_color(colors.muted)),
-            )
+            .child(dialog::host_search(
+                &self.mission_search,
+                "lobby.coop.searchMissionsAria",
+                &colors,
+            ))
             .child(
                 div()
                     .flex()
@@ -727,25 +705,25 @@ impl HostCoopEditor {
                                                     })
                                                     .aria_label(title.clone())
                                                     .h(px(34.))
-                                                    .px(colors.space(2))
+                                                    .pl(px(10.))
+                                                    .pr(px(4.))
+                                                    .relative()
                                                     .cursor_pointer()
-                                                    .rounded(colors.radius("sm"))
                                                     .bg(if active {
                                                         colors.surface_raised
                                                     } else {
                                                         colors.surface.opacity(0.)
                                                     })
-                                                    .border_1()
-                                                    .border_color(if active {
-                                                        colors.accent
-                                                    } else {
-                                                        colors.border.opacity(0.)
+                                                    .when(!active, |row| {
+                                                        row.hover(|s| s.bg(colors.surface_hover))
                                                     })
-                                                    .hover(|s| s.bg(colors.surface_hover))
+                                                    .when(active, |row| {
+                                                        row.child(dialog::chosen_edge(&colors))
+                                                    })
                                                     .flex()
                                                     .items_center()
                                                     .justify_between()
-                                                    .gap(colors.space(1))
+                                                    .gap(px(8.))
                                                     .on_click(cx.listener(
                                                         move |this, _, window, cx| {
                                                             this.mission_list_focus
@@ -765,12 +743,11 @@ impl HostCoopEditor {
                                                     })
                                                     .child(
                                                         div()
+                                                            .flex_1()
+                                                            .min_w_0()
                                                             .truncate()
-                                                            .font_weight(if active {
-                                                                FontWeight::SEMIBOLD
-                                                            } else {
-                                                                FontWeight::NORMAL
-                                                            })
+                                                            .text_size(px(12.))
+                                                            .font_weight(FontWeight(550.))
                                                             .child(title),
                                                     )
                                                     .child(
@@ -796,10 +773,13 @@ impl HostCoopEditor {
                     }),
             )
             .child(
-                button("host-coop-random-mission", "lobby.coop.randomMission")
-                    .icon(icon("refresh").size(px(14.)))
-                    .disabled(count == 0)
-                    .on_click(cx.listener(|this, _, window, cx| this.choose_random(window, cx))),
+                dialog::host_action(
+                    "host-coop-random-mission",
+                    "lobby.coop.randomMission",
+                    Some(icon("refresh").size(px(14.))),
+                )
+                .disabled(count == 0)
+                .on_click(cx.listener(|this, _, window, cx| this.choose_random(window, cx))),
             )
     }
 
@@ -925,232 +905,6 @@ impl HostCoopEditor {
                 None,
             ))
     }
-
-    fn set_visible_mods(&self, enabled: bool, cx: &App) {
-        let query = self.mod_search.read(cx).value().trim().to_lowercase();
-        let uids = self
-            .mods
-            .iter()
-            .filter(|entry| {
-                if entry.mod_type == self.mod_kind
-                    && entry.display_name.to_lowercase().contains(&query)
-                {
-                    enabled
-                } else {
-                    entry.enabled
-                }
-            })
-            .map(|entry| entry.uid.clone())
-            .collect();
-        self.core
-            .read(cx)
-            .dispatch(ModsCommand::SetActiveMods { uids });
-    }
-
-    fn render_mods(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = tokens(cx).clone();
-        let query = self.mod_search.read(cx).value().trim().to_lowercase();
-        let mods: Vec<_> = self
-            .mods
-            .iter()
-            .enumerate()
-            .filter_map(|(index, entry)| {
-                (entry.mod_type == self.mod_kind
-                    && entry.display_name.to_lowercase().contains(&query))
-                .then_some(index)
-            })
-            .collect();
-        let empty = mods.is_empty();
-        let active = self.mods.iter().filter(|entry| entry.enabled).count();
-        let can_enable = mods.iter().any(|&index| !self.mods[index].enabled);
-        let can_disable = mods.iter().any(|&index| self.mods[index].enabled);
-        let count = mods.len();
-        let presets = self.presets.clone();
-        let core = self.core.clone();
-        dialog::host_column(&colors)
-            .h_full()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(colors.space(1))
-                    .child(dialog::column_title("lobby.host.mods", "mods", &colors))
-                    .child(
-                        div()
-                            .ml_auto()
-                            .text_size(px(11.))
-                            .text_color(colors.muted)
-                            .child(t_args(
-                                "lobby.host.modCount",
-                                &[
-                                    ("active", &active.to_string()),
-                                    ("installed", &self.mods.len().to_string()),
-                                ],
-                            )),
-                    )
-                    .child(
-                        crate::controls::button("host-coop-reload-mods")
-                            .ghost()
-                            .w(px(22.))
-                            .h(px(22.))
-                            .icon(icon("refresh").size(px(12.)))
-                            .tooltip(crate::i18n::label("lobby.host.reloadMods"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.core.read(cx).dispatch(ModsCommand::LoadInstalled);
-                            })),
-                    ),
-            )
-            .child(
-                div()
-                    .id("host-coop-mod-tabs")
-                    .role(Role::TabList)
-                    .aria_label(crate::i18n::label("lobby.host.mods"))
-                    .flex()
-                    // The web `.section-tabs` gap between tabs.
-                    .gap(px(4.))
-                    .border_b_1()
-                    .border_color(colors.border)
-                    .children(
-                        [
-                            (ModType::Ui, "lobby.host.uiMods"),
-                            (ModType::Sim, "lobby.host.simMods"),
-                        ]
-                        .map(|(kind, key)| {
-                            let entries = self.mods.iter().filter(|entry| entry.mod_type == kind);
-                            let total = entries.clone().count();
-                            let active = entries.filter(|entry| entry.enabled).count();
-                            let selected = kind == self.mod_kind;
-                            crate::controls::button(key)
-                                .h(px(30.))
-                                .flex_1()
-                                .ghost()
-                                .rounded_none()
-                                .border_b_2()
-                                .border_color(colors.accent.opacity(if selected { 1. } else { 0. }))
-                                .role(Role::Tab)
-                                .selected(selected)
-                                .label(format!("{} ({active}/{total})", t(key)))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.mod_kind = kind;
-                                    cx.notify();
-                                }))
-                        }),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap(colors.space(1))
-                    .child(
-                        div().flex_1().min_w_0().child(
-                            input(&self.mod_search, "lobby.host.searchModsAria")
-                                .gap(px(8.))
-                                .bg(colors.bg)
-                                .prefix(icon("search").size(px(13.)).text_color(colors.muted)),
-                        ),
-                    )
-                    .child(
-                        button("host-coop-mod-presets", "lobby.host.presets")
-                            .icon(icon("mods").size(px(13.)))
-                            .disabled(presets.is_empty())
-                            .accessible_menu(move |menu, _, _| {
-                                presets.iter().fold(menu, |menu, preset| {
-                                    let uids = preset.uids.clone();
-                                    let core = core.clone();
-                                    menu.item(PopupMenuItem::new(preset.name.clone()).on_click(
-                                        move |_, _, cx| {
-                                            core.read(cx).dispatch(ModsCommand::SetActiveMods {
-                                                uids: uids.clone(),
-                                            });
-                                        },
-                                    ))
-                                })
-                            }),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_hidden()
-                    .rounded(colors.radius("md"))
-                    .border_1()
-                    .border_color(colors.border)
-                    .bg(colors.bg)
-                    .when(empty, |node| {
-                        node.child(div().text_color(colors.muted).child(t(
-                            if self.mods.is_empty() {
-                                "lobby.host.noInstalledMods"
-                            } else {
-                                "lobby.host.noModsMatch"
-                            },
-                        )))
-                    })
-                    .when(!empty, |node| {
-                        node.child(crate::scrollbars::uniform(
-                            uniform_list(
-                                "host-coop-installed-mods",
-                                count,
-                                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                                    range
-                                        .filter_map(|index| {
-                                            let entry = this.mods.get(*mods.get(index)?)?;
-                                            let uid = entry.uid.clone();
-                                            Some(
-                                                div().h(px(32.)).flex().items_center().child(
-                                                    Checkbox::new(SharedString::from(format!(
-                                                        "host-coop-toggle-mod-{uid}"
-                                                    )))
-                                                    .text_label(cx, entry.display_name.clone())
-                                                    .checked(entry.enabled)
-                                                    .on_click(cx.listener(
-                                                        move |this, enabled: &bool, _, cx| {
-                                                            this.core.read(cx).dispatch(
-                                                                ModsCommand::ToggleMod {
-                                                                    uid: uid.clone(),
-                                                                    enabled: *enabled,
-                                                                },
-                                                            );
-                                                        },
-                                                    )),
-                                                ),
-                                            )
-                                        })
-                                        .collect()
-                                }),
-                            )
-                            .w_full()
-                            .flex_1()
-                            .min_h_0(),
-                            None,
-                        ))
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap(colors.space(1))
-                    .child(
-                        button("host-coop-mods-enable-all", "lobby.host.enableAll")
-                            .flex_1()
-                            .disabled(!can_enable)
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.set_visible_mods(true, cx)),
-                            ),
-                    )
-                    .child(
-                        button("host-coop-mods-disable-all", "lobby.host.disableAll")
-                            .flex_1()
-                            .disabled(!can_disable)
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.set_visible_mods(false, cx)),
-                            ),
-                    ),
-            )
-    }
 }
 
 impl Render for HostCoopEditor {
@@ -1239,13 +993,20 @@ impl Render for HostCoopEditor {
                                             .text_color(colors.muted)
                                             .child(t("lobby.host.gameTitle").to_uppercase()),
                                     )
-                                    .child(div().flex_1().min_w_0().child(
-                                        input(&self.title, "lobby.host.gameTitle").bg(colors.bg),
-                                    )),
+                                    .child(
+                                        div().flex_1().min_w_0().child(
+                                            input(&self.title, "lobby.host.gameTitle")
+                                                .text_size(px(12.5))
+                                                .font_weight(FontWeight(550.))
+                                                .bg(colors.bg),
+                                        ),
+                                    ),
                             )
-                            .child(div().w(px(120.)).child(
-                                input(&self.password, "lobby.host.passwordAria").bg(colors.bg),
-                            ))
+                            .child(div().w(px(120.)).child(dialog::small_input(
+                                &self.password,
+                                "lobby.host.passwordAria",
+                                &colors,
+                            )))
                             .child(
                                 Checkbox::new("host-coop-friends-only")
                                     .text_label(cx, t("lobby.host.onlyFriends"))
@@ -1271,16 +1032,22 @@ impl Render for HostCoopEditor {
                                     )
                                     .child(
                                         div().w(px(58.)).child(
-                                            input(&self.min, "lobby.host.minRating")
-                                                .bg(colors.bg)
-                                                .disabled(!self.enforce),
+                                            dialog::small_input(
+                                                &self.min,
+                                                "lobby.host.minRating",
+                                                &colors,
+                                            )
+                                            .disabled(!self.enforce),
                                         ),
                                     )
                                     .child(
                                         div().w(px(58.)).child(
-                                            input(&self.max, "lobby.host.maxRating")
-                                                .bg(colors.bg)
-                                                .disabled(!self.enforce),
+                                            dialog::small_input(
+                                                &self.max,
+                                                "lobby.host.maxRating",
+                                                &colors,
+                                            )
+                                            .disabled(!self.enforce),
                                         ),
                                     ),
                             ),
@@ -1319,7 +1086,7 @@ impl Render for HostCoopEditor {
                                 div()
                                     .w(px(mods_width))
                                     .h(px(column_height))
-                                    .child(self.render_mods(cx)),
+                                    .child(self.mods.clone()),
                             ),
                     ),
             )
