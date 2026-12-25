@@ -33,7 +33,7 @@ export const NOTIFICATION_SAMPLES = {
   gameInstall: { title: "notifications.msg.linuxRuntimeMissing.title", action: settings },
   clientUpdate: { title: "notifications.msg.clientUpdate.title", body: "notifications.msg.clientUpdate.body", action: { type: "updateClient" } },
   streamLive: { title: "settings.notifications.streamLive", enabled: "streamLive", action: { type: "openStream", payload: { url: "https://www.twitch.tv/faflive" } } },
-  queueOpponent: { title: "notifications.msg.queueOpponent.title", body: "notifications.msg.queueOpponent.body", action: { type: "openMatchmaking" } },
+  queueOpponent: { title: "notifications.msg.queueOpponent.title", body: "notifications.msg.queueOpponent.body", enabled: "queueOpponent", action: { type: "startSearch", payload: { queueName: "notification-test" } } },
   mapPoolReleased: { title: "notifications.msg.newMapPool.title", body: "notifications.msg.newMapPool.body", action: { type: "openMatchmaking" } },
   uploadFinished: { title: "notifications.msg.mapPublished.title", body: "notifications.msg.mapPublished.body" },
   avatarRestored: { title: "notifications.msg.avatarRestored.title", body: "notifications.msg.avatarRestored.body", image: "avatar" },
@@ -57,7 +57,5 @@ export function sampleNotification(kind: NotificationKind, id: string, scenario:
 
 export function sampleEventEnabled(kind: NotificationKind, preferences: NotificationPreferences): boolean {
   const sample: Sample = NOTIFICATION_SAMPLES[kind];
-  if (sample.enabled) return preferences[sample.enabled];
-  if (kind === "queueOpponent") return preferences.queueOpponentQueues.length > 0;
-  return true;
+  return sample.enabled ? preferences[sample.enabled] : true;
 }

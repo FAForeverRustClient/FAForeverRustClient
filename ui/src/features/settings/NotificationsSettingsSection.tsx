@@ -178,6 +178,14 @@ export function NotificationsSettingsSection() {
       .filter((name) => !queues.some((queue) => queue.queueName === name))
       .map((name) => ({ value: name, label: name })),
   ];
+  // Nothing stored is every queue, so all of them are ticked.
+  const queueOpponentSelected = preferences.queueOpponentQueues.length > 0
+    ? preferences.queueOpponentQueues
+    : queueOpponentOptions.map((option) => option.value);
+  const pickQueueOpponents = (picked: string[]) => update(
+    picked.length === 0 ? { queueOpponent: false }
+      : { queueOpponentQueues: picked.length === queueOpponentOptions.length ? [] : picked },
+  );
   const mapPoolOptions = [
     ...queues.map((queue) => ({ value: queue.queueName, label: `${queue.teamSize} vs ${queue.teamSize}` })),
     ...(preferences.mapPoolMutedQueues ?? [])
@@ -460,21 +468,23 @@ export function NotificationsSettingsSection() {
           <SoundChoice value={preferences.sounds.partyInvite} disabled={mute || !preferences.partyInvites} what={t("settings.notifications.partyInvites")} onChange={(partyInvite) => setSound({ partyInvite })} custom={choosableSounds} onAdd={addSound} />
           <SettingsSwitch checked={preferences.partyInvites} disabled={!preferences.enabled} onChange={(partyInvites) => update({ partyInvites })} label={t("settings.notifications.partyInvites")} />
         </SettingRow>
-        {/* A list of queues rather than a switch (#340): "for all queues, or one
-            queue". Nothing picked is off, which is the default. The queues are
-            the ones the server announces, plus any picked earlier that it has
-            not announced this session, so a choice never disappears from view. */}
+        {/* A list of queues beside the switch (#340): "for all queues, or one
+            queue". The queues are the ones the server announces, plus any
+            picked earlier that it has not announced this session, so a choice
+            never disappears from view. Unticking the last one switches the
+            event off. */}
         <SettingRow label={t("settings.notifications.queueOpponent")} hint={t("settings.notifications.queueOpponentHint")}>
           <div className="settings-multi-select">
             <MultiSelect
               label={t("settings.notifications.queueOpponent")}
-              anyLabel={t("settings.notifications.queueOpponentOff")}
+              anyLabel={t("settings.notifications.queueOpponentAll")}
               options={queueOpponentOptions}
-              selected={preferences.queueOpponentQueues}
-              disabled={!preferences.enabled}
-              onChange={(queueOpponentQueues) => update({ queueOpponentQueues })}
+              selected={queueOpponentSelected}
+              disabled={!preferences.enabled || !preferences.queueOpponent}
+              onChange={pickQueueOpponents}
             />
           </div>
+          <SettingsSwitch checked={preferences.queueOpponent} disabled={!preferences.enabled} onChange={(queueOpponent) => update({ queueOpponent })} label={t("settings.notifications.queueOpponent")} />
         </SettingRow>
         {/* New map pools (#406): every queue on by default, so the setting
             stores the ones switched off and the list shows the ones on. */}

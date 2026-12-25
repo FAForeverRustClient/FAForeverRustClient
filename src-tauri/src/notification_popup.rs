@@ -472,7 +472,10 @@ pub(crate) async fn show_notification_popup(
         c.id.len() > 128
             || c.title.len() > 512
             || c.body.len() > 4096
-            || c.action_label.as_ref().is_some_and(|l| l.len() > 256)
+            || [&c.action_label, &c.mute_label]
+                .into_iter()
+                .flatten()
+                .any(|l| l.len() > 256)
     }) || dismiss_label.len() > 256
     {
         tracing::warn!("desktop popup refused: content too large");
@@ -786,7 +789,10 @@ pub(crate) fn notification_popup_interact(
     id: String,
     interaction: String,
 ) -> Result<(), String> {
-    if !matches!(interaction.as_str(), "activate" | "dismiss" | "expire") {
+    if !matches!(
+        interaction.as_str(),
+        "activate" | "mute" | "dismiss" | "expire"
+    ) {
         return Err("Invalid popup interaction".into());
     }
     let popups = app.state::<Popups>();
@@ -843,6 +849,11 @@ pub(crate) fn notification_popup_interact(
                         open_main = true;
                         Ok(())
                     }
+                    // Leaves the client where it is: what confirms this is
+                    // a notification itself.
+                    ("mute", _) if !preview => core.0.try_dispatch(AppCommand::Notifications(
+                        NotificationCommand::MuteQueueOpponent,
+                    )),
                     // Putting a popup away means it was seen, not that it
                     // should leave the bell: a click on a card with an action
                     // button dismisses it, and deleting the entry there lost
@@ -956,6 +967,7 @@ mod tests {
             title: "Example".into(),
             body: "Example".into(),
             action_label: None,
+            mute_label: None,
             tone: String::new(),
             image_url: None,
         }

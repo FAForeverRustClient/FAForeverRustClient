@@ -62,6 +62,15 @@ it("dismisses from the card and acts from the action button, each reachable by k
   expect(bridge.interact).toHaveBeenLastCalledWith("match", "activate");
   expect(bridge.interact).toHaveBeenCalledTimes(2);
 });
+it("switches the event off from a card that offers it", async () => {
+  const next = batch(1, "Somebody is waiting");
+  Object.assign(next.cards[0], { actionLabel: "Join the search", muteLabel: "Don't tell me again" });
+  bridge.snapshot.mockResolvedValue(next);
+  const view = render(<NotificationPopup />);
+  await act(async () => {});
+  fireEvent.click(view.getByRole("button", { name: "Don't tell me again" }));
+  expect(bridge.interact.mock.calls).toEqual([["match", "mute"]]);
+});
 it("shows why an action failed inside the card that was clicked", async () => {
   bridge.interact.mockImplementationOnce(() => Promise.reject(new Error("No running game is available")));
   const view = render(<NotificationPopup />);

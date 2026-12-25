@@ -1,0 +1,1 @@
+- The client tells you when somebody near your rating is waiting in a matchmaker queue, with a button to join the search. Turn it off with "Don't tell me again" or in Settings, Notifications.

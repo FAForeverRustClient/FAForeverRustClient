@@ -70,6 +70,7 @@ mod mod_update;
 mod mods_reload;
 mod offline_game;
 mod player_notes;
+mod queue_opponent;
 mod reconnects_and_retries;
 mod relay_across_reconnects;
 mod repeated_installs;

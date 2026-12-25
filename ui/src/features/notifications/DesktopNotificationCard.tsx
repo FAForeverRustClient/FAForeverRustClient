@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { NotificationPopupCard } from "../../ipc/native";
+import type { NotificationInteraction, NotificationPopupCard } from "../../ipc/native";
 import { TimedToast } from "./TimedToast";
 import "./desktopNotificationCard.css";
 
@@ -11,16 +11,17 @@ import "./desktopNotificationCard.css";
  * client forward, and a card has to be dismissable without being pulled out
  * of a game. A card without one does what it is about when clicked (opening
  * the conversation a message came from), which closes it too. Either way it
- * also goes by itself once its time is up.
+ * also goes by itself once its time is up. Under the action there may be a
+ * quieter one that switches the event off, see `muteLabel`.
  */
 export function DesktopNotificationCard({ card, duration, dismissLabel, onInteract, failure }: {
   card: NotificationPopupCard; duration: number; dismissLabel: string;
-  onInteract: (interaction: "activate" | "dismiss" | "expire") => void; failure?: string;
+  onInteract: (interaction: NotificationInteraction) => void; failure?: string;
 }) {
   const [brokenArt, setBrokenArt] = useState<string | null>(null);
   const art = card.imageUrl && card.imageUrl !== brokenArt ? card.imageUrl : null;
   const hasAction = Boolean(card.actionLabel);
-  return <TimedToast baseClassName="desktop-notification" className={`${card.tone ? ` ${card.tone}` : ""}${hasAction ? " has-action" : ""}`}
+  return <TimedToast baseClassName="desktop-notification" className={`${card.tone ? ` ${card.tone}` : ""}${hasAction ? " has-action" : ""}${card.muteLabel ? " has-mute" : ""}`}
     duration={duration} onExpire={() => onInteract("expire")}>
     <button className={`desktop-notification-main${art ? " has-art" : ""}`} type="button" onClick={() => onInteract(hasAction ? "dismiss" : "activate")}
       aria-label={hasAction ? `${card.title}. ${dismissLabel}` : undefined}>
@@ -34,5 +35,6 @@ export function DesktopNotificationCard({ card, duration, dismissLabel, onIntera
       </span>
     </button>
     {hasAction && <button className="desktop-notification-action" type="button" onClick={() => onInteract("activate")}>{card.actionLabel}</button>}
+    {card.muteLabel && <button className="desktop-notification-mute" type="button" onClick={() => onInteract("mute")}>{card.muteLabel}</button>}
   </TimedToast>;
 }

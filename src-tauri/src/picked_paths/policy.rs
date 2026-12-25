@@ -111,7 +111,8 @@ pub(super) fn path_rule(command: &AppCommand) -> PathRule<'_> {
             NotificationCommand::MarkRead { id: _ }
             | NotificationCommand::MarkReadMany { ids: _ }
             | NotificationCommand::Dismiss { id: _ }
-            | NotificationCommand::Clear,
+            | NotificationCommand::Clear
+            | NotificationCommand::MuteQueueOpponent,
         )
         | AppCommand::Chat(
             ChatCommand::Connect { username: _ }
