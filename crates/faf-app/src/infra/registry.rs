@@ -37,6 +37,7 @@ impl Registry for SystemRegistry {
 #[cfg(windows)]
 mod system {
     use super::Hive;
+    use crate::infra::windows_process::wide;
     use std::ffi::c_void;
 
     /// `HKEY_CURRENT_USER` and `HKEY_LOCAL_MACHINE` from `winreg.h`: the
@@ -64,17 +65,13 @@ mod system {
         ) -> i32;
     }
 
-    fn wide(text: &str) -> Vec<u16> {
-        text.encode_utf16().chain(std::iter::once(0)).collect()
-    }
-
     pub(super) fn text(hive: Hive, key: &str, value: &str) -> Option<String> {
         let root = match hive {
             Hive::CurrentUser => HKEY_CURRENT_USER,
             Hive::LocalMachine => HKEY_LOCAL_MACHINE,
         };
-        let key = wide(key);
-        let value = wide(value);
+        let key = wide(key.as_ref());
+        let value = wide(value.as_ref());
         let mut bytes: u32 = 0;
         // SAFETY: both names are NUL-terminated and outlive the call; a null
         // buffer with a size pointer asks only for the size.

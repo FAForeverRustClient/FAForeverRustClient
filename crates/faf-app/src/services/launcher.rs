@@ -218,9 +218,28 @@ pub async fn start(
         args: launch_arguments(launch, player_profile.as_ref()),
         replay: replay_metadata(launch, &player.name, ctx, out),
     };
-    if let Err(e) = ctx.ports.process.launch_game(game_params).await {
+    // Starting it is not instant either: signing in to Steam comes first, and
+    // then the helper has to create the process, which can take seconds. A
+    // launch called off in that time is dropped, and leaves no game running.
+    let Some(launched) = ctx
+        .lobby
+        .launch_called_off()
+        .run_until_cancelled(ctx.ports.process.launch_game(game_params))
+        .await
+    else {
+        tracing::info!("launcher: the launch was cancelled before the game started; not starting");
+        return abandon(ctx, out, launch.uid);
+    };
+    if let Err(e) = launched {
         ctx.ports.ice.stop();
         return fail(ctx, out, format!("game launch: {e}"));
+    }
+    // A cancel while the process itself was being started may have found
+    // nothing to stop yet, so the game there is now is stopped here.
+    if ctx.lobby.launch_cancelled() {
+        tracing::info!("launcher: the launch was cancelled while the game started; stopping it");
+        ctx.ports.process.kill();
+        return abandon(ctx, out, launch.uid);
     }
     // From the server's launch order to a running game, the number to compare
     // with the other clients (#511).

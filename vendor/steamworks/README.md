@@ -17,14 +17,22 @@ this client redistributes these files under those terms, not under MIT.
 ## What they are used for
 
 One thing: the optional **Steam status** setting (issue 364, Settings, Account,
-off by default). When it is on, the client starts a small helper process beside
+off by default). When it is on, the client starts a small helper process for
 each game. The helper loads the library, calls `SteamAPI_InitFlat` as Supreme
 Commander: Forged Alliance (Steam app 9420), waits for the game to exit, and
 calls `SteamAPI_Shutdown`. Steam then shows the player as playing Forged
-Alliance for exactly the length of the game and counts those hours. Apart from
-`SteamAPI_RunCallbacks`, which Valve asks every such process to call, no other
-part of the Steamworks API is used: no stats, achievements, friends, cloud or
-workshop. See `crates/faf-app/src/infra/steam_presence.rs`.
+Alliance for exactly the length of the game and counts those hours.
+
+On Windows the game also gets Steam's overlay. The library loads it from the
+player's own Steam installation into the process that signs in, and Steam
+passes it on to the programs that process starts, so the helper signs in first
+and then starts the game itself. The client loads or injects nothing of the
+overlay's, and it ships no part of it. A player who does not want it turns it
+off in Steam, for every game or for Forged Alliance alone.
+
+Apart from `SteamAPI_RunCallbacks`, which Valve asks every such process to
+call, no other part of the Steamworks API is used: no stats, achievements,
+friends, cloud or workshop. See `crates/faf-app/src/infra/steam_presence.rs`.
 
 The library talks only to the Steam client already running on the player's
 machine. What Steam learns is what it learns from any game: which account is
@@ -37,10 +45,12 @@ on is what tells it.
 The library is **closed source**. This repository controls which of its
 functions are called, and the list above is complete, but nobody here can see
 or verify what the library itself does inside those calls, or what it or the
-Steam client then sends to Valve. Turning the setting on means trusting Valve
-with that, exactly as with any game started from Steam. For that reason the
-setting is marked experimental, stays off unless the player turns it on, and
-asks once before it does, saying the same in the client's own words.
+Steam client then sends to Valve. On Windows the same goes for the overlay,
+which runs inside the game. Turning the setting on means trusting Valve with
+that, exactly as with any game started from Steam. For that reason the setting
+is marked experimental, stays off unless the player turns it on, and asks once
+before it does, saying the same in the client's own words. Versions up to 1.1.0
+asked without mentioning the overlay; a setting turned on there stays on.
 
 On Linux it is the native library talking to the native Steam client, while
 the game itself runs through Wine or Proton. It finds Steam through

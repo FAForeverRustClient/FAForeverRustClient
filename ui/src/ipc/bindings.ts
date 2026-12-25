@@ -3857,6 +3857,11 @@ export type GamePreferences = {
 	 *  so Steam records the client's hours rather than the game's. Here it
 	 *  covers the game process and nothing else.
 	 *
+	 *  On Windows the game also gets Steam's overlay, which Steam loads into
+	 *  what it counts as being played. Switching the overlay off alone is a
+	 *  setting of Steam's. On Linux the overlay does not depend on this: the
+	 *  runtime the client sets up loads it whenever Steam is running.
+	 *
 	 *  Off by default, and a switch rather than a given: it tells Steam, and
 	 *  through it your friends list, when you play. It also needs Valve's own
 	 *  library, Steam running, and Forged Alliance in the signed-in account's
