@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { InstalledMap } from "../../ipc/bindings";
 import { useAppStore } from "../../store/store";
 import { View3dButton } from "./View3dButton";
 
@@ -17,7 +16,7 @@ function withInstalled(...folders: string[]) {
       maps: {
         ...state.maps,
         installedStatus: { type: "ready" },
-        installed: folders.map((folderName) => ({ folderName, displayName: folderName }) as InstalledMap),
+        installed: folders.map((folderName) => ({ folderName, displayName: folderName })),
       },
     },
   });
