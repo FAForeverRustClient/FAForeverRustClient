@@ -868,3 +868,23 @@ async fn a_join_while_a_game_runs_is_refused_before_anything_is_sent() {
     .await;
     assert!(lobby.held_joins().is_empty(), "the join request went out");
 }
+
+/// The leader's next match would find the game slot taken. The lobby knows
+/// nothing of an offline game, so only the process port can tell.
+#[tokio::test]
+async fn a_party_is_not_joined_while_a_game_runs() {
+    let app = support::start(Ports {
+        process: Arc::new(RunningGame),
+        ..fake_ports()
+    });
+    let invite = LobbyCommand::AcceptPartyInvite {
+        player_id: 2,
+        notification_id: None,
+    };
+    app.dispatch_and_wait(invite.into()).await.unwrap();
+    app.with_state(|state| {
+        let refusal = &state.notifications.items[0];
+        assert_eq!(refusal.title, "Cannot join the party");
+        assert!(refusal.body.contains("is running"), "{}", refusal.body);
+    });
+}

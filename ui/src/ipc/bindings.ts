@@ -3677,6 +3677,8 @@ export type GameAppStatus = {
 	label: string,
 	/**  The chosen app's own version name; empty when it is not installed. */
 	versionName: string,
+	/**  Installed FAF versions. None if unknown, an empty list if no version is ready. */
+	gameVersions: number[] | null,
 	/**
 	 *  Whether a game runs in it now, as far as it says; false when it says
 	 *  nothing.
@@ -7138,6 +7140,13 @@ export type NewsPost = {
 export type NotificationAction = { type: "openChat"; payload: {
 	channel: string,
 } } | { type: "openMatchmaking" } |
+/**
+ *  Search in one matchmaker queue, on the notice that somebody near the
+ *  player's rating is waiting in it.
+ */
+{ type: "startSearch"; payload: {
+	queueName: string,
+} } |
 /**  Return to the live game owned by this client. Never accepts a process id. */
 { type: "focusGame" } | { type: "openGame"; payload: {
 	gameId: number,
@@ -7188,7 +7197,12 @@ export type NotificationCommand = { type: "markRead"; payload: {
 	ids: string[],
 } } | { type: "dismiss"; payload: {
 	id: string,
-} } | { type: "clear" };
+} } | { type: "clear" } |
+/**
+ *  "Don't tell me again" on a [`NotificationKind::QueueOpponent`] notice:
+ *  switch that event off, and say where it is switched on again.
+ */
+{ type: "muteQueueOpponent" };
 
 /**  Per-event delivery limits; absent entries inherit the global switches. */
 export type NotificationDelivery = {
@@ -7272,11 +7286,11 @@ export type NotificationKind = "matchFound" | "privateMessage" | "mention" | "fr
  */
 "streamLive" |
 /**
- *  Somebody whose rating window takes yours has joined a matchmaker queue
- *  the player asked to hear about, and the player is not searching it.
+ *  Somebody near the player's rating is waiting in a matchmaker queue the
+ *  player could join right away.
  *
- *  Opt-in per queue, and off until then: see
- *  `NotificationPreferences::queue_opponent_queues`.
+ *  On for every queue unless switched off: see
+ *  `NotificationPreferences::queue_opponent`.
  */
 "queueOpponent" |
 /**
@@ -7325,6 +7339,8 @@ export type NotificationPopupCard = {
 	title: string,
 	body: string,
 	actionLabel: string | null,
+	/**  The quieter button that switches the event off, on a card that has one. */
+	muteLabel?: string | null,
 	tone: string,
 	imageUrl?: string | null,
 };
@@ -7445,14 +7461,25 @@ export type NotificationPreferences = {
 	 */
 	mapGenerated: boolean,
 	/**
-	 *  The matchmaker queues (`ladder1v1`, `tmm2v2`, ...) in which a new
-	 *  opponent within the player's rating range is announced. Empty, the
-	 *  default, announces nothing.
+	 *  Whether the player hears that somebody near their rating is waiting in
+	 *  a matchmaker queue they could join (#340).
 	 *
-	 *  A list rather than a switch because the request was "for all queues, or
+	 *  On by default: it brings an opponent to somebody else's search only if
+	 *  enough of the players who are not searching see it. "Don't tell me
+	 *  again" on the notice is this switch.
+	 */
+	queueOpponent: boolean,
+	/**
+	 *  The matchmaker queues (`ladder1v1`, `tmm2v2`, ...) that
+	 *  [`Self::queue_opponent`] is about. Empty, the default, is every queue,
+	 *  one added later included.
+	 *
+	 *  A list beside the switch because the request was "for all queues, or
 	 *  one queue": somebody who only plays 1v1 does not want to hear about 4v4.
-	 *  It is only asked while the player is not searching that queue, since a
-	 *  search that finds the same opponent says so itself.
+	 *
+	 *  Before the switch existed, empty meant none. Every save wrote the list,
+	 *  so an empty one from then says nothing about a choice, and reads as the
+	 *  new default; a queue somebody picked stays the only one.
 	 */
 	queueOpponentQueues: string[],
 	/**  Sound volume from 0 to 100. */
@@ -7508,6 +7535,7 @@ export type NotificationPreferencesPatch = {
 	draftTurn?: boolean,
 	streamLive?: boolean,
 	mapGenerated?: boolean,
+	queueOpponent?: boolean,
 	queueOpponentQueues?: string[],
 	volume?: number,
 	repeatCooldownSeconds?: number,

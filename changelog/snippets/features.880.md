@@ -1,0 +1,1 @@
+- The sign-in screen has a "For developers" section to switch between the live, the test and a local FAF server.

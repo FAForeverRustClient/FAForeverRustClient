@@ -2,19 +2,23 @@
 //! the watchdog for one that never starts, the queues, the vetoes and the map
 //! pools seen.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use faf_domain::state::{
-    JoinState, LobbyEvent, MatchmakerQueue, MatchmakingState, NavEvent, NotificationAction,
+    Game, LobbyEvent, MatchmakerQueue, MatchmakingState, NavEvent, NotificationAction,
     NotificationEvent, NotificationKind, PartyState, PlayMode, PlayerVeto, SettingsEvent, Tab,
 };
+use faf_domain::AppEvent;
+use tokio::sync::broadcast::error::RecvError;
 
 use crate::runtime::{EventSink, LatestRequest, ServiceCtx};
 use crate::services::launcher;
 use crate::services::notifications;
+use crate::services::tutorials::game_is_running;
 use crate::sync::LockExt;
 
-use super::game_notifications::GameNotificationTracker;
+use super::game_notifications::{players_for_a_game, GameNotificationTracker};
 use super::launch::{terminate_game, Background, LaunchSlot};
 
 /// How long a found match may sit there before the client stops believing in
@@ -198,7 +202,10 @@ fn party_join_refusal(
         return Some("Stop your search before joining a party.");
     }
     if game_is_running(state, ctx) {
-        return Some("Close Forged Alliance before joining a party.");
+        return Some(
+            "Forged Alliance is running or a game is starting. Close it or cancel the launch \
+             before joining a party.",
+        );
     }
     if ctx.ports.process.game_install_dir().is_none() {
         return Some("Locate ForgedAlliance.exe in Settings → Paths before joining a party.");
@@ -214,13 +221,40 @@ fn party_join_refusal(
     None
 }
 
-/// Whether Forged Alliance is running for this client, or about to be.
-fn game_is_running(state: &faf_domain::AppState, ctx: &ServiceCtx) -> bool {
-    ctx.lobby.running_game.id().is_some()
+/// Why a search cannot start right now, or `Ok` for a second press while the
+/// first is still on its way, which needs no answer. `None` when it can.
+fn search_refusal(
+    state: &faf_domain::AppState,
+    ctx: &ServiceCtx,
+) -> Option<Result<(), &'static str>> {
+    if !matches!(
+        state.lobby.status,
+        faf_domain::state::LobbyStatus::Connected
+    ) {
+        return Some(Err(
+            "Connect to the FAF lobby before searching for a match.",
+        ));
+    }
+    if state.lobby.matchmaking.is_looking()
         || matches!(
-            state.lobby.join,
-            JoinState::Launched { .. } | JoinState::InGame
+            state.lobby.matchmaking,
+            MatchmakingState::MatchFound { .. } | MatchmakingState::Launching { .. }
         )
+    {
+        return Some(Ok(()));
+    }
+    if game_is_running(state, ctx) {
+        return Some(Err(
+            "Forged Alliance is running or a game is starting. Close it or cancel the launch \
+             before searching for a match.",
+        ));
+    }
+    let me = state.auth.player.as_ref().map(|player| player.id);
+    let party = &state.lobby.party;
+    if party.members.len() > 1 && party.owner_id != me {
+        return Some(Err("Only the party leader can start the search."));
+    }
+    None
 }
 
 /// Start a matchmaker search, the way Java's `TeamMatchmakingService.joinQueues`
@@ -234,34 +268,7 @@ pub(super) async fn start_search(mut queue_names: Vec<String>, ctx: &ServiceCtx,
     }
     let (preparation, attempt) = {
         let _submission = ctx.lobby.search_submission.lock_or_recover();
-        let refusal = out.with_state(|state| {
-            if !matches!(
-                state.lobby.status,
-                faf_domain::state::LobbyStatus::Connected
-            ) {
-                return Some(Err(
-                    "Connect to the FAF lobby before searching for a match.",
-                ));
-            }
-            if state.lobby.matchmaking.is_looking()
-                || matches!(
-                    state.lobby.matchmaking,
-                    MatchmakingState::MatchFound { .. } | MatchmakingState::Launching { .. }
-                )
-            {
-                // A second press while the first is still on its way.
-                return Some(Ok(()));
-            }
-            if game_is_running(state, ctx) {
-                return Some(Err("Close Forged Alliance before searching for a match."));
-            }
-            let me = state.auth.player.as_ref().map(|player| player.id);
-            let party = &state.lobby.party;
-            if party.members.len() > 1 && party.owner_id != me {
-                return Some(Err("Only the party leader can start the search."));
-            }
-            None
-        });
+        let refusal = out.with_state(|state| search_refusal(state, ctx));
         match refusal {
             Some(Ok(())) => return,
             Some(Err(reason)) => {
@@ -521,47 +528,144 @@ pub(super) fn on_queues(
             MatchmakingState::Searching { queue_names } => queue_names.clone(),
             _ => Vec::new(),
         };
-        // Somebody in a match, or on the way into one, is not looking
-        // for an opponent, whichever queue a stranger just joined.
-        let busy = matches!(
-            state.lobby.matchmaking,
-            MatchmakingState::MatchFound { .. } | MatchmakingState::Launching { .. }
-        ) || matches!(
-            state.lobby.join,
-            JoinState::Launched { .. } | JoinState::InGame
-        );
-        let watched = if state.settings.notifications.enabled && !busy {
-            state.settings.notifications.queue_opponent_queues.clone()
-        } else {
-            Vec::new()
-        };
+        let watched: Vec<String> = queues
+            .iter()
+            .filter(|queue| may_offer_search(queue, state, ctx))
+            .map(|queue| queue.queue_name.clone())
+            .collect();
         (watched, own_ratings, searching)
     });
-    for (queue, count) in game_notifications.queue_opponents.observe(
-        &queues,
-        &ratings,
-        &searching,
-        &watched,
-        Instant::now(),
-    ) {
-        notifications::add_text(
-            out,
-            NotificationKind::QueueOpponent,
-            notifications::Text::new("notifications.msg.queueOpponent")
-                .with("count", count)
-                .with("teamSize", queue.team_size),
-            "Opponent in your range",
-            format!(
-                "{count} {} near your rating {} waiting in {} vs {}.",
-                if count == 1 { "player" } else { "players" },
-                if count == 1 { "is" } else { "are" },
-                queue.team_size,
-                queue.team_size,
-            ),
-            Some(NotificationAction::OpenMatchmaking),
-        );
+    let opponents = &mut game_notifications.queue_opponents;
+    let gained = opponents.observe(&queues, &ratings, &searching, &watched, Instant::now());
+    notifications::retire_search_offers(out, |_, name| !opponents.has_opponent(name));
+    if let Some((queue, count)) = gained {
+        announce_queue_opponent(&queue, count, out);
     }
     out.emit(LobbyEvent::MatchmakerQueuesUpdated { queues })
+}
+
+/// Whether to tell the player about somebody waiting in `queue`: they want to
+/// hear about it, and the notice's button would start the search. The button
+/// asks for what the Play tab's Start button asks for, for this one queue.
+fn may_offer_search(
+    queue: &MatchmakerQueue,
+    state: &faf_domain::AppState,
+    ctx: &ServiceCtx,
+) -> bool {
+    state
+        .settings
+        .notifications
+        .wants_queue_opponent(&queue.queue_name)
+        && state.lobby.party.members.len() as i64 <= i64::from(queue.team_size)
+        && search_refusal(state, ctx).is_none()
+        && !party_is_in_a_game(state)
+}
+
+/// Whether the player or somebody in their party sits in a running game, or in
+/// a lobby they joined themselves. The server refuses to search for them then,
+/// and the Play tab locks its Start button: see `partyReadiness.ts`, which
+/// also says why the lobby of a match that has not launched does not count.
+fn party_is_in_a_game(state: &faf_domain::AppState) -> bool {
+    let me = state.auth.player.as_ref();
+    let party: Vec<&str> = state
+        .lobby
+        .party
+        .members
+        .iter()
+        .filter_map(|member| {
+            let mut players = state.social.players.iter();
+            players.find(|player| player.id == member.player_id)
+        })
+        .map(|player| player.login.as_str())
+        .chain(me.map(|player| player.name.as_str()))
+        .collect();
+    let seats_one = |game: &Game| {
+        let mut seated = game.teams.values().flatten();
+        seated.any(|login| party.contains(&login.as_str()))
+    };
+    let is_match_lobby = |game: &Game| {
+        game.game_type.eq_ignore_ascii_case("matchmaker") && game.launched_at.is_none()
+    };
+    state.lobby.live_games.iter().any(seats_one)
+        || state
+            .lobby
+            .games
+            .iter()
+            .any(|game| !is_match_lobby(game) && seats_one(game))
+}
+
+/// Take back every notice about a waiting opponent whose button would not
+/// start that search any more.
+pub fn withdraw_search_offers(ctx: &ServiceCtx, out: &EventSink) {
+    notifications::retire_search_offers(out, |state, name| {
+        let mut queues = state.lobby.matchmaker_queues.iter();
+        !queues.any(|queue| queue.queue_name == name && may_offer_search(queue, state, ctx))
+    });
+}
+
+/// Withdraw them as soon as the player searches, plays, joins a custom game or
+/// somebody else's party, or the lobby goes. Called once from the runtime
+/// loop; the task lives for the process.
+///
+/// Driven by the state, as the Discord status is, rather than called wherever
+/// one of these begins: what allows an offer is a property of the current
+/// snapshot, and every lobby event is a reason to look at it again. An offline
+/// game raises none, so the three commands that start one withdraw the offers
+/// themselves.
+pub fn watch_search_offers(ctx: Arc<ServiceCtx>, out: EventSink) {
+    let mut events = out.subscribe();
+    tokio::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(AppEvent::Lobby(_)) | Err(RecvError::Lagged(_)) => {
+                    withdraw_search_offers(&ctx, &out)
+                }
+                Ok(_) => {}
+                Err(RecvError::Closed) => return,
+            }
+        }
+    });
+}
+
+/// Tell the player who is waiting in a queue, with the button that joins it.
+fn announce_queue_opponent(queue: &MatchmakerQueue, in_range: i32, out: &EventSink) {
+    let size = queue.team_size;
+    let players = queue.num_players;
+    let needed = players_for_a_game(queue);
+    // How far a team game has come says more than how many are near. Not once
+    // enough players for one are waiting: "9 of 8" explains nothing.
+    let (text, title, body) = if size > 1 && players < needed {
+        (
+            notifications::Text::new("notifications.msg.queueTeamGame")
+                .with("players", players)
+                .with("needed", needed),
+            "Players in your range",
+            format!(
+                "{players} of {needed} players are searching for a {size} vs {size} game, \
+                 at least one of them near your rating."
+            ),
+        )
+    } else {
+        (
+            notifications::Text::new("notifications.msg.queueOpponent").with("count", in_range),
+            "Opponent in your range",
+            format!(
+                "{in_range} {} near your rating {} waiting in {size} vs {size}.",
+                if in_range == 1 { "player" } else { "players" },
+                if in_range == 1 { "is" } else { "are" },
+            ),
+        )
+    };
+    notifications::add_text(
+        out,
+        NotificationKind::QueueOpponent,
+        text.with("teamSize", size),
+        title,
+        body,
+        Some(NotificationAction::StartSearch {
+            queue_name: queue.queue_name.clone(),
+        }),
+    );
 }
 
 /// The search's state: `LobbyUpdate::Matchmaking`.

@@ -247,6 +247,10 @@ pub(crate) async fn read_latest_log(
     kind: String,
     app: tauri::AppHandle,
 ) -> Result<Option<LogPreview>, String> {
+    #[cfg(target_os = "android")]
+    if kind == "game" {
+        return crate::android::launcher(&app)?.preview_logs().await;
+    }
     let directory = log_directory(&kind, &app)?;
     tauri::async_runtime::spawn_blocking(move || read_log_preview(&directory))
         .await

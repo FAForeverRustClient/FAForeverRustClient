@@ -211,6 +211,9 @@ export const UserList = memo(function UserList({
     return buckets;
   }, [users, self, social, filter, view, profilesByLogin]);
 
+  // The disconnected the server keeps seated are listed, but are not here (issue 835).
+  const here = useMemo(() => users.filter((user) => !user.away).length, [users]);
+
   // Flatten ordered categories and users into a unified virtualization list.
   const flatItems = useMemo<RosterFlatItem[]>(() => {
     const list: RosterFlatItem[] = [];
@@ -269,8 +272,8 @@ export const UserList = memo(function UserList({
           <input
             type="search"
             value={filter}
-            placeholder={t("chat.roster.filterPlaceholder", { count: users.length })}
-            aria-label={t("chat.roster.filterAria", { count: users.length })}
+            placeholder={t("chat.roster.filterPlaceholder", { count: here })}
+            aria-label={t("chat.roster.filterAria", { count: here })}
             onChange={(e) => {
               setFilter(e.target.value);
               setScrollTop(0);

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NotificationCenter } from "./NotificationCenter";
 import { seedStore } from "../../testing/mounted";
@@ -49,6 +49,61 @@ it("handles and acknowledges a popup clicked before the main window mounted", as
     { kind: "Notifications", command: { type: "markRead", payload: { id: item.id } } },
   ]);
   expect(nativeMock.nextNotificationActivation.mock.calls).toEqual([[], [item.id]]);
+});
+
+it("offers somebody's search on the desktop popup and joins only that queue from it", async () => {
+  const item: ClientNotification = { id: "waiting", kind: "queueOpponent", title: "Opponent in your range", body: "", action: { type: "startSearch", payload: { queueName: "tmm2v2" } }, text: null, read: false, createdAt: new Date().toISOString() };
+  seedStore((state) => ({ ...state, notifications: { items: [item] } }));
+  clearSentCommands();
+  nativeMock.nextNotificationActivation.mockResolvedValueOnce(item);
+  render(<NotificationCenter />);
+  await act(async () => {});
+  expect(nativeMock.showNotificationPopup).toHaveBeenCalledWith(
+    [expect.objectContaining({ actionLabel: "Join the search", muteLabel: "Don't tell me again" })], expect.anything(), false);
+  expect(sentCommands()).toEqual([
+    { kind: "Nav", command: { type: "select", payload: { tab: "play" } } },
+    { kind: "Lobby", command: { type: "setPlayMode", payload: { mode: "matchmaking" } } },
+    { kind: "Lobby", command: { type: "startSearch", payload: { queueNames: ["tmm2v2"] } } },
+    { kind: "Notifications", command: { type: "markRead", payload: { id: "waiting" } } },
+  ]);
+});
+
+it.each([
+  { cooldown: 2, wait: 1500 },
+  { cooldown: 60, wait: 4000 },
+])("says where the switch is $wait ms after the alert, whatever a repeat cooldown of $cooldown s holds back", async ({ cooldown, wait }) => {
+  vi.useFakeTimers();
+  const alert: ClientNotification = { id: "waiting", kind: "queueOpponent", title: "Opponent in your range", body: "", action: { type: "startSearch", payload: { queueName: "tmm2v2" } }, text: null, read: false, createdAt: new Date().toISOString() };
+  const inHistory = async (item: ClientNotification) => {
+    await act(async () => {
+      useAppStore.setState((store) => ({ ...store, state: { ...store.state, notifications: { items: [item] } } }));
+      await vi.advanceTimersByTimeAsync(1);
+    });
+  };
+  seedStore((state) => ({ ...state, settings: { ...state.settings, notifications: { ...state.settings.notifications, repeatCooldownSeconds: cooldown } }, notifications: { items: [alert] } }));
+  render(<NotificationCenter />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(wait); });
+  // Another alert is held back, the answer to "Don't tell me again" is not.
+  await inHistory({ ...alert, id: "again" });
+  expect(nativeMock.showNotificationPopup).toHaveBeenCalledTimes(1);
+  await inHistory({ ...alert, id: "off", title: "Alert switched off", action: { type: "openSettings", payload: { section: "notifications" } } });
+  expect(nativeMock.showNotificationPopup).toHaveBeenCalledTimes(2);
+  expect(nativeMock.showNotificationPopup).toHaveBeenLastCalledWith([expect.objectContaining({ id: "off" })], expect.anything(), false);
+});
+
+it("switches the event off from the toast and from the history", async () => {
+  vi.mocked(nativeMock.isWindowFocused).mockResolvedValue(true);
+  seedStore((state) => ({ ...state, notifications: { items: [{ id: "waiting", kind: "queueOpponent", title: "Opponent in your range", body: "", action: { type: "startSearch", payload: { queueName: "tmm2v2" } }, text: null, read: false, createdAt: new Date().toISOString() }] } }));
+  const view = render(<NotificationCenter />);
+  await act(async () => {});
+  const mute = { kind: "Notifications", command: { type: "muteQueueOpponent" } };
+  clearSentCommands();
+  fireEvent.click(view.getByRole("button", { name: "Don't tell me again" }));
+  expect(sentCommands()).toEqual([mute]);
+  fireEvent.click(view.getByRole("button", { name: "1 unread notifications" }));
+  clearSentCommands();
+  fireEvent.click(view.container.querySelector(".notification-panel .notification-mute")!);
+  expect(sentCommands()).toEqual([mute]);
 });
 
 it("checks again when a popup is clicked during an empty queue response", async () => {

@@ -26,6 +26,7 @@ import { t } from "../../i18n";
 import { useTranslation } from "../../i18n/useTranslation";
 import { pickOriginalGameFolder, setOriginalGameDir } from "../../shared/originalGame";
 import { gameAppNeedsSetup, gameAppStateKey, useGameAppStatus } from "../../shared/gameApp";
+import { requestSettingsSection } from "../settings/settingsNavigation";
 import { runsOnAndroid } from "../../shared/platform";
 
 const openSettings = () =>
@@ -67,6 +68,10 @@ export function InstallBanner() {
 function GameAppBanner() {
   const { t } = useTranslation();
   const status = useGameAppStatus();
+  const openEngineSettings = () => {
+    requestSettingsSection("paths");
+    openSettings();
+  };
   const [dismissed, setDismissed] = useState(false);
   if (dismissed || !status || !gameAppNeedsSetup(status.state)) return null;
   return (
@@ -79,7 +84,7 @@ function GameAppBanner() {
         <span className="muted">{t("gameApp.installHint")}</span>
       </div>
       <div className="install-banner-actions">
-        <Button onClick={() => void openSettings()}>{t("shell.install.settings")}</Button>
+        <Button onClick={openEngineSettings}>{t("shell.install.settings")}</Button>
         <button
           type="button"
           className="install-banner-close"
