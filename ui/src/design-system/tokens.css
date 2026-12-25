@@ -374,6 +374,10 @@
   --java-danger-hover: #720000;
   --java-card: #3b3b3b; /* -card-color, 424242CC over the window */
   --java-card-hover: #474747;
+  --java-card-watched: #636363; /* A8A8A882 over the window */
+  --java-column-header: #2f2f2f; /* 333333CC over the window */
+  --java-friend-game: rgba(42, 253, 53, 0.1); /* FRIEND_IN_GAME */
+  --java-picture-plate: rgba(33, 33, 33, 0.8); /* a control on a picture */
   --java-context-menu: #414547;
   --java-context-menu-border: #868686;
   --java-highlight: #ff9800; /* HIGHLIGHT_COLOR */
