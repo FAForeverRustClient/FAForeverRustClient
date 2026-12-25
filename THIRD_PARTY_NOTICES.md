@@ -104,8 +104,9 @@ follows two other projects closely, without copying their code:
   [FAForever/etfreeman-db](https://github.com/FAForever/etfreeman-db), MIT
   License: which units it lists, the types and their order
   (`categorizerData/`), the weapon cycles and notes, the arrangement of the
-  unit cards and the statistics players define. The unit values are read from
-  the installed game.
+  unit cards and the statistics players define, and its signs for costs and
+  filters (`gpui-client/assets/unitdb/`). The unit values are read from the
+  installed game.
 
 A replay's build order (`ui/src/features/replays/analysis/buildOrder.ts`)
 follows faf-workshop's Build order tab the same way (`OpeningTimings.cs`,

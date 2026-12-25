@@ -876,8 +876,6 @@ export const en = {
   "units.section.veterancy": "Veterancy",
   "units.section.wreckage": "Wreckage",
   "units.section.upgrades": "Upgrades",
-  "units.shield.merge": "Add shield to health",
-  "units.shield.split": "Show shield separately",
   "units.shield.delay": "Regeneration delay",
   "units.shield.type": "Shield type",
   "units.shield.personal": "Personal",

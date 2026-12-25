@@ -123,8 +123,7 @@ pub enum Content {
     },
     Defense {
         health: Bar,
-        /// The shield, and both added up.
-        shield: Option<(Bar, Bar)>,
+        shield: Option<Bar>,
         items: Vec<Item>,
     },
     Items(Vec<Item>),
@@ -307,10 +306,7 @@ fn defense(unit: &Unit, constants: &GameConstants, preferences: &Preferences) ->
                 )
             });
         }
-        (
-            bar(strength, recovers),
-            bar(health + strength, regeneration + recovers),
-        )
+        bar(strength, recovers)
     });
     Content::Defense {
         health: bar(health, regeneration),

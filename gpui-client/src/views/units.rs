@@ -36,6 +36,7 @@ use gpui_kit::*;
 use serde_json::json;
 
 use crate::core::{Core, Slice, StateChanged};
+use crate::http::pictures::bundled_icon;
 use crate::i18n::{t, t_args, t_count};
 use crate::theme::{icon, tokens, Tokens};
 use crate::views::changelog::widgets;
@@ -154,8 +155,6 @@ pub struct UnitsView {
     /// The least a unit card is wide.
     card: f32,
     compare: ListState,
-    /// Cards that show health and shield as one.
-    merged: HashSet<usize>,
     /// Weapon lines shown without their single weapons.
     folded: HashSet<(usize, String)>,
     slots: HashMap<usize, &'static str>,
@@ -226,7 +225,6 @@ impl UnitsView {
             zoom: 1.,
             card: 0.,
             compare: ListState::new(0, ListAlignment::Top, px(600.)),
-            merged: HashSet::new(),
             folded: HashSet::new(),
             slots: HashMap::new(),
             focus: cx.focus_handle(),
@@ -334,7 +332,6 @@ impl UnitsView {
         self.comparing &= !self.selected.is_empty();
         self.tile_focus.clear();
         self.current = None;
-        self.merged.clear();
         self.folded.clear();
         self.slots.clear();
         self.data = Data::Ready(database);
@@ -550,13 +547,12 @@ impl UnitsView {
                     let on = classes.contains(&class);
                     filter_mark(
                         ("units-class", ix),
-                        name.clone(),
+                        name,
                         on,
                         on || classes.is_empty(),
                         colors,
                     )
-                    .child(Icon::default().data(class_shape(class)).size(px(16.)))
-                    .child(name)
+                    .child(filter_picture(class_picture(class), colors))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_filters(|filters| toggled(&mut filters.classes, class), cx)
                     }))
@@ -567,12 +563,12 @@ impl UnitsView {
                 let on = techs.contains(&tech);
                 filter_mark(
                     ("units-tech", usize::from(tech)),
-                    name.clone(),
+                    name,
                     on,
                     on || techs.is_empty(),
                     colors,
                 )
-                .child(name)
+                .child(filter_picture(tech_picture(tech), colors))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.set_filters(|filters| toggled(&mut filters.techs, tech), cx)
                 }))
@@ -660,9 +656,9 @@ impl UnitsView {
                         .when(bad, |field| field.border_color(colors.error)),
                 ),
             )
-            .child(settings::overview_settings(&self.store, cx))
             .child(self.filter_bar(&colors, cx))
-            .child(self.version(&colors));
+            .child(self.version(&colors))
+            .child(settings::overview_settings(&self.store, cx));
         div()
             .size_full()
             .flex()
@@ -702,14 +698,32 @@ fn tech_name(tech: u8) -> String {
     }
 }
 
-/// The shape of the class's strategic icons in the game.
-fn class_shape(class: UnitClass) -> &'static [u8] {
+/// The site's sign for a class of units.
+fn class_picture(class: UnitClass) -> &'static [u8] {
     match class {
-        UnitClass::Base => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M2 6h20v12H2Z"/></svg>"#,
-        UnitClass::Land => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1 23 12 12 23 1 12Z"/></svg>"#,
-        UnitClass::Air => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 22 21H2Z"/></svg>"#,
-        UnitClass::Naval => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M2 18a10 11 0 0 1 20 0Z"/></svg>"#,
+        UnitClass::Base => include_bytes!("../../assets/unitdb/base.png"),
+        UnitClass::Land => include_bytes!("../../assets/unitdb/land.png"),
+        UnitClass::Air => include_bytes!("../../assets/unitdb/air.png"),
+        UnitClass::Naval => include_bytes!("../../assets/unitdb/naval.png"),
     }
+}
+
+/// The site's sign for a tech level.
+fn tech_picture(tech: u8) -> &'static [u8] {
+    match tech {
+        1 => include_bytes!("../../assets/unitdb/t1.png"),
+        2 => include_bytes!("../../assets/unitdb/t2.png"),
+        3 => include_bytes!("../../assets/unitdb/t3.png"),
+        _ => include_bytes!("../../assets/unitdb/exp.png"),
+    }
+}
+
+/// A sign of the site, which are light and need a dark ground.
+fn filter_picture(bytes: &'static [u8], colors: &Tokens) -> Div {
+    div()
+        .rounded(colors.radius("sm"))
+        .when(!colors.is_dark(), |ground| ground.bg(hsla(0., 0., 0., 0.7)))
+        .child(bundled_icon(bytes, 28.))
 }
 
 /// A filter that is on or off. `lit` marks what is on show, which without
@@ -728,7 +742,7 @@ fn filter_mark(
         .aria_toggled(on.into())
         .tab_index(0)
         .h(px(34.))
-        .px(px(6.))
+        .px(px(3.))
         .flex()
         .flex_none()
         .items_center()

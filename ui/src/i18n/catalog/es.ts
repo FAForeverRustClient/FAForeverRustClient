@@ -515,8 +515,6 @@ export const es: Partial<Record<MessageKey, Message>> = {
   "units.section.veterancy": "Veteranía",
   "units.section.wreckage": "Restos",
   "units.section.upgrades": "Mejoras",
-  "units.shield.merge": "Sumar escudo y salud",
-  "units.shield.split": "Mostrar el escudo aparte",
   "units.shield.delay": "Retardo de regeneración",
   "units.shield.type": "Tipo de escudo",
   "units.shield.personal": "Personal",

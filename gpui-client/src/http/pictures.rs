@@ -138,6 +138,16 @@ pub(crate) fn bundled_tile(bytes: &'static [u8], format: ImageFormat, columns: u
     })
 }
 
+/// A small bundled PNG, filtered down to the pixels it takes on screen.
+pub(crate) fn bundled_icon(bytes: &'static [u8], size: f32) -> Img {
+    gpui_kit::img(move |window: &mut Window, cx: &mut App| {
+        let side = (size * window.scale_factor()).ceil() as u32;
+        window.use_asset::<Bundled>(&(Bundle(bytes), ImageFormat::Png, side, side), cx)
+    })
+    .size(px(size))
+    .object_fit(ObjectFit::Contain)
+}
+
 /// Bundled bytes by address: they never change, and hashing the address
 /// spares hashing the whole picture on every frame.
 #[derive(Clone, Copy)]

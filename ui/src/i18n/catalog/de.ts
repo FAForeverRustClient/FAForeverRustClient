@@ -786,8 +786,6 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "units.section.veterancy": "Veteranenstufen",
   "units.section.wreckage": "Wrack",
   "units.section.upgrades": "Upgrades",
-  "units.shield.merge": "Schild und Leben zusammenzählen",
-  "units.shield.split": "Schild getrennt zeigen",
   "units.shield.delay": "Regenerationsverzögerung",
   "units.shield.type": "Schildtyp",
   "units.shield.personal": "Persönlich",

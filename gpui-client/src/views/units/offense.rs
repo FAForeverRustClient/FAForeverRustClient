@@ -202,9 +202,9 @@ impl Writer<'_> {
                 (true, true) => "units.weapon.dpmToShields",
             });
             if self.preferences.damage_inverted {
-                format!("{cost} / {rate}")
+                format!("{cost}\n{rate}")
             } else {
-                format!("{rate} / {cost}")
+                format!("{rate}\n{cost}")
             }
         };
         let (text, tip) = match column {

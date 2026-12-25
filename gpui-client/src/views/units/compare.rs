@@ -16,8 +16,9 @@ const CARD_PER_COLUMN: f32 = 16.;
 const CARD_MOST: f32 = 1.1;
 const PAD: f32 = 10.;
 
-const MASS: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 21 7v10l-9 5-9-5V7l9-5Zm0 3.2L6.3 8.4 12 11.6l5.7-3.2L12 5.2Z"/></svg>"#;
-const ENERGY: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 2 4 13.5h6.5L9.5 22 20 9.5h-7L13.5 2Z"/></svg>"#;
+const MASS: &[u8] = include_bytes!("../../../assets/unitdb/mass.png");
+const ENERGY: &[u8] = include_bytes!("../../../assets/unitdb/energy.png");
+const BUILD_TIME: &[u8] = include_bytes!("../../../assets/unitdb/buildtime.svg");
 
 /// Where a unit's blueprint stands for the version the players have.
 fn blueprint_url(id: &str) -> String {
@@ -65,8 +66,8 @@ impl UnitsView {
                     .on_click(cx.listener(|this, _, window, cx| this.close_compare(window, cx))),
             )
             .child(settings::section_settings(&self.store, cx))
-            .child(settings::compare_settings(&self.store, cx))
-            .child(self.version(&colors));
+            .child(self.version(&colors))
+            .child(settings::compare_settings(&self.store, cx));
         div()
             .size_full()
             .flex()
@@ -203,7 +204,7 @@ impl UnitsView {
                 health,
                 shield,
                 items,
-            } => self.defense(index, health, shield.as_ref(), items, colors, cx),
+            } => self.defense(index, health, shield.as_ref(), items, colors),
             Content::Items(items) => self.items(index, kind, items, half, colors),
             Content::Economy { items, ammunition } => div()
                 .flex()
@@ -332,7 +333,26 @@ impl UnitsView {
                             .line_height(relative(1.2))
                             .font_weight(FontWeight::BOLD)
                             .text_color(colors.text)
-                            .child(title),
+                            .flex()
+                            .child(
+                                div()
+                                    .id(("unit-blueprint", index))
+                                    .role(Role::Link)
+                                    .aria_label(format!(
+                                        "{title}: {}",
+                                        t("units.compare.blueprint")
+                                    ))
+                                    .tab_index(0)
+                                    .min_w_0()
+                                    .cursor_pointer()
+                                    .hover(|name| name.underline())
+                                    .focus_visible(|name| name.underline())
+                                    .tooltip(|window, cx| {
+                                        Tooltip::new(t("units.compare.blueprint")).build(window, cx)
+                                    })
+                                    .on_click(move |_, _, cx| cx.open_url(&url))
+                                    .child(title),
+                            ),
                     )
                     .when(unit.name.is_some(), |head| {
                         head.child(
@@ -370,16 +390,6 @@ impl UnitsView {
                     .opacity(0.45)
                     .group_hover(hovered, |buttons| buttons.opacity(1.))
                     .child(
-                        crate::controls::button(("unit-blueprint", index))
-                            .ghost()
-                            .xsmall()
-                            .size(px(24.))
-                            .icon(icon("external").size(px(13.)))
-                            .accessibility_label(t("units.compare.blueprint"))
-                            .tooltip(t("units.compare.blueprint"))
-                            .on_click(move |_, _, cx| cx.open_url(&url)),
-                    )
-                    .child(
                         crate::controls::button(("unit-remove", index))
                             .ghost()
                             .xsmall()
@@ -399,16 +409,12 @@ impl UnitsView {
         &self,
         index: usize,
         health: &Bar,
-        shield: Option<&(Bar, Bar)>,
+        shield: Option<&Bar>,
         items: &[Item],
         colors: &Tokens,
-        cx: &mut Context<Self>,
     ) -> AnyElement {
-        let merged = shield.is_some() && self.merged.contains(&index);
-        let shield_color = colors.color("unitdb-uef");
         let zoom = self.zoom;
-        let line = |bar: &Bar, from: Hsla, to: Hsla, more: Option<AnyElement>| {
-            let tint = |color: Hsla| mix_srgb(overview::ground(colors), color, 0.55);
+        let line = |bar: &Bar, color: Hsla| {
             div()
                 .flex()
                 .items_center()
@@ -424,12 +430,8 @@ impl UnitsView {
                         .justify_center()
                         .rounded(colors.radius("sm"))
                         .border_1()
-                        .border_color(from.opacity(0.7))
-                        .bg(linear_gradient(
-                            90.,
-                            linear_color_stop(tint(from), 0.),
-                            linear_color_stop(tint(to), 1.),
-                        ))
+                        .border_color(color.opacity(0.7))
+                        .bg(mix_srgb(overview::ground(colors), color, 0.55))
                         .text_size(px(15. * zoom))
                         .font_weight(FontWeight::BOLD)
                         .text_color(colors.text)
@@ -445,43 +447,13 @@ impl UnitsView {
                         .text_color(colors.text)
                         .child(bar.efficiency.clone()),
                 )
-                .children(more)
         };
-        let merge = shield.is_some().then(|| {
-            let label = t(if merged {
-                "units.shield.split"
-            } else {
-                "units.shield.merge"
-            });
-            crate::controls::button(("unit-merge", index))
-                .ghost()
-                .xsmall()
-                .size(px(20.))
-                .icon(icon(if merged { "minus" } else { "plus" }).size(px(12.)))
-                .accessibility_label(label.clone())
-                .tooltip(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if !this.merged.remove(&index) {
-                        this.merged.insert(index);
-                    }
-                    this.compare.remeasure();
-                    cx.notify();
-                }))
-                .into_any_element()
-        });
         div()
             .flex()
             .flex_col()
             .gap(px(5.))
-            .map(|section| match shield {
-                Some((_, both)) if merged => {
-                    section.child(line(both, colors.ok, shield_color, merge))
-                }
-                Some((own, _)) => section
-                    .child(line(health, colors.ok, colors.ok, None))
-                    .child(line(own, shield_color, shield_color, merge)),
-                None => section.child(line(health, colors.ok, colors.ok, None)),
-            })
+            .child(line(health, colors.ok))
+            .children(shield.map(|shield| line(shield, colors.color("unitdb-uef"))))
             .when(!items.is_empty(), |section| {
                 section.child(self.items(index, SectionKind::Defense, items, false, colors))
             })
@@ -655,7 +627,7 @@ impl UnitsView {
                             column(head.column, factor)
                                 .id(SharedString::from(format!("head-{index}-{place}")))
                                 .font_weight(FontWeight::BOLD)
-                                .child(head.text.clone())
+                                .child(head_text(&head.text, colors))
                                 .when_some(head.tip.clone(), |cell, tip| cell.tooltip(explain(tip)))
                         }),
                     ))
@@ -890,15 +862,80 @@ fn section_title(
         .child(div().min_w_0().truncate().child(title))
 }
 
+/// A column's name. A fraction stands as one, both parts starting at the same
+/// edge.
+fn head_text(text: &str, colors: &Tokens) -> AnyElement {
+    match text.split_once('\n') {
+        None => text.to_owned().into_any_element(),
+        Some((top, bottom)) => div()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .text_left()
+                    .child(top.to_owned())
+                    .child(
+                        div()
+                            .border_t_1()
+                            .border_color(colors.text)
+                            .child(bottom.to_owned()),
+                    ),
+            )
+            .into_any_element(),
+    }
+}
+
+/// The round ground of the site's signs for costs.
+fn mark_ground(size: f32, color: Hsla) -> Div {
+    div()
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(size / 2.))
+        .bg(color)
+}
+
+fn mass_mark(size: f32) -> Div {
+    // rgb(136, 216, 27), as the picture, and the same at a sixth the light.
+    let green = hsla(85. / 360., 0.78, 0.476, 1.);
+    mark_ground(size, hsla(85. / 360., 0.78, 0.076, 1.))
+        .border_1()
+        .border_color(green)
+        .child(bundled_icon(MASS, (size * 0.72).round()))
+}
+
+fn energy_mark(size: f32) -> Div {
+    mark_ground(size, hsla(48. / 360., 0.85, 0.094, 1.)).child(bundled_icon(ENERGY, size))
+}
+
+fn time_mark(size: f32) -> Div {
+    let light = hsla(0., 0., 0.867, 1.);
+    mark_ground(size, hsla(0., 0., 0.05, 1.))
+        .border(px((size / 9.).max(1.)))
+        .border_color(light)
+        .child(
+            Icon::default()
+                .data(BUILD_TIME)
+                .size(px((size * 0.7).round()))
+                .text_color(light),
+        )
+}
+
 /// Mass, energy and build time, each behind its sign.
 fn cost_row(id: &str, costs: &Costs, size: f32, colors: &Tokens) -> Div {
-    let entry = |mark: Icon, color: Hsla, value: f64, name: &str| {
+    let mark = (size * 1.2).round();
+    let entry = |mark: Div, value: f64, name: &str| {
         div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(3.))
-            .child(mark.size(px(size)).text_color(color))
+            .child(mark)
             .child(numbers::short(value))
             .id(SharedString::from(format!("{id}-cost-{name}")))
             .aria_label(format!(
@@ -928,17 +965,17 @@ fn cost_row(id: &str, costs: &Costs, size: f32, colors: &Tokens) -> Div {
         .children(
             costs
                 .mass
-                .map(|value| entry(Icon::default().data(MASS), colors.ok, value, "mass")),
+                .map(|value| entry(mass_mark(mark), value, "mass")),
         )
         .children(
             costs
                 .energy
-                .map(|value| entry(Icon::default().data(ENERGY), colors.warn, value, "energy")),
+                .map(|value| entry(energy_mark(mark), value, "energy")),
         )
         .children(
             costs
                 .time
-                .map(|value| entry(icon("clock"), colors.muted, value, "time")),
+                .map(|value| entry(time_mark(mark), value, "time")),
         )
 }
 

@@ -523,8 +523,6 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "units.section.veterancy": "Ветеранство",
   "units.section.wreckage": "Обломки",
   "units.section.upgrades": "Улучшения",
-  "units.shield.merge": "Сложить щит и прочность",
-  "units.shield.split": "Показать щит отдельно",
   "units.shield.delay": "Задержка регенерации",
   "units.shield.type": "Тип щита",
   "units.shield.personal": "Личный",

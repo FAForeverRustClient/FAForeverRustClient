@@ -517,8 +517,6 @@ export const pl: Partial<Record<MessageKey, Message>> = {
   "units.section.veterancy": "Weteraństwo",
   "units.section.wreckage": "Wrak",
   "units.section.upgrades": "Ulepszenia",
-  "units.shield.merge": "Zsumuj tarczę i zdrowie",
-  "units.shield.split": "Pokaż tarczę osobno",
   "units.shield.delay": "Opóźnienie regeneracji",
   "units.shield.type": "Typ tarczy",
   "units.shield.personal": "Osobista",

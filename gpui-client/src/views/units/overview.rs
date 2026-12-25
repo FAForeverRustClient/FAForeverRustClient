@@ -13,8 +13,8 @@ use crate::views::unit_pictures::{faction_tile_edge, faction_tile_fill, game_ico
 const TILE: f32 = 48.;
 const TILE_GAP: f32 = 6.;
 /// Between a tier's icons and the line to the next tier.
-const TIER_PAD: f32 = 6.;
-const TIER_LINE: f32 = 2.;
+const TIER_PAD: f32 = 7.;
+const TIER_LINE: f32 = 3.;
 const FRAME: f32 = 2.;
 const SHELF_PAD: f32 = 8.;
 /// Above the icons, for the buttons that pick a column.
@@ -525,9 +525,9 @@ impl UnitsView {
                         .top(px(COLUMN_BUTTON))
                         .bottom_0()
                         .right_0()
-                        .border_r_2()
+                        .border_r(px(TIER_LINE))
                         .border_dashed()
-                        .border_color(colors.text.opacity(0.4)),
+                        .border_color(colors.text.opacity(0.7)),
                 )
             })
             .child(

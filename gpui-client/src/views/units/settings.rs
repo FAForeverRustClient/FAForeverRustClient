@@ -57,7 +57,7 @@ pub(super) fn layout_switch(store: &Entity<Store>, cx: &App) -> impl IntoElement
 pub(super) fn overview_settings(store: &Entity<Store>, _cx: &App) -> impl IntoElement {
     let store = store.clone();
     Popover::new("units-overview-settings")
-        .anchor(Anchor::TopLeft)
+        .anchor(Anchor::TopRight)
         .trigger(trigger(
             "units-overview-settings-open",
             "settings",
@@ -126,7 +126,7 @@ fn toggle_box(store: &Entity<Store>, toggle: Toggle, cx: &App) -> Checkbox {
 pub(super) fn compare_settings(store: &Entity<Store>, _cx: &App) -> impl IntoElement {
     let store = store.clone();
     Popover::new("units-compare-settings")
-        .anchor(Anchor::TopLeft)
+        .anchor(Anchor::TopRight)
         .trigger(trigger(
             "units-compare-settings-open",
             "settings",

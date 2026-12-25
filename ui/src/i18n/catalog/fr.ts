@@ -516,8 +516,6 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   "units.section.veterancy": "Vétérance",
   "units.section.wreckage": "Épave",
   "units.section.upgrades": "Améliorations",
-  "units.shield.merge": "Additionner bouclier et santé",
-  "units.shield.split": "Afficher le bouclier séparément",
   "units.shield.delay": "Délai de régénération",
   "units.shield.type": "Type de bouclier",
   "units.shield.personal": "Personnel",
