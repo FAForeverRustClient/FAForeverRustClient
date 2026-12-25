@@ -153,7 +153,18 @@ impl Toggle {
     }
 
     pub fn of(self, preferences: &Preferences) -> bool {
-        *self.slot(&mut preferences.clone())
+        match self {
+            Self::ShowId => preferences.show_id,
+            Self::HideTitles => preferences.hide_titles,
+            Self::Compact => preferences.compact,
+            Self::UpgradeTabs => preferences.upgrade_tabs,
+            Self::HighlightGroups => preferences.highlight_groups,
+            Self::MuzzleVelocity => preferences.muzzle_velocity,
+            Self::FiringTolerance => preferences.firing_tolerance,
+            Self::TurretYaw => preferences.turret_yaw,
+            Self::HealthInverted => preferences.health_inverted,
+            Self::DamageInverted => preferences.damage_inverted,
+        }
     }
 
     pub fn slot(self, preferences: &mut Preferences) -> &mut bool {

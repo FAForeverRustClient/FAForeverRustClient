@@ -79,12 +79,18 @@ impl Archive {
     }
 
     fn text(&mut self, path: &str) -> Option<String> {
-        let mut entry = self.zip.by_index(*self.files.get(path)?).ok()?;
+        let entry = self.zip.by_index(*self.files.get(path)?).ok()?;
         if entry.size() > MAX_FILE_BYTES {
             return None;
         }
         let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes).ok()?;
+        entry
+            .take(MAX_FILE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        if bytes.len() as u64 > MAX_FILE_BYTES {
+            return None;
+        }
         Some(String::from_utf8_lossy(&bytes).into_owned())
     }
 

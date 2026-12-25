@@ -266,6 +266,10 @@ fn formulas_calculate_with_a_units_values() {
     ));
     assert!(Formula::parse("1 +").is_err());
     assert!(Formula::parse("(1").is_err());
+    let deep_power = std::iter::repeat_n("2", 80)
+        .collect::<Vec<_>>()
+        .join(" ** ");
+    assert!(Formula::parse(&deep_power).is_err());
 }
 
 #[test]

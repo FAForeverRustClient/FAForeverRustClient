@@ -293,7 +293,17 @@ impl Parser {
         let mut left = self.level(level + 1)?;
         while let Some(sign) = self.sign(signs) {
             // `2 ** 3 ** 2` groups from the right.
-            let right = self.level(if sign == "**" { level } else { level + 1 })?;
+            let right = if sign == "**" {
+                self.depth += 1;
+                if self.depth > MAX_DEPTH {
+                    return fail("the formula is nested too deeply");
+                }
+                let right = self.level(level)?;
+                self.depth -= 1;
+                right
+            } else {
+                self.level(level + 1)?
+            };
             left = Expr::Binary(sign, Box::new(left), Box::new(right));
         }
         Ok(left)

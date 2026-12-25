@@ -278,7 +278,15 @@ impl Manager {
                             .child(div().truncate().child(name))
                             .on_click(
                                 cx.listener(move |this, _, window, cx| this.edit(id, window, cx)),
-                            ),
+                            )
+                            .on_key_down(cx.listener(
+                                move |this, event: &KeyDownEvent, window, cx| {
+                                    if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                                        this.edit(id, window, cx);
+                                        cx.stop_propagation();
+                                    }
+                                },
+                            )),
                     )
                     .child(
                         crate::controls::button(("units-stat-hide", id as usize))
@@ -411,7 +419,11 @@ impl Manager {
             .flex_col()
             .gap(px(8.))
             .child(field("units.stats.label"))
-            .child(Input::new(&editing.label).aria_label(t("units.stats.label")))
+            .child(
+                Input::new(&editing.label)
+                    .bg(colors.bg)
+                    .aria_label(t("units.stats.label")),
+            )
             .children(
                 parse_label(&stat.label)
                     .err()
@@ -433,12 +445,13 @@ impl Manager {
                     .child(
                         div()
                             .w(px(180.))
-                            .child(Input::new(input).small().aria_label(label)),
+                            .child(Input::new(input).small().bg(colors.bg).aria_label(label)),
                     )
             }))
             .child(field("units.stats.formula"))
             .child(
                 Textarea::new(&editing.formula)
+                    .bg(colors.bg)
                     .aria_label(t("units.stats.formula"))
                     .font_family(colors.mono_font_family.clone()),
             )
@@ -509,6 +522,7 @@ impl Render for Manager {
                                             .id(("units-stat-value", place))
                                             .role(Role::Button)
                                             .aria_label(*path)
+                                            .tab_index(0)
                                             .flex_none()
                                             .px(px(6.))
                                             .py(px(3.))
@@ -520,10 +534,24 @@ impl Render for Manager {
                                             .hover(|row| {
                                                 row.bg(colors.surface_hover).text_color(colors.text)
                                             })
+                                            .focus_visible(|row| {
+                                                row.bg(colors.surface_hover).text_color(colors.text)
+                                            })
                                             .child(*path)
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 this.insert(path, window, cx)
                                             }))
+                                            .on_key_down(cx.listener(
+                                                move |this, event: &KeyDownEvent, window, cx| {
+                                                    if matches!(
+                                                        event.keystroke.key.as_str(),
+                                                        "enter" | "space"
+                                                    ) {
+                                                        this.insert(path, window, cx);
+                                                        cx.stop_propagation();
+                                                    }
+                                                },
+                                            ))
                                     }))
                                     .overflow_y_scrollbar(),
                             ),
@@ -643,7 +671,7 @@ impl Render for Variables {
                     .child(
                         div()
                             .flex_1()
-                            .child(Input::new(input).aria_label(name.clone())),
+                            .child(Input::new(input).bg(colors.bg).aria_label(name.clone())),
                     )
             }))
             .child(

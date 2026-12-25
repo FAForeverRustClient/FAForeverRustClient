@@ -538,6 +538,17 @@ impl UnitsView {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.set_filters(|filters| toggled(&mut filters.factions, ix), cx)
                         }))
+                        .on_key_down(cx.listener(
+                            move |this, event: &KeyDownEvent, _, cx| {
+                                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                                    this.set_filters(
+                                        |filters| toggled(&mut filters.factions, ix),
+                                        cx,
+                                    );
+                                    cx.stop_propagation();
+                                }
+                            },
+                        ))
                     },
                 )),
             )
@@ -556,6 +567,17 @@ impl UnitsView {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_filters(|filters| toggled(&mut filters.classes, class), cx)
                     }))
+                    .on_key_down(cx.listener(
+                        move |this, event: &KeyDownEvent, _, cx| {
+                            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                                this.set_filters(
+                                    |filters| toggled(&mut filters.classes, class),
+                                    cx,
+                                );
+                                cx.stop_propagation();
+                            }
+                        },
+                    ))
                 }),
             ))
             .child(group("units.filter.techs").children((1u8..=4).map(|tech| {
@@ -572,6 +594,14 @@ impl UnitsView {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.set_filters(|filters| toggled(&mut filters.techs, tech), cx)
                 }))
+                .on_key_down(cx.listener(
+                    move |this, event: &KeyDownEvent, _, cx| {
+                        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                            this.set_filters(|filters| toggled(&mut filters.techs, tech), cx);
+                            cx.stop_propagation();
+                        }
+                    },
+                ))
             })))
             .when(!self.filters.is_empty(), |bar| {
                 bar.child(

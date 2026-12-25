@@ -443,8 +443,11 @@ impl ReplaysView {
         };
         let answer = self.core.read(cx).read(|state| {
             let replays = &state.replays;
+            if replays.vault_query.replay_id != uid.to_string() {
+                return None;
+            }
             match &replays.vault_status {
-                VaultStatus::Ready if replays.vault_query.replay_id == uid.to_string() => {
+                VaultStatus::Ready => {
                     Some(replays.vault.iter().find(|row| row.uid == uid).cloned())
                 }
                 VaultStatus::Failed { .. } => Some(None),

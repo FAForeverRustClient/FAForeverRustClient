@@ -191,7 +191,13 @@ pub(super) fn page(feed: &Feed, measures: Measures, stories: &ScrollHandle) -> A
 /// Something that leads to `link` in the system browser: a link for screen
 /// readers and the keyboard, darker under the pointer. Without an address it
 /// stays a plain block.
-fn linked(element: Stateful<Div>, name: &str, link: Option<&str>, hover: u32) -> Stateful<Div> {
+fn linked(
+    element: Stateful<Div>,
+    name: &str,
+    link: Option<&str>,
+    hover: u32,
+    hover_text: Option<u32>,
+) -> Stateful<Div> {
     let Some(link) = link.map(str::to_owned) else {
         return element.role(Role::Article).aria_label(name.to_owned());
     };
@@ -202,8 +208,20 @@ fn linked(element: Stateful<Div>, name: &str, link: Option<&str>, hover: u32) ->
         .aria_description(t("embed.openExternalTitle"))
         .tab_index(0)
         .cursor_pointer()
-        .hover(move |style| style.bg(rgb(hover)))
-        .focus_visible(move |style| style.bg(rgb(hover)).underline())
+        .hover(move |style| {
+            let style = style.bg(rgb(hover));
+            match hover_text {
+                Some(color) => style.text_color(rgb(color)),
+                None => style,
+            }
+        })
+        .focus_visible(move |style| {
+            let style = style.bg(rgb(hover)).underline();
+            match hover_text {
+                Some(color) => style.text_color(rgb(color)),
+                None => style,
+            }
+        })
         .on_click(move |_, _, cx| cx.open_url(&link))
         .on_key_down(move |event: &KeyDownEvent, _, cx| {
             if matches!(event.keystroke.key.as_str(), "enter" | "space") {
@@ -281,7 +299,7 @@ fn featured_story(post: &Post, measures: Measures) -> Stateful<Div> {
                 .child(title(&post.title.to_uppercase(), measures.feature_title).p(px(4.)))
                 .child(copy(&post.text, measures.feature_text).p(px(10.))),
         );
-    linked(story, &post.title, post.link.as_deref(), BLACK)
+    linked(story, &post.title, post.link.as_deref(), BLACK, None)
 }
 
 fn logo(url: &'static str, width: f32, height: f32) -> Img {
@@ -307,6 +325,7 @@ fn follow(measures: Measures) -> Div {
             name,
             Some(link),
             colors.1,
+            None,
         )
     };
     let support = t("news.support");
@@ -351,25 +370,24 @@ fn follow(measures: Measures) -> Div {
             &format!("{support}: Patreon"),
             Some(PATREON),
             BLACK,
+            None,
         ))
-        .child(
-            linked(
-                div()
-                    .id("news-report-bug")
-                    .flex_none()
-                    .p(px((measures.report * 0.45).round()))
-                    .text_center()
-                    .text_size(px(measures.report))
-                    .line_height(relative(1.25))
-                    .bg(rgb(ROW))
-                    .text_color(rgb(TEXT))
-                    .child(report.clone()),
-                &report,
-                Some(REPORT_BUG),
-                ORANGE,
-            )
-            .hover(|style| style.bg(rgb(ORANGE)).text_color(rgb(BLACK))),
-        )
+        .child(linked(
+            div()
+                .id("news-report-bug")
+                .flex_none()
+                .p(px((measures.report * 0.45).round()))
+                .text_center()
+                .text_size(px(measures.report))
+                .line_height(relative(1.25))
+                .bg(rgb(ROW))
+                .text_color(rgb(TEXT))
+                .child(report.clone()),
+            &report,
+            Some(REPORT_BUG),
+            ORANGE,
+            Some(BLACK),
+        ))
 }
 
 /// The other stories, with an arrow at each end that moves the row by a card.
@@ -397,6 +415,7 @@ fn story_row(others: &[Post], measures: Measures, scroll: &ScrollHandle) -> Div 
             .text_color(rgb(if end > 0. { TEXT } else { FAINT }))
             .child(icon(mark).size(px(18.)))
             .when(end > 0., |arrow| {
+                let scroll_key = scroll.clone();
                 arrow
                     .tab_index(0)
                     .cursor_pointer()
@@ -406,6 +425,14 @@ fn story_row(others: &[Post], measures: Measures, scroll: &ScrollHandle) -> Div 
                         let now = f32::from(scroll.offset().x);
                         scroll.set_offset(point(px((now + step).clamp(-end, 0.)), px(0.)));
                         window.refresh();
+                    })
+                    .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                            let now = f32::from(scroll_key.offset().x);
+                            scroll_key.set_offset(point(px((now + step).clamp(-end, 0.)), px(0.)));
+                            window.refresh();
+                            cx.stop_propagation();
+                        }
                     })
             })
     };
@@ -450,6 +477,7 @@ fn story_row(others: &[Post], measures: Measures, scroll: &ScrollHandle) -> Div 
                     &submit,
                     Some(SUBMIT_NEWS),
                     BLACK,
+                    None,
                 )),
         )
         .child(arrow(true))
@@ -481,7 +509,7 @@ fn story_card(index: usize, post: &Post, measures: Measures) -> Stateful<Div> {
                     body.child(copy(&post.text, measures.card_text).p(px(7.)))
                 }),
         );
-    linked(card, &post.title, post.link.as_deref(), BLACK)
+    linked(card, &post.title, post.link.as_deref(), BLACK, None)
 }
 
 fn heading(id: SharedString, text: &str, size: f32) -> Stateful<Div> {
@@ -529,8 +557,8 @@ fn menus(invitations: &[Invitation], measures: Measures) -> Div {
                     &name,
                     Some(link),
                     BLACK,
+                    Some(TEXT),
                 )
-                .hover(|style| style.bg(rgb(BLACK)).text_color(rgb(TEXT)))
             }))
     };
     div()
@@ -581,8 +609,8 @@ fn invitation((index, invitation): (usize, &Invitation)) -> Stateful<Div> {
         &invitation.title,
         Some(&invitation.link),
         BLACK,
+        Some(TEXT),
     )
-    .hover(|style| style.bg(rgb(BLACK)).text_color(rgb(TEXT)))
 }
 
 #[cfg(test)]
