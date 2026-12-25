@@ -908,6 +908,7 @@ export const INITIAL_STATE: AppState = {
       "draftTurn": false,
       "streamLive": true,
       "mapGenerated": true,
+      "queueOpponent": true,
       "queueOpponentQueues": [],
       "volume": 70,
       "repeatCooldownSeconds": 2,

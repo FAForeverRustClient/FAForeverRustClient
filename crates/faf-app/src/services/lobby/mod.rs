@@ -66,6 +66,12 @@ use crate::sync::LockExt;
 pub use connection::reconnect;
 #[cfg(not(target_os = "android"))]
 pub use game_notifications::GameFullReport;
+#[cfg(not(target_os = "android"))]
+pub use matchmaking::{watch_search_offers, withdraw_search_offers};
+
+/// The Android client has no matchmaker, so nothing offers a search in it.
+#[cfg(target_os = "android")]
+pub fn withdraw_search_offers(_ctx: &ServiceCtx, _out: &EventSink) {}
 
 /// Why the Android client has no lobby. Its build decides that, so the
 /// service does not ask the port there (`infra::NoLobby` says the same).
@@ -170,6 +176,9 @@ pub struct LobbyContext {
     /// When each lobby was last announced as full, by the game list or by
     /// the player's own game. See [`game_notifications::FullAnnouncements`].
     full_announced: game_notifications::FullAnnouncements,
+    /// When a waiting opponent was last announced. See
+    /// [`game_notifications::LastOpponentAnnounced`].
+    opponent_announced: game_notifications::LastOpponentAnnounced,
 }
 
 #[cfg(not(target_os = "android"))]

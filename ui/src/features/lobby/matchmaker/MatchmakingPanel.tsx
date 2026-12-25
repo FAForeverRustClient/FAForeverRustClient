@@ -102,6 +102,15 @@ export function MatchmakingPanel({
   const selectedQueues = sortedQueues.filter((queue) => !unselectedQueues.includes(queue.queueName));
   const activeSearches = useMemo(() => activeSearchQueues(matchmaking), [matchmaking]);
   const isSearching = activeSearches.length > 0;
+  // What the player asked of the running search and its queues do not show yet.
+  const [askedOfSearch, setAskedOfSearch] = useState<Record<string, boolean>>({});
+  // The cards show the search while there is one: it can cover other queues
+  // than the saved selection, which an alert's button does not touch. A queue
+  // the party has outgrown is in no search, so its card keeps to the selection.
+  const isSelected = (queue: MatchmakerQueue) =>
+    isSearching && party.members.length <= queue.teamSize
+      ? askedOfSearch[queue.queueName] ?? activeSearches.includes(queue.queueName)
+      : !unselectedQueues.includes(queue.queueName);
   const preparing = matchmaking.type === "preparing";
   const searchLocked = matchmaking.type === "matchFound" || matchmaking.type === "launching";
   const playerId = player?.id ?? null;
@@ -173,6 +182,12 @@ export function MatchmakingPanel({
     setUnselectedQueues(browsing.matchmakerUnselectedQueues);
     setSelectedFactions(browsing.matchmakerFactions);
   }, [browsing.matchmakerFactions, browsing.matchmakerUnselectedQueues]);
+
+  useEffect(() => {
+    setAskedOfSearch((asked) => Object.fromEntries(
+      Object.entries(asked).filter(([queueName, wanted]) => isSearching && wanted !== activeSearches.includes(queueName)),
+    ));
+  }, [activeSearches, isSearching]);
 
   useEffect(() => {
     if (playerId === null) return;
@@ -270,10 +285,9 @@ export function MatchmakingPanel({
   }, [isSearching, searchLocked, setFactions]);
 
   const toggleQueue = (queue: MatchmakerQueue) => {
-    const selected = !unselectedQueues.includes(queue.queueName);
-    const next = selected
-      ? [...unselectedQueues, queue.queueName]
-      : unselectedQueues.filter((name) => name !== queue.queueName);
+    const selected = isSelected(queue);
+    const others = unselectedQueues.filter((name) => name !== queue.queueName);
+    const next = selected ? [...others, queue.queueName] : others;
     setUnselectedQueues(next);
     ipc.send({
       kind: "Settings",
@@ -287,6 +301,7 @@ export function MatchmakingPanel({
     // outgrown was never started, so telling the server to stop it is a
     // message about a search that does not exist.
     if (matchmaking.type === "searching" && party.members.length <= queue.teamSize) {
+      setAskedOfSearch((asked) => ({ ...asked, [queue.queueName]: !selected }));
       ipc.send({ kind: "Lobby", command: { type: "matchmake", payload: { queueName: queue.queueName, start: !selected } } });
     }
   };
@@ -398,7 +413,7 @@ export function MatchmakingPanel({
                 <MatchmakerQueueCard
                   key={queue.queueName}
                   queue={queue}
-                  selected={!unselectedQueues.includes(queue.queueName)}
+                  selected={isSelected(queue)}
                   disabled={partyNeedsLeader || searchLocked || preparing}
                   incompatible={party.members.length > queue.teamSize}
                   status={stateForQueue(matchmaking, queue.queueName)}

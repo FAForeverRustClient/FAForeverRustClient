@@ -417,7 +417,8 @@ fn notifications(command: &NotificationCommand) -> CommandPolicy {
         NotificationCommand::MarkRead { .. }
         | NotificationCommand::MarkReadMany { .. }
         | NotificationCommand::Dismiss { .. }
-        | NotificationCommand::Clear => ORDINARY,
+        | NotificationCommand::Clear
+        | NotificationCommand::MuteQueueOpponent => ORDINARY,
     }
 }
 

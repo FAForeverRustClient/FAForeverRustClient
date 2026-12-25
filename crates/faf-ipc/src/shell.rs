@@ -141,6 +141,10 @@ pub struct NotificationPopupCard {
     pub title: String,
     pub body: String,
     pub action_label: Option<String>,
+    /// The quieter button that switches the event off, on a card that has one.
+    #[serde(default)]
+    #[specta(optional)]
+    pub mute_label: Option<String>,
     pub tone: String,
     #[serde(default)]
     #[specta(optional)]

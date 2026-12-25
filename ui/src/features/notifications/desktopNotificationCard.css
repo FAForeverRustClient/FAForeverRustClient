@@ -46,7 +46,8 @@
 }
 
 .desktop-notification-main:focus-visible,
-.desktop-notification-action:focus-visible {
+.desktop-notification-action:focus-visible,
+.desktop-notification-mute:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
@@ -133,6 +134,36 @@
 
 .desktop-notification-action:hover {
   border-color: var(--color-muted);
+}
+
+/* Switching the event off sits under the action, as plain text: it is the way
+   out, not the thing the card offers. */
+.desktop-notification.has-mute .desktop-notification-main {
+  grid-row: 1 / span 2;
+}
+
+.desktop-notification.has-mute .desktop-notification-action {
+  align-self: end;
+  margin-top: var(--space-3);
+}
+
+.desktop-notification-mute {
+  align-self: start;
+  max-width: 128px;
+  margin: 0 var(--space-3) var(--space-2) 0;
+  padding: 4px 9px;
+  color: var(--color-muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.25;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.desktop-notification-mute:hover {
+  color: var(--color-text);
 }
 
 .desktop-notification-error {

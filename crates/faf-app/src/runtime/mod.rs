@@ -745,6 +745,11 @@ impl AppLoop {
         // reaches a client nobody has restarted since Friday.
         services::client_update::spawn(ctx.clone(), self.sink.clone());
 
+        // And the notice that offers to join a waiting opponent's search goes
+        // as soon as its button would not start one any more.
+        #[cfg(not(target_os = "android"))]
+        services::lobby::watch_search_offers(ctx.clone(), self.sink.clone());
+
         // And how big the state has grown, written to the log now and then:
         // see `census`.
         census::spawn(self.sink.clone());

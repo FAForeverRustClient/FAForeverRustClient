@@ -196,35 +196,43 @@ impl Drop for GameFullReport {
     }
 }
 
-/// How long a queue keeps quiet after announcing an opponent.
+/// How long every queue stays quiet after an opponent was announced in one.
 ///
 /// Rating windows widen while a search waits and a search can be re-queued, so
 /// the in-range count can drop to zero and come back within a minute for the
-/// very same opponent. One announcement per queue in this window is enough to
-/// bring somebody to the client; a toast on every flicker would be the spam
+/// very same opponent. And the notice is on for everybody and every queue
+/// until it is switched off: with a pause for each queue on its own, somebody
+/// idle on a busy evening would get one every few minutes, which is the spam
 /// that makes people switch it off.
-const QUEUE_OPPONENT_COOLDOWN: Duration = Duration::from_secs(5 * 60);
+const QUEUE_OPPONENT_COOLDOWN: Duration = Duration::from_secs(30 * 60);
 
 /// Notices a matchmaker queue going from nobody in the player's rating range
 /// to somebody (#340).
 ///
 /// Edge-triggered on the in-range count, which is the number the Play tab
 /// prints on the queue card and computed the same way (see
-/// `queueRatingRange.ts`). The first sight of a queue only records it: a queue
-/// that already has somebody in range when the client connects is on screen
-/// the moment the player opens the Play tab, and announcing it at login would
-/// announce every watched queue at once.
+/// `queueRatingRange.ts`), except that a queue with less than half of the
+/// players for one game counts as having nobody: a single search for a 4 vs 4
+/// is not yet a reason to come. The first sight of a queue only records it: a
+/// queue that already has somebody in range when the client connects is on
+/// screen the moment the player opens the Play tab, and somebody who has just
+/// started the client needs no call to it.
 #[derive(Default)]
 pub(super) struct QueueOpponentTracker {
     in_range: HashMap<String, i32>,
-    announced_at: HashMap<String, Instant>,
+    announced_at: LastOpponentAnnounced,
 }
 
+/// When a waiting opponent was last announced, in whichever queue. Kept by the
+/// lobby context, as [`FullAnnouncements`] is, so that the pause outlasts the
+/// connection: signing out and in again would end it otherwise.
+pub(super) type LastOpponentAnnounced = Arc<Mutex<Option<Instant>>>;
+
 impl QueueOpponentTracker {
-    /// The watched queues that just gained an opponent, with how many are in
-    /// range now. Every queue's count is recorded whether or not it is
-    /// watched, so switching a queue on does not announce the opponent who
-    /// was already waiting in it.
+    /// The watched queue that just gained an opponent, with how many are in
+    /// range now. Of several, the one that is closest to a game. Every queue's
+    /// count is recorded whether or not it is watched, so switching a queue on
+    /// does not announce the opponent who was already waiting in it.
     pub(super) fn observe(
         &mut self,
         queues: &[MatchmakerQueue],
@@ -232,13 +240,14 @@ impl QueueOpponentTracker {
         searching: &[String],
         watched: &[String],
         now: Instant,
-    ) -> Vec<(MatchmakerQueue, i32)> {
-        let mut signals = Vec::new();
+    ) -> Option<(MatchmakerQueue, i32)> {
+        let mut gained = Vec::new();
         for queue in queues {
             let own_search = searching
                 .iter()
                 .any(|name| name.eq_ignore_ascii_case(&queue.queue_name));
             let count = rating_for_queue(ratings, &queue.queue_name)
+                .filter(|_| queue.num_players >= queue.team_size)
                 .and_then(|rating| players_in_rating_range(queue, rating))
                 // The server counts the player's own search among the others.
                 .map(|in_range| (in_range - i32::from(own_search)).max(0))
@@ -255,18 +264,32 @@ impl QueueOpponentTracker {
             {
                 continue;
             }
-            if self
-                .announced_at
-                .get(&queue.queue_name)
-                .is_some_and(|at| now.duration_since(*at) < QUEUE_OPPONENT_COOLDOWN)
-            {
-                continue;
-            }
-            self.announced_at.insert(queue.queue_name.clone(), now);
-            signals.push((queue.clone(), count));
+            gained.push((queue, count));
         }
-        signals
+        let mut announced_at = self.announced_at.lock_or_recover();
+        if announced_at.is_some_and(|at| now.duration_since(at) < QUEUE_OPPONENT_COOLDOWN) {
+            return None;
+        }
+        let (queue, count) = gained.into_iter().min_by_key(|(queue, _)| {
+            // Enough players and still no game: they do not fit together, and
+            // the queue needs one more like any other.
+            (players_for_a_game(queue) - queue.num_players).max(1)
+        })?;
+        *announced_at = Some(now);
+        Some((queue.clone(), count))
     }
+
+    /// Whether the queue still has what made it worth announcing.
+    pub(super) fn has_opponent(&self, queue_name: &str) -> bool {
+        self.in_range
+            .get(queue_name)
+            .is_some_and(|count| *count > 0)
+    }
+}
+
+/// How many players one game of this queue takes.
+pub(super) fn players_for_a_game(queue: &MatchmakerQueue) -> i32 {
+    2 * queue.team_size
 }
 
 /// The player's lobby rating for a queue. Queue names (`ladder1v1`,
@@ -366,11 +389,18 @@ fn match_reach(deviation: f64, expansion: f64) -> f64 {
 }
 
 impl GameNotificationTracker {
-    /// A tracker for one lobby connection, announcing full lobbies into the
-    /// session's shared record.
-    pub(super) fn new(full_announced: FullAnnouncements) -> Self {
+    /// A tracker for one lobby connection, announcing full lobbies and waiting
+    /// opponents into the session's shared records.
+    pub(super) fn new(
+        full_announced: FullAnnouncements,
+        opponent_announced: LastOpponentAnnounced,
+    ) -> Self {
         Self {
             full_announced,
+            queue_opponents: QueueOpponentTracker {
+                announced_at: opponent_announced,
+                ..QueueOpponentTracker::default()
+            },
             ..Self::default()
         }
     }
@@ -1165,7 +1195,7 @@ mod tests {
     #[test]
     fn the_game_list_leaves_the_lobby_the_game_reports_on() {
         let announced = FullAnnouncements::default();
-        let mut tracker = GameNotificationTracker::new(announced.clone());
+        let mut tracker = GameNotificationTracker::new(announced.clone(), Arc::default());
         tracker.observe_open(&[], Some("me"));
         announced.begin_report(1);
         assert_eq!(fills_again(&mut tracker), 0);
@@ -1186,7 +1216,7 @@ mod tests {
     #[test]
     fn a_game_leaving_the_list_forgets_its_announcement() {
         let announced = FullAnnouncements::default();
-        let mut tracker = GameNotificationTracker::new(announced.clone());
+        let mut tracker = GameNotificationTracker::new(announced.clone(), Arc::default());
         tracker.observe_open(&[], None);
         assert!(announced.announce(1, Instant::now(), true));
         tracker.observe_open_delta(&[], &[1], None);
@@ -1266,19 +1296,22 @@ mod tests {
         // First sight only records the queue.
         assert!(tracker
             .observe(&[queue("ladder1v1", &[])], &ratings, &[], &watched, start)
-            .is_empty());
+            .is_none());
         // Somebody whose window takes 1500 joins.
-        let signals = tracker.observe(
-            &[queue("ladder1v1", &[(1300, 1700)])],
-            &ratings,
-            &[],
-            &watched,
-            start,
-        );
-        assert_eq!(signals.len(), 1);
-        assert_eq!(signals[0].1, 1);
+        let (announced, count) = tracker
+            .observe(
+                &[queue("ladder1v1", &[(1300, 1700)])],
+                &ratings,
+                &[],
+                &watched,
+                start,
+            )
+            .expect("announced");
+        assert_eq!((announced.queue_name.as_str(), count), ("ladder1v1", 1));
+        assert!(tracker.has_opponent("ladder1v1"));
         // They leave and come back within the cooldown: quiet.
         tracker.observe(&[queue("ladder1v1", &[])], &ratings, &[], &watched, start);
+        assert!(!tracker.has_opponent("ladder1v1"));
         assert!(tracker
             .observe(
                 &[queue("ladder1v1", &[(1300, 1700)])],
@@ -1287,7 +1320,176 @@ mod tests {
                 &watched,
                 start + Duration::from_secs(60),
             )
-            .is_empty());
+            .is_none());
+    }
+
+    /// What `observe` announces when `after` follows on empty queues.
+    fn first_gain(after: &[MatchmakerQueue], ratings: &[PlayerLobbyRating]) -> Option<String> {
+        let mut tracker = QueueOpponentTracker::default();
+        let before: Vec<_> = after
+            .iter()
+            .map(|after| MatchmakerQueue {
+                num_players: 0,
+                boundary_80s: Vec::new(),
+                boundary_75s: Vec::new(),
+                ..after.clone()
+            })
+            .collect();
+        let watched: Vec<_> = after.iter().map(|queue| queue.queue_name.clone()).collect();
+        let now = Instant::now();
+        assert!(tracker
+            .observe(&before, ratings, &[], &watched, now)
+            .is_none());
+        tracker
+            .observe(after, ratings, &[], &watched, now)
+            .map(|(queue, _)| queue.queue_name)
+    }
+
+    fn team_queue(
+        name: &str,
+        team_size: i32,
+        num_players: i32,
+        windows: &[(i32, i32)],
+    ) -> MatchmakerQueue {
+        MatchmakerQueue {
+            team_size,
+            num_players,
+            ..queue(name, windows)
+        }
+    }
+
+    /// One pause for all queues: with the notice on for everybody, a pause per
+    /// queue would have each of them speak up on its own.
+    #[test]
+    fn another_queue_waits_until_the_pause_is_over() {
+        let mut tracker = QueueOpponentTracker::default();
+        let ratings = [rating("ladder_1v1", 1500), rating("tmm_2v2", 1500)];
+        let watched = ["ladder1v1".to_string(), "tmm2v2".to_string()];
+        let start = Instant::now();
+        let mut joined = |name: &str, minutes: u64| {
+            let now = start + Duration::from_secs(minutes * 60);
+            tracker.observe(&[queue(name, &[])], &ratings, &[], &watched, now);
+            tracker
+                .observe(
+                    &[queue(name, &[(1300, 1700)])],
+                    &ratings,
+                    &[],
+                    &watched,
+                    now,
+                )
+                .is_some()
+        };
+        assert!(joined("ladder1v1", 0));
+        assert!(!joined("tmm2v2", 1));
+        assert!(!joined("ladder1v1", 29));
+        assert!(joined("tmm2v2", 30));
+    }
+
+    #[test]
+    fn a_team_queue_is_announced_once_half_of_a_game_is_there() {
+        let ratings = [rating("tmm_4v4_full_share", 1500)];
+        let near = [(1300, 1700)];
+        let gain = |players| {
+            first_gain(
+                &[team_queue("tmm4v4_full_share", 4, players, &near)],
+                &ratings,
+            )
+        };
+        assert_eq!(gain(3), None);
+        assert_eq!(gain(4).as_deref(), Some("tmm4v4_full_share"));
+        // More than enough, and still waiting: they do not fit together.
+        assert_eq!(gain(9).as_deref(), Some("tmm4v4_full_share"));
+        // Half of a game, and nobody of it near the player.
+        assert_eq!(
+            first_gain(
+                &[team_queue("tmm4v4_full_share", 4, 4, &[(2200, 2600)])],
+                &ratings
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn of_two_queues_the_one_closest_to_a_game_is_announced() {
+        let ratings = [
+            rating("ladder_1v1", 1500),
+            rating("tmm_2v2", 1500),
+            rating("tmm_3v3", 1500),
+        ];
+        let near = [(1300, 1700)];
+        assert_eq!(
+            first_gain(
+                &[
+                    team_queue("tmm3v3", 3, 4, &near),
+                    team_queue("tmm2v2", 2, 3, &near)
+                ],
+                &ratings
+            )
+            .as_deref(),
+            Some("tmm2v2")
+        );
+        // A crowd that does not fit together is no closer than one opponent.
+        assert_eq!(
+            first_gain(
+                &[queue("ladder1v1", &near), team_queue("tmm3v3", 3, 9, &near)],
+                &ratings
+            )
+            .as_deref(),
+            Some("ladder1v1")
+        );
+    }
+
+    /// 1v1 goes by the server's quality rule: with a deviation of 50 on both
+    /// sides, 80 % of the quality of a game against yourself less the 0.25 a
+    /// search gains by waiting, which is 380 points of mean.
+    #[test]
+    fn a_1v1_opponent_is_in_range_up_to_the_edge_the_server_draws() {
+        let ratings = [rating("ladder_1v1", 1500)];
+        let waiting_at = |mean: i32| {
+            first_gain(&[queue("ladder1v1", &[(mean - 200, mean + 200)])], &ratings).is_some()
+        };
+        assert!(waiting_at(1500));
+        assert!(waiting_at(1870) && waiting_at(1130));
+        assert!(!waiting_at(1890) && !waiting_at(1110));
+    }
+
+    /// The server matches an account with ten games or fewer on a mean pulled
+    /// towards 500, and so must the notice.
+    #[test]
+    fn a_new_player_hears_about_the_opponents_the_server_would_give_them() {
+        let hears = |games_played, mean: i32| {
+            let ratings = [PlayerLobbyRating {
+                games_played,
+                ..rating("ladder_1v1", 1500)
+            }];
+            first_gain(&[queue("ladder1v1", &[(mean - 200, mean + 200)])], &ratings).is_some()
+        };
+        assert!(hears(0, 500) && !hears(0, 1500));
+        assert!(hears(5, 1000) && !hears(5, 1500));
+        assert!(hears(11, 1500) && !hears(11, 1000));
+    }
+
+    #[test]
+    fn a_queue_stays_quiet_without_a_rating_or_a_range_to_go_by() {
+        let ladder = queue("ladder1v1", &[(1300, 1700)]);
+        let near = [MatchmakerQueue {
+            boundary_75s: ladder.boundary_80s.clone(),
+            ..ladder
+        }];
+        assert_eq!(first_gain(&near, &[]), None);
+        assert_eq!(first_gain(&near, &[rating("tmm_2v2", 1500)]), None);
+        let with_deviation = |deviation| PlayerLobbyRating {
+            deviation,
+            ..rating("ladder_1v1", 1500)
+        };
+        assert!(first_gain(&near, &[with_deviation(200.0)]).is_some());
+        assert_eq!(first_gain(&near, &[with_deviation(201.0)]), None);
+        // Somebody is waiting, and the message does not say where.
+        let silent = MatchmakerQueue {
+            num_players: 1,
+            ..queue("ladder1v1", &[])
+        };
+        assert_eq!(first_gain(&[silent], &[rating("ladder_1v1", 1500)]), None);
     }
 
     #[test]
@@ -1309,7 +1511,7 @@ mod tests {
             &["ladder1v1".into()],
             now,
         );
-        assert!(signals.is_empty());
+        assert!(signals.is_none());
 
         // Searching the queue yourself: your own window is not an opponent,
         // and the search will find the real one by itself.
@@ -1328,7 +1530,7 @@ mod tests {
             &["ladder1v1".into()],
             now,
         );
-        assert!(signals.is_empty());
+        assert!(signals.is_none());
     }
 
     #[test]
