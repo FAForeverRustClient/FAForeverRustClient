@@ -1,6 +1,6 @@
 # Native GPUI frontend
 
-A second, native frontend for the FAForever Rust Client, built with [GPUI](https://gpui.rs) on the shared `faf-app` core. It covers every tab of the current client and runs against the live FAF services. The Tauri client stays the shipped product; this one ships beside it as a beta.
+A second, native frontend for the FAForever Rust Client, built with [GPUI](https://gpui.rs) on the shared `faf-app` core. It covers every tab of the current client and runs against the live FAF services. On Windows both ship in one installer and the player chooses; on Linux it is a separate download.
 
 This folder is a Cargo workspace of its own, with its own `Cargo.lock` and `target/`. It is not part of the root workspace. CI builds and tests it on Windows and Linux in its own job (`gpui` in `.github/workflows/ci.yml`).
 
@@ -15,14 +15,19 @@ With `FAF_FAKE_AUTH=1` it runs offline with a local test account. Without it, it
 
 Checks, as for the rest of the repository: `cargo fmt --all -- --check`, `cargo clippy --all-targets -j 1 -- -D warnings` and `cargo test -j 1`.
 
-## Beta releases
+## Releases
 
-Every release carries the beta beside the web client's installers, built by `publish-native` in `.github/workflows/release.yml`:
+- Windows: the regular installer carries this client beside the web one, built by `publish-tauri` in `.github/workflows/release.yml` with `src-tauri/tauri.shared-installer.conf.json`. The player chooses on the first start and can switch in Settings, Updates. The web client's executable is the one shortcuts, `faf://` links, replays and updates start; it passes the start on (`crates/faf-app/src/infra/client_choice.rs`).
+- Linux: `FAForever.Client.Beta_<version>_amd64-native.tar.gz`, built by `publish-native`, an archive to unpack anywhere. It announces a newer release with a link to its page.
 
-- Windows: `FAForever.Client.Beta_<version>_x64-native-installer.exe`, built from `packaging/windows/installer.nsi`. It installs per user under its own name, next to the web client, and the beta updates itself with it.
-- Linux: `FAForever.Client.Beta_<version>_amd64-native.tar.gz`, an archive to unpack anywhere. The beta announces a newer release with a link to its page.
+The helpers (`natives/`) sit beside the executable either way, and settings are shared with the web client. `packaging/windows/installer.nsi` builds an installer for this client alone; no release uses it.
 
-Both put the helpers (`natives/`) beside the executable, where a release build looks for them. The names are chosen so that no web client takes a beta file for its own update; `NATIVE_BETA_INSTALLERS` in `crates/faf-app/src/infra/client_update.rs` explains the rule. Settings are shared with the web client.
+To build the shared installer on Windows, from the repository's root:
+
+```powershell
+cargo build --release --locked --manifest-path gpui-client/Cargo.toml
+pnpm run tauri build --config src-tauri/tauri.shared-installer.conf.json --bundles nsis
+```
 
 ## Structure
 

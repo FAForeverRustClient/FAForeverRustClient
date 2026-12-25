@@ -11,7 +11,6 @@
 - In the native beta, a tournament's banner is shown whole in its header instead of cropped to a middle band.
 - Choosing a background picture or adding a notification sound no longer freezes the native beta while the file is copied.
 - The native beta retries broken cached images and discards unreadable copies.
-- The Windows beta installer refuses to overwrite an unrelated program's folder.
 - Player cards in the native beta scroll as one area instead of nesting a second scrollbar.
 - Narrow Results and Maps tables in the native beta keep their columns aligned with their headings.
 - Calendar rows in the native beta stay in place while online events load.

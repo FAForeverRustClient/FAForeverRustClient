@@ -13,6 +13,8 @@ import {
 } from "@tauri-apps/plugin-notification";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
+  ClientChoice,
+  ClientKind,
   ClientNotification,
   FafEnvironment,
   GameAppCandidate,
@@ -408,6 +410,17 @@ export const native = {
   /** Use another FAF deployment and restart. Rejects with why it did not. */
   switchEnvironment(environment: FafEnvironment): Promise<void> {
     return invoke("switch_environment", { environment });
+  },
+
+  /** Whether the native client is installed too, and what the player chose. */
+  clientChoice(): Promise<ClientChoice> {
+    return invoke("client_choice");
+  },
+
+  /** Use this client from now on; the native one restarts into it. Rejects
+   *  with why it could not. */
+  chooseClient(client: ClientKind): Promise<void> {
+    return invoke("choose_client", { client });
   },
 
   /** Terminate the application process cleanly. */

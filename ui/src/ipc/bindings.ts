@@ -1881,6 +1881,23 @@ export type ClanStatus = { type: "idle" } | { type: "loading" } | { type: "ready
 	reason: string,
 } };
 
+/**  Which client the player chose, and whether there is a choice at all. */
+export type ClientChoice = {
+	/**  Both clients are installed beside each other. */
+	available: boolean,
+	/**  `None` until the player has chosen. */
+	chosen: ClientKind | null,
+	/**  The native client was chosen but did not open its window last time. */
+	nativeFailed: boolean,
+};
+
+/**  The two clients the shared Windows installer carries. */
+export type ClientKind =
+/**  The one drawn with GPUI. */
+"native" |
+/**  The one drawn in a web view. */
+"classic";
+
 export type ClientNotification = {
 	id: string,
 	kind: NotificationKind,

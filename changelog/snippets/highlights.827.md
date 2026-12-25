@@ -1,4 +1,4 @@
-- Try the beta of the new native client, built without a web view, from the release page.
+- Try the new client: faster and lighter on memory. On Windows it comes with this update, on Linux from the release page. This is the last Windows version that includes the classic client.
 - Replays show the slot each player started in, and both replay searches can filter by it.
 - Settings, Game, "Allow multiple instances" opens several replays at once and plays offline beside a running game.
 - Swiss rounds open match replays directly and line up their scores and record groups.

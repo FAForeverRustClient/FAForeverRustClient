@@ -216,8 +216,9 @@ jobs:
         include:
           - platform: 'ubuntu-22.04'
             args: ''
+          # With the native client inside: see the build step below.
           - platform: 'windows-latest'
-            args: ''
+            args: '--config src-tauri/tauri.shared-installer.conf.json'
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -277,6 +278,17 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/natives/jre/lib/server:$GITHUB_WORKSPACE/natives/jre/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
 
+      # Windows players get one installer with both clients and choose on the
+      # first start (crates/faf-app/src/infra/client_choice.rs).
+      # tauri.shared-installer.conf.json puts this executable into it.
+      - name: Build the native client for the shared installer
+        if: matrix.platform == 'windows-latest'
+        working-directory: gpui-client
+        env:
+          TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
+          TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
+        run: cargo build --release --locked
+
       - name: Build and publish release
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
@@ -298,13 +310,11 @@ jobs:
           releaseId: ${{ needs.prepare.outputs.release_id }}
           args: ${{ matrix.args }}
 
-  # The native client's beta, beside the web client in the same release. Its
-  # files are named so that no web client, installed or not, takes one for its
-  # own update: see `NATIVE_BETA_INSTALLERS` in
-  # crates/faf-app/src/infra/client_update.rs. Windows gets an installer the
-  # beta can update itself with; Linux gets an archive to unpack anywhere.
-  # Both lay the helpers out beside the executable, where a release build
-  # looks for them.
+  # The native client on its own, for Linux: an archive to unpack anywhere, with
+  # the helpers beside the executable, where a release build looks for them.
+  # Its name keeps web clients from taking it for their own update: see
+  # `NATIVE_BETA_INSTALLERS` in crates/faf-app/src/infra/client_update.rs.
+  # Windows needs none: publish-tauri's installer there carries both clients.
   publish-native:
     name: Build native beta ${{ matrix.platform }}
     needs: prepare
@@ -315,7 +325,6 @@ jobs:
       matrix:
         include:
           - platform: 'ubuntu-22.04'
-          - platform: 'windows-latest'
     runs-on: ${{ matrix.platform }}
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -376,32 +385,9 @@ jobs:
           cp natives/exp-java-ice-adapter/faf-ice-adapter.jar "$STAGE/natives/exp-java-ice-adapter/"
           cp -R natives/jre "$STAGE/natives/jre"
           cp vendor/steamworks/README.md "$STAGE/natives/steam/"
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            cp vendor/steamworks/win64/steam_api64.dll "$STAGE/natives/steam/"
-            cp gpui-client/target/release/faf-gpui.exe "$STAGE/"
-          else
-            cp vendor/steamworks/linux64/libsteam_api.so "$STAGE/natives/steam/"
-            cp gpui-client/target/release/faf-gpui "$STAGE/"
-          fi
+          cp vendor/steamworks/linux64/libsteam_api.so "$STAGE/natives/steam/"
+          cp gpui-client/target/release/faf-gpui "$STAGE/"
           echo "STAGE=$GITHUB_WORKSPACE/stage" >> "$GITHUB_ENV"
-
-      - name: Package the Windows installer
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
-            $nsis = "${env:ProgramFiles(x86)}\NSIS"
-            if (-not (Test-Path "$nsis\makensis.exe")) { choco install nsis -y --no-progress }
-            $env:PATH = "$nsis;$env:PATH"
-          }
-          # Four numbers, as Windows file versions are: 1.1.0-beta.1 is 1.1.0.0.
-          $numbers = ($env:VERSION -split '[-+]')[0].Split('.')
-          $file = (@($numbers) + @('0', '0', '0', '0'))[0..3] -join '.'
-          $name = "FAForever.Client.Beta_${env:VERSION}_x64-native-installer.exe"
-          $out = "$env:RUNNER_TEMP\$name"
-          makensis /V2 "/DVERSION=$env:VERSION" "/DFILE_VERSION=$file" "/DSTAGE=$env:STAGE" "/DICON=$env:GITHUB_WORKSPACE\src-tauri\icons\icon.ico" "/DOUTFILE=$out" gpui-client\packaging\windows\installer.nsi
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "ASSET=$out", "ASSET_NAME=$name" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Package the Linux archive
         if: runner.os == 'Linux'

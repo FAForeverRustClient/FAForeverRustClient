@@ -18,7 +18,7 @@
 
 pub mod shell;
 
-use faf_domain::native::{MapAnalysis, MapScene, MarkedMapPreview, UnitIconNames};
+use faf_domain::native::{ClientChoice, MapAnalysis, MapScene, MarkedMapPreview, UnitIconNames};
 use faf_domain::state::{ContributionProblem, DraftRejection, ReviewProblem};
 use faf_domain::{AppCommand, AppEvent, AppState};
 use specta::Types;
@@ -67,7 +67,8 @@ pub fn typescript_bindings() -> Result<String, specta_typescript::Error> {
         .register::<MapAnalysis>()
         .register::<MapScene>()
         .register::<MarkedMapPreview>()
-        .register::<UnitIconNames>();
+        .register::<UnitIconNames>()
+        .register::<ClientChoice>();
 
     let body = Typescript::default().export(&types, specta_serde::Format)?;
     // Specta currently emits a space after several multiline union separators.

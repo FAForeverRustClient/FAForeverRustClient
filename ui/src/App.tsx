@@ -14,6 +14,7 @@ import { LoginView } from "./features/auth/LoginView";
 import { AppShell } from "./features/shell/AppShell";
 import { CommandErrorBanner } from "./features/shell/CommandErrorBanner";
 import { ExitGuard } from "./features/shell/ExitGuard";
+import { ClientChoiceDialog } from "./features/updates/ClientChoiceDialog";
 import { StartupView } from "./features/shell/StartupView";
 import {
   clearLegacyBrowsingPreferences,
@@ -209,6 +210,7 @@ export function App() {
     <>
       {content}
       <ExitGuard />
+      <ClientChoiceDialog />
       {commandError && (
         <CommandErrorBanner message={commandError} onDismiss={() => setCommandError(null)} />
       )}

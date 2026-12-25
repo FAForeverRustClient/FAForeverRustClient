@@ -2,6 +2,7 @@
 //!
 //! Ports `GeneralSettingsSection.tsx` and `UpdatesSettingsSection.tsx`.
 
+use faf_domain::native::ClientKind;
 use faf_domain::state::settings::{
     EventsPreferencesPatch, GeneralPreferencesPatch, UpdatePreferencesPatch,
 };
@@ -587,6 +588,36 @@ pub fn render_updates_panel(
         )
         .into_any_element(),
     );
+
+    // Back to the classic client, where the shared installer carries both.
+    if faf_app::infra::client_choice::is_shared_install(ClientKind::Native) {
+        let core_switch = core.clone();
+        rows.push(
+            setting_row(
+                t("settings.updates.client"),
+                Some(t("settings.updates.clientHintNative")),
+                None,
+                None,
+                crate::controls::button("settings-updates-classic-client")
+                    .h(px(32.))
+                    .label(t("settings.updates.useClassicClient"))
+                    .on_click(move |_, window, cx| {
+                        if let Err(reason) = crate::exit::use_classic_client(&core_switch, cx) {
+                            // Only an OK to press: the answer says nothing.
+                            drop(window.prompt(
+                                PromptLevel::Warning,
+                                &t("clientChoice.failed"),
+                                Some(&plain_error(&reason)),
+                                &["OK"],
+                                cx,
+                            ));
+                        }
+                    }),
+                colors,
+            )
+            .into_any_element(),
+        );
+    }
 
     settings_group(
         "settings-group-updates",

@@ -80,6 +80,7 @@ mod catalogue_query;
 pub mod changelog;
 pub mod chat_fake;
 pub mod clan;
+pub mod client_choice;
 pub mod client_update;
 pub mod companions;
 #[cfg(not(target_os = "android"))]

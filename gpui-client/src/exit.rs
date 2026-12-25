@@ -83,6 +83,17 @@ pub fn restart(core: &Entity<Core>, cx: &mut App) -> Result<(), String> {
     Ok(())
 }
 
+/// Use the classic client from now on: the restart passes on to it
+/// (`faf_app::infra::client_choice`).
+pub fn use_classic_client(core: &Entity<Core>, cx: &mut App) -> Result<(), String> {
+    use faf_domain::native::ClientKind;
+    if restart_would_interrupt(core, cx) {
+        return Err("A game is running or its replay is still uploading.".into());
+    }
+    faf_app::infra::client_choice::choose(ClientKind::Native, ClientKind::Classic)?;
+    restart(core, cx)
+}
+
 fn restart_would_interrupt(core: &Entity<Core>, cx: &App) -> bool {
     let core = core.read(cx);
     core.game_active() || core.replay_upload_pending()

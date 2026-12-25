@@ -275,8 +275,11 @@ async fn bootstrap(app: &CoreApp) -> Result<(), String> {
 pub fn start(cx: &mut gpui_kit::App) -> (Entity<Core>, Runtime) {
     // Same selection as the Tauri shell: the real services by default,
     // `FAF_FAKE_AUTH=1` for a fully offline session. Updates come from the
-    // same releases, but from this client's own beta installers.
-    faf_app::infra::offer_native_beta_installers();
+    // same releases: the shared installer where that is what installed this
+    // client, else this client's own.
+    if !faf_app::infra::client_choice::is_shared_install(faf_domain::native::ClientKind::Native) {
+        faf_app::infra::offer_native_beta_installers();
+    }
     // The environment first: the ports read their addresses as they are built.
     let environment = faf_app::infra::environment::load();
     tracing::info!(?environment, "FAF environment");

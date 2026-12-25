@@ -69,12 +69,21 @@ fn main() {
     if let Some(code) = register::run_if_asked(&arguments) {
         std::process::exit(code);
     }
+    // The classic client is installed beside this one and is the one in use.
+    if faf_app::infra::client_choice::enter_native(&arguments)
+        == faf_app::infra::client_choice::Entry::PassedOn
+    {
+        return;
+    }
     let diagnostics = start_diagnostics();
     // A second start hands its replay file or `faf://` link to the running
     // client and exits.
     let instance = match instance::claim(&arguments) {
         instance::Start::First(instance) => instance,
-        instance::Start::Handed => return,
+        instance::Start::Handed => {
+            faf_app::infra::client_choice::native_started();
+            return;
+        }
     };
 
     let application = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
@@ -142,7 +151,7 @@ fn main() {
                 // nowhere left to fold to.
                 window_min_size: Some(size(px(560.), px(480.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("FAForever Client (native preview)".into()),
+                    title: Some("FAForever Client".into()),
                     ..Default::default()
                 }),
                 ..Default::default()

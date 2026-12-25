@@ -10,7 +10,7 @@
 //! Specta refuses `usize` (a count past 2^53 would not survive as a JavaScript
 //! number), so the counts below are exported as `u32`, which they never pass.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::protocol::navigation::NavLayer;
@@ -153,4 +153,26 @@ pub struct UnitIconNames {
     pub units: Vec<String>,
     /// Lower-case strategic icon names, `icon_land1_directfire`.
     pub strategic: Vec<String>,
+}
+
+/// The two clients the shared Windows installer carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ClientKind {
+    /// The one drawn with GPUI.
+    Native,
+    /// The one drawn in a web view.
+    Classic,
+}
+
+/// Which client the player chose, and whether there is a choice at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientChoice {
+    /// Both clients are installed beside each other.
+    pub available: bool,
+    /// `None` until the player has chosen.
+    pub chosen: Option<ClientKind>,
+    /// The native client was chosen but did not open its window last time.
+    pub native_failed: bool,
 }

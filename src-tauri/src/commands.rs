@@ -558,6 +558,32 @@ pub(crate) fn switch_environment(
     Ok(())
 }
 
+/// Whether the native client is installed beside this one, and what the player
+/// chose.
+#[tauri::command]
+pub(crate) fn client_choice() -> faf_domain::native::ClientChoice {
+    faf_app::infra::client_choice::status(faf_domain::native::ClientKind::Classic)
+}
+
+/// Use `client` from now on. The native one takes a restart, which this
+/// executable passes on to it; refused while that would interrupt a game.
+#[tauri::command]
+pub(crate) fn choose_client(
+    app: tauri::AppHandle,
+    client: faf_domain::native::ClientKind,
+) -> Result<(), String> {
+    use faf_domain::native::ClientKind;
+    let switches = client != ClientKind::Classic;
+    if switches && crate::exit::restart_would_interrupt(&app) {
+        return Err("A game is running or its replay is still uploading.".into());
+    }
+    faf_app::infra::client_choice::choose(ClientKind::Classic, client)?;
+    if switches {
+        app.request_restart();
+    }
+    Ok(())
+}
+
 /// The page has loaded and its close confirmation (`ExitGuard`) is listening.
 /// Until the shell hears this, closing during a game asks natively, and a
 /// window rebuilt after a crash is held open (`exit`, `webview_recovery`).

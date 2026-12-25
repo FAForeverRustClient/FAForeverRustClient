@@ -52,6 +52,14 @@ pub fn run() {
     if let Some(code) = faf_app::infra::steam_presence::run_helper_if_asked(&arguments) {
         std::process::exit(code);
     }
+    // The shared installer carries the native client too, and this executable
+    // is the one everything starts: pass the start on if that is the client
+    // the player uses.
+    if faf_app::infra::client_choice::enter_classic(&arguments)
+        == faf_app::infra::client_choice::Entry::PassedOn
+    {
+        return;
+    }
 
     #[cfg(windows)]
     if std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_err() {
@@ -236,6 +244,8 @@ pub fn run() {
                 commands::report_notification_skip,
                 commands::exit_app,
                 commands::switch_environment,
+                commands::client_choice,
+                commands::choose_client,
                 commands::page_ready,
                 commands::page_gone,
                 picked_paths::pick_path,
