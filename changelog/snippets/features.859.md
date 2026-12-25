@@ -1,0 +1,2 @@
+- On Android, the client shows which FAF versions the engine app has installed and can open or share its game logs.
+- On Android, the engine app can be chosen before signing in.

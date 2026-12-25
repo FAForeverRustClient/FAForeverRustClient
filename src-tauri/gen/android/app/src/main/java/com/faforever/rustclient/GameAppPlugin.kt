@@ -8,6 +8,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.core.content.FileProvider
 import app.tauri.annotation.ActivityCallback
@@ -74,6 +75,11 @@ class ChooseArgs {
 @TauriPlugin
 class GameAppPlugin(private val activity: Activity) : Plugin(activity) {
   private val preferences = activity.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+
+  override fun load(webView: WebView) {
+    super.load(webView)
+    kotlin.concurrent.thread(name = "expired engine logs") { EngineLogs.clearExpired(activity) }
+  }
 
   // The apps the player can choose from: every app with a start screen (the
   // manifest's <queries> makes them visible), scfa-re first,

@@ -15,7 +15,7 @@ import { plainError } from "../../shared/plainError";
 import { gameAppNeedsSetup, gameAppStateKey, useGameAppStatus } from "../../shared/gameApp";
 import { runsOnAndroid } from "../../shared/platform";
 import { useTranslation } from "../../i18n/useTranslation";
-import { GameAppPicker } from "../settings/GameAppSettings";
+import { GameAppPicker } from "../../shared/components/GameAppPicker";
 
 /**
  * The two things this screen starts that can come back as a failure. Both are

@@ -34,6 +34,18 @@ internal object EngineLogs {
     }
   }
 
+  // Rust reads the preview from here: `ENGINE_LOGS` in src-tauri/src/game_app.rs.
+  private fun folder(context: Context) = File(context.cacheDir, "engine-logs")
+
+  // Game logs can hold names and chat, so a copy is kept for a day at most. The
+  // app a ZIP was shared with may still be reading a newer one. Called at app
+  // start as well: the last copy would otherwise stay until logs are next fetched.
+  @Synchronized
+  fun clearExpired(context: Context) {
+    val expired = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+    folder(context).listFiles()?.filter { it.lastModified() < expired }?.forEach { it.delete() }
+  }
+
   // Fetch immediately. The next request can revoke the engine's URI grant.
   @Suppress("DEPRECATION")
   @Synchronized
@@ -50,11 +62,9 @@ internal object EngineLogs {
       providers?.any { it.authority == uri.authority && it.packageName == name } != true) {
       throw IOException("The game logs must come from the chosen engine app")
     }
-    // Rust reads the preview from here: `ENGINE_LOGS` in src-tauri/src/game_app.rs.
-    val folder = File(context.cacheDir, "engine-logs")
+    clearExpired(context)
+    val folder = folder(context)
     folder.mkdirs()
-    val expired = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-    folder.listFiles()?.filter { it.lastModified() < expired }?.forEach { it.delete() }
     val archive = File.createTempFile("engine-logs-", ".zip", folder)
     try {
       copy(resolver.openInputStream(uri) ?: throw IOException("Cannot read the engine logs"), archive)
