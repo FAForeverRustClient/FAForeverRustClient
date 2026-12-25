@@ -214,8 +214,7 @@ pub(super) fn title_case(value: &str) -> String {
 
 /// Keep axis symmetries (`X`, `Z`, `XZ`, `ZX`) uppercase; title-case words.
 pub(super) fn format_symmetry(value: &str) -> String {
-    let is_axis =
-        (1..=2).contains(&value.len()) && value.bytes().all(|b| matches!(b, b'X' | b'Y' | b'Z'));
+    let is_axis = (1..=2).contains(&value.len()) && value.bytes().all(|b| matches!(b, b'X'..=b'Z'));
     if is_axis {
         value.to_string()
     } else {

@@ -215,7 +215,7 @@ pub fn analysed_players(analysis: &ReplayAnalysis) -> Vec<AnalysedPlayer> {
                 rating: army.rating,
                 commands,
                 last_tick,
-                per_minute: (minutes > 0.0).then(|| commands as f64 / minutes),
+                per_minute: (minutes > 0.0).then_some(commands as f64 / minutes),
             }
         })
         .collect();

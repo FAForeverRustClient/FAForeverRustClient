@@ -28,67 +28,6 @@ struct Entries<T> {
     text_bytes: usize,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    #[tokio::test]
-    async fn performance_metadata_cache_reuses_reads_and_invalidates_changed_files() {
-        static PARSES: AtomicUsize = AtomicUsize::new(0);
-        fn parse(text: &str) -> String {
-            PARSES.fetch_add(1, Ordering::Relaxed);
-            text.to_owned()
-        }
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("metadata.lua");
-        std::fs::write(&path, "first").unwrap();
-        let cache = FileCache::default();
-        const MAX: u64 = 1024;
-        assert_eq!(
-            cache.text(&path, MAX, parse).await.as_deref(),
-            Some("first")
-        );
-        assert_eq!(
-            cache.text(&path, MAX, parse).await.as_deref(),
-            Some("first")
-        );
-        assert_eq!(PARSES.load(Ordering::Relaxed), 1);
-        std::fs::write(&path, "changed contents").unwrap();
-        assert_eq!(
-            cache.text(&path, MAX, parse).await.as_deref(),
-            Some("changed contents")
-        );
-        assert_eq!(PARSES.load(Ordering::Relaxed), 2);
-        std::fs::remove_file(&path).unwrap();
-        assert!(cache.text(&path, MAX, parse).await.is_none());
-    }
-
-    /// Many files, each within the read limit, cannot add up past the byte
-    /// budget: the oldest entries go first, and what fits stays cached.
-    #[tokio::test]
-    async fn metadata_cache_stays_within_its_byte_budget() {
-        fn keep(text: &str) -> String {
-            text.to_owned()
-        }
-        let folder = tempfile::tempdir().unwrap();
-        let cache = FileCache::with_text_budget(10);
-        let mut paths = Vec::new();
-        for index in 0..4 {
-            let path = folder.path().join(format!("{index}_scenario.lua"));
-            std::fs::write(&path, "abcd").unwrap();
-            assert_eq!(cache.text(&path, 1024, keep).await.as_deref(), Some("abcd"));
-            paths.push(path);
-        }
-
-        let entries = cache.entries.lock().unwrap();
-        assert_eq!(entries.text_bytes, 8, "two four-byte files fit in ten");
-        assert_eq!(entries.values.len(), 2);
-        assert!(entries.values.contains_key(&paths[2]));
-        assert!(entries.values.contains_key(&paths[3]));
-    }
-}
-
 #[derive(Debug)]
 pub(super) struct FileCache<T> {
     entries: Mutex<Entries<T>>,
@@ -203,5 +142,66 @@ impl<T: Clone> FileCache<T> {
             text.len(),
         );
         Some(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn performance_metadata_cache_reuses_reads_and_invalidates_changed_files() {
+        static PARSES: AtomicUsize = AtomicUsize::new(0);
+        fn parse(text: &str) -> String {
+            PARSES.fetch_add(1, Ordering::Relaxed);
+            text.to_owned()
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("metadata.lua");
+        std::fs::write(&path, "first").unwrap();
+        let cache = FileCache::default();
+        const MAX: u64 = 1024;
+        assert_eq!(
+            cache.text(&path, MAX, parse).await.as_deref(),
+            Some("first")
+        );
+        assert_eq!(
+            cache.text(&path, MAX, parse).await.as_deref(),
+            Some("first")
+        );
+        assert_eq!(PARSES.load(Ordering::Relaxed), 1);
+        std::fs::write(&path, "changed contents").unwrap();
+        assert_eq!(
+            cache.text(&path, MAX, parse).await.as_deref(),
+            Some("changed contents")
+        );
+        assert_eq!(PARSES.load(Ordering::Relaxed), 2);
+        std::fs::remove_file(&path).unwrap();
+        assert!(cache.text(&path, MAX, parse).await.is_none());
+    }
+
+    /// Many files, each within the read limit, cannot add up past the byte
+    /// budget: the oldest entries go first, and what fits stays cached.
+    #[tokio::test]
+    async fn metadata_cache_stays_within_its_byte_budget() {
+        fn keep(text: &str) -> String {
+            text.to_owned()
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let cache = FileCache::with_text_budget(10);
+        let mut paths = Vec::new();
+        for index in 0..4 {
+            let path = folder.path().join(format!("{index}_scenario.lua"));
+            std::fs::write(&path, "abcd").unwrap();
+            assert_eq!(cache.text(&path, 1024, keep).await.as_deref(), Some("abcd"));
+            paths.push(path);
+        }
+
+        let entries = cache.entries.lock().unwrap();
+        assert_eq!(entries.text_bytes, 8, "two four-byte files fit in ten");
+        assert_eq!(entries.values.len(), 2);
+        assert!(entries.values.contains_key(&paths[2]));
+        assert!(entries.values.contains_key(&paths[3]));
     }
 }

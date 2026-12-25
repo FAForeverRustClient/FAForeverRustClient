@@ -195,7 +195,7 @@ impl ReplayDetail {
                             {
                                 let total = state.reviews.summary.total;
                                 let avg = (total > 0)
-                                    .then(|| state.reviews.summary.average_tenths as f32 / 10.);
+                                    .then_some(state.reviews.summary.average_tenths as f32 / 10.);
                                 Some((avg, Some(total)))
                             } else {
                                 None
