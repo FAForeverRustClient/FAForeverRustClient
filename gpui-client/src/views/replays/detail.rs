@@ -674,7 +674,7 @@ impl ReplayDetail {
     ) -> Div {
         let colors = tokens(cx).clone();
         let narrow = dialog_width <= 760.;
-        let backdrop = preview.image(&mut self.art, &self.core, &self.maps, true, cx);
+        let backdrop = preview.backdrop(&mut self.art, &self.core, &self.maps, cx);
         let image = preview.image(&mut self.art, &self.core, &self.maps, true, cx);
         let preview_label = t_args("maps.preview.enlarge", &[("name", &preview.label)]);
         let to_enlarge = preview.clone();
@@ -813,17 +813,7 @@ impl ReplayDetail {
                     .absolute()
                     .inset_0()
                     .overflow_hidden()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        div()
-                            .flex_none()
-                            .w_full()
-                            .aspect_square()
-                            .opacity(0.6)
-                            .child(backdrop),
-                    )
+                    .child(div().absolute().inset_0().opacity(0.6).child(backdrop))
                     // Three-stop horizontal wash matching `.replay-detail-hero-backdrop::after`:
                     // 94 % at 0 %, 80 % at 45 %, 35 % at 100 %.
                     .child(

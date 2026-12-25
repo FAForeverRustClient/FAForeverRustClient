@@ -302,9 +302,6 @@ impl FrameDetail {
     }
 }
 
-/// The shape banners are drawn at for the website.
-const BANNER_ASPECT: f32 = 3.;
-
 pub(super) struct Frame {
     /// The event frame's section tab focus, by `Section as usize`; set
     /// just before drawing.
@@ -635,43 +632,20 @@ impl Frame {
             .px(colors.space(3) * 2.)
             .pt(px(28.))
             .pb(px(20.))
+            // The series colour glows from the top right corner.
             .bg(linear_gradient(
-                230.,
+                50.,
                 linear_color_stop(colors.surface, 0.4),
                 linear_color_stop(colors.surface.blend(tone_for_series.opacity(0.13)), 1.),
             ))
-            .children(self.banner.as_ref().map(|src| {
-                div().absolute().inset_0().child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .bottom_0()
-                        // Whole rather than cropped: banners are drawn for the
-                        // website at about 3:1, with artwork over all of it,
-                        // and cropped to the hero only a middle band survived.
-                        // As wide as the picture at the hero's height and
-                        // anchored left, where no button stands in front of it;
-                        // a hero too narrow caps the width, and the picture
-                        // letterboxes evenly. Dimmed, so the title in front
-                        // reads whatever the artwork is.
-                        .aspect_ratio(BANNER_ASPECT)
-                        .max_w(relative(0.78))
-                        .opacity(0.28)
-                        .child(
-                            crate::http::pictures::img(src.clone())
-                                .size_full()
-                                .object_fit(ObjectFit::Contain),
-                        )
-                        // The picture's right edge melts into the surface
-                        // instead of standing as a hard line mid-hero.
-                        .child(div().absolute().inset_0().bg(linear_gradient(
-                            90.,
-                            linear_color_stop(colors.surface.opacity(0.), 0.75),
-                            linear_color_stop(colors.surface, 1.),
-                        ))),
-                )
-            }))
+            // Whole rather than cropped: a banner is drawn for the website, at
+            // anything from 2:1 to more than 4:1, with artwork over all of it.
+            // Dimmed, so the title in front reads whatever the artwork is.
+            .children(
+                self.banner
+                    .as_ref()
+                    .map(|src| crate::http::pictures::banner(src.clone(), 0.78, 0.28)),
+            )
             .child(
                 div()
                     .relative()
@@ -875,7 +849,6 @@ impl Frame {
             .items_start()
             .gap_y(colors.space(3))
             .px(colors.space(3) * 2.)
-            .mt(colors.space(4))
             .py(px(14.))
             .border_b_1()
             .border_color(colors.border)

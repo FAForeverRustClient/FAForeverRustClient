@@ -1,5 +1,6 @@
 //! Native Matchmaker and Party view inside the Play tab.
 
+mod breakdown;
 mod chat;
 mod dialogs;
 mod model;
@@ -7,7 +8,9 @@ mod party;
 mod recent;
 
 use gpui_kit::component::scroll::ScrollableElement;
-use std::collections::{BTreeMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 use std::time::Duration;
 
 use faf_domain::state::player_card::{
@@ -21,7 +24,6 @@ use faf_domain::state::{
     PlayerLobbyRating, PlayerProfile, ReplayCommand, SettingsCommand,
 };
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, WindowExt};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -40,7 +42,7 @@ use model::{
     format_clock_duration, members_in_game, now_millis, party_chat_width, placement_for_queue,
     placement_label, players_in_rating_range, queue_rating_graph, queue_title, rating_for_queue,
     secure_image_url, state_for_queue, toggle_faction, with_party_chat_resized, PopTime,
-    QueueDisplayState, QueueRatingGraph, MATCHMAKER_FACTIONS, RATING_GRAPH_TICKS,
+    QueueDisplayState, QueueRatingGraph, MATCHMAKER_FACTIONS,
 };
 use party::division_badge;
 
@@ -75,6 +77,10 @@ pub(super) struct MatchmakerView {
     asked_of_search: BTreeMap<String, bool>,
     /// Pops each searched queue has been through without a match.
     failed_pops: BTreeMap<String, i32>,
+    /// The queue whose rating figure is open, and whether over its card.
+    breakdown: Option<(String, bool)>,
+    /// Where the queue cards were last drawn, for the room above them.
+    card_tops: Rc<RefCell<HashMap<String, Pixels>>>,
     selected_factions: Vec<String>,
     pending_factions: Option<Vec<String>>,
     faction_confirm_open: bool,
@@ -197,6 +203,8 @@ impl MatchmakerView {
             unselected_queues: Vec::new(),
             asked_of_search: BTreeMap::new(),
             failed_pops: BTreeMap::new(),
+            breakdown: None,
+            card_tops: Default::default(),
             selected_factions: MATCHMAKER_FACTIONS
                 .iter()
                 .map(|faction| (*faction).to_owned())
@@ -1347,32 +1355,6 @@ impl MatchmakerView {
                 .child(crate::theme::icon(icon).size(px(16.)).flex_none())
                 .child(text)
         };
-        let breakdown = graph.map(|graph| {
-            let graph = graph.clone();
-            move |window: &mut Window, cx: &mut App| {
-                let graph = graph.clone();
-                Tooltip::element(move |_, cx| {
-                    let colors = tokens(cx);
-                    div()
-                        .w(px(260.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(
-                            div()
-                                .pb(px(5.))
-                                .border_b_1()
-                                .border_color(colors.border)
-                                .text_size(px(11.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(colors.muted)
-                                .child(crate::i18n::label("lobby.matchmaker.queueByRating")),
-                        )
-                        .child(render_rating_sparkline(&graph, cx))
-                })
-                .build(window, cx)
-            }
-        });
 
         div()
             .id(SharedString::from(format!(
@@ -1380,6 +1362,46 @@ impl MatchmakerView {
                 queue.queue_name
             )))
             .relative()
+            // Shown while the pointer is anywhere on the card, as on the web:
+            // the count it breaks down is too small a thing to aim at.
+            .on_hover(cx.listener({
+                let queue = queue.queue_name.clone();
+                move |this, hovered: &bool, _, cx| {
+                    if *hovered {
+                        let top = this.card_tops.borrow().get(&queue).copied();
+                        let above = top.is_none_or(breakdown::fits_above);
+                        this.breakdown = Some((queue.clone(), above));
+                    } else if this
+                        .breakdown
+                        .as_ref()
+                        .is_some_and(|(open, _)| *open == queue)
+                    {
+                        this.breakdown = None;
+                    }
+                    cx.notify();
+                }
+            }))
+            .child(
+                canvas(
+                    {
+                        let tops = self.card_tops.clone();
+                        let queue = queue.queue_name.clone();
+                        move |bounds, _, _| {
+                            tops.borrow_mut().insert(queue, bounds.top());
+                        }
+                    },
+                    |_, _, _, _| (),
+                )
+                .absolute()
+                .size_full(),
+            )
+            .children(
+                self.breakdown
+                    .as_ref()
+                    .filter(|(open, _)| *open == queue.queue_name)
+                    .zip(graph)
+                    .map(|((_, above), graph)| breakdown::popover(graph, *above, cx)),
+            )
             .flex_1()
             .flex_basis(px(196.))
             .min_w(px(196.))
@@ -1529,20 +1551,13 @@ impl MatchmakerView {
                                     )
                                     .child(ClockLabel::Pop(PopTime::from_queue(queue))),
                             )
-                            .child(
-                                fact(
-                                    "users",
-                                    t_count(
-                                        "lobby.matchmaker.queuedCount",
-                                        i64::from(queue.num_players.max(0)),
-                                    ),
-                                )
-                                .id(SharedString::from(format!(
-                                    "queue-queued-{}",
-                                    queue.queue_name
-                                )))
-                                .when_some(breakdown, |el, breakdown| el.tooltip(breakdown)),
-                            )
+                            .child(fact(
+                                "users",
+                                t_count(
+                                    "lobby.matchmaker.queuedCount",
+                                    i64::from(queue.num_players.max(0)),
+                                ),
+                            ))
                             .child(fact(
                                 "play",
                                 t_count("lobby.matchmaker.activeCount", active_games as i64),
@@ -1597,74 +1612,6 @@ impl MatchmakerView {
                 ),
             )
     }
-}
-
-/// Compact rating-density sparkline for a queue's waiting searches, mirroring
-/// `QueueRatingPlot` in `MatchmakerQueueCard.tsx` using design tokens.
-fn render_rating_sparkline(graph: &QueueRatingGraph, cx: &App) -> Div {
-    let colors = tokens(cx);
-    let buckets = 24usize;
-    let step = (graph.points.len().saturating_sub(1) / buckets).max(1);
-    let marker_bucket = graph.marker.as_ref().map(|m| {
-        let ratio = (m.rating / 2400.0).clamp(0.0, 1.0);
-        ((ratio * (buckets - 1) as f64).round() as usize).min(buckets - 1)
-    });
-
-    div()
-        .pt(px(4.))
-        .flex()
-        .flex_col()
-        .gap(px(2.))
-        .child(
-            div()
-                .relative()
-                .h(px(28.))
-                .w_full()
-                .flex()
-                .items_end()
-                .gap(px(2.))
-                .border_b_1()
-                .border_color(colors.border)
-                // Behind the curve: the ratings this search can be matched
-                // with now.
-                .children(graph.range.map(|(min, max)| {
-                    let at = |rating: f64| relative((rating / 2400.0) as f32);
-                    div()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left(at(min))
-                        .w(at(max - min))
-                        .bg(colors.text.opacity(0.09))
-                }))
-                .children((0..buckets).map(|ix| {
-                    let point_ix = (ix * step).min(graph.points.len() - 1);
-                    let value = graph.points[point_ix].value;
-                    let height = (value * 24.0).clamp(2.0, 24.0) as f32;
-                    let is_marker = marker_bucket == Some(ix);
-                    div()
-                        .flex_1()
-                        .h(px(height))
-                        .rounded_t(px(2.))
-                        .bg(if is_marker {
-                            colors.ok
-                        } else {
-                            colors.accent.opacity(0.45)
-                        })
-                })),
-        )
-        .child(
-            div()
-                .flex()
-                .justify_between()
-                .text_size(px(11.))
-                .text_color(colors.subtle)
-                .children(
-                    RATING_GRAPH_TICKS
-                        .iter()
-                        .map(|tick| div().child(tick.to_string())),
-                ),
-        )
 }
 
 impl Render for MatchmakerView {

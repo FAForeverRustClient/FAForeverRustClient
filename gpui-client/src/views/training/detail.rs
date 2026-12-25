@@ -373,12 +373,17 @@ impl TrainingView {
             .overflow_hidden()
             .child(
                 div()
+                    .relative()
+                    .overflow_hidden()
                     .flex()
                     .flex_wrap()
-                    .items_start()
-                    .gap(colors.space(4))
-                    .p(colors.space(4))
-                    .child(div().w(px(280.)).flex_none().child(cards::art(
+                    .items_center()
+                    .gap_x(px(24.))
+                    .gap_y(colors.space(4))
+                    .px(px(28.))
+                    .py(px(24.))
+                    .children(cards::backdrop(resource, colors))
+                    .child(div().relative().w(px(248.)).flex_none().child(cards::art(
                         "training-detail-art",
                         resource,
                         false,
@@ -429,8 +434,9 @@ impl TrainingView {
                                     .id("training-detail-title")
                                     .role(Role::Heading)
                                     .aria_level(2)
-                                    .text_size(px(22.))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_size(px(30.))
+                                    .line_height(px(35.))
+                                    .font_weight(FontWeight::BOLD)
                                     .child(resource.title.clone()),
                             )
                             .when(!resource.summary.is_empty(), |head| {

@@ -142,6 +142,56 @@ pub(super) fn art(
         })
 }
 
+/// The entry's picture behind its detail's title, filling it to every edge and
+/// darkened towards the text (`.training-detail-hero-backdrop`). Nothing for
+/// an entry without a picture.
+pub(super) fn backdrop(resource: &TrainingResource, colors: &Tokens) -> Option<Div> {
+    fn cover(sources: &[String]) -> AnyElement {
+        let Some((source, rest)) = sources.split_first() else {
+            return Empty.into_any_element();
+        };
+        let rest = rest.to_vec();
+        crate::http::pictures::img(source.clone())
+            .size_full()
+            .object_fit(ObjectFit::Cover)
+            .with_fallback(move || cover(&rest))
+            .into_any_element()
+    }
+    let candidates = model::art_candidates(resource);
+    if candidates.is_empty() {
+        return None;
+    }
+    let surface = colors.surface;
+    let wash = |from: f32, to: f32| {
+        linear_gradient(
+            90.,
+            linear_color_stop(surface.opacity(from), 0.),
+            linear_color_stop(surface.opacity(to), 1.),
+        )
+    };
+    let half = || div().absolute().top_0().bottom_0();
+    Some(
+        div()
+            .absolute()
+            .inset_0()
+            .overflow_hidden()
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .opacity(0.55)
+                    .child(cover(&candidates)),
+            )
+            .child(half().left_0().w(relative(0.45)).bg(wash(0.94, 0.82)))
+            .child(half().left(relative(0.45)).right_0().bg(wash(0.82, 0.45)))
+            .child(div().absolute().inset_0().bg(linear_gradient(
+                0.,
+                linear_color_stop(surface.opacity(0.6), 0.),
+                linear_color_stop(surface.opacity(0.), 0.55),
+            ))),
+    )
+}
+
 fn picture_chain(sources: &[String], cover: Rc<dyn Fn() -> AnyElement>) -> AnyElement {
     let Some((source, rest)) = sources.split_first() else {
         return cover();

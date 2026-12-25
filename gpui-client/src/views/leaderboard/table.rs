@@ -90,17 +90,21 @@ impl Column {
         }
     }
 
-    fn width(&self) -> Option<f32> {
+    /// The narrowest this column gets, and its share of the table's width.
+    /// The room is spread over every column but the rank: given to the name
+    /// alone, it pushed all the numbers against the right edge, far from the
+    /// name they belong to.
+    fn width(&self) -> (f32, f32) {
         match self {
-            Column::Field(Field::Player) => None,
-            Column::Field(Field::Rank) => Some(66.),
-            Column::Field(Field::Division) => Some(170.),
-            Column::Field(Field::Score | Field::Games | Field::Mean) => Some(62.),
-            Column::Field(Field::Deviation) => Some(78.),
-            Column::Field(Field::Updated) => Some(140.),
+            Column::Field(Field::Rank) => (66., 0.),
+            Column::Field(Field::Player) => (150., 220.),
+            Column::Field(Field::Division) => (150., 170.),
+            Column::Field(Field::Score | Field::Games | Field::Mean) => (62., 84.),
+            Column::Field(Field::Deviation) => (78., 100.),
+            Column::Field(Field::Updated) => (140., 150.),
             // `calc(5ch + 2 * var(--space-3))`: five 12 px digits and the
             // cell's padding.
-            Column::Board(_) => Some(60.),
+            Column::Board(_) => (60., 84.),
         }
     }
 }
@@ -748,10 +752,15 @@ fn division_cell(entry: &LeaderboardEntry, label: String) -> Div {
 
 /// A header or body cell at its column's width.
 fn sized<E: Styled>(cell: E, column: &Column) -> E {
-    match column.width() {
-        Some(width) => cell.w(px(width)).flex_none(),
-        None => cell.flex_1().min_w(px(150.)),
+    let (least, share) = column.width();
+    if share == 0. {
+        return cell.w(px(least)).flex_none();
     }
+    // Shares of the whole width, not of what the contents leave over, so the
+    // header and every row agree.
+    let mut cell = cell.flex_1().flex_basis(px(0.)).min_w(px(least));
+    cell.style().flex_grow = Some(share);
+    cell
 }
 
 #[cfg(test)]

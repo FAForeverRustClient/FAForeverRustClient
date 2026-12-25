@@ -329,6 +329,25 @@ impl PreviewData {
     }
 }
 
+impl PreviewData {
+    /// The map behind the detail's title (`.replay-detail-hero-image`).
+    pub fn backdrop(
+        &self,
+        art: &mut PreviewCache,
+        core: &Entity<Core>,
+        maps: &MapIndex,
+        cx: &mut App,
+    ) -> AnyElement {
+        art.backdrop_with_urls(
+            core,
+            maps,
+            &self.map,
+            (self.small.as_deref(), self.large.as_deref()),
+            cx,
+        )
+    }
+}
+
 pub(super) fn live_target(game: &Game) -> LiveReplayTarget {
     LiveReplayTarget {
         uid: game.id,

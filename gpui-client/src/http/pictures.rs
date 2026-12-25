@@ -112,6 +112,90 @@ pub(crate) fn backdrop(url: impl Into<SharedString>) -> Img {
         .object_fit(ObjectFit::Cover)
 }
 
+/// Where a banner's right edge starts to fade, as a share of its width.
+const FADE_FROM: f32 = 0.75;
+/// The fade's steps. GPUI has no mask, so the picture is drawn in slices.
+const FADE_STEPS: usize = 24;
+/// A smaller picture is an avatar or an icon somebody put into the briefing,
+/// not a banner, and would be a blur at the height of one.
+const LEAST_BANNER_HEIGHT: i32 = 100;
+
+/// Where a banner of `picture`'s shape goes in `area`: at its left edge, as
+/// tall as the area, or lower and centred when that is wider than `share` of
+/// the area's width.
+fn banner_bounds(area: Bounds<Pixels>, picture: Size<DevicePixels>, share: f32) -> Bounds<Pixels> {
+    let aspect = picture.width.0 as f32 / picture.height.0.max(1) as f32;
+    let width = (area.size.height * aspect).min(area.size.width * share);
+    let height = width / aspect;
+    Bounds::new(
+        point(
+            area.origin.x,
+            area.origin.y + (area.size.height - height) / 2.,
+        ),
+        size(width, height),
+    )
+}
+
+/// A remote banner behind a title, filling its `relative` parent: whole, in
+/// its own shape, dimmed to `opacity`, its right edge melting into whatever is
+/// behind it. The box of an `img` cannot take the picture's shape from a
+/// height only the layout knows, so the picture is placed when it is drawn.
+pub(crate) fn banner(url: impl Into<SharedString>, share: f32, opacity: f32) -> Div {
+    let source = Resource::Uri(url.into().into());
+    div()
+        .absolute()
+        .inset_0()
+        .overflow_hidden()
+        .children((0..=FADE_STEPS).map(|step| {
+            let source = source.clone();
+            let shown = 1. - (step as f32 - 0.5).max(0.) / FADE_STEPS as f32;
+            div().absolute().inset_0().opacity(opacity * shown).child(
+                canvas(
+                    |_, _, _| (),
+                    move |area, _, window, cx| {
+                        let Some(Ok(image)) = load(&source, window, cx) else {
+                            return;
+                        };
+                        let picture = image.size(0);
+                        if picture.height.0 < LEAST_BANNER_HEIGHT {
+                            return;
+                        }
+                        let bounds = banner_bounds(area, picture, share);
+                        // On whole device pixels: slices that share a pixel
+                        // would draw it twice, as a line down the fade.
+                        let scale = window.scale_factor();
+                        let edge = |step: usize| {
+                            let along =
+                                FADE_FROM + (1. - FADE_FROM) * step as f32 / FADE_STEPS as f32;
+                            let at = f32::from(bounds.left() + bounds.size.width * along);
+                            px((at * scale).round() / scale)
+                        };
+                        let from = if step == 0 {
+                            bounds.left()
+                        } else {
+                            edge(step - 1)
+                        };
+                        let slice = Bounds::from_corners(
+                            point(from, bounds.top()),
+                            point(edge(step), bounds.bottom()),
+                        );
+                        window.with_content_mask(Some(ContentMask { bounds: slice }), |window| {
+                            let _ = window.paint_image(
+                                bounds,
+                                bounds,
+                                Corners::default(),
+                                image,
+                                0,
+                                false,
+                            );
+                        });
+                    },
+                )
+                .size_full(),
+            )
+        }))
+}
+
 // The four Training basics have 1280x720 originals. Use the viewport as
 // an upper bound on the grid, even when the column hint has hit its cap.
 // Only three possible asset keys per picture across all resizes and DPIs.
@@ -745,6 +829,27 @@ mod tests {
         MAX_BYTES, MAX_ENTRIES,
     };
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_banner_keeps_its_shape_at_the_height_of_its_title() {
+        use super::banner_bounds;
+        use gpui_kit::{point, px, size, Bounds, DevicePixels};
+        let area = Bounds::new(point(px(10.), px(20.)), size(px(1000.), px(176.)));
+        let of = |width: i32, height: i32| {
+            banner_bounds(area, size(DevicePixels(width), DevicePixels(height)), 0.78)
+        };
+        for (width, height) in [(1500, 500), (2000, 531), (1200, 278)] {
+            let bounds = of(width, height);
+            assert_eq!(bounds.origin, area.origin);
+            assert!((f32::from(bounds.size.height) - 176.).abs() < 0.01);
+            let aspect = bounds.size.width / bounds.size.height;
+            assert!((aspect - width as f32 / height as f32).abs() < 0.01);
+        }
+        // Too wide for its share: lower instead, and in the middle.
+        let wide = of(3000, 500);
+        assert!((f32::from(wide.size.width) - 780.).abs() < 0.01);
+        assert!((f32::from(wide.origin.y) - 43.).abs() < 0.01);
+    }
 
     #[test]
     fn predict_only_nearby_rows_and_public_faf_urls() {

@@ -266,6 +266,8 @@ struct PreviewPresentation<'a> {
     mission_faction: Option<faf_domain::state::CoopFaction>,
     /// Drawn in black and white, for a map that is ruled out.
     grayscale: bool,
+    /// Decoration behind a title: cropped to the box rather than shown whole.
+    backdrop: bool,
 }
 
 #[derive(Default)]
@@ -444,6 +446,7 @@ impl PreviewCache {
                 label: maps.display_name(map),
                 mission_faction: None,
                 grayscale: true,
+                backdrop: false,
             },
             maps.find(map),
             false,
@@ -468,9 +471,36 @@ impl PreviewCache {
                 label: maps.display_name(map),
                 mission_faction: None,
                 grayscale: false,
+                backdrop: false,
             },
             maps.find(map),
             large,
+            urls,
+            cx,
+        )
+    }
+
+    /// The large preview behind a title: filling its box to every edge, and
+    /// nothing at all when the map has no picture.
+    pub fn backdrop_with_urls(
+        &mut self,
+        core: &Entity<Core>,
+        maps: &MapIndex,
+        map: &str,
+        urls: (Option<&str>, Option<&str>),
+        cx: &mut App,
+    ) -> AnyElement {
+        self.render_preview(
+            core,
+            PreviewPresentation {
+                map,
+                label: maps.display_name(map),
+                mission_faction: None,
+                grayscale: false,
+                backdrop: true,
+            },
+            maps.find(map),
+            true,
             urls,
             cx,
         )
@@ -493,6 +523,7 @@ impl PreviewCache {
                 label: name,
                 mission_faction: Some(faction),
                 grayscale: false,
+                backdrop: false,
             },
             maps.find(map),
             true,
@@ -524,6 +555,7 @@ impl PreviewCache {
                 label,
                 mission_faction: None,
                 grayscale: false,
+                backdrop: false,
             },
             Some(record),
             large,
@@ -540,6 +572,7 @@ impl PreviewCache {
             label,
             mission_faction,
             grayscale,
+            backdrop,
         }: PreviewPresentation<'_>,
         record: Option<&VaultMap>,
         large: bool,
@@ -729,6 +762,10 @@ impl PreviewCache {
                 })
                 .into_any_element()
         };
+        if backdrop {
+            let nothing = Rc::new(|| Empty.into_any_element());
+            return preview_chain(&sources, true, grayscale, "".into(), nothing);
+        }
         if sources.is_empty() {
             return div()
                 .id("map-art-missing")
@@ -738,7 +775,13 @@ impl PreviewCache {
                 .into_any_element();
         }
         let alt = t_args("common.mapPreview", &[("name", label)]);
-        let art = preview_chain(&sources, large, grayscale, alt.into(), Rc::new(placeholder));
+        let art = preview_chain(
+            &sources,
+            !large,
+            grayscale,
+            alt.into(),
+            Rc::new(placeholder),
+        );
         div()
             .id("map-art")
             .size_full()
@@ -889,7 +932,7 @@ impl PreviewCache {
 
 fn preview_chain(
     sources: &[ImageSource],
-    large: bool,
+    cover: bool,
     grayscale: bool,
     alt: SharedString,
     placeholder: Rc<dyn Fn() -> AnyElement>,
@@ -904,17 +947,17 @@ fn preview_chain(
         .aria_label(alt.clone())
         .size_full()
         .grayscale(grayscale)
-        .object_fit(if large {
-            ObjectFit::Contain
-        } else {
+        .object_fit(if cover {
             ObjectFit::Cover
+        } else {
+            ObjectFit::Contain
         })
         .with_loading({
             let placeholder = placeholder.clone();
             move || placeholder()
         })
         .with_fallback(move || {
-            preview_chain(&rest, large, grayscale, alt.clone(), placeholder.clone())
+            preview_chain(&rest, cover, grayscale, alt.clone(), placeholder.clone())
         })
         .into_any_element()
 }
