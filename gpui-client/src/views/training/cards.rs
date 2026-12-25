@@ -148,11 +148,20 @@ fn picture_chain(sources: &[String], cover: Rc<dyn Fn() -> AnyElement>) -> AnyEl
     };
     let rest = rest.to_vec();
     let loading = cover.clone();
-    crate::http::pictures::img(source.clone())
-        .size_full()
-        .object_fit(ObjectFit::Contain)
-        .with_loading(move || loading())
-        .with_fallback(move || picture_chain(&rest, cover.clone()))
+    // Absolute, so the picture is fitted into the tile: a tile whose height
+    // only follows from its width gives a picture none to fill. Beside a
+    // picture of another shape its blurred copy fills the tile.
+    div()
+        .absolute()
+        .inset_0()
+        .child(crate::http::pictures::backdrop(source.clone()).opacity(0.55))
+        .child(
+            crate::http::pictures::img(source.clone())
+                .size_full()
+                .object_fit(ObjectFit::Contain)
+                .with_loading(move || loading())
+                .with_fallback(move || picture_chain(&rest, cover.clone())),
+        )
         .into_any_element()
 }
 
@@ -409,6 +418,7 @@ pub(super) fn creator_tile_with_action(
             let fallback = face.clone();
             crate::http::pictures::img(url)
                 .size_full()
+                .rounded_full()
                 .object_fit(ObjectFit::Cover)
                 .with_fallback(fallback)
                 .into_any_element()
@@ -429,7 +439,7 @@ pub(super) fn creator_tile_with_action(
     .w(px(120.))
     .child(
         div()
-            .size(px(72.))
+            .size(px(88.))
             .rounded_full()
             .overflow_hidden()
             .child(picture),
@@ -485,6 +495,7 @@ fn channel_face(channel: &TrainingResource, overlap: bool, colors: &Tokens) -> D
             let fallback = fallback.clone();
             crate::http::pictures::img(url)
                 .size_full()
+                .rounded_full()
                 .object_fit(ObjectFit::Cover)
                 .with_fallback(fallback)
                 .into_any_element()

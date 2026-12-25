@@ -36,3 +36,4 @@
 - Browse replays on a leaderboard player in the native beta searches the Replay Vault for exactly that player.
 - Replay cards in one row of the native beta are equally tall, and live replay cards, their toolbar and their details are laid out as in the standard client.
 - Vetoed maps in the native beta's map pool are shown in black and white.
+- Training pictures in the native beta fit their tiles over a blurred copy of themselves, and channel logos are round.

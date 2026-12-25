@@ -99,6 +99,19 @@ pub(crate) fn img_within(url: impl Into<SharedString>, bound: Size<Pixels>) -> I
     })
 }
 
+/// A blurred copy of a remote picture filling its `relative` parent, for the
+/// room a whole picture leaves beside itself. GPUI has no blur filter, so the
+/// copy is blurred once at a few pixels and the GPU smooths it when it is
+/// stretched. Nothing is drawn while it loads or when it fails.
+pub(crate) fn backdrop(url: impl Into<SharedString>) -> Img {
+    let source = Resource::Uri(blurred(&url.into()).into());
+    gpui_kit::img(move |window: &mut Window, cx: &mut App| load(&source, window, cx))
+        .absolute()
+        .inset_0()
+        .size_full()
+        .object_fit(ObjectFit::Cover)
+}
+
 // The four Training basics have 1280x720 originals. Use the viewport as
 // an upper bound on the grid, even when the column hint has hit its cap.
 // Only three possible asset keys per picture across all resizes and DPIs.
@@ -164,6 +177,43 @@ impl Asset for Bundled {
 }
 
 const FIT: &str = "#fit=";
+
+/// The box that stands for a blurred copy; no real one is empty.
+const BLUR: (u32, u32) = (0, 0);
+/// The longer side of a blurred copy, in pixels.
+const BLUR_SIDE: u32 = 48;
+
+/// The cache key of `url`'s blurred copy.
+fn blurred(url: &str) -> String {
+    let url = url.split('#').next().unwrap_or_default();
+    format!("{url}{FIT}{}x{}", BLUR.0, BLUR.1)
+}
+
+/// The first frame of `image`, small and blurred.
+fn blur(image: Arc<RenderImage>) -> Arc<RenderImage> {
+    let size = image.size(0);
+    let (Ok(width), Ok(height)) = (u32::try_from(size.width.0), u32::try_from(size.height.0))
+    else {
+        return image;
+    };
+    // BGRA, as in `shrink`.
+    let Some(source) = image.as_bytes(0).and_then(|bytes| {
+        image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(width, height, bytes)
+    }) else {
+        return image;
+    };
+    let longest = width.max(height).max(1);
+    let side = |length: u32| (length * BLUR_SIDE / longest).max(1);
+    let small = image::imageops::resize(
+        &source,
+        side(width),
+        side(height),
+        image::imageops::FilterType::Triangle,
+    );
+    Arc::new(RenderImage::new(vec![image::Frame::new(
+        image::imageops::blur(&small, 2.2),
+    )]))
+}
 
 /// The cache key of `url` drawn within `bound` at `scale`: the address with
 /// the box in device pixels as a fragment, which no request carries.
@@ -424,7 +474,11 @@ impl Asset for Picture {
             let result = match (result, fit) {
                 (Ok(image), Some(bound)) => {
                     let start = Instant::now();
-                    let image = shrink(image, bound);
+                    let image = if bound == BLUR {
+                        blur(image)
+                    } else {
+                        shrink(image, bound)
+                    };
                     work += start.elapsed();
                     Ok(image)
                 }
@@ -677,8 +731,8 @@ impl Budget {
 #[cfg(test)]
 mod tests {
     use super::{
-        covering, fitted, shrink, tile_width, unfitted, Budget, FramePictures, Resource, MAX_BYTES,
-        MAX_ENTRIES,
+        blurred, covering, fitted, shrink, tile_width, unfitted, Budget, FramePictures, Resource,
+        MAX_BYTES, MAX_ENTRIES,
     };
     use std::time::{Duration, Instant};
 
@@ -801,6 +855,10 @@ mod tests {
         let own = "https://example.org/a.jpg#top";
         assert_eq!(fitted(own, size(px(10.), px(10.)), 1.), own);
         assert_eq!(unfitted(&Resource::Uri(url.into())).1, None);
+        // A blurred copy is a picture of its own from the same download.
+        let (fetch, fit) = unfitted(&Resource::Uri(blurred(url).into()));
+        assert_eq!(fetch, Resource::Uri(url.into()));
+        assert_eq!(fit, Some((0, 0)));
     }
 
     #[test]
