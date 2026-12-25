@@ -8,7 +8,7 @@ import { Border } from "./border";
 import { OrbitCamera, type CameraView } from "./camera";
 import { DECAL_MASK, Decals, type DecalPass } from "./decals";
 import { colourTarget, plainTexture, Program, type Gl, type Target, type UniformValue } from "./gl";
-import { Ground } from "./ground";
+import { Ground, NO_WATER } from "./ground";
 import { BRDF_LOOKUP, Props } from "./props";
 import { unpackSceneData, type MapScene, type MapSource } from "./scene";
 import { DECAL_NORMALS, decalColour } from "./shaders/decals";
@@ -246,6 +246,7 @@ class World {
       ShadowFillColor: scene.light.shadowFill,
       SpecularColor: scene.light.specular,
       HeightScale: scene.heightScale,
+      WaterShown: shown.water,
     };
 
     if (light) this.drawShadowMap(light, time, shown.props);
@@ -276,7 +277,7 @@ class World {
     gl.colorMask(true, true, true, true);
 
     if (shown.border) this.border.draw({ ...view, sunDirection: scene.light.sunDirection }, assets);
-    const propUniforms = this.propUniforms(camera, { ...view, ...fog });
+    const propUniforms = this.propUniforms(camera, shown.water, { ...view, ...fog });
     if (shown.props) this.props.draw(false, propUniforms, assets);
     if (shown.water && scene.water.present) {
       this.drawWater(camera, targets, { ...view, ...fog });
@@ -302,12 +303,12 @@ class World {
     this.props.look(camera, this.light?.planes ?? null, this.assets);
   }
 
-  private propUniforms(camera: CameraView, shared: Record<string, UniformValue>): Record<string, UniformValue> {
+  private propUniforms(camera: CameraView, water: boolean, shared: Record<string, UniformValue>): Record<string, UniformValue> {
     const { scene, ground, light } = this;
     return {
       ...shared,
       cameraPos: camera.eye,
-      surfaceElevation: ground.waterElevation,
+      surfaceElevation: water ? ground.waterElevation : NO_WATER,
       abyssElevation: ground.abyssElevation,
       sunDirection: scene.light.sunDirection,
       sunDiffuse: scene.light.sunColour,

@@ -34,6 +34,7 @@ uniform vec3  SunColor;
 uniform vec3  ShadowFillColor;
 uniform vec4  SpecularColor;
 uniform float WaterElevation;
+uniform bool  WaterShown;             // not the game's: off, the bed is lit as dry ground
 
 in vec3 vFa;                          // position in the world
 in float vDepth;                      // how far in front of the camera
@@ -74,7 +75,7 @@ vec2 mulRow(vec2 p, float c, float s) { return vec2(p.x * c + p.y * s, -p.x * s 
 vec2 mulCol(float c, float s, vec2 v) { return vec2(c * v.x - s * v.y, s * v.x + c * v.y); }
 
 vec3 ApplyWaterColor(vec3 viewDirection, float terrainHeight, float waterDepth, vec3 color) {
-  if (waterDepth > 0.0) {
+  if (WaterShown && waterDepth > 0.0) {
     float opacity = saturate(smoothstep(10.0, 200.0, CameraPosition.y - WaterElevation) + step(terrainHeight, WaterElevation));
     if (MapUsesAdvancedWater()) {
       vec3 up = vec3(0.0, 1.0, 0.0);
@@ -147,7 +148,7 @@ vec3 PBR(vec3 albedo, vec3 n, float roughness, float waterDepth) {
     ambientOcclusion = terrainInfo.g;
   }
   float facingSpecular = 0.04;
-  float underwater = mix(step(vFa.y, WaterElevation), saturate(waterDepth * 20.0), smoothstep(10.0, 200.0, CameraPosition.y - WaterElevation));
+  float underwater = WaterShown ? mix(step(vFa.y, WaterElevation), saturate(waterDepth * 20.0), smoothstep(10.0, 200.0, CameraPosition.y - WaterElevation)) : 0.0;
   facingSpecular *= 1.0 - 0.9 * underwater;
 
   vec3 v = normalize(-viewDir());

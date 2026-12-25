@@ -67,7 +67,7 @@ vec4 decalAlbedoXP() {
   vec3 color = light * (albedo.rgb + specular);
   float waterDepth = texture(UtilitySamplerC, vFa.xz * TerrainScale).g;
   vec4 water = texture(WaterRampSampler, vec2(waterDepth, 0.5));
-  color = mix(color, water.rgb, water.a);
+  if (WaterShown) color = mix(color, water.rgb, water.a);
   return vec4(fogged(color, vDepth), vDecalLook.x * albedo.a * mask);
 }
 

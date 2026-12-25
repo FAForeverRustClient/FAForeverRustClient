@@ -15,6 +15,8 @@ const COARSEST_STEP = 8;
 /** An ogrid narrower than this many pixels does not need corners of its own. */
 const PIXELS_PER_QUAD = 1.5;
 const LARGEST_LAYER = 2048;
+/** The water's height where there is none: far below everything. */
+export const NO_WATER = -10000;
 
 /** The lowest and highest point of each square, for one step. */
 interface Extents {
@@ -45,8 +47,8 @@ export class Ground {
 
   constructor(private readonly gl: Gl, private readonly scene: MapScene, private readonly data: SceneData) {
     const { width, height, water } = scene;
-    this.waterElevation = water.present ? water.elevation : -10000;
-    this.abyssElevation = water.present ? water.elevationAbyss : -10000;
+    this.waterElevation = water.present ? water.elevation : NO_WATER;
+    this.abyssElevation = water.present ? water.elevationAbyss : NO_WATER;
 
     this.heights = emptyTexture(gl, gl.R16UI, width + 1, height + 1, gl.NEAREST);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
