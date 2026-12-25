@@ -45,6 +45,8 @@
 
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
@@ -72,6 +74,7 @@ const UPLOAD_FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 /// in-flight write finishes on its own task.
 pub(crate) struct ReplayRecorder {
     port: u16,
+    connected: Arc<AtomicBool>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -94,11 +97,14 @@ impl ReplayRecorder {
             .port();
 
         let game_id = metadata.uid;
+        let connected = Arc::new(AtomicBool::new(false));
+        let reached = connected.clone();
         let task = tokio::spawn(async move {
             // One game, one connection. Looping would only pick up a second
             // game's stream on a port that game was never told about.
             match listener.accept().await {
                 Ok((stream, _)) => {
+                    reached.store(true, Ordering::Relaxed);
                     if let Err(error) = record(stream, &directory, &metadata, relay).await {
                         tracing::warn!(%error, game_id, "could not record the replay");
                     }
@@ -108,7 +114,11 @@ impl ReplayRecorder {
         });
 
         tracing::info!(port, game_id, "recording this game's replay");
-        Ok(Self { port, task })
+        Ok(Self {
+            port,
+            connected,
+            task,
+        })
     }
 
     /// The `/savereplay` target for this recorder.
@@ -128,6 +138,12 @@ impl ReplayRecorder {
     /// client exiting by itself after the game would cut the upload short.
     pub(crate) fn is_finished(&self) -> bool {
         self.task.is_finished()
+    }
+
+    /// Whether the game ever reached this recorder. One that ends before it
+    /// does leaves the recorder listening, with nothing to write or upload.
+    pub(crate) fn is_connected(&self) -> bool {
+        self.connected.load(Ordering::Relaxed)
     }
 }
 
@@ -554,6 +570,7 @@ mod tests {
             .await
             .unwrap();
         assert!(!recorder.is_finished(), "listening for the game");
+        assert!(!recorder.is_connected(), "the game has not reached it");
 
         let port = recorder.port;
         let mut client = tokio::net::TcpStream::connect(("127.0.0.1", port))
@@ -565,6 +582,7 @@ mod tests {
             .unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         assert!(!recorder.is_finished(), "the game is still streaming");
+        assert!(recorder.is_connected(), "the game reached it");
 
         client.shutdown().await.unwrap();
         drop(client);
@@ -577,6 +595,10 @@ mod tests {
         assert!(
             recorder.is_finished(),
             "the stream ended and the file was written"
+        );
+        assert!(
+            recorder.is_connected(),
+            "closing the stream does not undo that the game reached it"
         );
 
         let _ = std::fs::remove_dir_all(&dir);
