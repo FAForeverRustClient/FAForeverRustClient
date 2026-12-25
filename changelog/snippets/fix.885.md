@@ -1,0 +1,1 @@
+- The 3D view no longer floods generated maps that have no water.
