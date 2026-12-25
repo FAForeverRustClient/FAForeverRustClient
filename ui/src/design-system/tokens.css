@@ -314,10 +314,13 @@
      no level between that and the text, so muted sits halfway. */
   --color-muted: #b8b8b8;
   --color-subtle: #9b9b9b;
-  /* White on the accent is 4.7:1: the Java client's own label colour. */
-  --color-accent: #2b71d9;
-  --color-accent-contrast: #ffffff;
-  --color-accent-glow: rgba(43, 113, 217, 0.30);
+  /* The components' accent is their general ink for emphasis: icons, hover
+     frames, focus marks. The Java client draws all of those in its text colour
+     and keeps its blue for a handful of things, so this is the text colour, and
+     the blue is --java-accent, used only where the client uses it. */
+  --color-accent: #dcdcdc;
+  --color-accent-contrast: #212121;
+  --color-accent-glow: rgba(220, 220, 220, 0.12);
   /* The matchmaker's gold (`.name`), the one number the client colours. */
   --color-rating: #e19e3b;
   --color-series-amber: #e19e3b;
@@ -361,6 +364,7 @@
   /* The Java client's values that no shared token has a name for, used by
      themes/java-client.css (colours live in this file only). */
   /* The Java values no shared token has a name for. */
+  --java-accent: #2b71d9; /* -fx-accent; white on it is 4.7:1 */
   --java-button: #3f3f3f; /* -fx-color, derive(333, 10%) */
   --java-button-hover: #3c3c3c; /* -fx-hover-base */
   --java-selection-unfocused: #1a4482; /* derive(accent, -40%) */

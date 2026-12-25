@@ -115,7 +115,7 @@ html[data-theme='javaClient'] .nav-main-menu-list > [role="group"] {
 
 html[data-theme='javaClient'] .nav-overflow-item:is(:hover, :focus-visible) {
   color: var(--java-white);
-  background: var(--color-accent);
+  background: var(--java-accent);
 }
 
 html[data-theme='javaClient'] .app-shell .nav-spacer {
@@ -163,14 +163,14 @@ html[data-theme='javaClient'] .app-shell .game-folders-toggle.is-open {
   color: var(--color-text);
   font-weight: 400;
   background: var(--java-veil-20);
-  border-bottom-color: var(--color-accent);
+  border-bottom-color: var(--java-accent);
 }
 
 /* `.main-navigation-button:highlighted`: filled with the accent. */
 html[data-theme='javaClient'] .app-shell .tab-sign-in,
 html[data-theme='javaClient'] .app-shell .tab-sign-in:hover {
   color: var(--java-white);
-  background: var(--color-accent);
+  background: var(--java-accent);
 }
 
 html[data-theme='javaClient'] .app-shell .tab > svg {
@@ -363,7 +363,7 @@ html[data-theme='javaClient'] .client-status-progress {
 
 html[data-theme='javaClient'] .client-status-progress > span {
   border-radius: 1px;
-  background: var(--color-accent);
+  background: var(--java-accent);
 }
 
 /* ── Type ───────────────────────────────────────────────────────────── */
@@ -426,19 +426,38 @@ html[data-theme='javaClient'] .btn-ghost.icon-button:hover:not(:disabled) {
   background: var(--java-veil-20);
 }
 
-/* `.primary-button`. */
+/* `.button:default`: the one button of a form or a dialog that Enter
+   presses, in the accent and a tenth lighter under the pointer. */
 html[data-theme='javaClient'] .btn-primary {
   color: var(--java-white);
-  background: var(--color-accent);
+  background: var(--java-accent);
 }
 
 html[data-theme='javaClient'] .btn-primary:hover:not(:disabled) {
   opacity: 1;
+  background: var(--java-accent-hover);
+}
+
+/* `.primary-button`: the install and watch buttons on a card, which darken. */
+html[data-theme='javaClient'] :is(.map-vault-card, .mod-vault-card, .replay-card) .btn-primary:hover:not(:disabled) {
   background: var(--java-primary-hover);
 }
 
 html[data-theme='javaClient'] .btn-primary:active:not(:disabled) {
   background: var(--java-primary-pressed);
+}
+
+/* Every other button is grey, however much it matters: joining from the
+   detail pane, a profile's actions, the tools of a page. Ours marks more of
+   them as primary than the client has default buttons, so outside a form, a
+   dialog and the client's own blue ones they are drawn as plain ones. */
+html[data-theme='javaClient'] .workspace .btn-primary:not([type="submit"], .modal-panel *, .map-vault-card *, .mod-vault-card *, .map-detail-panel *, .mod-detail-panel *, .replay-card *, .replay-detail *, .play-toolbar *, .coop-games-main *, .login-button, .replay-detail-hero-watch) {
+  color: var(--color-text);
+  background: var(--java-button);
+}
+
+html[data-theme='javaClient'] .workspace .btn-primary:not([type="submit"], .modal-panel *, .map-vault-card *, .mod-vault-card *, .map-detail-panel *, .mod-detail-panel *, .replay-card *, .replay-detail *, .play-toolbar *, .coop-games-main *, .login-button, .replay-detail-hero-watch):hover:not(:disabled) {
+  background: var(--java-button-hover);
 }
 
 /* `.uninstall-button`. */
@@ -464,12 +483,58 @@ html[data-theme='javaClient'] :is(.settings-segmented button, .surface-chip) {
 html[data-theme='javaClient'] .settings-segmented button.is-active {
   color: var(--color-text);
   background: var(--java-toggle-selected);
-  border-color: var(--color-accent);
+  border-color: var(--java-accent);
 }
 
 html[data-theme='javaClient'] .settings-segmented button.is-active:hover {
   background: var(--java-toggle-selected-hover);
   border-color: var(--java-toggle-selected-border);
+}
+
+/* Whatever else is on or off is a toggle button too: filter chips, day and
+   round pickers, presets. A chosen one is the lighter grey with the accent
+   as its frame, never filled with it. */
+html[data-theme='javaClient'] body :is(.search-panel-secondary > .btn-ghost.active, .vault-presets button.active, .leaderboard-activity > .btn-ghost.active, .host-map-filter-button.active, .tournament-round-nav button.is-active, .training-filter-chip.is-on, .training-picture-bar-place button.is-on, .tournament-pool-tag.is-bound) {
+  color: var(--color-text);
+  background: var(--java-toggle-selected);
+  border-color: var(--java-accent);
+}
+
+/* `.date-picker-popup .today`: a grey ground, not the accent. */
+html[data-theme='javaClient'] body :is(.event-day.is-today .event-day-number, .event-week-day.is-today .event-week-date) {
+  color: var(--color-text);
+  background: var(--java-toggle-selected);
+}
+
+/* `HIGHLIGHT_COLOR` is what wants attention: a count of things unread. */
+html[data-theme='javaClient'] body :is(.tab-badge.is-loud, .section-tab-count.is-mention, .section-tab-count.is-unread, .tournament-badge, .training-filter-count, .tournament-news-entry.is-latest .tournament-news-dot) {
+  color: var(--color-bg);
+  background: var(--java-highlight);
+}
+
+/* What fills up is in the accent, as `.progress-bar > .bar` is, and so is
+   chosen text (`-fx-highlight-fill`) and a chart's data (CHART_COLOR_1). */
+html[data-theme='javaClient'] body :is(.replay-generation-progress-fill, .replay-activity-bar, .training-series-bar-track span.is-done, .update-gate-progress > span, .update-notice-progress > span, .upload-progress i, .launch-progress-fill) {
+  background: var(--java-accent);
+}
+
+html[data-theme='javaClient'] body ::selection {
+  color: var(--java-white);
+  background: var(--java-accent);
+}
+
+html[data-theme='javaClient'] body .chart-point {
+  fill: var(--java-accent);
+}
+
+/* `.slider`: the track in the box border, the thumb a button, round. */
+html[data-theme='javaClient'] body .range-slider-fill {
+  background: var(--color-border-strong);
+}
+
+html[data-theme='javaClient'] body input[type="range"]::-webkit-slider-thumb {
+  background: var(--java-toggle-selected);
+  border: 1px solid var(--color-border-strong);
 }
 
 /* ── Fields ─────────────────────────────────────────────────────────── */
@@ -527,14 +592,14 @@ html[data-theme='javaClient'] :is(.select-trigger, button.search-panel-control) 
 
 html[data-theme='javaClient'] .select-trigger.is-open {
   background-color: var(--java-button-hover);
-  border-color: var(--color-accent);
+  border-color: var(--java-accent);
   border-bottom-color: transparent;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
 
 html[data-theme='javaClient'] .select-popover {
   background: var(--color-bg);
-  border: 1px solid var(--color-accent);
+  border: 1px solid var(--java-accent);
   border-radius: 0 0 var(--radius-md) var(--radius-md);
   box-shadow: none;
 }
@@ -554,7 +619,7 @@ html[data-theme='javaClient'] .select-option.is-highlighted {
 
 html[data-theme='javaClient'] .select-option.is-selected {
   color: var(--java-white);
-  background: var(--color-accent);
+  background: var(--java-accent);
 }
 
 /* `.check-box > .box`: 22 px, a box border on nothing, 3 px. Ticked, the
@@ -600,12 +665,12 @@ html[data-theme='javaClient'] input:is([type="checkbox"], [type="radio"]):hover:
   border-color: var(--color-border-strong);
 }
 
-html[data-theme='javaClient'] input:is([type="checkbox"]:checked, [type="checkbox"]:indeterminate, [type="radio"]:checked) {
-  background: var(--color-accent);
+html[data-theme='javaClient'] input:is([type="checkbox"]:checked, [type="checkbox"]:indeterminate, [type="radio"]:checked):not(.switch input) {
+  background: var(--java-accent);
   border-color: transparent;
 }
 
-html[data-theme='javaClient'] input:is([type="checkbox"]:checked, [type="radio"]:checked):hover:not(:disabled) {
+html[data-theme='javaClient'] input:is([type="checkbox"]:checked, [type="radio"]:checked):hover:not(:disabled, .switch input) {
   background: var(--java-accent-hover); /* derive(accent, 10%) */
 }
 
@@ -640,7 +705,7 @@ html[data-theme='javaClient'] .switch-track span {
 }
 
 html[data-theme='javaClient'] .switch input:checked + .switch-track {
-  background: var(--color-accent);
+  background: var(--java-accent);
   border-color: transparent;
 }
 
@@ -687,7 +752,7 @@ html[data-theme='javaClient'] .section-tabs button:not(.chat-tab-add, .chat-tab-
 
 html[data-theme='javaClient'] .section-tabs button.active {
   background: var(--java-veil-20);
-  border-bottom-color: var(--color-accent);
+  border-bottom-color: var(--java-accent);
 }
 
 /* A view's own tabs are a strip across the whole view, straight under the
@@ -810,7 +875,7 @@ html[data-theme='javaClient'] .chat-tabs .chat-tab-add:hover {
 
 html[data-theme='javaClient'] .chat-tabs .chat-tab-add.is-active {
   background: var(--java-veil-20);
-  border-bottom-color: var(--color-accent);
+  border-bottom-color: var(--java-accent);
 }
 
 /* ── View frame ─────────────────────────────────────────────────────── */
@@ -938,8 +1003,8 @@ html[data-theme='javaClient'] .pagination-btn:hover:not(:disabled) {
 
 html[data-theme='javaClient'] .pagination-btn.active {
   color: var(--java-white);
-  background: var(--color-accent);
-  border-color: var(--color-accent);
+  background: var(--java-accent);
+  border-color: var(--java-accent);
 }
 
 /* ── Dialogs and menus ──────────────────────────────────────────────── */
@@ -967,7 +1032,7 @@ html[data-theme='javaClient'] .chat-user-menu-item:hover:not(:disabled),
 html[data-theme='javaClient'] .game-folders-entry:hover,
 html[data-theme='javaClient'] :is(.game-context-menu, .tournament-replay-menu, .live-delay-menu) button:hover:not(:disabled) {
   color: var(--java-white);
-  background: var(--color-accent);
+  background: var(--java-accent);
 }
 
 html[data-theme='javaClient'] .chat-user-menu-separator {
@@ -988,34 +1053,29 @@ html[data-theme='javaClient'] :is(.game-tile, .map-vault-card, .mod-vault-card, 
   background-color: var(--java-card-hover);
 }
 
-/* `.card:selected`: filled with the accent, its words in white. The tags
-   keep a ground of their own, or their colours would stand on the blue. */
-html[data-theme='javaClient'] .game-tile.active,
-html[data-theme='javaClient'] .game-tile.active:hover {
-  --color-text: var(--java-white);
-  --color-muted: var(--java-white);
-  --color-subtle: var(--java-white);
-  color: var(--java-white);
-  background-color: var(--color-accent);
+/* The chosen game's tile looks like the others: the stylesheet has a
+   `.card:selected`, but no controller ever sets it on a game, a map or a mod
+   (GameTileController only moves the focus). The detail pane says which one
+   is open; the frame one step lighter is all this adds, for the keyboard. */
+html[data-theme='javaClient'] .game-tile.active {
+  background-color: var(--java-card-hover);
+  border-color: var(--color-border-strong);
+  box-shadow: none;
 }
 
-/* A friend's light blue name is too close to the accent to read on it. */
-html[data-theme='javaClient'] .game-tile.active .game-tile-host * {
-  color: var(--java-white) !important;
-}
-
-html[data-theme='javaClient'] .game-tile.active .game-tile-flags i {
-  background: var(--color-surface-raised);
-}
-
-/* `.game-card:friendInGame`. */
-html[data-theme='javaClient'] .game-tile.has-friend:not(.active) {
-  background: linear-gradient(var(--java-friend-game), var(--java-friend-game)) var(--java-card);
+/* `.game-card:friendInGame`: the green takes the card's place, on the window,
+   and hovering does not change it. */
+html[data-theme='javaClient'] .game-tile.has-friend,
+html[data-theme='javaClient'] .game-tile.has-friend:hover {
+  background: var(--java-friend-game);
 }
 
 /* `game_card.fxml`: a 140 px picture, the title 1.2em bold, 10 px between
    the cards. */
 html[data-theme='javaClient'] .game-tile-grid {
+  /* A FlowPane: every card as wide as its columns make it (140 + 2 x 105 and
+     the gaps between them), and the rest of the row stays empty. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 372px), 372px));
   gap: 10px;
   padding: 10px 0;
 }
@@ -1141,8 +1201,8 @@ html[data-theme='javaClient'] .mod-vault-name {
 }
 
 html[data-theme='javaClient'] :is(.map-vault-card, .mod-vault-card).active {
-  --map-card-edge: var(--color-accent);
-  --mod-card-edge: var(--color-accent);
+  --map-card-edge: var(--color-border-strong);
+  --mod-card-edge: var(--color-border-strong);
 }
 
 /* `replay_card.fxml`: 550 x 300, padded 10; the title 24 px regular, the
@@ -1538,7 +1598,7 @@ html[data-theme='javaClient'] .java-tmm-outline:disabled {
 }
 
 html[data-theme='javaClient'] .java-tmm-outline.is-invite {
-  border-color: var(--color-accent);
+  border-color: var(--java-accent);
 }
 
 html[data-theme='javaClient'] .java-tmm-outline.is-invite:hover:not(:disabled) {
@@ -1642,7 +1702,7 @@ html[data-theme='javaClient'] .java-tmm-queue-toggle {
   font-weight: 600;
   line-height: 1.2;
   background: transparent;
-  border: 2px solid var(--color-accent);
+  border: 2px solid var(--java-accent);
   border-radius: 10px;
   cursor: pointer;
 }
@@ -1653,7 +1713,7 @@ html[data-theme='javaClient'] .java-tmm-queue-toggle:hover:not(:disabled) {
 
 html[data-theme='javaClient'] .java-tmm-queue-toggle[aria-pressed="true"] {
   color: var(--java-white);
-  background: var(--color-accent);
+  background: var(--java-accent);
 }
 
 html[data-theme='javaClient'] .java-tmm-queue-toggle[aria-pressed="true"]:hover:not(:disabled) {
@@ -1855,7 +1915,7 @@ html[data-theme='javaClient'] .settings-sidebar-item.is-active {
   color: var(--color-text);
   font-weight: 400;
   background: var(--java-veil-20);
-  border-bottom-color: var(--color-accent);
+  border-bottom-color: var(--java-accent);
 }
 
 html[data-theme='javaClient'] .settings-page-scroll {
@@ -1955,7 +2015,7 @@ html[data-theme='javaClient'] .replay-detail-toolbar > .replay-detail-tool:hover
 
 html[data-theme='javaClient'] .replay-detail-toolbar > .replay-detail-tool:is(.is-on, [aria-pressed="true"]) {
   background: var(--java-toggle-selected);
-  border-color: var(--color-accent);
+  border-color: var(--java-accent);
 }
 
 html[data-theme='javaClient'] .replay-detail-toolbar > .replay-detail-tool > svg {
@@ -1985,7 +2045,7 @@ html[data-theme='javaClient'] .tournament-row {
 }
 
 html[data-theme='javaClient'] .tournament-row.is-active {
-  --tourney-row-edge: var(--color-accent);
+  --tourney-row-edge: var(--java-accent);
 }
 
 html[data-theme='javaClient'] .tournament-row::before {
@@ -2086,4 +2146,353 @@ html[data-theme='javaClient'] :is(.host-map-name, .host-mod-name) {
 /* Room in the replay card's facts for "36 min 40 s" in either column. */
 html[data-theme='javaClient'] .replay-card .replay-meta-grid {
   grid-template-columns: 84px minmax(0, 1fr);
+}
+
+/* ── Cards, as the client's controllers fill them ───────────────────── */
+
+/* Install, uninstall and watch are icons in the client: a blue download, a
+   dark red bin, a blue play. The words stay for a screen reader. */
+html[data-theme='javaClient'] :is(.map-vault-card, .mod-vault-card) .btn-primary,
+html[data-theme='javaClient'] .replay-card .replay-card-watch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  font-size: 0;
+  line-height: 0;
+}
+
+html[data-theme='javaClient'] .replay-card .replay-card-watch > span {
+  font-size: 0;
+}
+
+html[data-theme='javaClient'] :is(.map-vault-card, .mod-vault-card) .btn-primary > svg {
+  display: none;
+}
+
+html[data-theme='javaClient'] :is(.map-vault-card, .mod-vault-card) .btn-primary::before {
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z'/%3E%3C/svg%3E") center / contain no-repeat;
+  content: "";
+}
+
+html[data-theme='javaClient'] body :is(.map-vault-card, .mod-vault-card) :is(.map-vault-uninstall, .mod-vault-uninstall, .btn-ghost.is-icon) {
+  color: var(--java-white);
+  background: var(--java-danger);
+  border-color: transparent;
+}
+
+html[data-theme='javaClient'] body :is(.map-vault-card, .mod-vault-card) :is(.map-vault-uninstall, .mod-vault-uninstall, .btn-ghost.is-icon):hover:not(:disabled) {
+  background: var(--java-danger-hover);
+}
+
+/* A card is the same grey whether its map or mod is installed or not: the
+   red bin in place of the blue arrow is what says so. */
+html[data-theme='javaClient'] body :is(.map-vault-card, .mod-vault-card),
+html[data-theme='javaClient'] body :is(.installed-map-card, .installed-mod-card) {
+  background: var(--java-card);
+  border-color: var(--color-border);
+}
+
+html[data-theme='javaClient'] body :is(.map-vault-card, .mod-vault-card, .installed-map-card, .installed-mod-card):is(:hover, .active) {
+  background: var(--java-card-hover);
+}
+
+/* `.review-star-fill`: the light text colour, never gold. */
+html[data-theme='javaClient'] body :is(.map-rating, .mod-rating) svg {
+  color: var(--color-text);
+}
+
+html[data-theme='javaClient'] body :is(.map-rating, .mod-rating, .map-rating strong, .mod-rating strong) {
+  font-weight: 400;
+}
+
+/* `mod_card.fxml`: the name is a plain label and its author secondary. */
+html[data-theme='javaClient'] .mod-vault-card .mod-vault-name {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* ── Chat messages ──────────────────────────────────────────────────── */
+
+/* `chat_message.fxml`: the avatar and the name, bold, on a line of their own
+   over a run of messages; under it the time in a 75 px column and the words
+   beside it, white whoever wrote them. */
+html[data-theme='javaClient'] .chat-message {
+  grid-template-columns: 75px minmax(0, 1fr);
+  column-gap: 0;
+  padding: 1px 10px;
+  font-size: var(--chat-font-size, 14px);
+}
+
+html[data-theme='javaClient'] .chat-message:not(.is-continued, .is-info, .is-error, .is-action) {
+  padding-top: 7px;
+}
+
+html[data-theme='javaClient'] .chat-message > .chat-quote {
+  grid-row: 1;
+  grid-column: 2;
+}
+
+html[data-theme='javaClient'] .chat-message > .chat-message-avatar {
+  grid-row: 2;
+  grid-column: 1;
+  width: 40px;
+  height: 20px;
+}
+
+html[data-theme='javaClient'] .chat-message > .chat-message-avatar img {
+  width: 40px;
+  height: 20px;
+}
+
+html[data-theme='javaClient'] .chat-message:is(.is-continued, .is-info, .is-error, .is-action) > :is(.chat-message-avatar, .chat-message-nick, .chat-info-prefix, .chat-action-star),
+html[data-theme='javaClient'] .chat-message > .chat-message-avatar:empty {
+  display: none;
+}
+
+html[data-theme='javaClient'] .chat-message:not(.is-action) > .chat-nick {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-bottom: 2px;
+  font-weight: 700;
+  text-align: left;
+}
+
+html[data-theme='javaClient'] .chat-message > .chat-message-avatar:not(:empty) + .chat-nick {
+  margin-left: 45px;
+}
+
+html[data-theme='javaClient'] .chat-message:not(.is-action) > .chat-nick::after {
+  content: none;
+}
+
+html[data-theme='javaClient'] .chat-message > .chat-message-time {
+  grid-row: 3;
+  grid-column: 1;
+  align-self: baseline;
+  font-size: 11px;
+  text-align: left;
+}
+
+html[data-theme='javaClient'] .chat-message > .chat-message-body {
+  grid-row: 3;
+  grid-column: 2;
+  align-self: baseline;
+}
+
+html[data-theme='javaClient'] .chat-message:not(.is-info, .is-error, .is-action) > .chat-message-body {
+  color: var(--java-white) !important;
+}
+
+html[data-theme='javaClient'] .chat-message > .chat-reactions {
+  grid-row: 4;
+  grid-column: 2;
+}
+
+/* The client sends with Enter and has no button for it: ours stays, grey. */
+html[data-theme='javaClient'] .workspace .chat-compose-shell .btn-primary {
+  color: var(--color-text);
+  background: transparent;
+}
+
+html[data-theme='javaClient'] .workspace .chat-compose-shell .btn-primary:hover:not(:disabled) {
+  background: var(--java-veil-20);
+}
+
+/* ── Game detail ────────────────────────────────────────────────────── */
+
+/* `game_detail.fxml`: one scrolling column padded 10, the 256 px picture in
+   the middle in a divider frame, the title 1.5em regular, one line for each
+   fact, the join button as wide as the picture, then every team on a card. */
+html[data-theme='javaClient'] .game-detail-panel:not(.empty) {
+  gap: 10px;
+  padding: 10px;
+  overflow: hidden auto;
+}
+
+html[data-theme='javaClient'] .game-detail-panel > .game-map-preview-wrap {
+  align-self: center;
+  width: min(100%, 256px);
+}
+
+html[data-theme='javaClient'] .game-detail-panel .game-map-preview {
+  border: 1px solid var(--color-border);
+}
+
+html[data-theme='javaClient'] .game-detail-panel > .game-detail-content {
+  display: contents;
+}
+
+html[data-theme='javaClient'] .game-detail-panel .game-detail-section {
+  order: 2;
+  margin: 0;
+}
+
+html[data-theme='javaClient'] .game-detail-panel > .game-detail-footer {
+  order: 1;
+  align-self: center;
+  width: min(100%, 256px);
+  padding: 0;
+  background: transparent;
+}
+
+html[data-theme='javaClient'] .game-detail-title h2 {
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+html[data-theme='javaClient'] .game-detail-title p {
+  color: var(--color-text);
+  font-size: 12px;
+}
+
+html[data-theme='javaClient'] .game-detail-panel .game-summary-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  border-top: 0;
+}
+
+html[data-theme='javaClient'] .game-detail-panel .game-summary-list > div {
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0;
+  border-bottom: 0;
+}
+
+html[data-theme='javaClient'] .game-detail-panel .game-summary-list dd {
+  text-align: left;
+}
+
+html[data-theme='javaClient'] .game-detail-panel .game-team {
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 10px;
+  font-size: 12px;
+  background: var(--java-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+html[data-theme='javaClient'] .game-detail-panel .game-team-header {
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+html[data-theme='javaClient'] .game-detail-panel .game-team-name {
+  font-weight: 700;
+}
+
+/* Which way the games are shown sits at the bar's right end, and the chosen
+   one is a pressed toggle. */
+html[data-theme='javaClient'] .play-toolbar > .game-view-switch {
+  margin-left: auto;
+}
+
+html[data-theme='javaClient'] .game-view-switch button.active {
+  color: var(--color-text);
+  background: var(--java-toggle-selected);
+}
+
+/* ── Host dialog, its columns ───────────────────────────────────────── */
+
+/* Four lists on the window under 24 px headings, with no panel round any of
+   them and no picture beside a heading. */
+html[data-theme='javaClient'] :is(.host-column, .host-top-config) {
+  padding-inline: 0;
+  background: transparent;
+  border-color: transparent;
+}
+
+html[data-theme='javaClient'] .host-column-header :is(h2, h3) {
+  font-size: 24px;
+  font-weight: 400;
+}
+
+html[data-theme='javaClient'] .host-column-header :is(h2, h3) > svg {
+  display: none;
+}
+
+/* `.game-generate-map`: the one button in the selection's dark blue, with a
+   small label in the highlight colour; the accent under the pointer. */
+html[data-theme='javaClient'] .host-generate-btn {
+  color: var(--color-text);
+  background: var(--java-selection-unfocused);
+}
+
+html[data-theme='javaClient'] .host-generate-btn:hover:not(:disabled) {
+  background: var(--java-accent);
+}
+
+html[data-theme='javaClient'] .host-generate-btn svg {
+  color: inherit;
+}
+
+html[data-theme='javaClient'] .host-badge-neroxis {
+  color: var(--color-bg);
+  font-weight: 400;
+  background: var(--java-highlight);
+  border-color: transparent;
+}
+
+html[data-theme='javaClient'] .host-gametype-row:not(.active) {
+  background: transparent;
+}
+
+html[data-theme='javaClient'] .host-gametype-row:not(.active):hover {
+  background: var(--java-veil-07);
+}
+
+/* Beside the host dialog's search fields: plain buttons like any other. */
+html[data-theme='javaClient'] .host-map-filter-button {
+  color: var(--color-text);
+  font-weight: 400;
+  background: var(--java-button);
+  border-color: transparent;
+}
+
+html[data-theme='javaClient'] .host-map-filter-button:hover {
+  background: var(--java-button-hover);
+}
+
+html[data-theme='javaClient'] .events-chip:not(.is-on) {
+  color: var(--color-text);
+  background: var(--java-button);
+  border-color: transparent;
+}
+
+html[data-theme='javaClient'] .events-chip:not(.is-on):hover {
+  background: var(--java-button-hover);
+}
+
+/* The stars and their bars again, wherever a review is shown. */
+html[data-theme='javaClient'] :is(.review-stars, .reviews-bar-label, .reviews-score, .replay-detail-stars) {
+  --color-rating: var(--color-text);
+}
+
+html[data-theme='javaClient'] .reviews-bar-fill {
+  background: var(--java-accent);
+}
+
+/* The green card already says a friend is in the game: the count on it is a
+   tag like the others. */
+html[data-theme='javaClient'] :is(.game-tile, .game-browser-tags) i.friend {
+  color: var(--color-text);
+  background: var(--java-veil-07);
+  border-color: var(--color-border);
+}
+
+/* The player window's numbers are text, not gold. */
+html[data-theme='javaClient'] :is(.player-queue-name, .player-queue-rating) {
+  color: var(--color-text);
 }
