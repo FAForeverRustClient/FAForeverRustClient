@@ -32,3 +32,5 @@
 - Recent maps in the native beta Training overview show map preview thumbnails and display names instead of raw folder names.
 - Local replay search controls in the native beta stay on one row beside the sort direction and Search button.
 - Disconnected players in the native beta chat list are in their own Away group, folded until opened, and are not counted as online.
+- Recent results in the native beta Matchmaker use the standard client's columns, which can be resized, moved and are remembered, and their replay button opens the game's replay details.
+- Browse replays on a leaderboard player in the native beta searches the Replay Vault for exactly that player.

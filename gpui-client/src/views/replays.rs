@@ -1,7 +1,7 @@
 //! Native replay vault, local library and live games.
 
 pub(in crate::views) mod analysis;
-mod columns;
+pub(in crate::views) mod columns;
 mod detail;
 mod filters;
 mod friend;
@@ -45,6 +45,35 @@ const SOURCES: [(ReplaysSection, &str); 3] = [
 ];
 const LOCAL_PAGE: usize = 100;
 const LOCAL_BATCH: u32 = 360;
+
+/// A replay another view asked to see: opened once the vault has found it.
+#[derive(Default)]
+struct ReplayRequest(Option<i32>);
+
+impl Global for ReplayRequest {}
+
+/// Opens the Replays tab on the vault with this search.
+pub(in crate::views) fn search_vault(core: &Entity<Core>, query: ReplayQuery, cx: &App) {
+    let core = core.read(cx);
+    core.dispatch(ReplayCommand::SearchVault {
+        query: Box::new(query),
+    });
+    // The search is the vault's: on Live or Local it would sit unread.
+    core.dispatch(NavCommand::SelectReplaysSection {
+        section: ReplaysSection::Online,
+    });
+    core.dispatch(NavCommand::Select { tab: Tab::Replays });
+}
+
+/// Opens the Replays tab on one replay and, once it is found, its details.
+pub(in crate::views) fn show_replay(core: &Entity<Core>, uid: i32, cx: &mut App) {
+    cx.set_global(ReplayRequest(Some(uid)));
+    let query = ReplayQuery {
+        replay_id: uid.to_string(),
+        ..Default::default()
+    };
+    search_vault(core, query, cx);
+}
 
 pub struct ReplaysView {
     core: Entity<Core>,
@@ -228,6 +257,7 @@ impl ReplaysView {
             if was_active {
                 self.active = false;
                 self.row_click = None;
+                cx.set_global(ReplayRequest(None));
                 self.local_game_running = false;
                 self.local_rescan = None;
                 self.live.set_active(false, &self.core, window, cx);
@@ -394,8 +424,41 @@ impl ReplaysView {
         if active && self.source == ReplaysSection::Local && replays {
             self.maybe_read_local_headers(cx);
         }
+        if active && self.source == ReplaysSection::Online && (nav || replays) {
+            self.open_requested(window, cx);
+        }
         if active || was_active {
             cx.notify();
+        }
+    }
+
+    /// Opens the details of the replay another view asked for (`show_replay`)
+    /// when its search has answered, and forgets it when nothing was found.
+    fn open_requested(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(uid) = cx
+            .try_global::<ReplayRequest>()
+            .and_then(|request| request.0)
+        else {
+            return;
+        };
+        let answer = self.core.read(cx).read(|state| {
+            let replays = &state.replays;
+            match &replays.vault_status {
+                VaultStatus::Ready if replays.vault_query.replay_id == uid.to_string() => {
+                    Some(replays.vault.iter().find(|row| row.uid == uid).cloned())
+                }
+                VaultStatus::Failed { .. } => Some(None),
+                _ => None,
+            }
+        });
+        let Some(found) = answer else {
+            return;
+        };
+        cx.set_global(ReplayRequest(None));
+        if let Some(replay) = found {
+            cx.defer_in(window, move |this, window, cx| {
+                this.open_detail(rows::ReplayItem::Online(replay), window, cx);
+            });
         }
     }
 

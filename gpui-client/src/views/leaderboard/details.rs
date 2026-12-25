@@ -377,8 +377,7 @@ impl LeaderboardView {
                 .into_any_element(),
             );
         }
-        // The web client hands the Replays tab a search for this player; the
-        // native Replays tab cannot receive one yet.
+        let searched = login.clone();
         rows.push(
             wire(
                 action(
@@ -386,8 +385,16 @@ impl LeaderboardView {
                     "replays",
                     "leaderboard.player.browseReplays",
                 ),
-                std::rc::Rc::new(|this: &mut Self, _, cx| {
-                    this.send(NavCommand::Select { tab: Tab::Replays }, cx)
+                std::rc::Rc::new(move |this: &mut Self, _, cx| {
+                    crate::views::replays::search_vault(
+                        &this.core,
+                        ReplayQuery {
+                            player: searched.clone(),
+                            exact_player: true,
+                            ..Default::default()
+                        },
+                        cx,
+                    )
                 }),
                 cx,
             )

@@ -413,10 +413,17 @@ impl PlayerCard {
     }
 
     fn browse_replays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The web client hands the Replays tab a search for this player; the
-        // native Replays tab has no way to receive one yet, so this opens
-        // the tab.
-        self.send(NavCommand::Select { tab: Tab::Replays }, cx);
+        if let Some(profile) = &self.profile {
+            crate::views::replays::search_vault(
+                &self.core,
+                ReplayQuery {
+                    player: profile.login.clone(),
+                    exact_player: true,
+                    ..Default::default()
+                },
+                cx,
+            );
+        }
         self.close(window, cx);
     }
 

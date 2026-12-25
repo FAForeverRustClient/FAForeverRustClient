@@ -1,7 +1,7 @@
 use super::*;
 use gpui_kit::component::tooltip::Tooltip;
 
-const COUNT: usize = 8;
+pub(in crate::views) const COUNT: usize = 8;
 const ORDER: [usize; COUNT] = [0, 1, 2, 3, 4, 5, 6, 7];
 const REPLAY_HEADINGS: [&str; COUNT] = [
     "replays.column.map",
@@ -39,13 +39,13 @@ pub(super) struct Columns {
 struct Move(usize);
 
 #[derive(Clone, Copy)]
-struct Resize {
-    widths: [u32; COUNT],
-    left: usize,
-    right: usize,
+pub(in crate::views) struct Resize {
+    pub widths: [u32; COUNT],
+    pub left: usize,
+    pub right: usize,
 }
 
-struct Ghost(String);
+pub(in crate::views) struct Ghost(pub String);
 
 impl Render for Ghost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -96,7 +96,7 @@ impl Sort {
     }
 }
 
-fn fit(
+pub(in crate::views) fn fit(
     saved: &[u32],
     defaults: [u32; COUNT],
     floors: [u32; COUNT],
@@ -128,7 +128,7 @@ fn fit(
     widths
 }
 
-fn valid_order(saved: &[u32]) -> [usize; COUNT] {
+pub(in crate::views) fn valid_order(saved: &[u32]) -> [usize; COUNT] {
     if saved.len() == COUNT && ORDER.iter().all(|index| saved.contains(&(*index as u32))) {
         std::array::from_fn(|index| saved[index] as usize)
     } else {
@@ -136,7 +136,7 @@ fn valid_order(saved: &[u32]) -> [usize; COUNT] {
     }
 }
 
-fn trade(mut drag: Resize, floor: [u32; COUNT], delta: i32) -> [u32; COUNT] {
+pub(in crate::views) fn trade(mut drag: Resize, floor: [u32; COUNT], delta: i32) -> [u32; COUNT] {
     let delta = delta.clamp(
         -((drag.widths[drag.left] - floor[drag.left]) as i32),
         (drag.widths[drag.right] - floor[drag.right]) as i32,
