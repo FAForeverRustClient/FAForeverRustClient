@@ -63,10 +63,12 @@ project's MIT License: it is redistributed, unmodified,
 under section 1.1(b) of the
 [Steamworks SDK Access Agreement](https://partner.steamgames.com/documentation/sdk_access_agreement),
 and all rights not granted there remain with Valve. It is used only by the
-optional Steam status setting, which is experimental and off by default. It is
-closed source: we know which of its functions the client calls, but cannot
-verify what the library does or sends to Valve. See
-`vendor/steamworks/README.md` for what is called, why, and what that means.
+optional Steam status setting, which is experimental and off by default. On
+Windows it also loads the overlay of the player's own Steam installation into
+the game; no part of the overlay is included here. It is closed source: we know
+which of its functions the client calls, but cannot verify what the library
+does or sends to Valve. See `vendor/steamworks/README.md` for what is called,
+why, and what that means.
 
 This project is not affiliated with or endorsed by Valve Corporation. Steam is
 a trademark of Valve Corporation.
@@ -120,6 +122,16 @@ its props, and the port of the game's `lua/sim/NavGenerator.lua` to regions of
 ogrids linked by their sides, with the game's compression and culling.
 
 Nothing of either project is embedded, linked to or fetched by the client.
+
+## Forged Alliance shaders (FAForever/fa)
+
+The shaders of the 3D map view in `ui/src/shared/map3d/shaders/` are
+GLSL ports of the effect files of the
+[FAForever game repository](https://github.com/FAForever/fa) (`effects/`:
+`terrain.fx`, `water2.fx`, `mesh.fx`, `sky.fx` and `frame.fx`), which FAF
+contributors develop from the originals by Gas Powered Games. Textures and
+meshes are not part of this client: the view reads them from the player's own
+installation of the game.
 
 ## Lucide icons
 

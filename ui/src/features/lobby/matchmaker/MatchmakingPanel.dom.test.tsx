@@ -346,6 +346,77 @@ describe("MatchmakingPanel, mounted", () => {
     ]);
   });
 
+  /** The queues whose cards are ticked. */
+  const ticked = () => (["1 vs 1", "2 vs 2"] as const).filter((title) => queueCard(title).toggle.getAttribute("aria-pressed") === "true");
+  /** The deselected queues, as the last press on a card saved them. */
+  const savedUnselected = () => sentCommands().flatMap((sent) =>
+    sent.kind === "Settings" && sent.command.type === "patchBrowsing" ? [sent.command.payload.patch.matchmakerUnselectedQueues] : []).pop();
+
+  it("shows the queues of a search an alert started, adds another by its card, and goes back to the selection afterwards", async () => {
+    const user = userEvent.setup();
+    mountMatchmaker();
+    expect(ticked()).toEqual(["1 vs 1", "2 vs 2"]);
+
+    // Both queues are selected, and the alert's button joined the one.
+    matchmaking({ type: "preparing", payload: { queueNames: ["tmm2v2"] } });
+    expect(ticked()).toEqual(["2 vs 2"]);
+    matchmaking({ type: "searching", payload: { queueNames: ["tmm2v2"] } });
+    expect(ticked()).toEqual(["2 vs 2"]);
+
+    await user.click(queueCard("1 vs 1").toggle);
+    expect(lobbySent("matchmake")).toEqual([{ type: "matchmake", payload: { queueName: "ladder1v1", start: true } }]);
+    expect(savedUnselected()).toEqual([]);
+    expect(ticked()).toEqual(["1 vs 1", "2 vs 2"]);
+
+    matchmaking({ type: "idle" });
+    expect(ticked()).toEqual(["1 vs 1", "2 vs 2"]);
+    // The press belonged to the search that is over.
+    matchmaking({ type: "searching", payload: { queueNames: ["tmm2v2"] } });
+    expect(ticked()).toEqual(["2 vs 2"]);
+  });
+
+  it("shows a queue an alert joined although it is not selected, and leaves it by its card", async () => {
+    const user = userEvent.setup();
+    mountMatchmaker();
+    await user.click(queueCard("2 vs 2").toggle);
+    expect(savedUnselected()).toEqual(["tmm2v2"]);
+    matchmaking({ type: "searching", payload: { queueNames: ["tmm2v2"] } });
+    expect(ticked()).toEqual(["2 vs 2"]);
+
+    await user.click(queueCard("2 vs 2").toggle);
+    expect(lobbySent("matchmake")).toEqual([{ type: "matchmake", payload: { queueName: "tmm2v2", start: false } }]);
+    expect(savedUnselected()).toEqual(["tmm2v2"]);
+
+    matchmaking({ type: "idle" });
+    expect(ticked()).toEqual(["1 vs 1"]);
+  });
+
+  it("follows the presses on a card during a search before the backend answers, and the backend once it has", async () => {
+    const user = userEvent.setup();
+    mountMatchmaker();
+    matchmaking({ type: "searching", payload: { queueNames: ["ladder1v1", "tmm2v2"] } });
+
+    await user.click(queueCard("1 vs 1").toggle);
+    expect(ticked()).toEqual(["2 vs 2"]);
+    expect(savedUnselected()).toEqual(["ladder1v1"]);
+    await user.click(queueCard("1 vs 1").toggle);
+    expect(ticked()).toEqual(["1 vs 1", "2 vs 2"]);
+    expect(savedUnselected()).toEqual([]);
+    expect(lobbySent("matchmake")).toEqual([
+      { type: "matchmake", payload: { queueName: "ladder1v1", start: false } },
+      { type: "matchmake", payload: { queueName: "ladder1v1", start: true } },
+    ]);
+
+    // The answer to the first press does not undo the second.
+    matchmaking({ type: "searching", payload: { queueNames: ["tmm2v2"] } });
+    expect(ticked()).toEqual(["1 vs 1", "2 vs 2"]);
+    matchmaking({ type: "searching", payload: { queueNames: ["ladder1v1", "tmm2v2"] } });
+    expect(ticked()).toEqual(["1 vs 1", "2 vs 2"]);
+    // Answered, so what the search does next is what the card shows.
+    matchmaking({ type: "searching", payload: { queueNames: ["tmm2v2"] } });
+    expect(ticked()).toEqual(["2 vs 2"]);
+  });
+
   it("shows a member who joins mid-search, keeps the search, and leaves only the queue the party outgrew", () => {
     mountMatchmaker();
     matchmaking({ type: "searching", payload: { queueNames: ["ladder1v1", "tmm2v2"] } });
@@ -381,6 +452,8 @@ describe("MatchmakingPanel, mounted", () => {
 
     matchmaking({ type: "searching", payload: { queueNames: ["tmm2v2"] } });
     expect(screen.getByText("Searching 1 queue")).toBeDefined();
+    // Still selected, so that its card can deselect it.
+    expect(ticked()).toEqual(["1 vs 1", "2 vs 2"]);
     expect(queueCard("2 vs 2").card.getAttribute("data-status")).toBe("searching");
     expect(queueCard("1 vs 1").card.getAttribute("data-status")).toBe("idle");
     expect(lobbySent("matchmake")).toHaveLength(1);
@@ -413,7 +486,12 @@ describe("MatchmakingPanel, mounted", () => {
 
   it("fills in the queue card's rating and in-range line when the profile arrives after the first render", () => {
     mountMatchmaker();
-    const { card } = queueCard("2 vs 2");
+    const push = (queuePopsAt: string) => applyEvent({
+      kind: "Lobby",
+      event: { type: "matchmakerQueuesUpdated", payload: { queues: [{ ...LADDER, boundary80s: TEAM.boundary80s, queuePopsAt }] } },
+    });
+    push("2026-10-01T12:00:00.000Z");
+    const { card } = queueCard("1 vs 1");
 
     // Before the profile: no rating, and the in-range line is held in place
     // but hidden, because there is no answer yet.
@@ -436,8 +514,8 @@ describe("MatchmakingPanel, mounted", () => {
       gamesPlayed: 120,
       ratings: [
         {
-          leaderboardId: 3,
-          technicalName: "tmm_2v2",
+          leaderboardId: 2,
+          technicalName: "ladder_1v1",
           rating: 1260,
           mean: 1500,
           deviation: 80,
@@ -467,8 +545,18 @@ describe("MatchmakingPanel, mounted", () => {
       formatNumber(1600),
       formatNumber(2400),
     ]);
-    // The 1v1 card has no rating for that board and stays unanswered.
-    expect(within(queueCard("1 vs 1").card).getByText("0 in your range").getAttribute("aria-hidden")).toBe("true");
+    // The range you can be matched in widens with a pop that finds no match.
+    const width = () => Number(card.querySelector(".matchmaker-queue-range")?.getAttribute("width"));
+    const before = width();
+    expect(before).toBeGreaterThan(0);
+    matchmaking({ type: "searching", payload: { queueNames: ["ladder1v1"] } });
+    expect(width()).toBe(before);
+    push("2026-10-01T12:01:30.000Z");
+    expect(width()).toBeGreaterThan(before);
+    // A team queue has no such range, and no line about one.
+    const team = queueCard("2 vs 2").card;
+    expect(within(team).queryByText(/in your range/)).toBeNull();
+    expect(team.querySelector(".matchmaker-queue-range")).toBeNull();
   });
 
   it("drops a running search on a reconnect, empties the tab while disconnected, and comes back idle", () => {

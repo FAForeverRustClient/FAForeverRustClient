@@ -4,7 +4,7 @@ import { Modal } from "../../design-system/Modal";
 import { Switch } from "../../design-system/Switch";
 import { useTranslation } from "../../i18n/useTranslation";
 import { t, type MessageKey } from "../../i18n";
-import { native } from "../../ipc/native";
+import { native, type NotificationInteraction } from "../../ipc/native";
 import type { NotificationKind } from "../../ipc/bindings";
 import { useAppStore } from "../../store/store";
 import { useClockPreference } from "../../shared/format/clock";
@@ -18,8 +18,9 @@ import { NOTIFICATION_SAMPLES, sampleEventEnabled, sampleNotification, type Test
 import "./notificationTests.css";
 
 type Surface = "desktop" | "toast" | "history";
+const INTERACTION_OUTCOMES = { activate: "activated", mute: "muted", dismiss: "dismissed", expire: "expired" } as const satisfies Record<NotificationInteraction, string>;
 type SampleCard = ReturnType<typeof sampleNotification>;
-type Result = (DeliveryResult | { id: string; outcome: "activated" | "dismissed" | "expired" | "error"; detail?: string }) & { label?: string };
+type Result = (DeliveryResult | { id: string; outcome: typeof INTERACTION_OUTCOMES[NotificationInteraction] | "error"; detail?: string }) & { label?: string };
 const SCENARIOS: TestScenario[] = ["normal", "burst", "long", "missingArt", "repeat"];
 const SURFACES: Surface[] = ["desktop", "toast", "history"];
 let nextSession = 0;
@@ -66,7 +67,7 @@ export function NotificationTestDialog({ onClose }: { onClose: () => void }) {
     let disposed = false;
     let stop: (() => void) | undefined;
     void native.onNotificationInteraction(({ id, interaction }) => {
-      if (!disposed && owned.current.has(id)) report({ id, outcome: interaction === "activate" ? "activated" : interaction === "dismiss" ? "dismissed" : "expired" });
+      if (!disposed && owned.current.has(id)) report({ id, outcome: INTERACTION_OUTCOMES[interaction] });
     }).then((unlisten) => { if (!disposed) stop = unlisten; else unlisten(); }).catch(() => undefined);
     return () => { disposed = true; mounted.current = false; invalidate(); clearTimers(); expireOwned(); stop?.(); };
   }, [clearTimers, expireOwned, invalidate, report]);
@@ -76,8 +77,8 @@ export function NotificationTestDialog({ onClose }: { onClose: () => void }) {
     return kinds.map((event, index) => sampleNotification(event, `${prefix}:${index}`, scenario));
   };
   const gallery = makeSamples(`gallery-${epoch}`);
-  const galleryInteraction = (id: string, interaction: "activate" | "dismiss" | "expire") => {
-    report({ id, outcome: interaction === "activate" ? "activated" : interaction === "dismiss" ? "dismissed" : "expired" });
+  const galleryInteraction = (id: string, interaction: NotificationInteraction) => {
+    report({ id, outcome: INTERACTION_OUTCOMES[interaction] });
     if (interaction === "activate") setRead((ids) => [...ids, id]); else setHidden((ids) => [...ids, id]);
   };
   const send = () => {
@@ -161,7 +162,7 @@ export function NotificationTestDialog({ onClose }: { onClose: () => void }) {
           duration={hold ? 0 : preferences.toastDurationSeconds * 1000} onInteract={(interaction) => galleryInteraction(item.id, interaction)} />
         : <NotificationCard key={`${item.id}-${surface}-${kind}-${scenario}`} item={{ ...item, read: read.includes(item.id) }} artwork={artwork}
           history={surface === "history"} use24HourTime={use24HourTime} duration={hold ? 0 : preferences.toastDurationSeconds * 1000}
-          onActivate={() => galleryInteraction(item.id, "activate")} onDismiss={() => galleryInteraction(item.id, "dismiss")} onExpire={() => galleryInteraction(item.id, "expire")}
+          onActivate={() => galleryInteraction(item.id, "activate")} onMute={() => galleryInteraction(item.id, "mute")} onDismiss={() => galleryInteraction(item.id, "dismiss")} onExpire={() => galleryInteraction(item.id, "expire")}
           recovery={surface === "history" && item.kind === "error" ? <NotificationRecovery item={item} onPreview={() => galleryInteraction(item.id, "activate")} /> : undefined} />)}
     </div>
     <div className="notification-test-result-head"><h3>{t("notifications.test.results")}</h3>
@@ -176,6 +177,7 @@ export function NotificationTestDialog({ onClose }: { onClose: () => void }) {
     {createPortal(<div className={`notification-toasts notification-test-toasts is-${preferences.toastPosition}`} aria-live="polite">
       {toasts.map(({ item, artwork }) => <NotificationCard key={item.id} item={item} artwork={artwork} duration={preferences.toastDurationSeconds * 1000}
         onActivate={() => report({ id: item.id, outcome: "activated" })}
+        onMute={() => { setToasts((cards) => cards.filter((card) => card.item.id !== item.id)); report({ id: item.id, outcome: "muted" }); }}
         onDismiss={() => { setToasts((cards) => cards.filter((card) => card.item.id !== item.id)); report({ id: item.id, outcome: "dismissed" }); }}
         onExpire={() => { setToasts((cards) => cards.filter((card) => card.item.id !== item.id)); report({ id: item.id, outcome: "expired" }); }} />)}
     </div>, document.body)}

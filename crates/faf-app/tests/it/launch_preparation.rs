@@ -14,15 +14,15 @@ use async_trait::async_trait;
 use faf_app::infra::{fake_ports, FakeAuth, FakeLobby};
 use faf_app::ports::{
     ConnectivitySession, GameLaunchParams, GamePreparation, GameUpdaterPort, IceParams, IcePort,
-    InstallPresence, PreparationPhase, PreparationStep, ProcessPort, UpdateProgress,
+    InstallPresence, LobbyUpdate, PreparationPhase, PreparationStep, ProcessPort, UpdateProgress,
 };
 use faf_app::{App, Ports};
 use faf_domain::state::{
-    AuthCommand, HostGameConfig, IceAdapter, JoinState, LobbyCommand, LobbyEvent, NotificationKind,
-    Player,
+    AuthCommand, GameLaunch, HostGameConfig, IceAdapter, JoinState, LobbyCommand, LobbyEvent,
+    MatchmakingState, NotificationEvent, NotificationKind, Player,
 };
 use faf_domain::AppEvent;
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc, Notify};
 
 use crate::support;
 
@@ -144,38 +144,39 @@ fn harness_with_install(
     }
 }
 
-/// Log in, connect, join game 1, and collect lobby events until the launch
-/// settles one way or the other.
-async fn join_and_collect(h: &Harness) -> Vec<LobbyEvent> {
-    let mut events = h.app.subscribe();
-    h.app
-        .dispatch_and_wait(AuthCommand::Login { remember: false }.into())
+/// Log in, connect and ask to join game 1. The events returned carry on from
+/// there.
+async fn join_first_game(app: &App) -> broadcast::Receiver<AppEvent> {
+    let mut events = app.subscribe();
+    app.dispatch_and_wait(AuthCommand::Login { remember: false }.into())
         .await
         .unwrap();
-    h.app.dispatch(LobbyCommand::Connect.into()).await.unwrap();
+    app.dispatch(LobbyCommand::Connect.into()).await.unwrap();
     tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            if matches!(
-                events.recv().await,
-                Ok(AppEvent::Lobby(LobbyEvent::Connected))
-            ) {
-                break;
-            }
-        }
+        while !matches!(
+            events.recv().await,
+            Ok(AppEvent::Lobby(LobbyEvent::Connected))
+        ) {}
     })
     .await
     .expect("the fake lobby never connected");
-    h.app
-        .dispatch(
-            LobbyCommand::Join {
-                id: 1,
-                password: None,
-                replace_mods: false,
-            }
-            .into(),
-        )
-        .await
-        .unwrap();
+    app.dispatch(
+        LobbyCommand::Join {
+            id: 1,
+            password: None,
+            replace_mods: false,
+        }
+        .into(),
+    )
+    .await
+    .unwrap();
+    events
+}
+
+/// Join game 1, and collect lobby events until the launch settles one way or
+/// the other.
+async fn join_and_collect(h: &Harness) -> Vec<LobbyEvent> {
+    let mut events = join_first_game(&h.app).await;
 
     let mut seen = Vec::new();
     let collect = async {
@@ -262,35 +263,7 @@ async fn cancelling_a_join_stops_the_progress_dialog_coming_back() {
         launched,
     };
 
-    let mut events = h.app.subscribe();
-    h.app
-        .dispatch_and_wait(AuthCommand::Login { remember: false }.into())
-        .await
-        .unwrap();
-    h.app.dispatch(LobbyCommand::Connect.into()).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            if matches!(
-                events.recv().await,
-                Ok(AppEvent::Lobby(LobbyEvent::Connected))
-            ) {
-                break;
-            }
-        }
-    })
-    .await
-    .expect("the fake lobby never connected");
-    h.app
-        .dispatch(
-            LobbyCommand::Join {
-                id: 1,
-                password: None,
-                replace_mods: false,
-            }
-            .into(),
-        )
-        .await
-        .unwrap();
+    let mut events = join_first_game(&h.app).await;
 
     // Let it get going, so the cancel lands between two steps rather than
     // before the updater has been asked for anything.
@@ -587,6 +560,180 @@ async fn cancelling_while_a_host_prepares_sends_no_host_request() {
         !*launched.lock().unwrap(),
         "a cancelled host must not start the game"
     );
+}
+
+/// A launcher that never gets as far as a game: still signing in to Steam,
+/// which comes before it, or with `game_starting` waiting for the game itself,
+/// for as long as the test runs.
+#[derive(Default)]
+struct SlowToStartProcess {
+    starting: Notify,
+    game_starting: bool,
+}
+
+#[async_trait]
+impl ProcessPort for SlowToStartProcess {
+    fn supports_live_launch(&self) -> bool {
+        true
+    }
+    async fn launch_game(&self, _params: GameLaunchParams) -> Result<(), String> {
+        self.starting.notify_one();
+        std::future::pending().await
+    }
+    fn game_starting(&self) -> bool {
+        self.game_starting
+    }
+    async fn launch_offline(&self, _featured_mod: String, _map: String) -> Result<(), String> {
+        Ok(())
+    }
+    async fn launch_replay(&self, _args: Vec<String>) -> Result<(), String> {
+        Ok(())
+    }
+    fn kill(&self) {}
+    async fn wait_for_exit(&self) {
+        std::future::pending::<()>().await
+    }
+    fn set_paths(&self, _game_path: String, _replay_game_path: String) {}
+    fn set_additional_arguments(&self, _arguments: Vec<String>) {}
+    fn game_install_dir(&self) -> Option<PathBuf> {
+        Some(PathBuf::from("C:/fake-fa-install"))
+    }
+    fn replay_install_dir(&self) -> Option<PathBuf> {
+        None
+    }
+    fn installs_present(&self) -> InstallPresence {
+        InstallPresence::default()
+    }
+}
+
+#[tokio::test]
+async fn cancelling_before_the_game_process_exists_never_starts_it() {
+    // The cancel finds no process to stop, so the launch itself has to be
+    // dropped. It used to carry on into a game the player had called off, with
+    // its adapter already stopped.
+    let process = Arc::new(SlowToStartProcess::default());
+    let ports = Ports {
+        auth: Arc::new(FakeAuth {
+            player: Player::new(7, "Ada"),
+            delay: Duration::ZERO,
+            fail_with: None,
+        }),
+        process: process.clone(),
+        updater: Arc::new(ScriptedUpdater {
+            steps: Vec::new(),
+            outcome: Ok(()),
+            seen: Arc::default(),
+        }),
+        ..fake_ports()
+    };
+    let app = support::start(ports);
+    let mut events = join_first_game(&app).await;
+    tokio::time::timeout(Duration::from_secs(2), process.starting.notified())
+        .await
+        .expect("the launch never reached the game");
+
+    app.dispatch_and_wait(LobbyCommand::CancelJoin.into())
+        .await
+        .unwrap();
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !matches!(
+            events.recv().await,
+            Ok(AppEvent::Lobby(LobbyEvent::LaunchAbandoned { .. }))
+        ) {}
+    })
+    .await
+    .expect("a cancelled launch must not go on waiting to start its game");
+    assert_eq!(app.snapshot().lobby.join, JoinState::Idle);
+}
+
+/// A match the server cancels while its launch waits to start the game.
+/// Whether the player was told that Forged Alliance was stopped.
+async fn told_of_stopping_a_cancelled_match(game_starting: bool) -> bool {
+    let process = Arc::new(SlowToStartProcess {
+        game_starting,
+        ..Default::default()
+    });
+    let lobby = FakeLobby::default();
+    let ports = Ports {
+        auth: Arc::new(FakeAuth {
+            player: Player::new(7, "Ada"),
+            delay: Duration::ZERO,
+            fail_with: None,
+        }),
+        lobby: Arc::new(lobby.clone()),
+        process: process.clone(),
+        updater: Arc::new(ScriptedUpdater {
+            steps: Vec::new(),
+            outcome: Ok(()),
+            seen: Arc::default(),
+        }),
+        ..fake_ports()
+    };
+    let app = support::start(ports);
+    let mut events = app.subscribe();
+    app.dispatch_and_wait(AuthCommand::Login { remember: false }.into())
+        .await
+        .unwrap();
+    app.dispatch(LobbyCommand::Connect.into()).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !matches!(
+            events.recv().await,
+            Ok(AppEvent::Lobby(LobbyEvent::Connected))
+        ) {}
+    })
+    .await
+    .expect("the fake lobby never connected");
+
+    assert!(
+        lobby.push_update(LobbyUpdate::Matchmaking(MatchmakingState::Launching {
+            queue_name: "ladder1v1".into(),
+        }))
+    );
+    assert!(lobby.push_update(LobbyUpdate::Launch(GameLaunch {
+        uid: 77,
+        mod_name: "faf".into(),
+        name: "Ranked match".into(),
+        mapname: "scmp_007".into(),
+        game_type: "matchmaker".into(),
+        rating_type: "ladder_1v1".into(),
+        expected_players: Some(2),
+        team: Some(1),
+        faction: Some(1),
+        map_position: Some(1),
+        game_options: Default::default(),
+        args: Vec::new(),
+    })));
+    tokio::time::timeout(Duration::from_secs(2), process.starting.notified())
+        .await
+        .expect("the launch never reached the game");
+    assert!(
+        lobby.push_update(LobbyUpdate::Matchmaking(MatchmakingState::Cancelled {
+            queue_name: Some("ladder1v1".into()),
+        }))
+    );
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        let mut told = false;
+        loop {
+            match events.recv().await {
+                Ok(AppEvent::Notifications(NotificationEvent::Added { notification })) => {
+                    told |= notification.title == "Match cancelled";
+                }
+                Ok(AppEvent::Lobby(LobbyEvent::LaunchAbandoned { .. })) => break told,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the cancelled launch was not abandoned")
+}
+
+#[tokio::test]
+async fn a_match_cancelled_while_its_game_starts_says_the_game_was_stopped() {
+    assert!(told_of_stopping_a_cancelled_match(true).await);
+    // Still signing in to Steam: there is no game to have stopped.
+    assert!(!told_of_stopping_a_cancelled_match(false).await);
 }
 
 /// An adapter selector set to Go, which is all the host path asks of it.

@@ -1,9 +1,11 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use faf_domain::state::settings::NotificationPreferencesPatch;
 use faf_domain::state::{
     ClientNotification, NotificationAction, NotificationCommand, NotificationEvent,
-    NotificationKind, NotificationText,
+    NotificationKind, NotificationText, SettingsCommand,
 };
+use faf_domain::AppState;
 
 use crate::runtime::{EventSink, ServiceCtx};
 
@@ -12,7 +14,7 @@ pub use faf_domain::state::NotificationText as Text;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-pub async fn handle(cmd: NotificationCommand, _ctx: &ServiceCtx, out: &EventSink) {
+pub async fn handle(cmd: NotificationCommand, ctx: &ServiceCtx, out: &EventSink) {
     match cmd {
         NotificationCommand::MarkRead { id } => out.emit(NotificationEvent::Read { id }),
         NotificationCommand::MarkReadMany { ids } => {
@@ -22,6 +24,50 @@ pub async fn handle(cmd: NotificationCommand, _ctx: &ServiceCtx, out: &EventSink
         }
         NotificationCommand::Dismiss { id } => out.emit(NotificationEvent::Dismissed { id }),
         NotificationCommand::Clear => out.emit(NotificationEvent::Cleared),
+        NotificationCommand::MuteQueueOpponent => mute_queue_opponent(ctx, out).await,
+    }
+}
+
+async fn mute_queue_opponent(ctx: &ServiceCtx, out: &EventSink) {
+    let patch = Box::new(NotificationPreferencesPatch {
+        queue_opponent: Some(false),
+        ..Default::default()
+    });
+    let switch_off = SettingsCommand::PatchNotifications { patch };
+    crate::runtime::run_command(switch_off.into(), ctx, out).await;
+    retire_search_offers(out, |_, _| true);
+    add_text(
+        out,
+        NotificationKind::QueueOpponent,
+        NotificationText::new("notifications.msg.queueOpponentOff"),
+        "Alert switched off",
+        "You can switch it on again in Settings → Notifications: “Opponent in your rating range”.",
+        Some(NotificationAction::OpenSettings {
+            section: Some("notifications".into()),
+        }),
+    );
+}
+
+/// Take back the notices offering to search in a queue that `is_over` picks by
+/// its name.
+pub(crate) fn retire_search_offers(out: &EventSink, is_over: impl Fn(&AppState, &str) -> bool) {
+    let over = out.with_state(|state| {
+        state
+            .notifications
+            .items
+            .iter()
+            .filter(|item| {
+                matches!(
+                    &item.action,
+                    Some(NotificationAction::StartSearch { queue_name })
+                        if is_over(state, queue_name)
+                )
+            })
+            .map(|item| item.id.clone())
+            .collect::<Vec<_>>()
+    });
+    for id in over {
+        out.emit(NotificationEvent::Dismissed { id });
     }
 }
 
@@ -30,7 +76,7 @@ pub async fn handle(cmd: NotificationCommand, _ctx: &ServiceCtx, out: &EventSink
 /// A friend's game is announced when its live replay can be watched, and a
 /// "tell me when ready" the player asked for on the same game ends at the same
 /// second, in either order. Whichever finishes second leaves it to the first.
-pub(crate) fn announces_watch(state: &faf_domain::AppState, game_id: i32) -> bool {
+pub(crate) fn announces_watch(state: &AppState, game_id: i32) -> bool {
     state.notifications.items.iter().any(|item| {
         matches!(
             &item.action,

@@ -32,6 +32,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt as _, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use url::Url;
 
+use crate::infra::env_or;
 use crate::infra::session::TokenStore;
 use crate::ports::{AuthError, AuthPort, AuthResult};
 use crate::sync::LockExt;
@@ -78,7 +79,8 @@ impl OAuthConfig {
 
     /// Like [`Self::faf`] but lets each value be overridden via environment
     /// variables (`FAF_HYDRA_BASE`, `FAF_API_BASE`, `FAF_OAUTH_CLIENT_ID`,
-    /// `FAF_OAUTH_SCOPES`): handy for pointing at staging.
+    /// `FAF_OAUTH_SCOPES`), and with the active environment's addresses and
+    /// keyring entry (see [`environment`](crate::infra::environment)).
     pub fn from_env() -> Self {
         let base = Self::faf();
         Self {
@@ -86,16 +88,9 @@ impl OAuthConfig {
             api_base: env_or("FAF_API_BASE", base.api_base),
             client_id: env_or("FAF_OAUTH_CLIENT_ID", base.client_id),
             scopes: env_or("FAF_OAUTH_SCOPES", base.scopes),
-            keyring_service: base.keyring_service,
+            keyring_service: crate::infra::environment::keyring_service(),
         }
     }
-}
-
-fn env_or(key: &str, fallback: String) -> String {
-    std::env::var(key)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or(fallback)
 }
 
 /// Production [`AuthPort`]: OAuth2 Authorization Code + PKCE against FAF Hydra.
@@ -532,7 +527,7 @@ impl OAuthAuth {
             .form(&params)
             .send()
             .await
-            .map_err(|e| AuthError::new(format!("Token request failed: {e}")))?;
+            .map_err(|e| AuthError::new(format!("Token request failed: {}", with_causes(&e))))?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -559,7 +554,7 @@ impl OAuthAuth {
             .header(reqwest::header::ACCEPT, "application/json")
             .send()
             .await
-            .map_err(|e| AuthError::new(format!("/me request failed: {e}")))?;
+            .map_err(|e| AuthError::new(format!("/me request failed: {}", with_causes(&e))))?;
 
         if !resp.status().is_success() {
             return Err(AuthError::new(format!(
@@ -595,6 +590,25 @@ impl OAuthAuth {
     }
 }
 
+/// An error and the causes behind it, as one line (#856). `reqwest` says only
+/// "error sending request for url (...)", and what a player on a phone needs
+/// to tell apart is behind it: a name that did not resolve, a connection
+/// refused, a certificate. None of it carries the code or a token: the code
+/// travels in the request's body, never in its address.
+fn with_causes(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut line = error.to_string();
+    let mut cause = error.source();
+    while let Some(next) = cause {
+        let said = next.to_string();
+        if !line.contains(&said) {
+            line.push_str(": ");
+            line.push_str(&said);
+        }
+        cause = next.source();
+    }
+    line
+}
+
 // Free functions so the background refresh task can use them without holding a
 // borrow of the port itself.
 
@@ -625,6 +639,11 @@ fn read_refresh_token(service: &str) -> Option<String> {
 fn load_refresh_token(config: &OAuthConfig) -> Option<StoredRefresh> {
     if let Some(raw) = read_refresh_token(&config.keyring_service) {
         return Some(StoredRefresh::decode(&raw));
+    }
+    // The old entry is a live sign-in: another environment must neither send it
+    // to its own server nor move it away from the live one.
+    if config.keyring_service != crate::infra::APP_SLUG {
+        return None;
     }
     let raw = read_refresh_token(crate::infra::LEGACY_APP_SLUG)?;
     tracing::info!("migrating the stored refresh token to the renamed keyring service");

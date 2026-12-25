@@ -2,7 +2,7 @@
 //! the relay traffic that arrives before the adapter exists, and stopping a
 //! game that was called off or terminated.
 
-use faf_domain::state::{GameLaunch, LobbyEvent, NotificationAction, NotificationKind};
+use faf_domain::state::{GameLaunch, LobbyEvent, NotificationKind};
 use futures_util::future::BoxFuture;
 
 use crate::runtime::{EventSink, ServiceCtx};
@@ -21,6 +21,9 @@ pub(super) struct Background<'a> {
     /// Calls that update off when dropped: when the leader stops the search,
     /// and with the loop when the connection ends.
     pub(super) warm_up_called_off: Option<tokio_util::sync::DropGuard>,
+    /// The avatar list asked for at login, and the fallback after it. An API
+    /// request, so it runs beside the updates rather than holding them up.
+    pub(super) avatars: Option<BoxFuture<'a, ()>>,
 }
 
 /// The game being launched or played, as far as the lobby loop is concerned.
@@ -33,10 +36,6 @@ pub(super) struct LaunchSlot {
     /// until the launch was done; reading it now means keeping them until the
     /// adapter exists, in order.
     held: Vec<(String, Vec<serde_json::Value>)>,
-    /// The launch under way was called off: by the server's `match_cancelled`
-    /// or a kill notice. A launch that gets as far as a game anyway is then
-    /// stopped as soon as it reports back.
-    pub(super) called_off: bool,
     /// The launch order's game title, for the "Game launched" notice.
     name: String,
     /// Whether the launch is a matchmaker game, whose title the server makes
@@ -52,34 +51,15 @@ pub(super) struct LaunchSlot {
 const MAX_HELD_RELAYS: usize = 512;
 
 impl LaunchSlot {
-    pub(super) async fn started(
-        &mut self,
-        session: Option<LaunchSession>,
-        ctx: &ServiceCtx,
-        out: &EventSink,
-    ) {
+    pub(super) async fn started(&mut self, session: Option<LaunchSession>, out: &EventSink) {
         // No join slot to free: the launch order's handler freed the one
         // waiting for this game when it started the launch. Freeing "any"
         // here would also drop the records of called-off join requests whose
         // answers are still coming, and could free a join begun meanwhile.
         let held = std::mem::take(&mut self.held);
-        let called_off = std::mem::replace(&mut self.called_off, false);
         let Some(session) = session else {
             return;
         };
-        if called_off {
-            tracing::info!("lobby: the launch finished after it was called off; stopping the game");
-            terminate_game(ctx, out);
-            notifications::add_required_text(
-                out,
-                NotificationKind::Error,
-                notifications::Text::new("notifications.msg.matchCancelled"),
-                "Match cancelled",
-                "The server cancelled the match after launch, so Forged Alliance was stopped.",
-                Some(NotificationAction::OpenMatchmaking),
-            );
-            return;
-        }
         for (command, args) in held {
             session.forward_to_adapter(command, args).await;
         }
@@ -169,7 +149,6 @@ pub(super) fn on_launch_order<'a>(
     }
     launch.session = None;
     launch.held.clear();
-    launch.called_off = false;
     launch.name = launch_order.name.clone();
     launch.matchmaker = launch_order.game_type == "matchmaker";
     // A launch order is new work, with an id of its own: whatever an

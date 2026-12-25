@@ -10,11 +10,12 @@ import "./auth.css";
 import { Button } from "../../design-system/Button";
 import { Icon } from "../../design-system/Icon";
 import { StatusNotice } from "../../design-system/StatusNotice";
-import { ACCOUNT_LINKS, openExternalUrl } from "../../shared/externalLinks";
+import { ACCOUNT_LINKS, openExternalUrl, openHttpsUrl } from "../../shared/externalLinks";
 import { plainError } from "../../shared/plainError";
 import { gameAppNeedsSetup, gameAppStateKey, useGameAppStatus } from "../../shared/gameApp";
 import { runsOnAndroid } from "../../shared/platform";
 import { useTranslation } from "../../i18n/useTranslation";
+import { EnvironmentChoice } from "./EnvironmentChoice";
 
 /**
  * The two things this screen starts that can come back as a failure. Both are
@@ -109,6 +110,15 @@ export function LoginView() {
     (s) => !android && s.state.install.checked && !s.state.install.gameReady,
   );
   const gamePending = useAppStore((s) => s.state.install.gamePending);
+  // On Android the backend has no way to the system's browser (#855), so the
+  // page opens the sign-in address through the app's own opener, once per
+  // attempt: every attempt offers a new address. The link stays on screen
+  // for when nothing comes up.
+  const signInLink = auth.signInLink;
+  useEffect(() => {
+    if (!android || !signInLink) return;
+    openHttpsUrl(signInLink).catch(() => undefined);
+  }, [android, signInLink]);
   const [remember, setRemember] = useState(generalPreferences.autoLogin ?? true);
   // What was pressed last, so Retry beside a failure does that again rather
   // than always signing in: "Forged Alliance is already running" answered the
@@ -232,16 +242,23 @@ export function LoginView() {
 
         {/* In a sentence a player can act on. The reason as it was sent
             ("Token request failed: error sending request for url (...)") is
-            kept on hover, for whoever reads a bug report. */}
+            kept on hover, for whoever reads a bug report, and behind a tap,
+            where there is no hover (#856): which step failed, and why. */}
         {auth.status === "failed" && auth.error && (
-          <StatusNotice
-            tone="error"
-            className="login-error"
-            action={retry ? { label: t("common.retry"), onClick: retry } : undefined}
-            detail={auth.error}
-          >
-            {plainError(auth.error)}
-          </StatusNotice>
+          <>
+            <StatusNotice
+              tone="error"
+              className="login-error"
+              action={retry ? { label: t("common.retry"), onClick: retry } : undefined}
+              detail={auth.error}
+            >
+              {plainError(auth.error)}
+            </StatusNotice>
+            <details className="login-error-detail">
+              <summary>{t("auth.errorDetail")}</summary>
+              <code>{auth.error}</code>
+            </details>
+          </>
         )}
 
         <nav className="login-account-links" aria-label={t("auth.helpNav")}>
@@ -249,6 +266,8 @@ export function LoginView() {
           <AccountLink href={ACCOUNT_LINKS.recover}>{t("auth.forgotPassword")}</AccountLink>
           <AccountLink href={ACCOUNT_LINKS.support}>{t("auth.support")}</AccountLink>
         </nav>
+
+        <EnvironmentChoice disabled={busy} />
 
         {/* Development builds only. Against real ports this fabricates a player
             the server has never heard of, with no token behind it, so every

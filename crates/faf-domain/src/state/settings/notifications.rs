@@ -391,14 +391,23 @@ pub struct NotificationPreferences {
     /// Off silences only the success: a generator that failed still says so,
     /// because a join blocked on a map that never arrives needs explaining.
     pub map_generated: bool,
-    /// The matchmaker queues (`ladder1v1`, `tmm2v2`, ...) in which a new
-    /// opponent within the player's rating range is announced. Empty, the
-    /// default, announces nothing.
+    /// Whether the player hears that somebody near their rating is waiting in
+    /// a matchmaker queue they could join (#340).
     ///
-    /// A list rather than a switch because the request was "for all queues, or
+    /// On by default: it brings an opponent to somebody else's search only if
+    /// enough of the players who are not searching see it. "Don't tell me
+    /// again" on the notice is this switch.
+    pub queue_opponent: bool,
+    /// The matchmaker queues (`ladder1v1`, `tmm2v2`, ...) that
+    /// [`Self::queue_opponent`] is about. Empty, the default, is every queue,
+    /// one added later included.
+    ///
+    /// A list beside the switch because the request was "for all queues, or
     /// one queue": somebody who only plays 1v1 does not want to hear about 4v4.
-    /// It is only asked while the player is not searching that queue, since a
-    /// search that finds the same opponent says so itself.
+    ///
+    /// Before the switch existed, empty meant none. Every save wrote the list,
+    /// so an empty one from then says nothing about a choice, and reads as the
+    /// new default; a queue somebody picked stays the only one.
     pub queue_opponent_queues: Vec<String>,
     /// Sound volume from 0 to 100.
     pub volume: u8,
@@ -458,6 +467,7 @@ impl Default for NotificationPreferences {
             draft_turn: false,
             stream_live: true,
             map_generated: true,
+            queue_opponent: true,
             queue_opponent_queues: Vec::new(),
             volume: 70,
             // What the request asked for: a ping every two seconds at most.
@@ -516,6 +526,7 @@ impl<'de> Deserialize<'de> for NotificationPreferences {
             draft_turn: bool,
             stream_live: bool,
             map_generated: bool,
+            queue_opponent: bool,
             queue_opponent_queues: Vec<String>,
             volume: u8,
             repeat_cooldown_seconds: u16,
@@ -564,6 +575,7 @@ impl<'de> Deserialize<'de> for NotificationPreferences {
                     draft_turn: defaults.draft_turn,
                     stream_live: defaults.stream_live,
                     map_generated: defaults.map_generated,
+                    queue_opponent: defaults.queue_opponent,
                     queue_opponent_queues: defaults.queue_opponent_queues,
                     volume: defaults.volume,
                     repeat_cooldown_seconds: defaults.repeat_cooldown_seconds,
@@ -628,6 +640,7 @@ impl<'de> Deserialize<'de> for NotificationPreferences {
             draft_turn: wire.draft_turn,
             stream_live: wire.stream_live,
             map_generated: wire.map_generated,
+            queue_opponent: wire.queue_opponent,
             queue_opponent_queues: wire.queue_opponent_queues,
             volume: wire.volume,
             repeat_cooldown_seconds: wire.repeat_cooldown_seconds,
@@ -637,6 +650,17 @@ impl<'de> Deserialize<'de> for NotificationPreferences {
 }
 
 impl NotificationPreferences {
+    /// Whether the player wants to hear about somebody waiting in this queue.
+    pub fn wants_queue_opponent(&self, queue_name: &str) -> bool {
+        self.enabled
+            && self.queue_opponent
+            && (self.queue_opponent_queues.is_empty()
+                || self
+                    .queue_opponent_queues
+                    .iter()
+                    .any(|name| name.eq_ignore_ascii_case(queue_name)))
+    }
+
     pub(super) fn normalized(mut self) -> Self {
         self.volume = self.volume.min(100);
         self.toast_duration_seconds = self.toast_duration_seconds.clamp(2, 60);
@@ -709,6 +733,7 @@ preference_patch! {
         draft_turn: bool,
         stream_live: bool,
         map_generated: bool,
+        queue_opponent: bool,
         queue_opponent_queues: Vec<String>,
         volume: u8,
         repeat_cooldown_seconds: u16,
@@ -808,6 +833,46 @@ mod tests {
         assert!(settings.notifications.popup);
         assert!(!settings.notifications.sound);
         assert_eq!(settings.notifications.history_lifetime_seconds, 0);
+    }
+
+    fn wants(json: &str) -> [bool; 2] {
+        let settings: SettingsState = serde_json::from_str(json).unwrap();
+        ["ladder1v1", "tmm2v2"].map(|queue| settings.notifications.wants_queue_opponent(queue))
+    }
+
+    #[test]
+    fn a_waiting_opponent_is_announced_for_every_queue_by_default() {
+        assert_eq!(wants("{}"), [true, true]);
+        // A file from before the switch: the empty list was written by every
+        // save, whether or not anybody had looked at the setting.
+        assert_eq!(
+            wants(r#"{"notifications":{"queueOpponentQueues":[]}}"#),
+            [true, true]
+        );
+    }
+
+    #[test]
+    fn a_queue_picked_before_the_switch_stays_the_only_one() {
+        assert_eq!(
+            wants(r#"{"notifications":{"queueOpponentQueues":["LADDER1v1"]}}"#),
+            [true, false]
+        );
+    }
+
+    #[test]
+    fn a_waiting_opponent_is_not_announced_once_switched_off() {
+        assert_eq!(
+            wants(r#"{"notifications":{"queueOpponent":false}}"#),
+            [false, false]
+        );
+        assert_eq!(
+            wants(r#"{"notifications":{"queueOpponent":false,"queueOpponentQueues":["tmm2v2"]}}"#),
+            [false, false]
+        );
+        assert_eq!(
+            wants(r#"{"notifications":{"enabled":false}}"#),
+            [false, false]
+        );
     }
 
     #[test]

@@ -170,6 +170,14 @@ pub trait ProcessPort: Send + Sync {
     }
     fn request_game_attention(&self) {}
 
+    /// Whether an online or offline game is being started right now, with no
+    /// process to show for it yet. That lasts long enough to be asked about
+    /// where something else starts the game and is waited for, as the Steam
+    /// status helper does.
+    fn game_starting(&self) -> bool {
+        false
+    }
+
     /// Whether the last online game's replay is still being written or
     /// uploaded. The recorder outlives the game by up to a minute, and the
     /// shell, which can exit by itself once a game ends, waits for it. A port
@@ -180,6 +188,8 @@ pub trait ProcessPort: Send + Sync {
 
     /// Launch an online game. Returns once the process has been spawned.
     /// Errors if the executable can't be resolved or started.
+    ///
+    /// Called off by being dropped, as [`Self::launch_offline`] is.
     ///
     /// Not in the Android client, which never connects to the lobby that
     /// orders one.
@@ -194,6 +204,10 @@ pub trait ProcessPort: Send + Sync {
     /// which runs the separate replay install: a tutorial is a real game on
     /// the real install, it just has nobody to connect to. Mirrors the Java
     /// client's `launchOfflineGame`.
+    ///
+    /// Called off by being dropped, which leaves no game running: an
+    /// implementation dropped while it waits, on Steam for example, starts
+    /// none, or stops the one it was starting.
     async fn launch_offline(&self, featured_mod: String, map: String) -> Result<(), String>;
 
     /// [`Self::launch_offline`], and where the game was told to write its log.
@@ -272,7 +286,8 @@ pub trait ProcessPort: Send + Sync {
     fn set_launch_wrapper(&self, _wrapper: String, _wine_prefix: String) {}
 
     /// Whether the next game should show on Steam as Forged Alliance being
-    /// played, for as long as it runs (issue 364).
+    /// played, for as long as it runs (issue 364), and on Windows have
+    /// Steam's overlay.
     ///
     /// Read at launch, so switching it during a game changes the next one.
     /// Defaulted to nothing, because a launcher that starts no process has no
@@ -392,6 +407,13 @@ pub trait ProcessPort: Send + Sync {
     /// a FAF-managed copy. Drives the explanation the user gets for a path the
     /// client refuses: see the settings service.
     fn is_original_game_install(&self, _path: &str) -> bool {
+        false
+    }
+
+    /// Whether `path` is this client's own executable. Started as the game it
+    /// is a second client: it hands the game's arguments to this one and exits
+    /// at once, so the game never starts (#860).
+    fn is_this_client(&self, _path: &str) -> bool {
         false
     }
 

@@ -570,10 +570,13 @@ impl RunningProgram for SystemProgram {
 #[cfg(windows)]
 mod system {
     use std::ffi::{c_void, OsStr};
-    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle, RawHandle};
     use std::time::Duration;
 
     use super::{command_line, RunningProgram, SpawnPlan, CLOSE_GRACE};
+    use crate::infra::windows_process::{
+        wide, Process, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    };
 
     type Hwnd = isize;
     type Handle = isize;
@@ -588,11 +591,6 @@ mod system {
     /// From `objbase.h`.
     const COINIT_APARTMENTTHREADED: u32 = 0x2;
     const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
-    /// From `winnt.h` and `winbase.h`.
-    const SYNCHRONIZE: u32 = 0x0010_0000;
-    const PROCESS_TERMINATE: u32 = 0x0001;
-    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-    const WAIT_TIMEOUT: u32 = 0x0000_0102;
     /// From `winerror.h`.
     const ERROR_NO_ASSOCIATION: i32 = 1155;
 
@@ -650,22 +648,13 @@ mod system {
 
     #[link(name = "kernel32")]
     extern "system" {
-        fn GetProcessId(process: Handle) -> u32;
         fn GetProcessTimes(
-            process: Handle,
+            process: RawHandle,
             creation: *mut FileTime,
             exit: *mut FileTime,
             kernel: *mut FileTime,
             user: *mut FileTime,
         ) -> i32;
-        fn OpenProcess(access: u32, inherit: i32, process_id: u32) -> Handle;
-        fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
-        fn TerminateProcess(process: Handle, exit_code: u32) -> i32;
-        fn CloseHandle(handle: Handle) -> i32;
-    }
-
-    fn wide(text: &OsStr) -> Vec<u16> {
-        text.encode_wide().chain(std::iter::once(0)).collect()
     }
 
     /// Open a file that is not a program with the program Windows associates
@@ -736,37 +725,38 @@ mod system {
                 "{shown} was handed to a program that was already running, so the client \
                  cannot tell when it ends"
             )),
-            Ok(Ok(handle)) => Ok(Box::new(HeldProcess::new(handle))),
+            Ok(Ok(handle)) => {
+                // Sound: a process handle ShellExecuteExW just returned, for
+                // the caller to close.
+                let handle = unsafe { OwnedHandle::from_raw_handle(handle as RawHandle) };
+                Ok(Box::new(HeldProcess(handle.into())))
+            }
         }
     }
 
     /// A process the client holds by handle, for a file opened through its
     /// association.
-    struct HeldProcess {
-        handle: Handle,
-        pid: u32,
-    }
+    struct HeldProcess(Process);
 
     impl HeldProcess {
-        fn new(handle: Handle) -> Self {
-            // Sound: a process handle ShellExecuteExW just returned.
-            let pid = unsafe { GetProcessId(handle) };
-            Self { handle, pid }
-        }
-
         fn alive(&self) -> bool {
-            // Sound: an open process handle with `SYNCHRONIZE` access.
-            unsafe { WaitForSingleObject(self.handle, 0) == WAIT_TIMEOUT }
+            self.0.still_running_after(0)
         }
 
         /// When the process started and, once it has, when it ended.
-        fn times(handle: Handle) -> Option<(u64, u64)> {
+        fn times(process: &Process) -> Option<(u64, u64)> {
             let (mut creation, mut exit) = (FileTime::default(), FileTime::default());
             let (mut kernel, mut user) = (FileTime::default(), FileTime::default());
             // Sound: an open handle with query access and four valid out
             // pointers to locals.
             let ok = unsafe {
-                GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user)
+                GetProcessTimes(
+                    process.as_raw_handle(),
+                    &mut creation,
+                    &mut exit,
+                    &mut kernel,
+                    &mut user,
+                )
             } != 0;
             ok.then(|| (creation.ticks(), exit.ticks()))
         }
@@ -777,35 +767,23 @@ mod system {
         /// has gone its id can be handed to an unrelated process, whose
         /// children must never be taken for ours.
         fn follow_child(&mut self) -> bool {
-            let Some((started, ended)) = Self::times(self.handle) else {
+            let Some((started, ended)) = Self::times(&self.0) else {
                 return false;
             };
             for process in crate::infra::process_list::all() {
-                if process.parent != self.pid || process.id == self.pid {
+                if process.parent != self.0.id() || process.id == self.0.id() {
                     continue;
                 }
-                // Sound: plain integer arguments; a failure returns null.
-                let child = unsafe {
-                    OpenProcess(
-                        SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
-                        0,
-                        process.id,
-                    )
+                let access = PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
+                let Ok(child) = Process::open_with(process.id, access) else {
+                    continue;
                 };
-                if child == 0 {
-                    continue;
-                }
-                let ours = Self::times(child)
+                let ours = Self::times(&child)
                     .is_some_and(|(created, _)| created >= started && created <= ended);
                 if ours {
-                    // Sound: the old handle is ours and closed exactly once.
-                    unsafe { CloseHandle(self.handle) };
-                    self.handle = child;
-                    self.pid = process.id;
+                    self.0 = child;
                     return true;
                 }
-                // Sound: opened just above and not kept.
-                unsafe { CloseHandle(child) };
             }
             false
         }
@@ -813,7 +791,7 @@ mod system {
 
     impl RunningProgram for HeldProcess {
         fn pid(&self) -> u32 {
-            self.pid
+            self.0.id()
         }
 
         fn is_running(&mut self) -> bool {
@@ -833,7 +811,7 @@ mod system {
             if !self.is_running() {
                 return;
             }
-            if ask_to_close(self.pid) {
+            if ask_to_close(self.0.id()) {
                 let step = Duration::from_millis(100);
                 let mut waited = Duration::ZERO;
                 while waited < CLOSE_GRACE {
@@ -844,18 +822,9 @@ mod system {
                     waited += step;
                 }
             }
-            // Sound: an open handle with `PROCESS_TERMINATE` access (the
-            // shell's handle has full access).
-            if unsafe { TerminateProcess(self.handle, 1) } == 0 {
-                tracing::warn!(pid = self.pid, "could not end a companion program");
+            if let Err(error) = self.0.end() {
+                tracing::warn!(%error, pid = self.0.id(), "could not end a companion program");
             }
-        }
-    }
-
-    impl Drop for HeldProcess {
-        fn drop(&mut self) {
-            // Sound: the handle is ours and closed exactly once, here.
-            unsafe { CloseHandle(self.handle) };
         }
     }
 

@@ -146,6 +146,35 @@ const USER_AGENT: &str = concat!("faforever-rust-client/", env!("CARGO_PKG_VERSI
 /// installer for this client.
 const MAX_INSTALLER_BYTES: u64 = 1024 * 1024 * 1024;
 
+/// When GitHub answers again, in Unix seconds, if it refused because this
+/// address has asked too often: 60 times an hour without an account, for
+/// everything on the network together.
+fn rate_limit_reset(
+    status: reqwest::StatusCode,
+    headers: &reqwest::header::HeaderMap,
+) -> Option<u64> {
+    let number = |name: &str| headers.get(name)?.to_str().ok()?.parse::<u64>().ok();
+    let refused = matches!(status.as_u16(), 403 | 429);
+    (refused && number("x-ratelimit-remaining") == Some(0))
+        .then(|| number("x-ratelimit-reset"))
+        .flatten()
+}
+
+fn rate_limited(reset: u64, now: u64) -> String {
+    let minutes = reset.saturating_sub(now).div_ceil(60).max(1);
+    let unit = if minutes == 1 { "minute" } else { "minutes" };
+    format!(
+        "GitHub is taking no more requests from this internet connection for now. \
+         Check again in {minutes} {unit}."
+    )
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs())
+}
+
 /// Why a download stopped when the service called it off. Nobody reads it:
 /// the receiver it would go to is the one that was closed.
 const DOWNLOAD_CALLED_OFF: &str = "the download was called off";
@@ -275,6 +304,7 @@ impl GitHubUpdates {
             })?;
 
         let status = response.status();
+        let refused_until = rate_limit_reset(status, response.headers());
         // Bounded like every other body in the client. This was the one that
         // was not, which is only a memory risk against a compromised GitHub
         // API, but an exception with no reason behind it is the kind that
@@ -287,6 +317,9 @@ impl GitHubUpdates {
         .await
         .map_err(|e| format!("could not read the release list: {e}"))?;
         let body = String::from_utf8_lossy(&body).into_owned();
+        if let Some(reset) = refused_until {
+            return Err(rate_limited(reset, unix_now()));
+        }
         if !status.is_success() {
             return Err(format!(
                 "the release list returned {status}: {}",
@@ -1468,6 +1501,25 @@ mod tests {
         );
         assert!(notes[0].required);
         assert!(!notes[1].required);
+    }
+
+    #[test]
+    fn a_refusal_for_too_many_requests_says_when_to_ask_again() {
+        let headers = |remaining: &'static str| {
+            let mut headers = reqwest::header::HeaderMap::new();
+            headers.insert("x-ratelimit-remaining", remaining.parse().unwrap());
+            headers.insert("x-ratelimit-reset", "1000".parse().unwrap());
+            headers
+        };
+        let forbidden = reqwest::StatusCode::FORBIDDEN;
+        assert_eq!(rate_limit_reset(forbidden, &headers("0")), Some(1000));
+        assert_eq!(rate_limit_reset(forbidden, &headers("7")), None);
+        assert_eq!(
+            rate_limit_reset(reqwest::StatusCode::OK, &headers("0")),
+            None
+        );
+        assert!(rate_limited(1000, 380).ends_with("again in 11 minutes."));
+        assert!(rate_limited(1000, 2000).ends_with("again in 1 minute."));
     }
 
     /// A local release list that answers every request with `body` and counts

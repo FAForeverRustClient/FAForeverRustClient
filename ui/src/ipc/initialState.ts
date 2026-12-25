@@ -7,7 +7,8 @@ export const INITIAL_STATE: AppState = {
   "session": {
     "backendVersion": "",
     "status": "disconnected",
-    "offlineAuth": false
+    "offlineAuth": false,
+    "environment": "production"
   },
   "install": {
     "gameReady": false,
@@ -118,6 +119,7 @@ export const INITIAL_STATE: AppState = {
     "matchmaking": {
       "type": "idle"
     },
+    "failedPops": {},
     "party": {
       "ownerId": null,
       "members": []
@@ -911,6 +913,7 @@ export const INITIAL_STATE: AppState = {
       "draftTurn": false,
       "streamLive": true,
       "mapGenerated": true,
+      "queueOpponent": true,
       "queueOpponentQueues": [],
       "volume": 70,
       "repeatCooldownSeconds": 2,

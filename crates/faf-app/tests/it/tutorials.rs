@@ -17,7 +17,7 @@ use faf_app::{App, Ports};
 use faf_domain::state::{
     Tutorial, TutorialCategory, TutorialLaunchStatus, TutorialsCommand, TutorialsStatus,
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Notify};
 
 use crate::support;
 
@@ -28,6 +28,14 @@ struct RecordingProcess {
     online: Arc<Mutex<u32>>,
     /// Whether a game is already running, as the port reports it.
     running: bool,
+    /// Holds an offline start back, as signing in to Steam does.
+    held: Option<Arc<HeldStart>>,
+}
+
+#[derive(Default)]
+struct HeldStart {
+    asked: Notify,
+    go: Notify,
 }
 
 #[async_trait]
@@ -43,6 +51,10 @@ impl ProcessPort for RecordingProcess {
         Ok(())
     }
     async fn launch_offline(&self, featured_mod: String, map: String) -> Result<(), String> {
+        if let Some(held) = &self.held {
+            held.asked.notify_one();
+            held.go.notified().await;
+        }
         self.offline.lock().unwrap().push((featured_mod, map));
         Ok(())
     }
@@ -164,6 +176,50 @@ async fn cancelling_tutorial_preparation_never_launches_the_game() {
     assert!(process.offline.lock().unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn cancelling_a_tutorial_before_its_game_process_exists_never_launches_it() {
+    // Signing in to Steam holds the start up for seconds, with Cancel still on
+    // screen. It used to be read only before that, and the game came up anyway.
+    let held = Arc::new(HeldStart::default());
+    let process = Arc::new(RecordingProcess {
+        held: Some(held.clone()),
+        ..RecordingProcess::default()
+    });
+    let app = support::start(Ports {
+        tutorials: Arc::new(StubTutorials(vec![tutorial(7)])),
+        updater: Arc::new(ScriptedUpdater {
+            seen: Arc::default(),
+            outcome: Ok(()),
+        }),
+        process: process.clone(),
+        ..fake_ports()
+    });
+    app.dispatch_and_wait(TutorialsCommand::Load.into())
+        .await
+        .unwrap();
+
+    let launch = app.dispatch_and_wait(TutorialsCommand::Launch { tutorial_id: 7 }.into());
+    let cancel = async {
+        held.asked.notified().await;
+        app.dispatch_and_wait(TutorialsCommand::CancelLaunch.into())
+            .await
+            .unwrap();
+        held.go.notify_one();
+    };
+    let (launched, ()) = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        tokio::join!(launch, cancel)
+    })
+    .await
+    .expect("the launch never finished");
+    launched.unwrap();
+
+    assert!(
+        process.offline.lock().unwrap().is_empty(),
+        "a cancelled tutorial must not start the game"
+    );
+    assert_eq!(app.snapshot().tutorials.launch, TutorialLaunchStatus::Idle);
+}
+
 #[async_trait]
 impl TutorialsPort for StubTutorials {
     async fn list_tutorials(&self) -> Result<(Vec<TutorialCategory>, Vec<Tutorial>), String> {
@@ -213,6 +269,7 @@ fn harness_with(tutorials: Vec<Tutorial>, outcome: Result<(), String>, running: 
             offline: offline.clone(),
             online: online.clone(),
             running,
+            held: None,
         }),
         updater: Arc::new(ScriptedUpdater {
             seen: prepared.clone(),

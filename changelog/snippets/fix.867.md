@@ -1,0 +1,1 @@
+- Leaving a game before the match starts no longer delays closing the client or blocks installing an update.

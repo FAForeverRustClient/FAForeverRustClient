@@ -153,6 +153,10 @@ impl Backlog {
         true
     }
 
+    fn waiting(&self) -> usize {
+        self.0.load(Ordering::Relaxed)
+    }
+
     fn written(&self, bytes: usize) {
         self.0.fetch_sub(bytes, Ordering::Relaxed);
     }
@@ -470,7 +474,8 @@ async fn relay_session(
     let (mut tcp_read, mut tcp_write) = tcp.into_split();
     let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
     let backlog = Backlog::default();
-    if !backlog.admit(first.len()) || tx.send(first).is_err() {
+    let first_len = first.len();
+    if !backlog.admit(first_len) || tx.send(first).is_err() {
         return;
     }
 
@@ -479,28 +484,58 @@ async fn relay_session(
     // bytes rather than by waiting, for the same reason: see
     // [`MAX_RELAY_BACKLOG`].
     let queued = backlog.clone();
+    let mut received = first_len;
     let mut ws_to_queue = tokio::spawn(async move {
-        while let Some(msg) = ws_read.next().await {
-            match msg {
-                Ok(Message::Binary(data)) => {
+        let mut largest_frame = 0;
+        let ending = loop {
+            match ws_read.next().await {
+                Some(Ok(Message::Binary(data))) => {
+                    received += data.len();
+                    largest_frame = largest_frame.max(data.len());
                     if !queued.admit(data.len()) || tx.send(data).is_err() {
-                        break;
+                        break "the game stopped reading".to_string();
                     }
                 }
-                Ok(Message::Close(_)) | Err(_) => break,
-                _ => {} // ping/pong/text: ignore
+                Some(Ok(Message::Close(frame))) => {
+                    break frame.map_or_else(
+                        || "closed by the server".to_string(),
+                        |frame| format!("closed by the server ({})", frame.code),
+                    )
+                }
+                Some(Ok(_)) => {} // ping/pong/text: ignore
+                Some(Err(error)) => break format!("connection failed: {error}"),
+                None => break "connection ended".to_string(),
             }
-        }
+        };
+        // Live replays are reported to stop minutes early (issue 862). These
+        // two lines tell a stream the server cut from one the game did not
+        // play to its end.
+        tracing::info!(
+            ending,
+            received,
+            largest_frame,
+            waiting = queued.waiting(),
+            "the live replay stream ended"
+        );
     });
 
     // Queue → TCP. Can block on FA being busy without affecting the above.
     let mut queue_to_tcp = tokio::spawn(async move {
+        let mut delivered = 0;
+        let mut complete = true;
         while let Some(data) = rx.recv().await {
             if tcp_write.write_all(&data).await.is_err() {
+                complete = false;
                 break;
             }
+            delivered += data.len();
             backlog.written(data.len());
         }
+        tracing::info!(
+            delivered,
+            complete,
+            "the live replay was handed to the game"
+        );
     });
 
     // TCP → WS: the game talking back (rare during pure playback, but the

@@ -442,7 +442,13 @@
 }
 .notification-badge.is-error { background: var(--color-surface); color: var(--color-error-text); border: 1px solid var(--color-error); }
 .notification-badge.is-warning { background: var(--color-surface); color: var(--color-warn-text); border: 1px solid var(--color-warn); }
+/* The way out of an event, on its card: plain text under the action, so it
+   does not compete with what the card offers. */
+.notification-mute { display: block; width: fit-content; margin: -4px 40px 8px auto; padding: 2px 6px; color: var(--color-subtle); font: inherit; font-size: 11px; background: transparent; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
+.notification-mute:hover { color: var(--color-text); }
+.notification-mute:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .notification-recovery { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 0 14px 12px 24px; }
 .notification-title { min-width: 0; overflow-wrap: anywhere; }
-.notification-artwork { flex: none; width: 40px; height: 40px; object-fit: cover; background: var(--color-surface-raised); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+/* The picture's own height: see `.desktop-notification-art`. */
+.notification-artwork { flex: none; align-self: center; width: 40px; height: auto; max-height: 40px; object-fit: cover; }
 .notification-artwork[hidden] { display: none; }

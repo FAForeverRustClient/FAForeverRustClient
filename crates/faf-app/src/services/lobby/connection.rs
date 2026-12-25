@@ -10,7 +10,7 @@ use crate::services::launcher::LaunchSession;
 use crate::sync::LockExt;
 
 use super::game_notifications::GameNotificationTracker;
-use super::launch::{Background, LaunchSlot};
+use super::launch::{terminate_game, Background, LaunchSlot};
 use super::updates::handle_update;
 
 /// Bring the lobby back for the reconnect watchdog.
@@ -70,7 +70,10 @@ async fn connect_with(ctx: &ServiceCtx, out: &EventSink, only_if_armed: bool) {
         launch.session = kept;
     }
     let mut background = Background::default();
-    let mut game_notifications = GameNotificationTracker::new(ctx.lobby.full_announced.clone());
+    let mut game_notifications = GameNotificationTracker::new(
+        ctx.lobby.full_announced.clone(),
+        ctx.lobby.opponent_announced.clone(),
+    );
 
     loop {
         // The launch and the search's warm-up run here, beside the updates,
@@ -87,8 +90,20 @@ async fn connect_with(ctx: &ServiceCtx, out: &EventSink, only_if_armed: bool) {
                 if background.launch.is_some() => Next::Started(started),
             () = async { background.warm_up.as_mut().expect("guarded").await },
                 if background.warm_up.is_some() => Next::WarmedUp,
+            () = async { background.avatars.as_mut().expect("guarded").await },
+                if background.avatars.is_some() => Next::AvatarsLoaded,
         };
         if session.is_cancelled() {
+            // Signed out while the game's process was being started, too late
+            // for this task to call the launch off. So the launch is done, not
+            // to be awaited again below, and the game it started is stopped
+            // here.
+            if let Next::Started(started) = next {
+                background.launch = None;
+                if started.is_some() {
+                    terminate_game(ctx, &out);
+                }
+            }
             break;
         }
         match next {
@@ -107,18 +122,18 @@ async fn connect_with(ctx: &ServiceCtx, out: &EventSink, only_if_armed: bool) {
             }
             Next::Started(session) => {
                 background.launch = None;
-                launch.started(session, ctx, &out).await;
+                launch.started(session, &out).await;
             }
             Next::WarmedUp => {
                 background.warm_up = None;
                 background.warm_up_called_off = None;
             }
+            Next::AvatarsLoaded => background.avatars = None,
         }
     }
     if session.is_cancelled() {
         ctx.ports.lobby.disconnect();
         ctx.lobby.operations.cancel();
-        launch.called_off = true;
     }
     // A party member's update is for a search the connection took with it.
     // Called off and dropped before the launch below is awaited: unpolled, it
@@ -126,13 +141,14 @@ async fn connect_with(ctx: &ServiceCtx, out: &EventSink, only_if_armed: bool) {
     // for.
     background.warm_up_called_off = None;
     background.warm_up = None;
+    background.avatars = None;
     // A launch still under way when the connection ended is finished rather
     // than dropped halfway, which could leave an adapter running for a game
     // that never started. It is the order the old loop had too: the launch
     // completed, then the closed stream was read.
     if let Some(starting) = background.launch.take() {
         let session = starting.await;
-        launch.started(session, ctx, &out).await;
+        launch.started(session, &out).await;
     }
 
     // The game outlives the connection: keep its adapter link for the next.
@@ -157,6 +173,7 @@ enum Next {
     Update(Option<LobbyUpdate>),
     Started(Option<LaunchSession>),
     WarmedUp,
+    AvatarsLoaded,
 }
 
 /// Put the server's game connection back after the socket that held it went.

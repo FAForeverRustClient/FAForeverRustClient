@@ -1,0 +1,1 @@
+- Installed maps can be viewed in 3D from every enlarged map preview, drawn like in the game with the Seraphim border around them.

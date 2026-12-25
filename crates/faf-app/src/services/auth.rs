@@ -257,16 +257,21 @@ pub async fn handle(cmd: AuthCommand, ctx: &ServiceCtx, out: &EventSink) {
                     return;
                 }
             }
-            if let Err(reason) = ctx
-                .ports
-                .process
-                .launch_offline(OFFLINE_FEATURED_MOD.into(), String::new())
-                .await
-            {
-                offline_game_failed(
+            let started = cancel
+                .run_until_cancelled(
+                    ctx.ports
+                        .process
+                        .launch_offline(OFFLINE_FEATURED_MOD.into(), String::new()),
+                )
+                .await;
+            match started {
+                Some(Ok(())) => super::lobby::withdraw_search_offers(ctx, out),
+                Some(Err(reason)) => offline_game_failed(
                     out,
                     format!("Forged Alliance could not be started: {reason}"),
-                );
+                ),
+                // Called off while it was being started: no game, nothing to say.
+                None => {}
             }
         }
         AuthCommand::LoginTest => {

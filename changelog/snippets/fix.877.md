@@ -1,0 +1,1 @@
+- A matchmaker search no longer starts while an offline game, a tutorial or a lesson is running, or while you are joining a custom game.

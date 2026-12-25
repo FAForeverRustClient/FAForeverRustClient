@@ -45,7 +45,7 @@ struct Core(Arc<App>);
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Before anything else: this process may be the Steam status helper the
-    // launcher starts beside a game, which is not a client. It must not open a
+    // launcher starts for a game, which is not a client. It must not open a
     // window, and it must not reach the single-instance check below, which
     // would hand it to the running client as a second start.
     let arguments = command_line();
@@ -214,6 +214,9 @@ pub fn run() {
                 commands::read_background_image,
                 commands::unit_icons,
                 commands::map_analysis,
+                commands::map_scene,
+                commands::map_scene_data,
+                commands::map_scene_assets,
                 commands::read_marked_map_preview,
                 commands::open_version_folder,
                 commands::open_installed_folder,
@@ -232,6 +235,7 @@ pub fn run() {
                 commands::report_event_cost,
                 commands::report_notification_skip,
                 commands::exit_app,
+                commands::switch_environment,
                 commands::page_ready,
                 commands::page_gone,
                 picked_paths::pick_path,

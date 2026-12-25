@@ -1,0 +1,1 @@
+- When GitHub refuses the update check for too many requests, the client says when you can check again.

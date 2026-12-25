@@ -30,10 +30,12 @@
 //!   chosen), `connectivity` (the connectivity check: relay probes, the
 //!   adapters on disk, the adapter log), `java_runtime`, `map_generator`, `galactic_war`, and
 //!   `client_update` (the installer), `steam_presence`, which is this
-//!   client's own executable started again to show a game on Steam, and
+//!   client's own executable started again to show a game on Steam (and, on
+//!   Windows, to start it with Steam's overlay), and
 //!   `companions`, the player's own programs started alongside the game.
 //!   `process_list` is the Windows process snapshot `companions` and
-//!   `borderless` read.
+//!   `borderless` read, and `windows_process` the handle everything here
+//!   follows somebody else's process by.
 //! * **Files on disk**: `settings_file`, `paths`, `vault_install` (archives),
 //!   `game_updater` and `updater` (patching; `updater` holds the port impl,
 //!   `game_updater` its cache and manifest logic), `game_logs`, `scmap`,
@@ -86,6 +88,7 @@ pub mod connectivity_fake;
 pub mod coop;
 pub mod discord;
 pub(crate) mod display_mode;
+pub mod environment;
 pub mod events;
 pub mod fa_debugger;
 pub(crate) mod faf_content;
@@ -126,6 +129,7 @@ pub mod lobby_ws;
 pub mod map_analysis;
 pub mod map_generator;
 pub mod map_markers;
+pub mod map_scene;
 pub mod maps;
 mod metadata_file;
 pub mod mods;
@@ -175,6 +179,8 @@ pub mod uploads;
 pub(crate) mod vault_install;
 pub(crate) mod vault_move;
 pub mod web_link;
+#[cfg(windows)]
+pub(crate) mod windows_process;
 pub use interrupted_work::recover_interrupted_work;
 
 pub use auth::FakeAuth;
@@ -347,7 +353,7 @@ fn legacy_project_dirs() -> Option<directories::ProjectDirs> {
 /// next replay at that version without re-downloading.
 pub fn cache_dir() -> Result<std::path::PathBuf, String> {
     project_dirs()
-        .map(|dirs| dirs.cache_dir().to_path_buf())
+        .map(|dirs| environment::cache_root(dirs.cache_dir()))
         .ok_or_else(|| "could not resolve a cache directory".to_string())
 }
 
@@ -395,11 +401,15 @@ pub fn migrate_legacy_directories() {
 
 /// Read an env var, falling back to `fallback` if unset or empty. Shared by the
 /// lobby and replay clients for their `*_from_env`/`faf()` constructors.
+///
+/// A fallback that is one of FAF's addresses is the active environment's
+/// address for it (see [`environment`]); a value from a variable is used as
+/// written.
 pub(crate) fn env_or(key: &str, fallback: impl Into<String>) -> String {
     std::env::var(key)
         .ok()
         .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| fallback.into())
+        .unwrap_or_else(|| environment::address(fallback.into()))
 }
 
 /// [`env_or`] for a variable whose empty value means "off".
@@ -702,12 +712,14 @@ pub(crate) fn validated_ws_url(raw: &str) -> Result<String, String> {
     Ok(url.to_string())
 }
 
-/// Whether `url` names this machine: `localhost` or a loopback address. The
+/// Whether `url` names this machine: `localhost`, a name under it (reserved
+/// for loopback by RFC 6761) or a loopback address. The
 /// one place a plaintext scheme is allowed to carry a token, because the bytes
 /// never leave the computer.
 pub(crate) fn is_loopback(url: &url::Url) -> bool {
     url.host_str().is_some_and(|host| {
         host.eq_ignore_ascii_case("localhost")
+            || host.to_ascii_lowercase().ends_with(".localhost")
             || host
                 .trim_start_matches('[')
                 .trim_end_matches(']')
@@ -768,6 +780,7 @@ pub fn fake_ports() -> Ports {
         notification_sounds: Arc::new(notification_sounds::NoStoredSounds),
         game_logs: Arc::new(game_logs::NoGameLogs),
         offline_auth: true,
+        environment: environment::FafEnvironment::Production,
         // Deliberately not read from the environment: a test must not depend on
         // the locale of the machine running it. The same applies to the roles
         // below, which would otherwise make role-gated assertions pass or fail
@@ -984,6 +997,7 @@ pub fn real_ports() -> Ports {
         notification_sounds: Arc::new(notification_sounds::StoredSounds),
         game_logs: Arc::new(game_logs::DiskGameLogs),
         offline_auth: false,
+        environment: environment::active(),
         os_language: os_language(),
         test_login_roles: oauth::roles_from_env(),
     }

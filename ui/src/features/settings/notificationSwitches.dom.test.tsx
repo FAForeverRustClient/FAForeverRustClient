@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { NotificationsSettingsSection } from "./NotificationsSettingsSection";
+import type { NotificationPreferences } from "../../ipc/bindings";
 import { useAppStore } from "../../store/store";
 import { en } from "../../i18n/catalog/en";
 import { applyEvent, clearSentCommands, seedStore, sentCommands } from "../../testing/mounted";
@@ -94,6 +95,48 @@ it("announces a lobby filling again by default, and can be switched off with ful
   } } });
   expect(repeats.checked).toBe(false);
   expect(repeats.disabled).toBe(true);
+});
+
+it("announces waiting opponents in every queue by default, and narrows that down to a list", async () => {
+  const queue = (queueName: string, teamSize: number) => ({ queueName, teamSize, numPlayers: 0, queuePopTimeSeconds: 90, queuePopsAt: "", boundary80s: [], boundary75s: [] });
+  await mountNotifications();
+  act(() => applyEvent({ kind: "Lobby", event: { type: "matchmakerQueuesUpdated", payload: { queues: [queue("ladder1v1", 1), queue("tmm2v2", 2)] } } }));
+  const user = userEvent.setup();
+  const label = en["settings.notifications.queueOpponent"];
+  const change = (patch: Partial<NotificationPreferences>) => act(() => applyEvent({ kind: "Settings", event: { field: "notifications", value: {
+    ...useAppStore.getState().state.settings.notifications, ...patch,
+  } } }));
+  const sent = () => {
+    const patches = [...sentCommands()];
+    clearSentCommands();
+    return patches;
+  };
+  const patched = (patch: Partial<NotificationPreferences>) => [{ kind: "Settings", command: { type: "patchNotifications", payload: { patch } } }];
+
+  const onOff = screen.getByRole<HTMLInputElement>("checkbox", { name: label });
+  expect(onOff.checked).toBe(true);
+  await user.click(screen.getByRole("button", { name: new RegExp(`^${label}: `) }));
+  const ladder = screen.getByRole<HTMLInputElement>("checkbox", { name: "1 vs 1" });
+  const team = screen.getByRole<HTMLInputElement>("checkbox", { name: "2 vs 2" });
+  expect([ladder.checked, team.checked]).toEqual([true, true]);
+
+  await user.click(team);
+  expect(sent()).toEqual(patched({ queueOpponentQueues: ["ladder1v1"] }));
+  change({ queueOpponentQueues: ["ladder1v1"] });
+  expect([ladder.checked, team.checked]).toEqual([true, false]);
+
+  // Every queue ticked is stored as "all", so a queue added later counts too.
+  await user.click(team);
+  expect(sent()).toEqual(patched({ queueOpponentQueues: [] }));
+
+  // The last tick taken away is the switch, and keeps the choice for later.
+  await user.click(ladder);
+  expect(sent()).toEqual(patched({ queueOpponent: false }));
+  change({ queueOpponent: false });
+  expect(onOff.checked).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: new RegExp(`^${label}: `) }).disabled).toBe(true);
+  await user.click(onOff);
+  expect(sent()).toEqual(patched({ queueOpponent: true }));
 });
 
 it("offers one shared popup duration control and saves a longer display time", async () => {

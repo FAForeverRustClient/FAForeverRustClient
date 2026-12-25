@@ -92,7 +92,7 @@ async fn launch(tutorial_id: i32, ctx: &ServiceCtx, out: &EventSink) {
 
     // Refuse before patching the tutorials mod under a running game. The
     // process port also refuses a second game launch as a final safeguard.
-    if game_is_running(ctx, out) {
+    if out.with_state(|state| game_is_running(state, ctx)) {
         out.emit(TutorialsEvent::LaunchFailed {
             tutorial_id,
             reason: "Forged Alliance is running or a multiplayer game is starting. Close it or cancel the launch before starting a tutorial.".into(),
@@ -165,7 +165,7 @@ async fn launch(tutorial_id: i32, ctx: &ServiceCtx, out: &EventSink) {
         return;
     }
 
-    if game_is_running(ctx, out) {
+    if out.with_state(|state| game_is_running(state, ctx)) {
         out.emit(TutorialsEvent::LaunchFailed {
             tutorial_id,
             reason: "Forged Alliance is running or a multiplayer game is starting. Close it or cancel the launch before starting a tutorial.".into(),
@@ -173,17 +173,20 @@ async fn launch(tutorial_id: i32, ctx: &ServiceCtx, out: &EventSink) {
         return;
     }
 
-    match ctx
-        .ports
-        .process
-        .launch_offline(
+    let Some(started) = cancel
+        .run_until_cancelled(ctx.ports.process.launch_offline(
             TUTORIALS_FEATURED_MOD.to_string(),
             tutorial.technical_name.clone(),
-        )
+        ))
         .await
-    {
+    else {
+        out.emit(TutorialsEvent::LaunchCancelled);
+        return;
+    };
+    match started {
         Ok(()) => {
             super::replays::cancel_live_tracking(out);
+            super::lobby::withdraw_search_offers(ctx, out);
             out.emit(TutorialsEvent::Launched { tutorial_id });
         }
         Err(reason) => out.emit(TutorialsEvent::LaunchFailed {
@@ -197,21 +200,20 @@ async fn launch(tutorial_id: i32, ctx: &ServiceCtx, out: &EventSink) {
 /// process the port started, a game the lobby is tracking, or a launch the
 /// lobby has already ordered.
 ///
-/// Shared with the training tab's lessons, which start a game in the same
-/// slot and must refuse for the same reason.
-pub(crate) fn game_is_running(ctx: &ServiceCtx, out: &EventSink) -> bool {
+/// Shared with the training tab's lessons and the matchmaker's searches,
+/// which start a game in the same slot and must refuse for the same reason.
+pub(crate) fn game_is_running(state: &faf_domain::AppState, ctx: &ServiceCtx) -> bool {
     ctx.ports.process.game_slot_taken()
         || ctx.lobby.running_game_id().is_some()
-        || out.with_state(|state| {
-            matches!(
-                state.lobby.join,
-                JoinState::Joining { .. }
-                    | JoinState::Preparing { .. }
-                    | JoinState::Launched { .. }
-                    | JoinState::InGame
-            ) || matches!(
-                state.lobby.matchmaking,
-                MatchmakingState::MatchFound { .. } | MatchmakingState::Launching { .. }
-            )
-        })
+        || matches!(
+            state.lobby.join,
+            JoinState::Joining { .. }
+                | JoinState::Preparing { .. }
+                | JoinState::Launched { .. }
+                | JoinState::InGame
+        )
+        || matches!(
+            state.lobby.matchmaking,
+            MatchmakingState::MatchFound { .. } | MatchmakingState::Launching { .. }
+        )
 }

@@ -14,10 +14,12 @@ import {
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   ClientNotification,
+  FafEnvironment,
   GameAppCandidate,
   GameAppStatus,
   LogPreview,
   MapAnalysis,
+  MapScene,
   MarkedMapPreview,
   NotificationDisplay,
   NotificationPopupBatch,
@@ -43,6 +45,9 @@ export type {
   NotificationPopupCard,
   WebviewEngine,
 } from "./bindings";
+
+/** What a player did with a desktop notification card, or that its time ran out. */
+export type NotificationInteraction = "activate" | "mute" | "dismiss" | "expire";
 
 /** The installed game's pictures, as addresses an `<img>` loads. */
 export interface UnitIcons {
@@ -121,7 +126,7 @@ export const native = {
   notificationPopupPainted(revision: number): Promise<void> {
     return invoke("notification_popup_painted", { revision });
   },
-  notificationPopupInteract(id: string, interaction: "activate" | "dismiss" | "expire"): Promise<void> {
+  notificationPopupInteract(id: string, interaction: NotificationInteraction): Promise<void> {
     return invoke("notification_popup_interact", { id, interaction });
   },
   nextNotificationActivation(acknowledgedId?: string): Promise<ClientNotification | null> {
@@ -130,8 +135,8 @@ export const native = {
   onNotificationActivation(handler: () => void): Promise<() => void> {
     return listen("notifications://activation-ready", handler);
   },
-  onNotificationInteraction(handler: (event: { id: string; interaction: "activate" | "dismiss" | "expire" }) => void): Promise<() => void> {
-    return listen<{ id: string; interaction: "activate" | "dismiss" | "expire" }>("notifications://interact", (event) => handler(event.payload));
+  onNotificationInteraction(handler: (event: { id: string; interaction: NotificationInteraction }) => void): Promise<() => void> {
+    return listen<{ id: string; interaction: NotificationInteraction }>("notifications://interact", (event) => handler(event.payload));
   },
   /** Whether the game is in front; flashes its taskbar entry unless `flash` is false. */
   gameNotificationAttention(activate = false, flash = true): Promise<boolean> {
@@ -209,6 +214,21 @@ export const native = {
    */
   readMapAnalysis(folderName: string): Promise<MapAnalysis> {
     return invoke<MapAnalysis>("map_analysis", { folderName });
+  },
+
+  /** What an installed map looks like, for its 3D view (`infra::map_scene`). */
+  readMapScene(folderName: string): Promise<MapScene> {
+    return invoke<MapScene>("map_scene", { folderName });
+  },
+
+  /** That map's heights, masks and prop places, as raw bytes. */
+  readMapSceneData(folderName: string): Promise<ArrayBuffer> {
+    return invoke<ArrayBuffer>("map_scene_data", { folderName });
+  },
+
+  /** Textures and meshes by the paths the map names them with, as raw bytes. */
+  readMapSceneAssets(paths: string[]): Promise<ArrayBuffer> {
+    return invoke<ArrayBuffer>("map_scene_assets", { paths });
   },
 
   /**
@@ -383,6 +403,11 @@ export const native = {
    */
   onWindowResized(handler: (size: { width: number; height: number }) => void): Promise<() => void> {
     return getCurrentWindow().onResized((event) => handler(event.payload));
+  },
+
+  /** Use another FAF deployment and restart. Rejects with why it did not. */
+  switchEnvironment(environment: FafEnvironment): Promise<void> {
+    return invoke("switch_environment", { environment });
   },
 
   /** Terminate the application process cleanly. */

@@ -467,7 +467,7 @@ async fn launch_lesson(resource_id: String, ctx: &ServiceCtx, out: &EventSink) {
 
     // Before anything is patched, for the reason the tutorial launch gives:
     // starting now would end the game in progress.
-    if super::tutorials::game_is_running(ctx, out) {
+    if out.with_state(|state| super::tutorials::game_is_running(state, ctx)) {
         fail("Forged Alliance is already running. Close it before starting a lesson.".into());
         return;
     }
@@ -537,17 +537,23 @@ async fn launch_lesson(resource_id: String, ctx: &ServiceCtx, out: &EventSink) {
         return;
     }
 
-    if super::tutorials::game_is_running(ctx, out) {
+    if out.with_state(|state| super::tutorials::game_is_running(state, ctx)) {
         fail("Forged Alliance is running or a multiplayer game is starting. Close it or cancel the launch before starting a lesson.".into());
         return;
     }
 
-    let log = match ctx
-        .ports
-        .process
-        .launch_offline_logged(LESSON_FEATURED_MOD.to_string(), lesson.folder.clone())
+    let Some(started) = cancel
+        .run_until_cancelled(
+            ctx.ports
+                .process
+                .launch_offline_logged(LESSON_FEATURED_MOD.to_string(), lesson.folder.clone()),
+        )
         .await
-    {
+    else {
+        out.emit(TrainingEvent::LessonLaunchCancelled);
+        return;
+    };
+    let log = match started {
         Ok(log) => log,
         Err(reason) => {
             fail(reason);
@@ -558,6 +564,7 @@ async fn launch_lesson(resource_id: String, ctx: &ServiceCtx, out: &EventSink) {
     pending_results.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let result_guard = LessonResultGuard(pending_results);
     super::replays::cancel_live_tracking(out);
+    super::lobby::withdraw_search_offers(ctx, out);
     out.emit(TrainingEvent::LessonPlaying {
         resource_id: resource_id.clone(),
     });

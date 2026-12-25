@@ -151,6 +151,12 @@ fn game_activity(online: bool, process_running: bool, lesson_result_pending: boo
     online || process_running || lesson_result_pending
 }
 
+/// Whether restarting now would cut a game or its replay upload short.
+pub(crate) fn restart_would_interrupt(app: &tauri::AppHandle) -> bool {
+    app.try_state::<Core>()
+        .is_some_and(|core| in_game(&core.0) || core.0.replay_upload_pending())
+}
+
 fn page_is_ready(app: &tauri::AppHandle) -> bool {
     app.try_state::<PageReady>()
         .is_some_and(|ready| ready.0.load(Ordering::SeqCst))

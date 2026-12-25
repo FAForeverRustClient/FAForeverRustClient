@@ -6633,6 +6633,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -6721,12 +6722,14 @@
           },
           "expected": {
             "backendVersion": "",
+            "environment": "production",
             "offlineAuth": false,
             "status": "connecting"
           },
           "update": {
             "event": {
               "backendVersion": "",
+              "environment": "production",
               "offlineAuth": false,
               "status": "connecting"
             },
@@ -6737,6 +6740,7 @@
           "event": {
             "event": {
               "payload": {
+                "environment": "production",
                 "offlineAuth": false,
                 "version": "1.2.3"
               },
@@ -6746,12 +6750,14 @@
           },
           "expected": {
             "backendVersion": "1.2.3",
+            "environment": "production",
             "offlineAuth": false,
             "status": "connected"
           },
           "update": {
             "event": {
               "backendVersion": "1.2.3",
+              "environment": "production",
               "offlineAuth": false,
               "status": "connected"
             },
@@ -6767,6 +6773,7 @@
           "event": {
             "event": {
               "payload": {
+                "environment": "test",
                 "offlineAuth": true,
                 "version": "1.2.3"
               },
@@ -6776,12 +6783,14 @@
           },
           "expected": {
             "backendVersion": "1.2.3",
+            "environment": "test",
             "offlineAuth": true,
             "status": "connected"
           },
           "update": {
             "event": {
               "backendVersion": "1.2.3",
+              "environment": "test",
               "offlineAuth": true,
               "status": "connected"
             },
@@ -6797,12 +6806,14 @@
           },
           "expected": {
             "backendVersion": "",
+            "environment": "test",
             "offlineAuth": true,
             "status": "disconnected"
           },
           "update": {
             "event": {
               "backendVersion": "",
+              "environment": "test",
               "offlineAuth": true,
               "status": "disconnected"
             },
@@ -6818,12 +6829,14 @@
           },
           "expected": {
             "backendVersion": "",
+            "environment": "test",
             "offlineAuth": true,
             "status": "connecting"
           },
           "update": {
             "event": {
               "backendVersion": "",
+              "environment": "test",
               "offlineAuth": true,
               "status": "connecting"
             },
@@ -12582,6 +12595,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -12615,6 +12629,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -12652,6 +12667,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -12693,6 +12709,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -12730,6 +12747,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -12767,6 +12785,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -12809,6 +12828,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -12847,6 +12867,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -12880,6 +12901,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -12913,6 +12935,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -12946,6 +12969,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -12984,6 +13008,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13020,6 +13045,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13053,6 +13079,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13091,6 +13118,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13132,6 +13160,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13176,6 +13205,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13212,6 +13242,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13248,6 +13279,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13291,6 +13323,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13329,6 +13362,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13372,6 +13406,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13415,6 +13450,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13453,6 +13489,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13486,6 +13523,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13530,6 +13568,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13569,6 +13608,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13602,6 +13642,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13643,6 +13684,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13679,6 +13721,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13715,6 +13758,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13751,6 +13795,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13789,6 +13834,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13830,6 +13876,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13869,6 +13916,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13913,6 +13961,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13957,6 +14006,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -13998,6 +14048,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14039,6 +14090,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14075,6 +14127,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14111,6 +14164,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14147,6 +14201,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14185,6 +14240,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14226,6 +14282,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14281,6 +14338,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14339,6 +14397,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14402,6 +14461,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14460,6 +14520,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14504,6 +14565,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14545,6 +14607,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14589,6 +14652,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14627,6 +14691,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14664,6 +14729,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14715,6 +14781,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14762,6 +14829,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14832,6 +14900,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -14907,6 +14976,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -15005,6 +15075,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -15080,6 +15151,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -15096,6 +15168,486 @@
             },
             "playMode": "custom",
             "status": "disconnected",
+            "unavailable": null,
+            "vetoes": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a search counts the queue pops that found it no match",
+      "steps": [
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "queues": [
+                  {
+                    "boundary75s": [],
+                    "boundary80s": [],
+                    "numPlayers": 1,
+                    "queueName": "ladder1v1",
+                    "queuePopTimeSeconds": 90,
+                    "queuePopsAt": "2026-10-01T12:00:00.000Z",
+                    "teamSize": 1
+                  }
+                ]
+              },
+              "type": "matchmakerQueuesUpdated"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {},
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [
+              {
+                "boundary75s": [],
+                "boundary80s": [],
+                "numPlayers": 1,
+                "queueName": "ladder1v1",
+                "queuePopTimeSeconds": 90,
+                "queuePopsAt": "2026-10-01T12:00:00.000Z",
+                "teamSize": 1
+              }
+            ],
+            "matchmaking": {
+              "type": "idle"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "status": "disconnected",
+            "unavailable": null,
+            "vetoes": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "state": {
+                  "payload": {
+                    "queueNames": [
+                      "ladder1v1"
+                    ]
+                  },
+                  "type": "searching"
+                }
+              },
+              "type": "matchmakingUpdated"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {},
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [
+              {
+                "boundary75s": [],
+                "boundary80s": [],
+                "numPlayers": 1,
+                "queueName": "ladder1v1",
+                "queuePopTimeSeconds": 90,
+                "queuePopsAt": "2026-10-01T12:00:00.000Z",
+                "teamSize": 1
+              }
+            ],
+            "matchmaking": {
+              "payload": {
+                "queueNames": [
+                  "ladder1v1"
+                ]
+              },
+              "type": "searching"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "status": "disconnected",
+            "unavailable": null,
+            "vetoes": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "queues": [
+                  {
+                    "boundary75s": [],
+                    "boundary80s": [],
+                    "numPlayers": 1,
+                    "queueName": "ladder1v1",
+                    "queuePopTimeSeconds": 90,
+                    "queuePopsAt": "2026-10-01T12:00:00.400Z",
+                    "teamSize": 1
+                  }
+                ]
+              },
+              "type": "matchmakerQueuesUpdated"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {},
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [
+              {
+                "boundary75s": [],
+                "boundary80s": [],
+                "numPlayers": 1,
+                "queueName": "ladder1v1",
+                "queuePopTimeSeconds": 90,
+                "queuePopsAt": "2026-10-01T12:00:00.400Z",
+                "teamSize": 1
+              }
+            ],
+            "matchmaking": {
+              "payload": {
+                "queueNames": [
+                  "ladder1v1"
+                ]
+              },
+              "type": "searching"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "status": "disconnected",
+            "unavailable": null,
+            "vetoes": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "queues": [
+                  {
+                    "boundary75s": [],
+                    "boundary80s": [],
+                    "numPlayers": 1,
+                    "queueName": "ladder1v1",
+                    "queuePopTimeSeconds": 90,
+                    "queuePopsAt": "2026-10-01T12:01:30.000Z",
+                    "teamSize": 1
+                  }
+                ]
+              },
+              "type": "matchmakerQueuesUpdated"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {
+              "ladder1v1": 1
+            },
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [
+              {
+                "boundary75s": [],
+                "boundary80s": [],
+                "numPlayers": 1,
+                "queueName": "ladder1v1",
+                "queuePopTimeSeconds": 90,
+                "queuePopsAt": "2026-10-01T12:01:30.000Z",
+                "teamSize": 1
+              }
+            ],
+            "matchmaking": {
+              "payload": {
+                "queueNames": [
+                  "ladder1v1"
+                ]
+              },
+              "type": "searching"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "status": "disconnected",
+            "unavailable": null,
+            "vetoes": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "state": {
+                  "payload": {
+                    "queueNames": [
+                      "ladder1v1",
+                      "tmm2v2"
+                    ]
+                  },
+                  "type": "searching"
+                }
+              },
+              "type": "matchmakingUpdated"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {
+              "ladder1v1": 1
+            },
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [
+              {
+                "boundary75s": [],
+                "boundary80s": [],
+                "numPlayers": 1,
+                "queueName": "ladder1v1",
+                "queuePopTimeSeconds": 90,
+                "queuePopsAt": "2026-10-01T12:01:30.000Z",
+                "teamSize": 1
+              }
+            ],
+            "matchmaking": {
+              "payload": {
+                "queueNames": [
+                  "ladder1v1",
+                  "tmm2v2"
+                ]
+              },
+              "type": "searching"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "status": "disconnected",
+            "unavailable": null,
+            "vetoes": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "queues": [
+                  {
+                    "boundary75s": [],
+                    "boundary80s": [],
+                    "numPlayers": 1,
+                    "queueName": "ladder1v1",
+                    "queuePopTimeSeconds": 90,
+                    "queuePopsAt": "2026-10-01T12:03:00.000Z",
+                    "teamSize": 1
+                  }
+                ]
+              },
+              "type": "matchmakerQueuesUpdated"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {
+              "ladder1v1": 2
+            },
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [
+              {
+                "boundary75s": [],
+                "boundary80s": [],
+                "numPlayers": 1,
+                "queueName": "ladder1v1",
+                "queuePopTimeSeconds": 90,
+                "queuePopsAt": "2026-10-01T12:03:00.000Z",
+                "teamSize": 1
+              }
+            ],
+            "matchmaking": {
+              "payload": {
+                "queueNames": [
+                  "ladder1v1",
+                  "tmm2v2"
+                ]
+              },
+              "type": "searching"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "status": "disconnected",
+            "unavailable": null,
+            "vetoes": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "type": "connecting"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {
+              "ladder1v1": 2
+            },
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [
+              {
+                "boundary75s": [],
+                "boundary80s": [],
+                "numPlayers": 1,
+                "queueName": "ladder1v1",
+                "queuePopTimeSeconds": 90,
+                "queuePopsAt": "2026-10-01T12:03:00.000Z",
+                "teamSize": 1
+              }
+            ],
+            "matchmaking": {
+              "type": "idle"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "status": "connecting",
+            "unavailable": null,
+            "vetoes": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "state": {
+                  "payload": {
+                    "queueNames": [
+                      "ladder1v1"
+                    ]
+                  },
+                  "type": "searching"
+                }
+              },
+              "type": "matchmakingUpdated"
+            },
+            "kind": "Lobby"
+          },
+          "expected": {
+            "availableAvatars": [],
+            "avatarListError": "",
+            "avatarListStatus": "idle",
+            "avatarSelectionError": "",
+            "avatarSelectionStatus": "idle",
+            "failedPops": {},
+            "games": [],
+            "hostPrefill": null,
+            "join": {
+              "type": "idle"
+            },
+            "liveGames": [],
+            "matchmakerQueues": [
+              {
+                "boundary75s": [],
+                "boundary80s": [],
+                "numPlayers": 1,
+                "queueName": "ladder1v1",
+                "queuePopTimeSeconds": 90,
+                "queuePopsAt": "2026-10-01T12:03:00.000Z",
+                "teamSize": 1
+              }
+            ],
+            "matchmaking": {
+              "payload": {
+                "queueNames": [
+                  "ladder1v1"
+                ]
+              },
+              "type": "searching"
+            },
+            "party": {
+              "members": [],
+              "ownerId": null
+            },
+            "playMode": "custom",
+            "status": "connecting",
             "unavailable": null,
             "vetoes": []
           }
@@ -15121,6 +15673,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -15154,6 +15707,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -15187,6 +15741,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -15225,6 +15780,7 @@
             "avatarListStatus": "loading",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -15271,6 +15827,7 @@
             "avatarListStatus": "ready",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -15309,6 +15866,7 @@
             "avatarListStatus": "ready",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "loading",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -15347,6 +15905,7 @@
             "avatarListStatus": "ready",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "ready",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -15380,6 +15939,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -18937,6 +19497,7 @@
                     "feedsInto": null,
                     "ffa": null,
                     "formation": "solo",
+                    "gameResults": false,
                     "id": "e1",
                     "imported": false,
                     "importedGroups": [],
@@ -19115,6 +19676,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -19471,6 +20033,7 @@
                     "feedsInto": null,
                     "ffa": null,
                     "formation": "solo",
+                    "gameResults": false,
                     "id": "e1",
                     "imported": false,
                     "importedGroups": [],
@@ -19611,6 +20174,7 @@
                     "feedsInto": null,
                     "ffa": null,
                     "formation": "solo",
+                    "gameResults": false,
                     "id": "e2",
                     "imported": false,
                     "importedGroups": [],
@@ -19789,6 +20353,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -19929,6 +20494,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -20195,6 +20761,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -20335,6 +20902,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -20598,6 +21166,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -20738,6 +21307,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -20966,6 +21536,7 @@
                   "feedsInto": null,
                   "ffa": null,
                   "formation": "solo",
+                  "gameResults": false,
                   "id": "e2",
                   "imported": false,
                   "importedGroups": [],
@@ -21136,6 +21707,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e2",
               "imported": false,
               "importedGroups": [],
@@ -21282,6 +21854,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -21422,6 +21995,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -21683,6 +22257,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e2",
               "imported": false,
               "importedGroups": [],
@@ -21829,6 +22404,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -21969,6 +22545,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -22242,6 +22819,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e2",
               "imported": false,
               "importedGroups": [],
@@ -22388,6 +22966,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -22528,6 +23107,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -22784,6 +23364,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e2",
               "imported": false,
               "importedGroups": [],
@@ -22930,6 +23511,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -23070,6 +23652,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -23331,6 +23914,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e2",
               "imported": false,
               "importedGroups": [],
@@ -23477,6 +24061,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -23617,6 +24202,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -23881,6 +24467,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e2",
               "imported": false,
               "importedGroups": [],
@@ -24027,6 +24614,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -24167,6 +24755,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -24435,6 +25024,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e2",
               "imported": false,
               "importedGroups": [],
@@ -24590,6 +25180,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -24730,6 +25321,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -24991,6 +25583,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e2",
               "imported": false,
               "importedGroups": [],
@@ -25146,6 +25739,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -25286,6 +25880,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -25557,6 +26152,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -25697,6 +26293,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -25967,6 +26564,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -26107,6 +26705,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -26387,6 +26986,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -26527,6 +27127,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -26755,6 +27356,7 @@
                   "feedsInto": null,
                   "ffa": null,
                   "formation": "solo",
+                  "gameResults": false,
                   "id": "e1",
                   "imported": false,
                   "importedGroups": [],
@@ -26939,6 +27541,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -27079,6 +27682,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -27308,6 +27912,7 @@
                     "feedsInto": null,
                     "ffa": null,
                     "formation": "solo",
+                    "gameResults": false,
                     "id": "e1",
                     "imported": false,
                     "importedGroups": [],
@@ -27493,6 +28098,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -32517,6 +33123,7 @@
                       "feedsInto": null,
                       "ffa": null,
                       "formation": "solo",
+                      "gameResults": false,
                       "id": "preset:lots",
                       "imported": false,
                       "importedGroups": [],
@@ -32719,6 +33326,7 @@
                   "feedsInto": null,
                   "ffa": null,
                   "formation": "solo",
+                  "gameResults": false,
                   "id": "preset:lots",
                   "imported": false,
                   "importedGroups": [],
@@ -32991,6 +33599,7 @@
                   "feedsInto": null,
                   "ffa": null,
                   "formation": "solo",
+                  "gameResults": false,
                   "id": "preset:lots",
                   "imported": false,
                   "importedGroups": [],
@@ -33211,6 +33820,7 @@
                   "feedsInto": null,
                   "ffa": null,
                   "formation": "solo",
+                  "gameResults": false,
                   "id": "e2",
                   "imported": false,
                   "importedGroups": [],
@@ -33405,6 +34015,7 @@
                   "feedsInto": null,
                   "ffa": null,
                   "formation": "solo",
+                  "gameResults": false,
                   "id": "preset:lots",
                   "imported": false,
                   "importedGroups": [],
@@ -33615,6 +34226,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e2",
               "imported": false,
               "importedGroups": [],
@@ -33816,6 +34428,7 @@
                   "feedsInto": null,
                   "ffa": null,
                   "formation": "solo",
+                  "gameResults": false,
                   "id": "preset:lots",
                   "imported": false,
                   "importedGroups": [],
@@ -34092,6 +34705,7 @@
                   "feedsInto": null,
                   "ffa": null,
                   "formation": "solo",
+                  "gameResults": false,
                   "id": "preset:lots",
                   "imported": false,
                   "importedGroups": [],
@@ -37467,6 +38081,7 @@
                     "feedsInto": null,
                     "ffa": null,
                     "formation": "solo",
+                    "gameResults": false,
                     "id": "e1",
                     "imported": false,
                     "importedGroups": [],
@@ -37607,6 +38222,7 @@
                     "feedsInto": null,
                     "ffa": null,
                     "formation": "solo",
+                    "gameResults": false,
                     "id": "e2",
                     "imported": false,
                     "importedGroups": [],
@@ -37785,6 +38401,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -37925,6 +38542,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -38153,6 +38771,7 @@
                   "feedsInto": null,
                   "ffa": null,
                   "formation": "solo",
+                  "gameResults": false,
                   "id": "e1",
                   "imported": false,
                   "importedGroups": [],
@@ -38323,6 +38942,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e1",
               "imported": false,
               "importedGroups": [],
@@ -38469,6 +39089,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -38609,6 +39230,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -38906,6 +39528,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e1",
               "imported": false,
               "importedGroups": [],
@@ -39052,6 +39675,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -39192,6 +39816,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -39470,6 +40095,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e1",
               "imported": false,
               "importedGroups": [],
@@ -39616,6 +40242,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -39756,6 +40383,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -40031,6 +40659,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e1",
               "imported": false,
               "importedGroups": [],
@@ -40177,6 +40806,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -40317,6 +40947,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -40620,6 +41251,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e1",
               "imported": false,
               "importedGroups": [],
@@ -40766,6 +41398,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -40906,6 +41539,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -41197,6 +41831,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e1",
               "imported": false,
               "importedGroups": [],
@@ -41343,6 +41978,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -41483,6 +42119,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -41773,6 +42410,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e1",
               "imported": false,
               "importedGroups": [],
@@ -41919,6 +42557,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -42059,6 +42698,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -42362,6 +43002,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e1",
               "imported": false,
               "importedGroups": [],
@@ -42508,6 +43149,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -42648,6 +43290,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -42951,6 +43594,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e1",
               "imported": false,
               "importedGroups": [],
@@ -43097,6 +43741,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -43237,6 +43882,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -43518,6 +44164,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e1",
               "imported": false,
               "importedGroups": [],
@@ -43664,6 +44311,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -43804,6 +44452,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -44085,6 +44734,7 @@
               "feedsInto": null,
               "ffa": null,
               "formation": "solo",
+              "gameResults": false,
               "id": "e1",
               "imported": false,
               "importedGroups": [],
@@ -44231,6 +44881,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -44371,6 +45022,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -44637,6 +45289,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -44777,6 +45430,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -44985,6 +45639,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": "Weekend Cup R2: Nuggets vs Ada",
             "join": {
@@ -45018,6 +45673,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -70058,6 +70714,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -70389,6 +71046,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -70730,6 +71388,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -71077,6 +71736,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -71415,6 +72075,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -71774,6 +72435,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -72131,6 +72793,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -72493,6 +73156,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -72857,6 +73521,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -73300,6 +73965,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -73750,6 +74416,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -74153,6 +74820,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -74558,6 +75226,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -75132,6 +75801,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -75383,6 +76053,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -75420,6 +76091,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -75461,6 +76133,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -75498,6 +76171,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -75535,6 +76209,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -75568,6 +76243,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -75605,6 +76281,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -75661,6 +76338,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -75713,6 +76391,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -75765,6 +76444,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -75817,6 +76497,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -75869,6 +76550,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -75902,6 +76584,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -75940,6 +76623,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -76027,6 +76711,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [
               {
                 "averageRating": 1200,
@@ -76169,6 +76854,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [
               {
                 "averageRating": 1200,
@@ -76282,6 +76968,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [
               {
                 "averageRating": 1200,
@@ -76424,6 +77111,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [
               {
                 "averageRating": 1200,
@@ -76534,6 +77222,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [
               {
                 "averageRating": 1200,
@@ -76673,6 +77362,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [
               {
                 "averageRating": 1200,
@@ -76758,6 +77448,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -76796,6 +77487,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -76851,6 +77543,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -76909,6 +77602,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -76974,6 +77668,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77034,6 +77729,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77089,6 +77785,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77158,6 +77855,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77208,6 +77906,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77258,6 +77957,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77305,6 +78005,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77343,6 +78044,7 @@
             "avatarListStatus": "loading",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77379,6 +78081,7 @@
             "avatarListStatus": "failed",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77412,6 +78115,7 @@
             "avatarListStatus": "failed",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "loading",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77448,6 +78152,7 @@
             "avatarListStatus": "failed",
             "avatarSelectionError": "avatar is not yours",
             "avatarSelectionStatus": "failed",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77481,6 +78186,7 @@
             "avatarListStatus": "loading",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77527,6 +78233,7 @@
             "avatarListStatus": "ready",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77565,6 +78272,7 @@
             "avatarListStatus": "ready",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "loading",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77606,6 +78314,7 @@
             "avatarListStatus": "ready",
             "avatarSelectionError": "timed out",
             "avatarSelectionStatus": "failed",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77647,6 +78356,7 @@
             "avatarListStatus": "failed",
             "avatarSelectionError": "timed out",
             "avatarSelectionStatus": "failed",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -77680,6 +78390,7 @@
             "avatarListStatus": "idle",
             "avatarSelectionError": "",
             "avatarSelectionStatus": "idle",
+            "failedPops": {},
             "games": [],
             "hostPrefill": null,
             "join": {
@@ -92761,6 +93472,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -93121,6 +93833,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -93230,6 +93943,7 @@
                   "partyInvites": true,
                   "popup": true,
                   "privateMessages": true,
+                  "queueOpponent": true,
                   "queueOpponentQueues": [],
                   "repeatCooldownSeconds": 2,
                   "reviewReminder": true,
@@ -93519,6 +94233,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -93607,6 +94322,7 @@
                 "partyInvites": true,
                 "popup": true,
                 "privateMessages": true,
+                "queueOpponent": true,
                 "queueOpponentQueues": [],
                 "repeatCooldownSeconds": 2,
                 "reviewReminder": true,
@@ -93931,6 +94647,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -94309,6 +95026,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -94666,6 +95384,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -95009,6 +95728,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -95378,6 +96098,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -95740,6 +96461,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -96091,6 +96813,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -96446,6 +97169,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -96773,6 +97497,7 @@
                     "partyInvites": true,
                     "popup": true,
                     "privateMessages": true,
+                    "queueOpponent": true,
                     "queueOpponentQueues": [],
                     "repeatCooldownSeconds": 2,
                     "reviewReminder": true,
@@ -97091,6 +97816,7 @@
               "partyInvites": true,
               "popup": true,
               "privateMessages": true,
+              "queueOpponent": true,
               "queueOpponentQueues": [],
               "repeatCooldownSeconds": 2,
               "reviewReminder": true,
@@ -97407,6 +98133,7 @@
                   "partyInvites": true,
                   "popup": true,
                   "privateMessages": true,
+                  "queueOpponent": true,
                   "queueOpponentQueues": [],
                   "repeatCooldownSeconds": 2,
                   "reviewReminder": true,
@@ -100039,6 +100766,7 @@
                     "feedsInto": null,
                     "ffa": null,
                     "formation": "solo",
+                    "gameResults": false,
                     "id": "e1",
                     "imported": false,
                     "importedGroups": [],
@@ -100179,6 +100907,7 @@
                     "feedsInto": null,
                     "ffa": null,
                     "formation": "solo",
+                    "gameResults": false,
                     "id": "e2",
                     "imported": false,
                     "importedGroups": [],
@@ -100357,6 +101086,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -100497,6 +101227,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -100763,6 +101494,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -100903,6 +101635,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -101166,6 +101899,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -101306,6 +102040,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -101534,6 +102269,7 @@
                   "feedsInto": null,
                   "ffa": null,
                   "formation": "solo",
+                  "gameResults": false,
                   "id": "e1",
                   "imported": false,
                   "importedGroups": [],
@@ -101711,6 +102447,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -101851,6 +102588,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -102122,6 +102860,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -102262,6 +103001,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -102552,6 +103292,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -102692,6 +103433,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -102972,6 +103714,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -103112,6 +103855,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -103389,6 +104133,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -103529,6 +104274,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -103814,6 +104560,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -103954,6 +104701,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -104235,6 +104983,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -104375,6 +105124,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -104660,6 +105410,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -104800,6 +105551,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e2",
                 "imported": false,
                 "importedGroups": [],
@@ -105033,6 +105785,7 @@
                     "feedsInto": null,
                     "ffa": null,
                     "formation": "solo",
+                    "gameResults": false,
                     "id": "e1",
                     "imported": false,
                     "importedGroups": [],
@@ -105211,6 +105964,7 @@
                 "feedsInto": null,
                 "ffa": null,
                 "formation": "solo",
+                "gameResults": false,
                 "id": "e1",
                 "imported": false,
                 "importedGroups": [],
@@ -109845,6 +110599,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -110129,6 +110884,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -110388,6 +111144,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -110671,6 +111428,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -110947,6 +111705,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -111231,6 +111990,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -112501,6 +113261,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "draft",
+          "gameResults": false,
           "id": "draft",
           "imported": false,
           "importedGroups": [],
@@ -112772,6 +113533,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "draft",
+          "gameResults": false,
           "id": "draft",
           "imported": false,
           "importedGroups": [],
@@ -113043,6 +113805,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "draft",
+          "gameResults": false,
           "id": "draft",
           "imported": false,
           "importedGroups": [],
@@ -113318,6 +114081,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "draft",
+          "gameResults": false,
           "id": "draft",
           "imported": false,
           "importedGroups": [],
@@ -113593,6 +114357,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "draft",
+          "gameResults": false,
           "id": "draft",
           "imported": false,
           "importedGroups": [],
@@ -113868,6 +114633,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "draft",
+          "gameResults": false,
           "id": "draft",
           "imported": false,
           "importedGroups": [],
@@ -114143,6 +114909,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "draft",
+          "gameResults": false,
           "id": "draft",
           "imported": false,
           "importedGroups": [],
@@ -114414,6 +115181,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "draft",
+          "gameResults": false,
           "id": "draft",
           "imported": false,
           "importedGroups": [],
@@ -114689,6 +115457,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "draft",
+          "gameResults": false,
           "id": "draft",
           "imported": false,
           "importedGroups": [],
@@ -114960,6 +115729,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "draft",
+          "gameResults": false,
           "id": "draft",
           "imported": false,
           "importedGroups": [],
@@ -115298,6 +116068,7 @@
             "rounds": 3
           },
           "formation": "solo",
+          "gameResults": false,
           "id": "ffa",
           "imported": false,
           "importedGroups": [],
@@ -115320,6 +116091,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f1",
               "index": 0,
@@ -115352,6 +116124,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f2",
               "index": 1,
@@ -115632,6 +116405,7 @@
             "rounds": 3
           },
           "formation": "solo",
+          "gameResults": false,
           "id": "ffa",
           "imported": false,
           "importedGroups": [],
@@ -115654,6 +116428,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f1",
               "index": 0,
@@ -115686,6 +116461,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f2",
               "index": 1,
@@ -115962,6 +116738,7 @@
             "rounds": 3
           },
           "formation": "solo",
+          "gameResults": false,
           "id": "ffa",
           "imported": false,
           "importedGroups": [],
@@ -115984,6 +116761,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f1",
               "index": 0,
@@ -116016,6 +116794,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f2",
               "index": 1,
@@ -116296,6 +117075,7 @@
             "rounds": 3
           },
           "formation": "solo",
+          "gameResults": false,
           "id": "ffa",
           "imported": false,
           "importedGroups": [],
@@ -116318,6 +117098,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f1",
               "index": 0,
@@ -116350,6 +117131,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f2",
               "index": 1,
@@ -116619,6 +117401,7 @@
             "rounds": 3
           },
           "formation": "solo",
+          "gameResults": false,
           "id": "ffa",
           "imported": false,
           "importedGroups": [],
@@ -116641,6 +117424,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f1",
               "index": 0,
@@ -116673,6 +117457,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f2",
               "index": 1,
@@ -116943,6 +117728,7 @@
             "rounds": 3
           },
           "formation": "solo",
+          "gameResults": false,
           "id": "ffa",
           "imported": false,
           "importedGroups": [],
@@ -116965,6 +117751,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f1",
               "index": 0,
@@ -116997,6 +117784,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f2",
               "index": 1,
@@ -117266,6 +118054,7 @@
             "rounds": 3
           },
           "formation": "solo",
+          "gameResults": false,
           "id": "ffa",
           "imported": false,
           "importedGroups": [],
@@ -117288,6 +118077,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f1",
               "index": 0,
@@ -117320,6 +118110,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f2",
               "index": 1,
@@ -117590,6 +118381,7 @@
             "rounds": 3
           },
           "formation": "solo",
+          "gameResults": false,
           "id": "ffa",
           "imported": false,
           "importedGroups": [],
@@ -117612,6 +118404,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f1",
               "index": 0,
@@ -117644,6 +118437,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f2",
               "index": 1,
@@ -117914,6 +118708,7 @@
             "rounds": 3
           },
           "formation": "solo",
+          "gameResults": false,
           "id": "ffa",
           "imported": false,
           "importedGroups": [],
@@ -117936,6 +118731,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f1",
               "index": 0,
@@ -118205,6 +119001,7 @@
             "rounds": 3
           },
           "formation": "solo",
+          "gameResults": false,
           "id": "ffa",
           "imported": false,
           "importedGroups": [],
@@ -118227,6 +119024,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f1",
               "index": 0,
@@ -118496,6 +119294,7 @@
             "rounds": 3
           },
           "formation": "solo",
+          "gameResults": false,
           "id": "ffa",
           "imported": false,
           "importedGroups": [],
@@ -118518,6 +119317,7 @@
               ],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f1",
               "index": 0,
@@ -118782,6 +119582,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -118969,6 +119770,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -119156,6 +119958,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -119343,6 +120146,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -119530,6 +120334,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -119717,6 +120522,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -119904,6 +120710,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -120091,6 +120898,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -120278,6 +121086,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -120465,6 +121274,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -121191,6 +122001,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "child",
           "imported": false,
           "importedGroups": [],
@@ -121331,6 +122142,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "parent",
           "imported": false,
           "importedGroups": [],
@@ -121494,6 +122306,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "parent",
           "imported": false,
           "importedGroups": [],
@@ -121634,6 +122447,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "parent",
           "imported": false,
           "importedGroups": [],
@@ -121797,6 +122611,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "linked",
           "imported": false,
           "importedGroups": [],
@@ -121937,6 +122752,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "parent",
           "imported": false,
           "importedGroups": [],
@@ -122100,6 +122916,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "child",
           "imported": false,
           "importedGroups": [],
@@ -122240,6 +123057,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "parent",
           "imported": false,
           "importedGroups": [],
@@ -122403,6 +123221,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "child",
           "imported": false,
           "importedGroups": [],
@@ -122543,6 +123362,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "parent",
           "imported": false,
           "importedGroups": [],
@@ -122706,6 +123526,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "swiss",
           "imported": false,
           "importedGroups": [],
@@ -122846,6 +123667,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "parent",
           "imported": false,
           "importedGroups": [],
@@ -123009,6 +123831,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "ffa",
           "imported": false,
           "importedGroups": [],
@@ -123149,6 +123972,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "parent",
           "imported": false,
           "importedGroups": [],
@@ -123564,6 +124388,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -123846,6 +124671,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -124013,6 +124839,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -124331,6 +125158,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -124528,6 +125356,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -124701,6 +125530,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -124865,6 +125695,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -125013,6 +125844,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -125031,6 +125863,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -125059,6 +125892,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m2",
               "index": 0,
@@ -125087,6 +125921,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "ffa1",
               "index": 0,
@@ -125253,6 +126088,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "e1",
           "imported": false,
           "importedGroups": [],
@@ -125438,6 +126274,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "cap",
           "imported": false,
           "importedGroups": [],
@@ -125775,6 +126612,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "under",
           "imported": false,
           "importedGroups": [],
@@ -126094,6 +126932,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "drafted",
           "imported": false,
           "importedGroups": [],
@@ -126316,6 +127155,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "solo",
           "imported": false,
           "importedGroups": [],
@@ -126517,6 +127357,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "organised",
           "imported": false,
           "importedGroups": [],
@@ -126535,6 +127376,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -126563,6 +127405,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m2",
               "index": 0,
@@ -126591,6 +127434,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "ffa1",
               "index": 0,
@@ -126827,6 +127671,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "organised-running",
           "imported": false,
           "importedGroups": [],
@@ -126845,6 +127690,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -126873,6 +127719,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m2",
               "index": 0,
@@ -126901,6 +127748,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "ffa1",
               "index": 0,
@@ -127136,6 +127984,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "unrated",
           "imported": false,
           "importedGroups": [],
@@ -127154,6 +128003,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -127182,6 +128032,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m2",
               "index": 0,
@@ -127210,6 +128061,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "ffa1",
               "index": 0,
@@ -127443,6 +128295,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "unpublished",
           "imported": false,
           "importedGroups": [],
@@ -127461,6 +128314,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -127489,6 +128343,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m2",
               "index": 0,
@@ -127517,6 +128372,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "ffa1",
               "index": 0,
@@ -127750,6 +128606,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "unpublished-visitor",
           "imported": false,
           "importedGroups": [],
@@ -127768,6 +128625,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -127796,6 +128654,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m2",
               "index": 0,
@@ -127824,6 +128683,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "ffa1",
               "index": 0,
@@ -128057,6 +128917,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "captained",
           "imported": false,
           "importedGroups": [],
@@ -128301,6 +129162,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "renamed-once",
           "imported": false,
           "importedGroups": [],
@@ -128549,6 +129411,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "open-lineup",
           "imported": false,
           "importedGroups": [],
@@ -128937,6 +129800,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "lineup-check-in",
           "imported": false,
           "importedGroups": [],
@@ -129325,6 +130189,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "lineup-locked",
           "imported": false,
           "importedGroups": [],
@@ -129713,6 +130578,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "lineup-seeded",
           "imported": false,
           "importedGroups": [],
@@ -130101,6 +130967,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "player-running",
           "imported": false,
           "importedGroups": [],
@@ -130119,6 +130986,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -130147,6 +131015,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m2",
               "index": 0,
@@ -130175,6 +131044,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "ffa1",
               "index": 0,
@@ -130415,6 +131285,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "open",
+          "gameResults": false,
           "id": "organiser-reports",
           "imported": false,
           "importedGroups": [],
@@ -130433,6 +131304,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -130461,6 +131333,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m2",
               "index": 0,
@@ -130489,6 +131362,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "ffa1",
               "index": 0,
@@ -130729,6 +131603,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "four-single",
           "imported": false,
           "importedGroups": [],
@@ -130747,6 +131622,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "s1",
               "index": 0,
@@ -130778,6 +131654,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "s2",
               "index": 1,
@@ -130809,6 +131686,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "final",
               "index": 0,
@@ -131079,6 +131957,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "with-third",
           "imported": false,
           "importedGroups": [],
@@ -131097,6 +131976,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "s1",
               "index": 0,
@@ -131128,6 +132008,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "s2",
               "index": 1,
@@ -131159,6 +132040,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "final",
               "index": 0,
@@ -131187,6 +132069,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "third",
               "index": 0,
@@ -131457,6 +132340,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "third-started",
           "imported": false,
           "importedGroups": [],
@@ -131475,6 +132359,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "s1",
               "index": 0,
@@ -131506,6 +132391,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "s2",
               "index": 1,
@@ -131537,6 +132423,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "final",
               "index": 0,
@@ -131565,6 +132452,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "third",
               "index": 0,
@@ -131866,6 +132754,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "third-planned",
           "imported": false,
           "importedGroups": [],
@@ -132129,6 +133018,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "two-organisers",
           "imported": false,
           "importedGroups": [],
@@ -132147,6 +133037,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "s1",
               "index": 0,
@@ -132178,6 +133069,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "s2",
               "index": 1,
@@ -132209,6 +133101,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "final",
               "index": 0,
@@ -132492,6 +133385,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "last-organiser",
           "imported": false,
           "importedGroups": [],
@@ -132510,6 +133404,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "s1",
               "index": 0,
@@ -132541,6 +133436,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "s2",
               "index": 1,
@@ -132572,6 +133468,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "final",
               "index": 0,
@@ -132858,6 +133755,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "stopped-early",
           "imported": false,
           "importedGroups": [],
@@ -132876,6 +133774,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "s1",
               "index": 0,
@@ -132907,6 +133806,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "s2",
               "index": 1,
@@ -132938,6 +133838,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "final",
               "index": 0,
@@ -133205,6 +134106,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "invited-player",
           "imported": false,
           "importedGroups": [],
@@ -133388,6 +134290,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "banned-player",
           "imported": false,
           "importedGroups": [],
@@ -133575,6 +134478,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "finished",
           "imported": false,
           "importedGroups": [],
@@ -133841,6 +134745,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "running",
           "imported": false,
           "importedGroups": [],
@@ -134079,6 +134984,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "swiss",
           "imported": false,
           "importedGroups": [],
@@ -134097,6 +135003,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -134125,6 +135032,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m2",
               "index": 0,
@@ -134358,6 +135266,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "fewer-losses",
           "imported": false,
           "importedGroups": [],
@@ -134376,6 +135285,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -134404,6 +135314,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m2",
               "index": 0,
@@ -134432,6 +135343,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m3",
               "index": 0,
@@ -134460,6 +135372,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m4",
               "index": 0,
@@ -134488,6 +135401,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m5",
               "index": 0,
@@ -134771,6 +135685,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "server-order",
           "imported": false,
           "importedGroups": [],
@@ -134789,6 +135704,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -134817,6 +135733,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m2",
               "index": 0,
@@ -134845,6 +135762,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m3",
               "index": 0,
@@ -134873,6 +135791,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m4",
               "index": 0,
@@ -134901,6 +135820,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m5",
               "index": 0,
@@ -135193,6 +136113,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "imported",
           "imported": true,
           "importedGroups": [],
@@ -135422,6 +136343,7 @@
             "rounds": 2
           },
           "formation": "solo",
+          "gameResults": false,
           "id": "points",
           "imported": false,
           "importedGroups": [],
@@ -135440,6 +136362,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "f1",
               "index": 0,
@@ -135686,6 +136609,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "early",
           "imported": false,
           "importedGroups": [],
@@ -135848,6 +136772,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "third-place",
           "imported": false,
           "importedGroups": [],
@@ -135866,6 +136791,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "third",
               "index": 0,
@@ -136191,6 +137117,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "veto",
           "imported": false,
           "importedGroups": [],
@@ -136209,6 +137136,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -136462,6 +137390,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "veto",
           "imported": false,
           "importedGroups": [],
@@ -136480,6 +137409,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -136733,6 +137663,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "veto",
           "imported": false,
           "importedGroups": [],
@@ -136751,6 +137682,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -137004,6 +137936,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "veto",
           "imported": false,
           "importedGroups": [],
@@ -137022,6 +137955,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -137275,6 +138209,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "veto",
           "imported": false,
           "importedGroups": [],
@@ -137293,6 +138228,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -137546,6 +138482,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "veto",
           "imported": false,
           "importedGroups": [],
@@ -137564,6 +138501,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -137817,6 +138755,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "veto",
           "imported": false,
           "importedGroups": [],
@@ -137835,6 +138774,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -138088,6 +139028,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "veto",
           "imported": false,
           "importedGroups": [],
@@ -138106,6 +139047,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -138359,6 +139301,7 @@
           "feedsInto": null,
           "ffa": null,
           "formation": "solo",
+          "gameResults": false,
           "id": "veto",
           "imported": false,
           "importedGroups": [],
@@ -138377,6 +139320,7 @@
               "entrants": [],
               "factionVeto": null,
               "forfeit": null,
+              "games": [],
               "handicap": 0,
               "id": "m1",
               "index": 0,
@@ -139427,6 +140371,7 @@
       "avatarListStatus": "idle",
       "avatarSelectionError": "",
       "avatarSelectionStatus": "idle",
+      "failedPops": {},
       "games": [],
       "hostPrefill": null,
       "join": {
@@ -139840,6 +140785,7 @@
     },
     "session": {
       "backendVersion": "",
+      "environment": "production",
       "offlineAuth": false,
       "status": "disconnected"
     },
@@ -140101,6 +141047,7 @@
         "partyInvites": true,
         "popup": true,
         "privateMessages": true,
+        "queueOpponent": true,
         "queueOpponentQueues": [],
         "repeatCooldownSeconds": 2,
         "reviewReminder": true,

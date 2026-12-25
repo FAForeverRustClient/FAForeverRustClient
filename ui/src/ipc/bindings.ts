@@ -392,8 +392,8 @@ export type AuthState = {
 export type AuthStatus = "loggedOut" | "loggingIn" | "loggedIn" | "failed";
 
 /**
- *  One avatar the lobby server allows the authenticated player to select.
- *  The URL is also the protocol identifier used by `avatar/select`.
+ *  One avatar the authenticated player may wear: one of their avatar
+ *  assignments in the FAF API, which is also where it is chosen (#861).
  */
 export type AvailableAvatar = {
 	url: string,
@@ -2959,6 +2959,12 @@ export type EntrantRatings = {
 	reason: string,
 };
 
+/**  The reflections of a kind of thing: `<default>`, `<aeon>` and so on. */
+export type EnvironmentCube = {
+	name: string,
+	texture: string,
+};
+
 /**  The catalogue document, as the port hands it over. */
 export type EventCatalogue = {
 	events: CalendarEvent[],
@@ -3205,6 +3211,15 @@ export type FactionVetoGame = {
 	/**  What this account owes next, or `None` when it owes nothing. */
 	next: FactionStep | null,
 };
+
+/**  The FAF deployment a run of the client talks to (issue 863). */
+export type FafEnvironment =
+/**  The live servers, `faforever.com`. */
+"production" |
+/**  FAF's test cluster, `faforever.xyz`. */
+"test" |
+/**  A stack on this computer, `faforever.localhost`. */
+"local";
 
 /**
  *  Why something the client tried did not happen, where the client knows the
@@ -3849,6 +3864,11 @@ export type GamePreferences = {
 	 *  so Steam records the client's hours rather than the game's. Here it
 	 *  covers the game process and nothing else.
 	 *
+	 *  On Windows the game also gets Steam's overlay, which Steam loads into
+	 *  what it counts as being played. Switching the overlay off alone is a
+	 *  setting of Steam's. On Linux the overlay does not depend on this: the
+	 *  runtime the client sets up loads it whenever Steam is running.
+	 *
 	 *  Off by default, and a switch rather than a given: it tells Steam, and
 	 *  through it your friends list, when you play. It also needs Valve's own
 	 *  library, Steam running, and Forged Alliance in the signed-in account's
@@ -4194,6 +4214,12 @@ export type GeneratorStatus = { type: "idle" } |
  *  ignore error messages.
  */
 { type: "cancelled" };
+
+/**  One ground texture and how many ogrids it spans before it repeats. */
+export type GroundLayer = {
+	texture: string,
+	scale: number | null,
+};
 
 /**  One pending submission, as the queue lists it. */
 export type GuideSubmission = {
@@ -5415,6 +5441,13 @@ export type LobbyState = {
 	join: JoinState,
 	matchmakerQueues: MatchmakerQueue[],
 	matchmaking: MatchmakingState,
+	/**
+	 *  How many times each searched queue has popped without finding this
+	 *  search a match. The server widens the range it matches a 1v1 search in
+	 *  with every such pop (`Search.search_expansion`), so this says how far
+	 *  the range reaches now. Counted here because the server never says.
+	 */
+	failedPops: { [key in string]: number },
 	party: PartyState,
 	vetoes: PlayerVeto[],
 	playMode: PlayMode,
@@ -5618,6 +5651,28 @@ export type MapAnalysis = {
 	/**  Land first; hover, amphibious and naval only on a map with water. */
 	layers: MapLayerPicture[],
 	reclaim: ReclaimPicture,
+};
+
+export type MapCirrusLayer = {
+	frequency: [(number | null), (number | null)],
+	speed: number | null,
+	direction: [(number | null), (number | null)],
+};
+
+/**
+ *  A picture laid on the ground. `kind` is the engine's number for what it
+ *  changes: 1 colour, 2 and 7 normals, 4 colour on the water, 6 glow, 8 a
+ *  glowing mask, 9 colour lit as the expansion does.
+ */
+export type MapDecal = {
+	kind: number,
+	textures: string[],
+	scale: [(number | null), (number | null), (number | null)],
+	position: [(number | null), (number | null), (number | null)],
+	rotation: [(number | null), (number | null), (number | null)],
+	/**  It fades out towards this distance, and in from `near_cut_off`. */
+	cutOff: number | null,
+	nearCutOff: number | null,
 };
 
 /**  A map being added to or edited in a tournament's own map database. */
@@ -5873,6 +5928,19 @@ export type MapLayerPicture = {
 	image: string,
 };
 
+export type MapLight = {
+	multiplier: number | null,
+	sunDirection: [(number | null), (number | null), (number | null)],
+	sunAmbience: [(number | null), (number | null), (number | null)],
+	sunColour: [(number | null), (number | null), (number | null)],
+	shadowFill: [(number | null), (number | null), (number | null)],
+	specular: [(number | null), (number | null), (number | null), (number | null)],
+	bloom: number | null,
+	fogColour: [(number | null), (number | null), (number | null)],
+	fogStart: number | null,
+	fogEnd: number | null,
+};
+
 /**
  *  Status of a list fetch (vault or installed): separate from
  *  [`InstallStatus`], since browsing and installing are independent
@@ -5889,6 +5957,13 @@ export type MapPick = {
 	poolIds: string[],
 	/**  Single maps, on top of the pools' own. */
 	mapIds: string[],
+};
+
+export type MapPlanet = {
+	position: [(number | null), (number | null), (number | null)],
+	rotation: number | null,
+	scale: [(number | null), (number | null)],
+	uv: [(number | null), (number | null), (number | null), (number | null)],
 };
 
 /**  A named set of maps, with the ban/pick order it is played in. */
@@ -5924,6 +5999,56 @@ export type MapPool = {
 export type MapPoolsSeen = {
 	queueName: string,
 	assignments: number[],
+};
+
+/**
+ *  What the 3D view draws a map from. The large blocks (the heightmap, the
+ *  masks, where each prop stands) come beside it as bytes, and the textures
+ *  and meshes named here are asked for by their paths.
+ */
+export type MapScene = {
+	/**  In ogrids. */
+	width: number,
+	height: number,
+	heightScale: number | null,
+	/**  The terrain shader's technique, `TTerrainXP`. */
+	shader: string,
+	environmentCubes: EnvironmentCube[],
+	light: MapLight,
+	water: MapWater,
+	/**  Lower, strata 0 to 7, upper. */
+	albedo: GroundLayer[],
+	/**  The same without the upper layer. */
+	normals: GroundLayer[],
+	decals: MapDecal[],
+	/**  Files older than version 58 have none; the game makes one up. */
+	sky: MapSky | null,
+	/**  How far the game moves the frame around the map up or down. */
+	borderElevation: number | null,
+	/**  Every kind of prop on the map, in the order the props count them. */
+	props: PropModel[],
+};
+
+export type MapSky = {
+	position: [(number | null), (number | null), (number | null)],
+	horizonHeight: number | null,
+	scale: number | null,
+	/**  The angle above the horizon at which the dome begins. */
+	startAngle: number | null,
+	segmentsAround: number,
+	segmentsUp: number,
+	zenithHeight: number | null,
+	horizonColour: [(number | null), (number | null), (number | null)],
+	zenithColour: [(number | null), (number | null), (number | null)],
+	glowMultiplier: number | null,
+	albedo: string,
+	glow: string,
+	planets: MapPlanet[],
+	cirrusMultiplier: number | null,
+	cirrusColour: [(number | null), (number | null), (number | null)],
+	cirrus: string,
+	/**  Always four. */
+	cirrusLayers: MapCirrusLayer[],
 };
 
 /**
@@ -6051,6 +6176,32 @@ export type MapVisibilityStatus = { type: "idle" } | { type: "working"; payload:
 } } | { type: "failed"; payload: {
 	reason: string,
 } };
+
+export type MapWater = {
+	present: boolean,
+	elevation: number | null,
+	elevationDeep: number | null,
+	elevationAbyss: number | null,
+	surfaceColour: [(number | null), (number | null), (number | null)],
+	colourLerp: [(number | null), (number | null)],
+	refractionScale: number | null,
+	unitReflection: number | null,
+	skyReflection: number | null,
+	sunShininess: number | null,
+	sunDirection: [(number | null), (number | null), (number | null)],
+	sunColour: [(number | null), (number | null), (number | null)],
+	sunReflection: number | null,
+	cube: string,
+	ramp: string,
+	/**  Four normal maps that move over each other. */
+	waves: MapWaveLayer[],
+};
+
+export type MapWaveLayer = {
+	texture: string,
+	repeat: number | null,
+	movement: [(number | null), (number | null)],
+};
 
 export type MapsCommand = { type: "cancelVaultLoad" } |
 /**  Fetch the whole catalogue once, as the folder-name lookup index. */
@@ -6412,6 +6563,14 @@ export type MatchReport = {
 	 *  alongside a score, it marks *how* a played series ended.
 	 */
 	forfeit: string | null,
+	/**
+	 *  The games, where the event reports game by game: on the player's path
+	 *  those played since the confirmed score, on the organiser's the whole
+	 *  series, which replaces what is stored. The score is then counted from
+	 *  them. `None` on an event reported as a score, where neither path
+	 *  reads them; an empty list from an organiser is a result without games.
+	 */
+	games: TourneyGame[] | null,
 };
 
 /**
@@ -7120,6 +7279,13 @@ export type NewsPost = {
 export type NotificationAction = { type: "openChat"; payload: {
 	channel: string,
 } } | { type: "openMatchmaking" } |
+/**
+ *  Search in one matchmaker queue, on the notice that somebody near the
+ *  player's rating is waiting in it.
+ */
+{ type: "startSearch"; payload: {
+	queueName: string,
+} } |
 /**  Return to the live game owned by this client. Never accepts a process id. */
 { type: "focusGame" } | { type: "openGame"; payload: {
 	gameId: number,
@@ -7170,7 +7336,12 @@ export type NotificationCommand = { type: "markRead"; payload: {
 	ids: string[],
 } } | { type: "dismiss"; payload: {
 	id: string,
-} } | { type: "clear" };
+} } | { type: "clear" } |
+/**
+ *  "Don't tell me again" on a [`NotificationKind::QueueOpponent`] notice:
+ *  switch that event off, and say where it is switched on again.
+ */
+{ type: "muteQueueOpponent" };
 
 /**  Per-event delivery limits; absent entries inherit the global switches. */
 export type NotificationDelivery = {
@@ -7254,11 +7425,11 @@ export type NotificationKind = "matchFound" | "privateMessage" | "mention" | "fr
  */
 "streamLive" |
 /**
- *  Somebody whose rating window takes yours has joined a matchmaker queue
- *  the player asked to hear about, and the player is not searching it.
+ *  Somebody near the player's rating is waiting in a matchmaker queue the
+ *  player could join right away.
  *
- *  Opt-in per queue, and off until then: see
- *  `NotificationPreferences::queue_opponent_queues`.
+ *  On for every queue unless switched off: see
+ *  `NotificationPreferences::queue_opponent`.
  */
 "queueOpponent" |
 /**
@@ -7307,6 +7478,8 @@ export type NotificationPopupCard = {
 	title: string,
 	body: string,
 	actionLabel: string | null,
+	/**  The quieter button that switches the event off, on a card that has one. */
+	muteLabel?: string | null,
 	tone: string,
 	imageUrl?: string | null,
 };
@@ -7427,14 +7600,25 @@ export type NotificationPreferences = {
 	 */
 	mapGenerated: boolean,
 	/**
-	 *  The matchmaker queues (`ladder1v1`, `tmm2v2`, ...) in which a new
-	 *  opponent within the player's rating range is announced. Empty, the
-	 *  default, announces nothing.
+	 *  Whether the player hears that somebody near their rating is waiting in
+	 *  a matchmaker queue they could join (#340).
 	 *
-	 *  A list rather than a switch because the request was "for all queues, or
+	 *  On by default: it brings an opponent to somebody else's search only if
+	 *  enough of the players who are not searching see it. "Don't tell me
+	 *  again" on the notice is this switch.
+	 */
+	queueOpponent: boolean,
+	/**
+	 *  The matchmaker queues (`ladder1v1`, `tmm2v2`, ...) that
+	 *  [`Self::queue_opponent`] is about. Empty, the default, is every queue,
+	 *  one added later included.
+	 *
+	 *  A list beside the switch because the request was "for all queues, or
 	 *  one queue": somebody who only plays 1v1 does not want to hear about 4v4.
-	 *  It is only asked while the player is not searching that queue, since a
-	 *  search that finds the same opponent says so itself.
+	 *
+	 *  Before the switch existed, empty meant none. Every save wrote the list,
+	 *  so an empty one from then says nothing about a choice, and reads as the
+	 *  new default; a queue somebody picked stays the only one.
 	 */
 	queueOpponentQueues: string[],
 	/**  Sound volume from 0 to 100. */
@@ -7490,6 +7674,7 @@ export type NotificationPreferencesPatch = {
 	draftTurn?: boolean,
 	streamLive?: boolean,
 	mapGenerated?: boolean,
+	queueOpponent?: boolean,
 	queueOpponentQueues?: string[],
 	volume?: number,
 	repeatCooldownSeconds?: number,
@@ -7840,6 +8025,11 @@ export type PendingReport = {
 	drawReplayIds: string[],
 	/**  Unix seconds. */
 	at: number | null,
+	/**
+	 *  The games the submission adds, where the event reports game by game:
+	 *  what the other side checks before confirming.
+	 */
+	games: TourneyGame[],
 };
 
 /**
@@ -8925,6 +9115,27 @@ export type ProbeFailure =
 { type: "network"; payload: {
 	reason: string,
 } };
+
+/**
+ *  One level of detail of a [`PropModel`]. The paths are where the game looks;
+ *  a texture may not exist.
+ */
+export type PropLod = {
+	mesh: string,
+	albedo: string,
+	normals: string,
+	specular: string,
+	shader: string,
+	/**  How far away it is still used. */
+	cutOff: number | null,
+};
+
+/**  How a kind of prop is drawn, from its blueprint. */
+export type PropModel = {
+	scale: number | null,
+	/**  Finest first; empty where the blueprint is missing. */
+	lods: PropLod[],
+};
 
 /**  How a director runs a proposal they take over. */
 export type ProposalArea =
@@ -10891,6 +11102,7 @@ export type SessionCommand =
 export type SessionEvent = { type: "connecting" } | { type: "backendReady"; payload: {
 	version: string,
 	offlineAuth: boolean,
+	environment: FafEnvironment,
 } } | { type: "disconnected" };
 
 /**  State of the session slice. */
@@ -10909,6 +11121,8 @@ export type SessionState = {
 	 *  whether to offer it at all.
 	 */
 	offlineAuth: boolean,
+	/**  Which FAF deployment this process talks to. Fixed for its lifetime. */
+	environment: FafEnvironment,
 };
 
 export type SettingsCommand = { type: "load" } | { type: "setTheme"; payload: {
@@ -11859,6 +12073,13 @@ export type Tourney = {
 	 *  because a report raised on the *website* has to be answerable here.
 	 */
 	playerReporting: boolean,
+	/**
+	 *  Whether every game of a series is reported with its map, its winner and
+	 *  its replay, rather than the series as a score (`gameResults`, the
+	 *  service's decision 122). Set before the bracket starts and fixed after;
+	 *  the service turns it on for every new event.
+	 */
+	gameResults: boolean,
 	/**
 	 *  How entrants get in.
 	 *
@@ -13003,6 +13224,30 @@ export type TourneyEvent = { type: "loading" } | { type: "loaded"; payload: {
 export type TourneyFaction = "uef" | "aeon" | "cybran" | "seraphim";
 
 /**
+ *  One game of a series, as the service stores it (`m.games`, its decision
+ *  122).
+ */
+export type TourneyGame = {
+	/**
+	 *  Which game of the series it was. A draw keeps its number: the game
+	 *  played again after it has the same one.
+	 */
+	number: number,
+	/**
+	 *  The map id, a key into the event's own map database, when one was
+	 *  given.
+	 */
+	map: string | null,
+	/**  The team that won it, or `None` for a draw. */
+	winner: string | null,
+	/**
+	 *  Its FAF replay id. Empty only for a draw nobody recorded, or one an
+	 *  organiser entered without it.
+	 */
+	replay: string,
+};
+
+/**
  *  Somebody the organiser asked to enter.
  *
  *  Only organisers see these; the server leaves the field out otherwise.
@@ -13129,6 +13374,13 @@ export type TourneyMatch = {
 	 *  stores that side's score as -1, which is shown as FF, never as a number.
 	 */
 	forfeit: string | null,
+	/**
+	 *  Every game of the series with its map, its winner and its replay, in
+	 *  the order played, where the event reports game by game
+	 *  ([`Tourney::game_results`]). Empty for a series reported as a score, or
+	 *  decided without games (a forfeit).
+	 */
+	games: TourneyGame[],
 };
 
 /**
