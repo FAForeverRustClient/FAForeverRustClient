@@ -1,0 +1,3 @@
+- The 1 vs 1 queue shows which ratings you can be matched with right now, and the range grows while you wait.
+- Avatars are no longer cut off at the corners or cropped in notifications.
+- A tournament's banner is no longer covered by the Enter button.

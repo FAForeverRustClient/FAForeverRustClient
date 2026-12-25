@@ -17,6 +17,7 @@ function state(overrides: Partial<LobbyState> = {}): LobbyState {
     join: { type: "idle" },
     matchmakerQueues: [],
     matchmaking: { type: "idle" },
+    failedPops: {},
     party: { ownerId: null, members: [] },
     vetoes: [],
     playMode: "custom",

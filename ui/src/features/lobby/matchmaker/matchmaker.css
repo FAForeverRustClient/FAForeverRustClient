@@ -1878,6 +1878,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The ratings a search can be matched with now. */
+.matchmaker-queue-range {
+  fill: color-mix(in srgb, var(--color-text) 9%, transparent);
+  stroke: none;
+}
+
 .matchmaker-queue-curve-fill {
   fill: color-mix(in srgb, currentColor 14%, transparent);
   stroke: none;
