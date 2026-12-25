@@ -13,6 +13,7 @@
 import type { ClientRelease, ClientUpdateState } from "../../ipc/bindings";
 import { Modal } from "../../design-system/Modal";
 import { Button } from "../../design-system/Button";
+import { Icon } from "../../design-system/Icon";
 import { ipc } from "../../ipc/client";
 import { openHttpsUrl, optionalHttpsUrl } from "../../shared/externalLinks";
 import { plainError } from "../../shared/plainError";
@@ -59,78 +60,96 @@ export function UpdateGateDialog({ release, status, waiting = false, onDefer }: 
   const percent = updatePercent(status);
   const notesUrl = optionalHttpsUrl(release.notesUrl);
   const size = formatSize(release.sizeBytes);
+  const failed = status.type === "failed";
+  const downloading = status.type === "downloading";
   const statusText = waiting && status.type === "ready" ? t("updates.waitingForGame") : describe(status, restarts, t);
+
+  const primaryAction = status.type === "ready" || status.type === "installing" ? (
+    <Button
+      variant="primary"
+      disabled={status.type === "installing" || (waiting && status.type === "ready")}
+      onClick={() => void send("install")}
+    >
+      {t(restarts ? "updates.updateAndReopen" : "updates.runInstaller")}
+    </Button>
+  ) : (
+    <Button
+      variant="primary"
+      disabled={downloading}
+      onClick={() => void send("download")}
+    >
+      {failed
+        ? t("updates.required.retry")
+        : downloading
+          ? t("updates.downloading")
+          : t("updates.required.install")}
+    </Button>
+  );
 
   return (
     <Modal
       onClose={() => undefined}
       dismissible={false}
+      initialFocus="panel"
       className="update-gate"
       ariaLabel={title}
     >
-      <h2 className="update-gate-title">{title}</h2>
-      <p className="update-gate-why">{t("updates.required.why", { version: release.version })}</p>
-
-      {/* Whatever the client is doing about it right now: the progress of a
-          download, the instruction after one, or the reason the last attempt
-          did not work. A failure leaves the gate up and turns the button into
-          a retry, because failing a download is not a way past an update. */}
-      <p
-        className={
-          status.type === "failed"
-            ? "update-gate-status update-gate-status-failed"
-            : "update-gate-status"
-        }
-        role="status"
-        // The updater's own words on hover, for a bug report; the line
-        // itself says them plainly.
-        title={status.type === "failed" ? status.payload.reason : undefined}
-      >
-        {statusText ?? (size ? t("updates.installerSize", { size }) : null)}
-      </p>
-      {percent !== null && (
-        <div className="update-gate-progress" aria-hidden="true">
-          <span style={{ width: `${percent}%` }} />
+      <div className="update-gate-header">
+        <span className={`update-gate-icon${failed ? " is-failed" : ""}`} aria-hidden="true">
+          <Icon name={failed ? "alert" : "download"} size={18} />
+        </span>
+        <div className="update-gate-copy">
+          <div className="update-gate-title-row">
+            <h2 className="update-gate-title">{title}</h2>
+            {size && <span className="update-gate-size">{size}</span>}
+          </div>
+          <p className="update-gate-why">{t("updates.required.why", { version: release.version })}</p>
         </div>
-      )}
+      </div>
+
+      {/* Whatever the client is doing about it right now: download progress,
+          post-download status, or a failure paired with its recovery note. A
+          failure leaves the gate up and turns the primary button into a retry,
+          because failing a download is not a way past an update. */}
+      <div className="update-gate-live" role="status">
+        {failed ? (
+          <div className="update-gate-error">
+            <p className="update-gate-error-reason" title={status.payload.reason}>
+              {statusText}
+            </p>
+            <p className="update-gate-error-hint">{t("updates.required.failedHint")}</p>
+          </div>
+        ) : downloading ? (
+          <div className="update-gate-progress-block">
+            <p className="update-gate-status">{statusText}</p>
+            <div
+              className={`update-gate-progress${percent === null ? " is-indeterminate" : ""}`}
+              aria-hidden="true"
+            >
+              <span style={{ transform: `scaleX(${(percent === null ? 35 : Math.min(100, percent)) / 100})` }} />
+            </div>
+          </div>
+        ) : statusText ? (
+          <p className="update-gate-status">{statusText}</p>
+        ) : null}
+      </div>
 
       <div className="update-gate-actions">
-        {status.type === "ready" || status.type === "installing" ? (
-          <Button
-            variant="primary"
-            disabled={status.type === "installing" || (waiting && status.type === "ready")}
-            onClick={() => void send("install")}
-          >
-            {t(restarts ? "updates.updateAndReopen" : "updates.runInstaller")}
-          </Button>
-        ) : (
-          <Button
-            variant="primary"
-            disabled={status.type === "downloading"}
-            onClick={() => void send("download")}
-          >
-            {status.type === "failed"
-              ? t("updates.required.retry")
-              : status.type === "downloading"
-                ? t("updates.downloading")
-                : t("updates.required.install")}
+        {/* The way out, and only after a failure: the normal path still
+            cannot be waved away, but a download that cannot succeed here must
+            not leave the player with no client at all. */}
+        {failed && onDefer && (
+          <Button className="update-gate-later" onClick={onDefer}>
+            {t("updates.required.later")}
           </Button>
         )}
         {notesUrl && (
           <Button onClick={() => void openHttpsUrl(notesUrl)}>
-            {status.type === "failed" ? t("updates.required.openPage") : t("updates.whatsNew")}
+            {failed ? t("updates.required.openPage") : t("updates.whatsNew")}
           </Button>
         )}
-        {/* The way out, and only after a failure: the normal path still
-            cannot be waved away, but a download that cannot succeed here must
-            not leave the player with no client at all. */}
-        {status.type === "failed" && onDefer && (
-          <Button onClick={onDefer}>{t("updates.required.later")}</Button>
-        )}
+        {primaryAction}
       </div>
-      {status.type === "failed" && (
-        <p className="update-gate-versions muted">{t("updates.required.failedHint")}</p>
-      )}
     </Modal>
   );
 }
