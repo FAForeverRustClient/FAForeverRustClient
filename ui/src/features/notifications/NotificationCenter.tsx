@@ -25,6 +25,7 @@ const markRead = (id: string) =>
   ipc.send({ kind: "Notifications", command: { type: "markRead", payload: { id } } });
 const dismiss = (id: string) =>
   ipc.send({ kind: "Notifications", command: { type: "dismiss", payload: { id } } });
+const muteQueueOpponent = () => ipc.send({ kind: "Notifications", command: { type: "muteQueueOpponent" } });
 
 async function runAction(item: ClientNotification, openGame: (id: number) => void) {
   const action = item.action;
@@ -45,8 +46,14 @@ async function runAction(item: ClientNotification, openGame: (id: number) => voi
         await native.gameNotificationAttention(true);
         break;
       case "openMatchmaking":
+      case "startSearch":
         await ipc.settle({ kind: "Nav", command: { type: "select", payload: { tab: "play" } } });
         await ipc.settle({ kind: "Lobby", command: { type: "setPlayMode", payload: { mode: "matchmaking" } } });
+        if (action.type === "startSearch") {
+          // The Start button's own command, for this one queue: the backend
+          // prepares the game and the maps, and says so when it cannot search.
+          await ipc.dispatch({ kind: "Lobby", command: { type: "startSearch", payload: { queueNames: [action.payload.queueName] } } });
+        }
         break;
       case "openCustomGames":
         await ipc.settle({ kind: "Nav", command: { type: "select", payload: { tab: "play" } } });
@@ -318,7 +325,7 @@ export function NotificationCenter() {
               <p className="notification-empty muted">{t("notifications.empty")}</p>
             ) : items.map((item) => (
               <NotificationCard key={item.id} item={fresh.has(item.id) ? { ...item, read: false } : item} artwork={notificationArtwork(item, useAppStore.getState().state)}
-                history use24HourTime={use24HourTime} onActivate={() => handleAction(item, true)}
+                history use24HourTime={use24HourTime} onActivate={() => handleAction(item, true)} onMute={muteQueueOpponent}
                 onDismiss={() => { hideToast(item.id); dismiss(item.id); }}
                 recovery={item.kind === "error" ? <NotificationRecovery item={item} /> : undefined} />
             ))}
@@ -337,7 +344,7 @@ export function NotificationCenter() {
       >
         {toasts.map((item) => (
           <NotificationCard key={item.id} item={item} artwork={notificationArtwork(item, useAppStore.getState().state)}
-            duration={(preferences.toastDurationSeconds ?? 5) * 1000} onActivate={() => handleAction(item)}
+            duration={(preferences.toastDurationSeconds ?? 5) * 1000} onActivate={() => handleAction(item)} onMute={muteQueueOpponent}
             onDismiss={() => { hideToast(item.id); dismiss(item.id); }} onExpire={() => autoDismiss(item.id)} />
         ))}
       </div>

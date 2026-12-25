@@ -4,16 +4,16 @@ import { Icon } from "../../design-system/Icon";
 import { formatTime } from "../../shared/format/dates";
 import { renderFormattedText } from "../chat/messages/chatFormat";
 import { NotificationArtwork } from "./notificationArtwork";
-import { actionContent, actionLabel, notificationTone } from "./notificationPresentation";
+import { actionContent, actionLabel, muteLabel, notificationTone } from "./notificationPresentation";
 import { notificationBody, notificationBodyDetail, notificationTitle } from "./notificationText";
 import { TimedToast } from "./TimedToast";
 import { t } from "../../i18n";
 import "./notifications.css";
 
 export function NotificationCard({ item, artwork, history = false, use24HourTime = true,
-  duration = 0, onActivate, onDismiss, onExpire = onDismiss, recovery }: {
+  duration = 0, onActivate, onMute, onDismiss, onExpire = onDismiss, recovery }: {
   item: ClientNotification; artwork: string | null; history?: boolean; use24HourTime?: boolean;
-  duration?: number; onActivate: () => void; onDismiss: () => void; onExpire?: () => void; recovery?: ReactNode;
+  duration?: number; onActivate: () => void; onMute?: () => void; onDismiss: () => void; onExpire?: () => void; recovery?: ReactNode;
 }) {
   const idBase = useId();
   const titleId = `${idBase}-title`;
@@ -24,6 +24,7 @@ export function NotificationCard({ item, artwork, history = false, use24HourTime
   const title = <strong id={titleId} className="notification-title">{heading}</strong>;
   const hasAction = item.action !== null;
   const hasActionLabel = actionLabel(item.action) !== null;
+  const mute = onMute && muteLabel(item.action);
   const content = <>
     <div className="notification-entry">
       <div
@@ -51,6 +52,7 @@ export function NotificationCard({ item, artwork, history = false, use24HourTime
       </div>
       <button className="notification-dismiss" type="button" onClick={onDismiss} aria-label={t("notifications.dismiss", { title: heading })}><Icon name="close" size={history ? 14 : 18} /></button>
     </div>
+    {mute && <button className="notification-mute" type="button" onClick={onMute}>{mute}</button>}
     {recovery}
   </>;
   return history

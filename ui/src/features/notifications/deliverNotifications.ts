@@ -4,7 +4,7 @@ import { t } from "../../i18n";
 import { stripHtmlTags } from "../chat/messages/chatFormat";
 import { deliveryFor } from "./notificationDelivery";
 import { notificationArtwork } from "./notificationArtwork";
-import { actionLabel, notificationTone } from "./notificationPresentation";
+import { actionLabel, muteLabel, notificationTone } from "./notificationPresentation";
 import { notificationBody, notificationTitle } from "./notificationText";
 import { playNotificationSound, soundForKind } from "./notificationSound";
 import { happensInView, RepeatCooldown } from "./notificationGate";
@@ -33,7 +33,7 @@ export type DeliveryOptions = {
 
 export function popupCard(item: ClientNotification, artwork: string | null): NotificationPopupCard {
   return { id: item.id, title: notificationTitle(item), body: stripHtmlTags(notificationBody(item)),
-    actionLabel: actionLabel(item.action), tone: notificationTone(item).trim(), imageUrl: artwork };
+    actionLabel: actionLabel(item.action), muteLabel: muteLabel(item.action), tone: notificationTone(item).trim(), imageUrl: artwork };
 }
 
 /** Admission is shared by live notifications and synthetic local delivery tests. */
@@ -45,7 +45,10 @@ export function admitNotifications(items: ClientNotification[], state: AppState,
     if (happensInView(item, state.nav.activeTab, state.chat.activeChannel, focused)) {
       read(item.id); return reject("inView");
     }
-    if (!cooldown.admit(item.kind, Date.now(), state.settings.notifications.repeatCooldownSeconds ?? 0)) return reject("cooldown");
+    // "Alert switched off" answers a press on the alert whose kind it shares,
+    // often seconds after it came. An answer is no repeat.
+    const answersMute = item.kind === "queueOpponent" && item.action?.type === "openSettings";
+    if (!answersMute && !cooldown.admit(item.kind, Date.now(), state.settings.notifications.repeatCooldownSeconds ?? 0)) return reject("cooldown");
     return Object.values(deliveryFor(item.kind, state.settings.notifications)).some(Boolean) || reject("channelsOff");
   });
 }
