@@ -5653,6 +5653,14 @@ export type MapAnalysis = {
 	reclaim: ReclaimPicture,
 };
 
+/**  A rectangle of a map, in ogrids. */
+export type MapArea = {
+	x0: number,
+	z0: number,
+	x1: number,
+	z1: number,
+};
+
 export type MapCirrusLayer = {
 	frequency: [(number | null), (number | null)],
 	speed: number | null,
@@ -6010,6 +6018,8 @@ export type MapScene = {
 	/**  In ogrids. */
 	width: number,
 	height: number,
+	/**  What of it is played on, the whole map where nothing says otherwise. */
+	playable: MapArea,
 	heightScale: number | null,
 	/**  The terrain shader's technique, `TTerrainXP`. */
 	shader: string,

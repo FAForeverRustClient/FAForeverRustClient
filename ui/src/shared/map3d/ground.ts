@@ -6,7 +6,7 @@ import type { Assets } from "./assets";
 import { parseDds } from "./dds";
 import { emptyTexture, plainTexture, Program, sample, uploadDds, type Gl, type Texture, type UniformValue } from "./gl";
 import { boxVisible, type Plane } from "./math";
-import type { MapScene, SceneData } from "./scene";
+import { playableSides, type MapScene, type SceneData } from "./scene";
 import { HEIGHT_NORMALS, SCREEN_VERTEX, WATER_MAP } from "./shaders/ground";
 
 /** Quads along the side of one square. */
@@ -18,7 +18,7 @@ const LARGEST_LAYER = 2048;
 /** The water's height where there is none: far below everything. */
 export const NO_WATER = -10000;
 
-/** The lowest and highest point of each square, for one step. */
+/** The lowest and highest point of each square, for one step. Where nothing of a square is played on, `low` is above `high`. */
 interface Extents {
   across: number;
   down: number;
@@ -30,6 +30,7 @@ export class Ground {
   readonly heights: WebGLTexture;
   readonly low: number;
   readonly high: number;
+  readonly playable: [number, number, number, number];
   /** Where the water ends up in the shaders: far below where there is none. */
   readonly waterElevation: number;
   readonly abyssElevation: number;
@@ -47,6 +48,7 @@ export class Ground {
 
   constructor(private readonly gl: Gl, private readonly scene: MapScene, private readonly data: SceneData) {
     const { width, height, water } = scene;
+    this.playable = playableSides(scene);
     this.waterElevation = water.present ? water.elevation : NO_WATER;
     this.abyssElevation = water.present ? water.elevationAbyss : NO_WATER;
 
@@ -120,16 +122,17 @@ export class Ground {
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
     gl.viewport(0, 0, width, height);
-    new Program(gl, name, SCREEN_VERTEX, shader).use({ ...values, Heights: this.heights, HeightScale: this.scene.heightScale });
+    new Program(gl, name, SCREEN_VERTEX, shader).use({ ...values, Heights: this.heights, HeightScale: this.scene.heightScale, Playable: this.playable });
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.deleteFramebuffer(frame);
     return texture;
   }
 
   heightAt(x: number, z: number): number {
-    const { width, height, heightScale } = this.scene;
-    const cx = Math.min(width, Math.max(0, Math.round(x)));
-    const cz = Math.min(height, Math.max(0, Math.round(z)));
+    const { width, heightScale } = this.scene;
+    const [x0, z0, x1, z1] = this.playable;
+    const cx = Math.min(x1, Math.max(x0, Math.round(x)));
+    const cz = Math.min(z1, Math.max(z0, Math.round(z)));
     return this.data.heights[cz * (width + 1) + cx] * heightScale;
   }
 
@@ -144,14 +147,16 @@ export class Ground {
     const known = this.extents.get(step);
     if (known) return known;
     const { width, height, heightScale } = this.scene;
+    const [west, north, east, south] = this.playable;
     const span = SQUARE * step;
     const [across, down] = [Math.ceil(width / span), Math.ceil(height / span)];
     const low = new Float32Array(across * down).fill(Infinity);
     const high = new Float32Array(across * down).fill(-Infinity);
     for (let square = 0; square < across * down; square++) {
       const [x0, z0] = [(square % across) * span, Math.floor(square / across) * span];
-      for (let z = z0; z <= Math.min(height, z0 + span); z++) {
-        for (let x = x0; x <= Math.min(width, x0 + span); x++) {
+      if (x0 >= east || z0 >= south || x0 + span <= west || z0 + span <= north) continue;
+      for (let z = Math.max(north, z0); z <= Math.min(south, z0 + span); z++) {
+        for (let x = Math.max(west, x0); x <= Math.min(east, x0 + span); x++) {
           const y = this.data.heights[z * (width + 1) + x] * heightScale;
           if (y < low[square]) low[square] = y;
           if (y > high[square]) high[square] = y;
@@ -171,6 +176,7 @@ export class Ground {
     const origins: number[] = [];
     for (let square = 0; square < across * down; square++) {
       const [x, z] = [(square % across) * span, Math.floor(square / across) * span];
+      if (low[square] > high[square]) continue;
       if (boxVisible(planes, [x, low[square], z], [x + span, high[square], z + span])) origins.push(x, z);
     }
     this.squares = origins.length / 2;
@@ -181,7 +187,7 @@ export class Ground {
   /** With the program in use. */
   draw(program: Program) {
     const { gl } = this;
-    program.set({ Heights: this.heights, HeightScale: this.scene.heightScale, Step: this.step });
+    program.set({ Heights: this.heights, HeightScale: this.scene.heightScale, Step: this.step, Playable: this.playable });
     gl.bindVertexArray(this.vertices);
     gl.drawElementsInstanced(gl.TRIANGLES, SQUARE * SQUARE * 6, gl.UNSIGNED_SHORT, 0, this.squares);
     gl.bindVertexArray(null);
@@ -194,15 +200,15 @@ export class Ground {
     gl.bindVertexArray(null);
   }
 
-  /** From the map's edge straight down to its lowest point. */
+  /** From the edge of what is played on straight down to its lowest point. */
   private makeSkirt() {
     const { gl } = this;
-    const { width, height } = this.scene;
+    const [x0, z0, x1, z1] = this.playable;
     const edge: [number, number][] = [];
-    for (let x = 0; x < width; x++) edge.push([x, 0]);
-    for (let z = 0; z < height; z++) edge.push([width, z]);
-    for (let x = width; x > 0; x--) edge.push([x, height]);
-    for (let z = height; z > 0; z--) edge.push([0, z]);
+    for (let x = x0; x < x1; x++) edge.push([x, z0]);
+    for (let z = z0; z < z1; z++) edge.push([x1, z]);
+    for (let x = x1; x > x0; x--) edge.push([x, z1]);
+    for (let z = z1; z > z0; z--) edge.push([x0, z]);
     const corners = edge.flatMap(([x, z], i) => {
       const [nx, nz] = edge[(i + 1) % edge.length];
       const [y, ny] = [this.heightAt(x, z), this.heightAt(nx, nz)];

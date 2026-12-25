@@ -5,7 +5,7 @@
 import type { Assets } from "./assets";
 import { Program, type Gl, type UniformValue } from "./gl";
 import type { Vec3 } from "./math";
-import type { MapScene } from "./scene";
+import { playableSides, type MapScene } from "./scene";
 import { parseScm, uploadScm } from "./scm";
 import { BORDER_FRAGMENT, BORDER_VERTEX } from "./shaders/border";
 
@@ -48,13 +48,15 @@ export class Border {
 
   /** `low` and `high` are the lowest and the highest point of the ground. */
   constructor(private readonly gl: Gl, scene: MapScene, low: number, high: number) {
-    this.shape = borderFor(scene.width, scene.height);
-    this.middle = [scene.width / 2, (low + high) / 2 + scene.borderElevation, scene.height / 2];
+    const [x0, z0, x1, z1] = playableSides(scene);
+    this.shape = borderFor(x1 - x0, z1 - z0);
+    this.middle = [(x0 + x1) / 2, (low + high) / 2 + scene.borderElevation, (z0 + z1) / 2];
     this.program = new Program(gl, "border", BORDER_VERTEX, BORDER_FRAGMENT);
   }
 
   static texturePaths(scene: MapScene): string[] {
-    return (borderFor(scene.width, scene.height)?.parts ?? []).flatMap((part) => Object.values(filesOf(part)));
+    const [x0, z0, x1, z1] = playableSides(scene);
+    return (borderFor(x1 - x0, z1 - z0)?.parts ?? []).flatMap((part) => Object.values(filesOf(part)));
   }
 
   draw(uniforms: Record<string, UniformValue>, assets: Assets) {

@@ -13,6 +13,11 @@ export type MapDecal = MapScene["decals"][number];
 export type PropModel = MapScene["props"][number];
 export type PropLod = PropModel["lods"][number];
 
+/** West, north, east and south, as the shaders want it. */
+export function playableSides({ playable: { x0, z0, x1, z1 } }: Pick<MapScene, "playable">): [number, number, number, number] {
+  return [x0, z0, x1, z1];
+}
+
 export interface SceneData {
   /** Sixteen words for each prop, see `PROP_WORDS`. */
   props: DataView;

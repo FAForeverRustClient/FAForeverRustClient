@@ -14,9 +14,13 @@ use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
-use faf_domain::native::{MapScene, PropLod, PropModel};
+use faf_domain::native::{MapArea, MapScene, PropLod, PropModel};
 use faf_domain::protocol::blueprint::{parse_blueprint, LuaTable, LuaValue};
+use faf_domain::protocol::navigation;
 use faf_domain::protocol::scmap_scene::{parse_scene, MapProp, ScmapScene};
+
+use super::map_analysis::{first_area, scenario_type};
+use super::map_markers::InstalledMap;
 
 /// The largest `.scmap` read. An 81 km map is a few hundred megabytes; more
 /// is not a map.
@@ -55,9 +59,11 @@ pub fn map_scene(folder_name: &str, game_path: &str) -> Result<MapScene, String>
         .iter()
         .map(|path| prop_model(&mut files, path))
         .collect();
+    let installed = super::map_markers::installed_map(&super::maps::maps_dir(), folder_name).ok();
     Ok(MapScene {
         width: scene.width,
         height: scene.height,
+        playable: playable(installed.as_ref(), scene.width, scene.height),
         height_scale: scene.height_scale,
         shader: scene.shader,
         environment_cubes: scene.environment_cubes,
@@ -70,6 +76,44 @@ pub fn map_scene(folder_name: &str, game_path: &str) -> Result<MapScene, String>
         border_elevation: scene.border_elevation,
         props,
     })
+}
+
+/// The part of a skirmish map its script leaves to the players with
+/// `SetPlayableArea`, which rounds down to four ogrids. Beyond it a file can
+/// hold anything: the map generator leaves the ground at 0 there, which is
+/// under water even on a map without any.
+fn playable(map: Option<&InstalledMap>, width: u32, height: u32) -> MapArea {
+    let whole = MapArea {
+        x0: 0,
+        z0: 0,
+        x1: width,
+        z1: height,
+    };
+    let set = |script: &str| {
+        script.lines().any(|line| {
+            let code = line.split("--").next().unwrap_or_default();
+            code.contains("SetPlayableArea")
+        })
+    };
+    let area = map.filter(|map| set(&map.script)).and_then(|map| {
+        navigation::playable_area(
+            &scenario_type(&map.scenario).unwrap_or_default(),
+            first_area(&map.save),
+        )
+    });
+    let Some(area) = area else { return whole };
+    let side = |value: f32, last: u32| (value.max(0.0) as u32 / 4 * 4).min(last);
+    let area = MapArea {
+        x0: side(area.x0, width),
+        z0: side(area.z0, height),
+        x1: side(area.x1, width),
+        z1: side(area.z1, height),
+    };
+    if area.x0 < area.x1 && area.z0 < area.z1 {
+        area
+    } else {
+        whole
+    }
 }
 
 /// The large blocks of the same map: how many bytes each has, as six
@@ -413,6 +457,36 @@ mod tests {
         assert_eq!(parts("/env/../../secret.dds"), None);
         assert_eq!(parts("/maps/C:/secret.dds"), None);
         assert_eq!(parts("a.dds"), None);
+    }
+
+    #[test]
+    fn only_what_the_script_makes_playable_is_shown() {
+        let sides = |kind: &str, rectangle: &str, script: &str| {
+            let map = InstalledMap {
+                scmap: PathBuf::new(),
+                scenario: format!("  type = '{kind}',"),
+                save: format!(
+                    "Areas = {{ ['AREA_1'] = {{ ['rectangle'] = RECTANGLE( {rectangle} ) }} }}"
+                ),
+                script: script.into(),
+            };
+            let area = playable(Some(&map), 1024, 1024);
+            [area.x0, area.z0, area.x1, area.z1]
+        };
+        let whole = [0, 0, 1024, 1024];
+        let sets = "ScenarioFramework.SetPlayableArea('AREA_1' , false)";
+        let generated = "128, 128, 896, 896";
+        assert_eq!(sides("skirmish", generated, sets), [128, 128, 896, 896]);
+        assert_eq!(
+            sides("skirmish", "4.5, 200.5, 1018.5, 1024.5", sets),
+            [4, 200, 1016, 1024]
+        );
+        assert_eq!(sides("skirmish", generated, ""), whole);
+        assert_eq!(sides("skirmish", generated, &format!("-- {sets}")), whole);
+        assert_eq!(sides("campaign", generated, sets), whole);
+        assert_eq!(sides("skirmish", "2000, 0, 3000, 1024", sets), whole);
+        let area = playable(None, 256, 512);
+        assert_eq!([area.x1, area.z1], [256, 512]);
     }
 
     #[test]

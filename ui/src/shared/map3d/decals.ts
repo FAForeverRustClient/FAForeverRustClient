@@ -84,6 +84,7 @@ export class Decals {
       for (let row = top; row <= bottom; row++) {
         for (let column = left; column <= right; column++) {
           const square = row * across + column;
+          if (low[square] > high[square]) continue;
           const min: Vec3 = [column * span, low[square], row * span];
           const max: Vec3 = [min[0] + span, high[square], min[2] + span];
           if (!meets(decal.u, min, max) || !meets(decal.v, min, max) || !boxVisible(camera.planes, min, max)) continue;
@@ -126,7 +127,7 @@ export class Decals {
     const batches = this.batches.get(pass);
     const mask = assets.texture(DECAL_MASK);
     if (!batches || !mask) return;
-    program.set({ Heights: ground.heights, Step: ground.step, DecalMaskSampler: mask.texture });
+    program.set({ Heights: ground.heights, Step: ground.step, Playable: ground.playable, DecalMaskSampler: mask.texture });
     gl.bindVertexArray(this.vertices);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
     for (const { textures, first, count } of batches) {

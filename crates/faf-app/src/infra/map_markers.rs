@@ -58,12 +58,13 @@ fn marked_map_preview_in(maps_dir: &Path, folder_name: &str) -> Result<MarkedMap
     })
 }
 
-/// An installed map's three files: the `.scmap`'s path, and the scenario and
-/// save files read.
+/// An installed map's files: the `.scmap`'s path, and the scenario, save and
+/// script files read. The script is empty where the map has none.
 pub(super) struct InstalledMap {
     pub(super) scmap: PathBuf,
     pub(super) scenario: String,
     pub(super) save: String,
+    pub(super) script: String,
 }
 
 /// The installed map `folder_name`, refused where its name is not a folder
@@ -92,10 +93,14 @@ pub(super) fn installed_map(maps_dir: &Path, folder_name: &str) -> Result<Instal
         return Err(HIDDEN_LAYOUT.to_string());
     }
     let save = read_lua(&file_ending_in(&folder, "_save.lua")?)?;
+    let script = file_ending_in(&folder, "_script.lua")
+        .and_then(|path| read_lua(&path))
+        .unwrap_or_default();
     Ok(InstalledMap {
         scmap,
         scenario,
         save,
+        script,
     })
 }
 

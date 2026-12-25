@@ -73,6 +73,8 @@ pub struct MapScene {
     /// In ogrids.
     pub width: u32,
     pub height: u32,
+    /// What of it is played on, the whole map where nothing says otherwise.
+    pub playable: MapArea,
     pub height_scale: f32,
     /// The terrain shader's technique, `TTerrainXP`.
     pub shader: String,
@@ -90,6 +92,16 @@ pub struct MapScene {
     pub border_elevation: f32,
     /// Every kind of prop on the map, in the order the props count them.
     pub props: Vec<PropModel>,
+}
+
+/// A rectangle of a map, in ogrids.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MapArea {
+    pub x0: u32,
+    pub z0: u32,
+    pub x1: u32,
+    pub z1: u32,
 }
 
 /// How a kind of prop is drawn, from its blueprint.
