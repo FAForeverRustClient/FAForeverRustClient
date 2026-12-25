@@ -759,7 +759,7 @@ impl TrainingView {
             Section::Hub => self.hub(cx).into_any_element(),
             Section::Library => self.library(window, cx).into_any_element(),
             Section::Lessons => self.lessons(cx).into_any_element(),
-            Section::Trainers => self.trainers(cx).into_any_element(),
+            Section::Trainers => self.trainers(window, cx).into_any_element(),
             Section::Contribute => match &self.contribute {
                 Some(form) => form.clone().into_any_element(),
                 None => {

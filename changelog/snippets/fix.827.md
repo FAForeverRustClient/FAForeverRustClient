@@ -40,3 +40,4 @@
 - The Maps, Mods and Leaderboard detail panels in the native beta are laid out as in the standard client, with large previews, whole descriptions, one action to a line and every rating readable.
 - Resized columns in the native beta's game, replay and recent results lists stay where the divider is released.
 - Square map previews and mod logos in the native beta's Training and Mods tabs are shown whole, and the channel card's logos are larger.
+- Trainer cards in the native beta's Training tab keep the standard client's size on wide windows and show avatars sharp.

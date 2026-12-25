@@ -249,7 +249,7 @@ impl TrainingView {
             .into_any_element()
     }
 
-    pub(super) fn trainers(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn trainers(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
         let discord = self.training.links.discord_url.clone();
         let discord_button = |id: &'static str| {
@@ -287,7 +287,8 @@ impl TrainingView {
             )
             .into_any_element();
         }
-        let columns = (self.columns_hint * 200 / 280).max(1);
+        // As many as fit at the web client's 280 px track, on any window.
+        let columns = (((Self::workspace_width(window, cx) + 12.) / 292.) as usize).max(1);
         let tiles = self
             .training
             .trainers
@@ -332,6 +333,13 @@ impl TrainingView {
                         trainer.languages.join(", "),
                     ));
                 }
+                // The labels as wide as the longest of them, the values in line.
+                let label_width = meta
+                    .iter()
+                    .map(|(label, _)| label.chars().count())
+                    .max()
+                    .unwrap_or_default() as f32
+                    * 9.;
                 let avatar = model::https_url(&trainer.avatar_url);
                 let copied = self.copied_handle.as_deref() == Some(trainer.id.as_str());
                 let handle_label = t_args(
@@ -352,11 +360,22 @@ impl TrainingView {
                     .px(colors.space(4))
                     .pt(px(18.))
                     .pb(px(14.))
-                    .bg(colors.surface)
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(
+                            colors.surface.blend(colors.surface_raised.opacity(0.65)),
+                            0.,
+                        ),
+                        linear_color_stop(colors.surface, 0.7),
+                    ))
                     .border_1()
                     .border_color(colors.border)
                     .rounded(colors.radius("lg"))
-                    .when(!trainer.accepting, |tile| tile.opacity(0.75))
+                    .hover(|tile| {
+                        tile.border_color(colors.border_strong)
+                            .shadow(colors.shadow_medium())
+                    })
+                    .when(!trainer.accepting, |tile| tile.opacity(0.72))
                     .child(
                         div()
                             .flex()
@@ -374,11 +393,7 @@ impl TrainingView {
                                     .when(avatar.is_none(), |plate| plate.border_dashed())
                                     .rounded(colors.radius("sm"))
                                     .when_some(avatar, |plate, url| {
-                                        plate.child(
-                                            crate::http::pictures::img(url)
-                                                .size_full()
-                                                .object_fit(ObjectFit::Contain),
-                                        )
+                                        plate.child(crate::avatar::avatar(url, 40., 20.))
                                     }),
                             )
                             .child(
@@ -391,6 +406,7 @@ impl TrainingView {
                                         div()
                                             .text_size(px(15.))
                                             .font_weight(FontWeight(650.))
+                                            .line_height(relative(1.25))
                                             .child(trainer.name.clone()),
                                     )
                                     .when(!trainer.role.is_empty(), |ident| {
@@ -438,8 +454,9 @@ impl TrainingView {
                                         .text_size(px(12.))
                                         .child(
                                             div()
-                                                .w(px(80.))
+                                                .w(px(label_width))
                                                 .flex_none()
+                                                .whitespace_nowrap()
                                                 .text_size(px(11.))
                                                 .font_weight(FontWeight(650.))
                                                 .text_color(colors.subtle)
@@ -452,7 +469,7 @@ impl TrainingView {
                     .when(!trainer.accepting, |tile| {
                         tile.child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(px(11.))
                                 .text_color(colors.muted)
                                 .child(crate::i18n::label("training.trainers.paused")),
                         )
@@ -466,6 +483,7 @@ impl TrainingView {
                             .flex()
                             .flex_wrap()
                             .items_center()
+                            .justify_between()
                             .gap(colors.space(2))
                             .when(profile.0.is_some(), |footer| {
                                 let (player_id, login) = profile.clone();
@@ -492,7 +510,13 @@ impl TrainingView {
                                 )
                             })
                             .when(!handle.is_empty(), |footer| {
-                                footer
+                                // Kept together when the footer wraps.
+                                let discord = div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(colors.space(1))
+                                    .min_w_0()
+                                    .child(ui::icon("chat", 13.).text_color(colors.muted))
                                     .child(
                                         div()
                                             .id(SharedString::from(format!(
@@ -501,6 +525,8 @@ impl TrainingView {
                                             .aria_label(crate::i18n::label(
                                                 "training.trainers.discordHandle",
                                             ))
+                                            .min_w_0()
+                                            .truncate()
                                             .text_size(px(12.))
                                             .text_color(colors.muted)
                                             .child(handle.clone()),
@@ -514,7 +540,7 @@ impl TrainingView {
                                             handle_label,
                                         )
                                         .small()
-                                        .size(px(28.))
+                                        .size(px(26.))
                                         .on_click(
                                             cx.listener({
                                                 let (id, handle) = (id.clone(), handle.clone());
@@ -537,7 +563,8 @@ impl TrainingView {
                                                     "training.trainers.copied",
                                                 )),
                                         )
-                                    })
+                                    });
+                                footer.child(discord)
                             }),
                     )
                     .into_any_element()
