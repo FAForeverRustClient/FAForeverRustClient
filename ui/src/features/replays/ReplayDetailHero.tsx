@@ -215,6 +215,7 @@ export function ReplayMapPreviewOverlay({
           too. */}
       <MapPreviewFrame
         title={mapLabel}
+        folderName={effectiveMap}
         subtitle={cardTitle === mapLabel ? undefined : cardTitle}
         footer={effectiveMap ? (
           <div className="replay-preview-overlay-name">
