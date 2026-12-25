@@ -10,6 +10,7 @@ import { toggleFavoriteMap, useIsFavoriteMap } from "../favoriteMaps";
 import { requestMapVaultFocus } from "../mapVaultFocus";
 import { isGeneratedMap } from "../mapPresentation";
 import { Button } from "../../design-system/Button";
+import { View3dButton } from "../map3d/View3dButton";
 import "./map-preview-zoom.css";
 import {
   MAX_SCALE,
@@ -366,7 +367,7 @@ export function ZoomableImage({ label, children, leading, actions, overlay }: {
  * *of*. The frame is content: its caller owns the `Modal`, and with it the
  * close button, Escape and keyboard focus.
  */
-export function MapPreviewFrame({ kicker, title, subtitle, label, children, footer }: {
+export function MapPreviewFrame({ kicker, title, subtitle, label, folderName, children, footer }: {
   /// The small line above the title, saying what kind of thing this is.
   kicker?: ReactNode;
   title: string;
@@ -374,6 +375,8 @@ export function MapPreviewFrame({ kicker, title, subtitle, label, children, foot
   subtitle?: ReactNode;
   /// What the zoom announces itself as. Defaults to the title.
   label?: string;
+  /// The map's folder, which offers it in 3D when it is installed.
+  folderName?: string;
   children: ReactNode;
   /// Everything below the picture: the technical name, the facts, the actions.
   footer?: ReactNode;
@@ -387,7 +390,12 @@ export function MapPreviewFrame({ kicker, title, subtitle, label, children, foot
           {subtitle && <p>{subtitle}</p>}
         </div>
       </header>
-      <ZoomableImage label={label ?? title}>{children}</ZoomableImage>
+      <ZoomableImage
+        label={label ?? title}
+        actions={folderName ? <View3dButton folderName={folderName} title={title} /> : undefined}
+      >
+        {children}
+      </ZoomableImage>
       {footer}
     </div>
   );
@@ -535,8 +543,9 @@ export function MapPreviewDialog({ map, meta, onClose, children, downloadUrl, va
               onToggle={() => toggleFavoriteMap(map.folderName, downloadUrl)}
             />
           ) : undefined}
-          actions={(map.folderName && vaultLink && !isGeneratedMap(map.folderName)) || action ? (
+          actions={map.folderName || action ? (
             <>
+              {map.folderName && <View3dButton folderName={map.folderName} title={label} />}
               {map.folderName && vaultLink && !isGeneratedMap(map.folderName) && (
                 <OpenMapInVaultButton name={label} folderName={map.folderName} onNavigate={onClose} />
               )}

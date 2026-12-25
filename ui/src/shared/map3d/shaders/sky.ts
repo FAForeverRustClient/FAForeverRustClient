@@ -28,6 +28,26 @@ void main() {
 }
 `;
 
+/**
+ * Behind the dome, which ends at the horizon of the map's sky. That can be well
+ * above the ground, and a camera near the ground sees below it: there the
+ * horizon's colour goes on, and fades into the black under the map.
+ */
+export const BELOW_FRAGMENT = /* glsl */ `
+uniform vec3 ViewRight;
+uniform vec3 ViewUp;
+uniform vec3 ViewForward;
+uniform vec2 Slope;
+uniform vec3 HorizonColor;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  vec2 at = (vUv * 2.0 - 1.0) * Slope;
+  float down = -normalize(ViewForward + at.x * ViewRight + at.y * ViewUp).y;
+  outColor = vec4(HorizonColor * (1.0 - smoothstep(0.05, 0.4, down)), 0.0);
+}
+`;
+
 export const ATMOSPHERE_FRAGMENT = /* glsl */ `
 uniform sampler2D HorizonLookup;
 uniform float HorizonBegin;

@@ -86,6 +86,8 @@ pub struct MapScene {
     pub decals: Vec<MapDecal>,
     /// Files older than version 58 have none; the game makes one up.
     pub sky: Option<MapSky>,
+    /// How far the game moves the frame around the map up or down.
+    pub border_elevation: f32,
     /// Every kind of prop on the map, in the order the props count them.
     pub props: Vec<PropModel>,
 }

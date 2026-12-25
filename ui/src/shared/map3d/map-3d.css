@@ -29,6 +29,10 @@
   cursor: grabbing;
 }
 
+.map-3d-stage.is-tilting {
+  cursor: move;
+}
+
 .map-3d-stage canvas {
   position: absolute;
   inset: 0;

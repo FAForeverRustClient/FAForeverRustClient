@@ -114,7 +114,7 @@ Nothing of either project is embedded, linked to or fetched by the client.
 
 ## Forged Alliance shaders (FAForever/fa)
 
-The shaders of the 3D map view in `ui/src/features/maps/map3d/shaders/` are
+The shaders of the 3D map view in `ui/src/shared/map3d/shaders/` are
 GLSL ports of the effect files of the
 [FAForever game repository](https://github.com/FAForever/fa) (`effects/`:
 `terrain.fx`, `water2.fx`, `mesh.fx`, `sky.fx` and `frame.fx`), which FAF

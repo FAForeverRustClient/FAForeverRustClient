@@ -6003,6 +6003,8 @@ export type MapScene = {
 	decals: MapDecal[],
 	/**  Files older than version 58 have none; the game makes one up. */
 	sky: MapSky | null,
+	/**  How far the game moves the frame around the map up or down. */
+	borderElevation: number | null,
 	/**  Every kind of prop on the map, in the order the props count them. */
 	props: PropModel[],
 };

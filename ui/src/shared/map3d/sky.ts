@@ -6,7 +6,8 @@ import type { Assets } from "./assets";
 import type { CameraView } from "./camera";
 import { Program, type Gl } from "./gl";
 import type { MapScene, MapSky } from "./scene";
-import { ATMOSPHERE_FRAGMENT, CIRRUS_FRAGMENT, DOME_VERTEX, PLANET_FRAGMENT, PLANET_VERTEX } from "./shaders/sky";
+import { SCREEN_VERTEX } from "./shaders/ground";
+import { ATMOSPHERE_FRAGMENT, BELOW_FRAGMENT, CIRRUS_FRAGMENT, DOME_VERTEX, PLANET_FRAGMENT, PLANET_VERTEX } from "./shaders/sky";
 
 export const HORIZON_LOOKUP = "/textures/environment/horizonLookup.dds";
 const DEFAULT_START_ANGLE = 1.2566371;
@@ -49,12 +50,14 @@ export function skyOf(scene: MapScene, low: number, high: number): MapSky {
 export class Sky {
   private readonly dome: { vertices: WebGLVertexArrayObject; count: number };
   private readonly planets: WebGLVertexArrayObject;
+  private readonly below: Program;
   private readonly atmosphere: Program;
   private readonly cirrus: Program;
   private readonly planet: Program;
   private readonly glow: Program;
 
   constructor(private readonly gl: Gl, private readonly sky: MapSky) {
+    this.below = new Program(gl, "below-the-sky", SCREEN_VERTEX, BELOW_FRAGMENT);
     this.atmosphere = new Program(gl, "sky", DOME_VERTEX, ATMOSPHERE_FRAGMENT);
     this.cirrus = new Program(gl, "clouds", DOME_VERTEX, CIRRUS_FRAGMENT);
     this.planet = new Program(gl, "planet", PLANET_VERTEX, PLANET_FRAGMENT);
@@ -75,6 +78,15 @@ export class Sky {
     gl.depthMask(false);
 
     gl.colorMask(true, true, true, false);
+    gl.bindVertexArray(null);
+    this.below.use({
+      ViewRight: camera.right,
+      ViewUp: camera.up,
+      ViewForward: camera.forward,
+      Slope: [camera.slopeX, camera.slopeY],
+      HorizonColor: sky.horizonColour,
+    });
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(this.dome.vertices);
     this.atmosphere.use({
       ViewProjection: camera.viewProjection,

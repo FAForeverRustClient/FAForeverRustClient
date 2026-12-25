@@ -1,4 +1,5 @@
-// Moving over the map with the mouse, the fingers or the keys.
+// Moving over the map with the mouse, the fingers or the keys, as in the game:
+// the wheel zooms and, held down, moves; holding the space bar turns and tilts.
 
 import type { MapRenderer } from "./MapRenderer";
 
@@ -19,7 +20,10 @@ const apart = ([a, b]: Place[]): number => Math.max(1, Math.hypot(a.x - b.x, a.y
 /** Until the function it returns is called, `stage` steers what `map` shows. */
 export function steer(stage: HTMLElement, map: MapRenderer): () => void {
   const held = new Map<number, Place>();
-  let turning = false;
+  /** The space bar is down: the mouse turns the view, with or without a button. */
+  let tilting = false;
+  let over = false;
+  let hovered: Place | null = null;
 
   /** Zoom with the ground under the pointer staying under it, as the game does. */
   const zoomAt = (factor: number, at: Place) => {
@@ -34,8 +38,9 @@ export function steer(stage: HTMLElement, map: MapRenderer): () => void {
   };
 
   const onDown = (event: PointerEvent) => {
+    // The right button is the game's for orders, and does nothing here.
+    if (event.button === 2) return;
     held.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    turning = event.button !== 0 || event.ctrlKey || event.shiftKey;
     stage.setPointerCapture(event.pointerId);
     stage.focus({ preventScroll: true });
     // The middle button would start the browser's own scrolling.
@@ -44,16 +49,20 @@ export function steer(stage: HTMLElement, map: MapRenderer): () => void {
 
   const onMove = (event: PointerEvent) => {
     const { camera } = map;
-    if (!held.has(event.pointerId) || !camera) return;
+    const last = hovered;
+    hovered = { x: event.clientX, y: event.clientY };
+    if (!camera) return;
+    if (tilting && event.pointerType === "mouse") {
+      if (held.has(event.pointerId)) held.set(event.pointerId, hovered);
+      if (last) camera.turn((hovered.x - last.x) / stage.clientWidth, (hovered.y - last.y) / stage.clientWidth);
+      return;
+    }
+    if (!held.has(event.pointerId)) return;
     const before = [...held.values()];
     held.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const now = [...held.values()];
     const [from, to] = [middle(before), middle(now)];
     const [dx, dy] = [(to.x - from.x) / stage.clientWidth, (to.y - from.y) / stage.clientWidth];
-    if (now.length === 1 && turning) {
-      camera.turn(dx, dy);
-      return;
-    }
     camera.move(dx, dy);
     if (now.length === 2) zoomAt(apart(before) / apart(now), to);
   };
@@ -61,6 +70,33 @@ export function steer(stage: HTMLElement, map: MapRenderer): () => void {
   const onUp = (event: PointerEvent) => {
     held.delete(event.pointerId);
   };
+
+  const onEnter = (event: PointerEvent) => {
+    over = true;
+    hovered = { x: event.clientX, y: event.clientY };
+  };
+
+  const onLeave = () => {
+    over = false;
+    hovered = null;
+  };
+
+  const tilt = (on: boolean) => {
+    tilting = on;
+    stage.classList.toggle("is-tilting", on);
+  };
+
+  // Taken before the page sees it: the button that has the focus, such as the
+  // dialog's Close, would be pressed by it.
+  const onSpace = (event: KeyboardEvent) => {
+    if (event.code !== "Space") return;
+    if (event.type === "keyup" ? !tilting : !over && document.activeElement !== stage) return;
+    event.preventDefault();
+    event.stopPropagation();
+    tilt(event.type === "keydown");
+  };
+
+  const onBlur = () => tilt(false);
 
   const onWheel = (event: WheelEvent) => {
     event.preventDefault();
@@ -95,16 +131,26 @@ export function steer(stage: HTMLElement, map: MapRenderer): () => void {
   stage.addEventListener("pointermove", onMove);
   stage.addEventListener("pointerup", onUp);
   stage.addEventListener("pointercancel", onUp);
+  stage.addEventListener("pointerenter", onEnter);
+  stage.addEventListener("pointerleave", onLeave);
   stage.addEventListener("wheel", onWheel, { passive: false });
   stage.addEventListener("keydown", onKey);
   stage.addEventListener("contextmenu", onMenu);
+  window.addEventListener("keydown", onSpace, true);
+  window.addEventListener("keyup", onSpace, true);
+  window.addEventListener("blur", onBlur);
   return () => {
     stage.removeEventListener("pointerdown", onDown);
     stage.removeEventListener("pointermove", onMove);
     stage.removeEventListener("pointerup", onUp);
     stage.removeEventListener("pointercancel", onUp);
+    stage.removeEventListener("pointerenter", onEnter);
+    stage.removeEventListener("pointerleave", onLeave);
     stage.removeEventListener("wheel", onWheel);
     stage.removeEventListener("keydown", onKey);
     stage.removeEventListener("contextmenu", onMenu);
+    window.removeEventListener("keydown", onSpace, true);
+    window.removeEventListener("keyup", onSpace, true);
+    window.removeEventListener("blur", onBlur);
   };
 }

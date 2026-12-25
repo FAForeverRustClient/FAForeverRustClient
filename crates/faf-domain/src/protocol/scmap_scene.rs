@@ -49,6 +49,8 @@ pub struct ScmapScene<'a> {
     pub terrain_types: &'a [u8],
     /// Only version 58 and later files carry one.
     pub sky: Option<MapSky>,
+    /// How far the game moves the frame around the map up or down.
+    pub border_elevation: f32,
     pub props: Vec<MapProp>,
 }
 
@@ -274,9 +276,9 @@ pub fn parse_scene(bytes: &[u8]) -> Result<ScmapScene<'_>, String> {
         r.skip(4 * (3 + 1 + 3 + 10))?;
     }
     if version >= 56 {
-        // contour interval and five colours, and from 57 on an elevation offset
-        r.skip(4 * 6 + if version >= 57 { 4 } else { 0 })?;
+        r.skip(4 * 6)?; // contour interval and five colours
     }
+    let border_elevation = if version >= 57 { r.number()? } else { 0.0 };
 
     let (albedo, normals) = read_layers(&mut r, version)?;
 
@@ -366,6 +368,7 @@ pub fn parse_scene(bytes: &[u8]) -> Result<ScmapScene<'_>, String> {
         water_flatness,
         terrain_types,
         sky,
+        border_elevation,
         props,
     })
 }

@@ -2,14 +2,14 @@
 // Loaded only when somebody opens it: the shaders are most of its size.
 
 import { useEffect, useRef, useState } from "react";
-import { Button } from "../../../design-system/Button";
-import { Icon } from "../../../design-system/Icon";
-import { Modal } from "../../../design-system/Modal";
-import { StatusNotice } from "../../../design-system/StatusNotice";
-import type { MessageKey } from "../../../i18n";
-import { useTranslation } from "../../../i18n/useTranslation";
-import { native } from "../../../ipc/native";
-import { plainError } from "../../../shared/plainError";
+import { Button } from "../../design-system/Button";
+import { Icon } from "../../design-system/Icon";
+import { Modal } from "../../design-system/Modal";
+import { StatusNotice } from "../../design-system/StatusNotice";
+import type { MessageKey } from "../../i18n";
+import { useTranslation } from "../../i18n/useTranslation";
+import { native } from "../../ipc/native";
+import { plainError } from "../plainError";
 import { steer } from "./controls";
 import { EVERYTHING, MapRenderer, NoWebGl, PictureLost, type Shown } from "./MapRenderer";
 import "./map-3d.css";
@@ -22,6 +22,7 @@ const LAYERS: [keyof Shown, MessageKey][] = [
   ["fog", "maps.view3d.fog"],
   ["sky", "maps.view3d.sky"],
   ["glow", "maps.view3d.glow"],
+  ["border", "maps.view3d.border"],
 ];
 
 type Status = { type: "loading" } | { type: "details" } | { type: "ready" } | { type: "failed"; error: unknown };

@@ -67,6 +67,7 @@ pub fn map_scene(folder_name: &str, game_path: &str) -> Result<MapScene, String>
         normals: scene.normals,
         decals: scene.decals,
         sky: scene.sky,
+        border_elevation: scene.border_elevation,
         props,
     })
 }

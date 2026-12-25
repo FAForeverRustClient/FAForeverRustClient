@@ -2,7 +2,7 @@
 // the two binary answers (`map_scene_data`, `map_scene_assets`), which are a
 // list of lengths followed by the blocks themselves.
 
-import type { MapScene as RawScene, MapSky as RawSky } from "../../../ipc/bindings";
+import type { MapScene as RawScene, MapSky as RawSky } from "../../ipc/bindings";
 
 /** The shell never sends a number that is not finite, which its type cannot say. */
 type Finite<T> = T extends null ? never : T extends object ? { [K in keyof T]: Finite<T[K]> } : T;

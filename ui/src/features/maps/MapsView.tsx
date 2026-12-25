@@ -67,7 +67,7 @@ import {
   useRememberFilter,
 } from "../../shared/filterMemory";
 
-const Map3dDialog = lazy(() => import("./map3d/Map3dDialog").then((module) => ({ default: module.Map3dDialog })));
+const Map3dDialog = lazy(() => import("../../shared/map3d/Map3dDialog").then((module) => ({ default: module.Map3dDialog })));
 
 type SubView = MapsSection;
 const MAP_SIZES = [64, 128, 256, 512, 1024, 2048, 4096];
@@ -685,12 +685,8 @@ function VaultView({ busy }: { busy: boolean }) {
             )}
           </>}
           footer={mapInstalled(previewMap, installedFolders) ? (
-            <InstalledMapTools
-              onView3d={() => {
-                setMapIn3d(previewMap);
-                setPreviewMap(null);
-              }}
-              onAnalyse={() => {
+            <AnalyseMapButton
+              onClick={() => {
                 setAnalysedMap(previewMap);
                 setPreviewMap(null);
               }}
@@ -702,16 +698,12 @@ function VaultView({ busy }: { busy: boolean }) {
   );
 }
 
-/** Under an installed map's big preview: the 3D view, its pathing and reclaim. */
-function InstalledMapTools({ onView3d, onAnalyse }: { onView3d: () => void; onAnalyse: () => void }) {
+/** Under an installed map's big preview: its pathing and reclaim. */
+function AnalyseMapButton({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation();
   return (
     <div className="map-analysis-entry">
-      <Button variant="ghost" onClick={onView3d}>
-        <Icon name="box" size={15} />
-        {t("maps.view3d.open")}
-      </Button>
-      <Button variant="ghost" onClick={onAnalyse}>
+      <Button variant="ghost" onClick={onClick}>
         <Icon name="grid" size={15} />
         {t("maps.analysis.open")}
       </Button>
@@ -1184,12 +1176,8 @@ function InstalledView({ busy }: { busy: boolean }) {
           onClose={() => setPreviewMap(null)}
           meta={<>{sizeLabel(previewMap)} · {t("maps.view.playerCount", { count: previewMap.maxPlayers ?? 2 })}</>}
           footer={
-            <InstalledMapTools
-              onView3d={() => {
-                setMapIn3d({ folderName: previewMap.folderName, title: previewMap.displayName });
-                setPreviewMap(null);
-              }}
-              onAnalyse={() => {
+            <AnalyseMapButton
+              onClick={() => {
                 setAnalysedMap({ folderName: previewMap.folderName, title: previewMap.displayName });
                 setPreviewMap(null);
               }}

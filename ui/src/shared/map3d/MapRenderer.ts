@@ -4,6 +4,7 @@
 // props, the water over a copy of all that, and the glow on top.
 
 import { Assets } from "./assets";
+import { Border } from "./border";
 import { OrbitCamera, type CameraView } from "./camera";
 import { DECAL_MASK, Decals, type DecalPass } from "./decals";
 import { colourTarget, plainTexture, Program, type Gl, type Target, type UniformValue } from "./gl";
@@ -35,10 +36,11 @@ export interface Shown {
   fog: boolean;
   sky: boolean;
   glow: boolean;
+  border: boolean;
 }
 
 export const EVERYTHING: Shown = {
-  water: true, decals: true, props: true, shadows: true, fog: true, sky: true, glow: true,
+  water: true, decals: true, props: true, shadows: true, fog: true, sky: true, glow: true, border: true,
 };
 
 /** The page or the graphics card has no WebGL 2. */
@@ -90,11 +92,13 @@ export class MapRenderer {
     ground.takeLayers(assets);
     this.substitute = techniqueFor(scene.shader).substitute;
     const camera = new OrbitCamera(scene.width, scene.height, ground.heightAt(scene.width / 2, scene.height / 2));
-    this.world = new World(gl, scene, ground, assets, camera, new Sky(gl, sky), new Decals(gl, scene, ground), new Props(gl, scene, data));
+    this.world = new World(gl, scene, ground, assets, camera, new Sky(gl, sky), new Decals(gl, scene, ground), new Props(gl, scene, data),
+      new Border(gl, scene, ground.low, ground.high));
     this.request = requestAnimationFrame(this.frame);
 
     progress(true);
     const arrived = () => { this.stale = true; };
+    await assets.load(Border.texturePaths(scene), false, stopped, arrived);
     await assets.load(Decals.texturePaths(scene), true, stopped, arrived);
     await assets.load(Props.texturePaths(scene), false, stopped, arrived);
     if (!this.stopped) progress(false);
@@ -175,6 +179,7 @@ class World {
     private readonly sky: Sky,
     private readonly decals: Decals,
     private readonly props: Props,
+    private readonly border: Border,
   ) {
     const { family, defines } = techniqueFor(scene.shader);
     this.normalsProgram = new Program(gl, "ground-normals", GROUND_VERTEX, terrainNormals(family), defines);
@@ -270,6 +275,7 @@ class World {
     ground.drawSkirt();
     gl.colorMask(true, true, true, true);
 
+    if (shown.border) this.border.draw({ ...view, sunDirection: scene.light.sunDirection }, assets);
     const propUniforms = this.propUniforms(camera, { ...view, ...fog });
     if (shown.props) this.props.draw(false, propUniforms, assets);
     if (shown.water && scene.water.present) {

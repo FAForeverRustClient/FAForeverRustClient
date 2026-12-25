@@ -8,7 +8,7 @@ import { widthAt, type CameraView } from "./camera";
 import { plainTexture, Program, type Gl, type Texture, type UniformValue } from "./gl";
 import { boxVisible, type Plane, type Vec3 } from "./math";
 import { PROP_WORDS, type MapScene, type PropLod, type PropModel, type SceneData } from "./scene";
-import { parseScm, SCM_VERTEX_BYTES } from "./scm";
+import { parseScm, uploadScm, type ScmMesh } from "./scm";
 import {
   MESH_FRAGMENT, MESH_SHADOW_FRAGMENT, MESH_SHADOW_VERTEX, MESH_VERTEX, meshTechniqueFor, type MeshTechnique,
 } from "./shaders/mesh";
@@ -227,29 +227,20 @@ export class Props {
     const bytes = assets.takeMesh(path);
     if (!bytes) return undefined;
     const parsed = parseScm(bytes);
-    const mesh = parsed && this.send(parsed.vertices, parsed.indices, parsed.indexCount, parsed.radius);
+    const mesh = parsed && this.send(parsed);
     this.meshes.set(key, mesh);
     return mesh;
   }
 
-  private send(vertexBytes: Uint8Array, indexBytes: Uint8Array, indexCount: number, radius: number): Mesh {
+  private send(mesh: ScmMesh): Mesh {
     const { gl } = this;
-    const vertices = gl.createVertexArray();
+    const vertices = uploadScm(gl, mesh);
     gl.bindVertexArray(vertices);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, vertexBytes, gl.STATIC_DRAW);
-    // position, normal, tangent, binormal, then two texture coordinates
-    [[3, 0], [3, 12], [3, 24], [3, 36], [2, 48], [2, 56]].forEach(([size, offset], location) => {
-      gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, size, gl.FLOAT, false, SCM_VERTEX_BYTES, offset);
-    });
     for (let location = 6; location <= 9; location++) {
       gl.enableVertexAttribArray(location);
       gl.vertexAttribDivisor(location, 1);
     }
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexBytes, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
-    return { vertices, indexCount, radius };
+    return { vertices, indexCount: mesh.indexCount, radius: mesh.radius };
   }
 }

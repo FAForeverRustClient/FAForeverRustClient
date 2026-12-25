@@ -1,6 +1,8 @@
 // The game's meshes. A vertex of an SCM file already has the layout a graphics
 // card reads, so its bytes go there as they are.
 
+import type { Gl } from "./gl";
+
 export const SCM_VERTEX_BYTES = 68;
 
 export interface ScmMesh {
@@ -37,4 +39,23 @@ export function parseScm(bytes: Uint8Array): ScmMesh | null {
     indexCount,
     radius,
   };
+}
+
+/**
+ * The mesh on the graphics card: position, normal, tangent, binormal and two
+ * texture coordinates, at the locations 0 to 5.
+ */
+export function uploadScm(gl: Gl, mesh: ScmMesh): WebGLVertexArrayObject {
+  const vertices = gl.createVertexArray();
+  gl.bindVertexArray(vertices);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
+  [[3, 0], [3, 12], [3, 24], [3, 36], [2, 48], [2, 56]].forEach(([size, offset], location) => {
+    gl.enableVertexAttribArray(location);
+    gl.vertexAttribPointer(location, size, gl.FLOAT, false, SCM_VERTEX_BYTES, offset);
+  });
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  return vertices;
 }
