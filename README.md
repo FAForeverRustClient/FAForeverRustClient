@@ -86,6 +86,12 @@ Env toggles for local dev:
 - `FAF_CLIENT_VERSION`: client version reported to the lobby (defaults to the crate version)
 - `FAF_LOG`: optional `tracing` filter for client diagnostics (for example
   `faf_app=debug,faforever_rust_client_lib=info,warn`); the default records client info and all warnings
+- `FAF_ENVIRONMENT`: `production` (the default), `test` (`faforever.xyz`) or `local`
+  (`faforever.localhost`, FAForever/gitops-stack run with `tilt up`). Moves every built-in FAF address to that
+  domain, with a sign-in and cache of its own; wins over the choice under "For developers" on the sign-in
+  screen. The variables below still replace single addresses. The stack must know this client's OAuth id (or
+  set `FAF_OAUTH_CLIENT_ID`), and its names must resolve: its `create-hosts-file-content` prints the hosts file
+  entries.
 - `FAF_USER_API_BASE` / `FAF_API_BASE` / `FAF_HYDRA_BASE` / `FAF_LOBBY_URL`: endpoint overrides (e.g. staging)
 - `FAF_WEB_LINK_URL`: where the web link connects (`docs/web-link.md`), such as a local web client's
   `ws://localhost:8098/api/link`. Defaults to `wss://webclient.faforever.com/api/link`.

@@ -1379,6 +1379,7 @@ mod tests {
             "read_latest_log",
             "open_client_folder",
             "exit_app",
+            "switch_environment",
             "show_notification_popup",
             "game_notification_attention",
             "report_notification_skip",

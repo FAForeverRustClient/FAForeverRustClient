@@ -15,6 +15,7 @@ import { plainError } from "../../shared/plainError";
 import { gameAppNeedsSetup, gameAppStateKey, useGameAppStatus } from "../../shared/gameApp";
 import { runsOnAndroid } from "../../shared/platform";
 import { useTranslation } from "../../i18n/useTranslation";
+import { EnvironmentChoice } from "./EnvironmentChoice";
 
 /**
  * The two things this screen starts that can come back as a failure. Both are
@@ -265,6 +266,8 @@ export function LoginView() {
           <AccountLink href={ACCOUNT_LINKS.recover}>{t("auth.forgotPassword")}</AccountLink>
           <AccountLink href={ACCOUNT_LINKS.support}>{t("auth.support")}</AccountLink>
         </nav>
+
+        <EnvironmentChoice disabled={busy} />
 
         {/* Development builds only. Against real ports this fabricates a player
             the server has never heard of, with no token behind it, so every

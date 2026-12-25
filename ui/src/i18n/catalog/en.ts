@@ -361,6 +361,13 @@ export const en = {
   "auth.devBuild": "Development build",
   "auth.enterTestMode": "Enter test mode",
   "auth.devHint": "Local sample account. No browser, no server.",
+  "auth.developers": "For developers",
+  "auth.environment": "FAF servers",
+  "auth.environment.production": "Live",
+  "auth.environment.test": "Test",
+  "auth.environment.local": "This computer",
+  "auth.environmentHint": "Switching restarts the client. Each has its own accounts.",
+  "auth.environmentFailed": "Could not switch: {reason}",
 
   // Status bar. The connection words are lowercase on purpose: they render
   // inline after the service name, as in "FAF connected".

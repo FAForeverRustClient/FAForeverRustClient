@@ -175,6 +175,13 @@ export const pl: Partial<Record<MessageKey, Message>> = {
   "auth.devBuild": "Kompilacja deweloperska",
   "auth.enterTestMode": "Przejdź w tryb testowy",
   "auth.devHint": "Lokalne konto przykładowe. Bez przeglądarki i bez serwera.",
+  "auth.developers": "Dla programistów",
+  "auth.environment": "Serwery FAF",
+  "auth.environment.production": "Produkcyjne",
+  "auth.environment.test": "Testowe",
+  "auth.environment.local": "Ten komputer",
+  "auth.environmentHint": "Zmiana uruchamia klienta ponownie. Każdy ma własne konta.",
+  "auth.environmentFailed": "Nie udało się przełączyć: {reason}",
 
   "status.bar.aria": "Stan klienta",
   "status.service.chat": "Czat",

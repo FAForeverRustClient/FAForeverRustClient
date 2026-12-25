@@ -4528,6 +4528,7 @@ fn cases() -> Vec<Case> {
                 SessionEvent::BackendReady {
                     version: "1.2.3".into(),
                     offline_auth: false,
+                    environment: faf_domain::state::FafEnvironment::Production,
                 }
                 .into(),
             ],
@@ -4538,6 +4539,7 @@ fn cases() -> Vec<Case> {
                 SessionEvent::BackendReady {
                     version: "1.2.3".into(),
                     offline_auth: true,
+                    environment: faf_domain::state::FafEnvironment::Test,
                 }
                 .into(),
                 SessionEvent::Disconnected.into(),

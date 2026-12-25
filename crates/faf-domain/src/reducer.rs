@@ -75,6 +75,7 @@ mod tests {
             &SessionEvent::BackendReady {
                 version: "9.9.9".into(),
                 offline_auth: false,
+                environment: crate::state::FafEnvironment::Production,
             }
             .into(),
         );

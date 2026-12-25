@@ -9,8 +9,8 @@
 //!   The two dispatches pass [`admit`] first, which refuses a path the player
 //!   did not pick (see `picked_paths`).
 //! * The folder, log and sound commands are desktop plumbing with no state.
-//! * [`webview_engine`], [`exit_app`] and [`page_ready`] are facts about, and
-//!   control over, the shell process itself.
+//! * [`webview_engine`], [`exit_app`], [`switch_environment`] and
+//!   [`page_ready`] are facts about, and control over, the shell process itself.
 
 use faf_domain::native::{MapAnalysis, MarkedMapPreview, UnitIconNames};
 use faf_domain::AppCommand;
@@ -497,6 +497,22 @@ pub(crate) async fn map_analysis(
 #[tauri::command]
 pub(crate) fn exit_app(app: tauri::AppHandle) {
     app.exit(0);
+}
+
+/// Talk to another FAF deployment from the next start on, and start again.
+/// Refused while a game runs or its replay uploads: a restart would cut
+/// either short.
+#[tauri::command]
+pub(crate) fn switch_environment(
+    app: tauri::AppHandle,
+    environment: faf_domain::state::FafEnvironment,
+) -> Result<(), String> {
+    if crate::exit::restart_would_interrupt(&app) {
+        return Err("A game is running or its replay is still uploading.".into());
+    }
+    faf_app::infra::environment::choose(environment)?;
+    app.request_restart();
+    Ok(())
 }
 
 /// The page has loaded and its close confirmation (`ExitGuard`) is listening.
