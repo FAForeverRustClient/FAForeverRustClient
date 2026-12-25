@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { native, type NotificationPopupBatch } from "../../ipc/native";
+import { native, type NotificationInteraction, type NotificationPopupBatch } from "../../ipc/native";
 import { DesktopNotificationCard } from "./DesktopNotificationCard";
 import "./notificationPopup.css";
 
@@ -45,10 +45,11 @@ export function NotificationPopup() {
       cancelAnimationFrame(frame);
     };
   }, [batch]);
-  const interact = (id: string, interaction: "activate" | "dismiss" | "expire") => {
-    if (interaction === "activate") setFailure(null);
+  const interact = (id: string, interaction: NotificationInteraction) => {
+    const pressed = interaction === "activate" || interaction === "mute";
+    if (pressed) setFailure(null);
     void native.notificationPopupInteract(id, interaction).catch((reason: unknown) => {
-      if (interaction === "activate") setFailure({ id, message: String(reason) });
+      if (pressed) setFailure({ id, message: String(reason) });
     });
   };
   return <div className="desktop-notification-stack" ref={root} aria-live="polite">

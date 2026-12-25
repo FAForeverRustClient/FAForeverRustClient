@@ -33,6 +33,19 @@ it("activates the action and dismisses the entry through independent controls", 
   expect(view.container.querySelector(".notification-text time")).not.toBeNull();
 });
 
+it("offers to switch the event off only on the notice about somebody else's search", () => {
+  const activate = vi.fn(), mute = vi.fn();
+  const card = (action: ClientNotification["action"]) => <NotificationCard item={{ ...item, action }} artwork={null}
+    onActivate={activate} onMute={mute} onDismiss={vi.fn()} />;
+  const view = render(card({ type: "startSearch", payload: { queueName: "ladder1v1" } }));
+  expect(view.getByText("Join the search")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Don't tell me again" }));
+  expect(mute).toHaveBeenCalledOnce();
+  expect(activate).not.toHaveBeenCalled();
+  view.rerender(card(item.action));
+  expect(view.queryByRole("button", { name: "Don't tell me again" })).toBeNull();
+});
+
 it("keeps recovery controls outside the entry's dismissal row and omits an activation button when non-actionable", () => {
   const retry = vi.fn();
   const activate = vi.fn();

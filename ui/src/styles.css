@@ -346,7 +346,8 @@ html[data-reduced-motion="true"] *::after {
 /* The default variant, so most buttons in the client: without this a
    disabled one looked and hovered exactly like an enabled one, and a click
    that did nothing read as a click that failed. */
-.btn-ghost:disabled {
+.btn-ghost:disabled,
+.btn-ghost[aria-disabled="true"] {
   color: var(--color-muted);
   opacity: 0.55;
   cursor: default;

@@ -264,11 +264,14 @@ pub async fn handle(cmd: AuthCommand, ctx: &ServiceCtx, out: &EventSink) {
                         .launch_offline(OFFLINE_FEATURED_MOD.into(), String::new()),
                 )
                 .await;
-            if let Some(Err(reason)) = started {
-                offline_game_failed(
+            match started {
+                Some(Ok(())) => super::lobby::withdraw_search_offers(ctx, out),
+                Some(Err(reason)) => offline_game_failed(
                     out,
                     format!("Forged Alliance could not be started: {reason}"),
-                );
+                ),
+                // Called off while it was starting.
+                None => {}
             }
         }
         AuthCommand::LoginTest => {

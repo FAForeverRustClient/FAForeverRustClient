@@ -32,6 +32,8 @@ export function actionLabel(action: NotificationAction | null): string | null {
     // Labelled: the click downloads the update and restarts the client.
     case "updateClient": return t("notifications.action.updateClient");
     case "openTournamentDraft": return t("notifications.action.openDraft");
+    // Labelled: the click joins a matchmaker queue.
+    case "startSearch": return t("notifications.action.startSearch");
     case "openChat":
     case "openMatchmaking":
     case "openCustomGames":
@@ -39,6 +41,16 @@ export function actionLabel(action: NotificationAction | null): string | null {
     case "openEvent":
       return null;
   }
+}
+
+/**
+ * The label of the quieter button that switches this event off, or `null` for
+ * a card without one. Only the notice about somebody else's search has it: it
+ * is on without having been asked for, and it is about nothing that happened
+ * to the player, so the way out belongs on the card itself.
+ */
+export function muteLabel(action: NotificationAction | null): string | null {
+  return action?.type === "startSearch" ? t("notifications.action.muteQueueOpponent") : null;
 }
 
 /**

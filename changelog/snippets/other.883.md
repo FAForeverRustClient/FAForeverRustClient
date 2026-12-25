@@ -1,0 +1,1 @@
+- A tournament's banner sits on the left behind the title and is dimmer, so the title stays easy to read.

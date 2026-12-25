@@ -71,6 +71,15 @@ it("previews a draft-turn alert with its Open draft action without selecting a r
   expect(sentCommands()).toEqual([]);
 });
 
+it("previews switching an event off without switching it off", async () => {
+  render(<NotificationTestDialog onClose={vi.fn()} />);
+  await flush();
+  choose("notifications.test.event", "queueOpponent");
+  fireEvent.click(screen.getByRole("button", { name: text("notifications.action.muteQueueOpponent") }));
+  expect(screen.getByRole("log").textContent).toContain(text("notifications.test.result.muted"));
+  expect(sentCommands()).toEqual([]);
+});
+
 it("delays a three-card native preview and removes only its owned previews on close", async () => {
   vi.useFakeTimers();
   const view = render(<NotificationTestDialog onClose={vi.fn()} />);

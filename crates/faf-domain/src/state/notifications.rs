@@ -55,11 +55,11 @@ pub enum NotificationKind {
     /// somebody mid-game to mention one would be exactly the interruption the
     /// request asked to avoid.
     StreamLive,
-    /// Somebody whose rating window takes yours has joined a matchmaker queue
-    /// the player asked to hear about, and the player is not searching it.
+    /// Somebody near the player's rating is waiting in a matchmaker queue the
+    /// player could join right away.
     ///
-    /// Opt-in per queue, and off until then: see
-    /// `NotificationPreferences::queue_opponent_queues`.
+    /// On for every queue unless switched off: see
+    /// `NotificationPreferences::queue_opponent`.
     QueueOpponent,
     /// A matchmaker queue was given a new map pool since the last login
     /// (#406). On for every queue unless one is switched off: see
@@ -110,8 +110,8 @@ impl NotificationKind {
     ///   cannot help, the one already looking at the client.
     /// - [`Self::QueueOpponent`]: the same reasoning. It exists for somebody
     ///   waiting with the client in the background for an opponent to turn up,
-    ///   it is off until a queue is picked, and the opponent it announces stops
-    ///   waiting the moment somebody else takes them.
+    ///   it comes at most once in half an hour, and the opponent it announces
+    ///   stops waiting the moment somebody else takes them.
     /// - [`Self::PrivateMessage`] and [`Self::Mention`]: a player wrote to the
     ///   user or named them and is waiting for an answer, which is worth little
     ///   once they have given up. The Java client shows both as its corner
@@ -157,6 +157,11 @@ pub enum NotificationAction {
         channel: String,
     },
     OpenMatchmaking,
+    /// Search in one matchmaker queue, on the notice that somebody near the
+    /// player's rating is waiting in it.
+    StartSearch {
+        queue_name: String,
+    },
     /// Return to the live game owned by this client. Never accepts a process id.
     FocusGame,
     OpenGame {
@@ -278,10 +283,19 @@ pub enum NotificationEvent {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", content = "payload", rename_all = "camelCase")]
 pub enum NotificationCommand {
-    MarkRead { id: String },
-    MarkReadMany { ids: Vec<String> },
-    Dismiss { id: String },
+    MarkRead {
+        id: String,
+    },
+    MarkReadMany {
+        ids: Vec<String>,
+    },
+    Dismiss {
+        id: String,
+    },
     Clear,
+    /// "Don't tell me again" on a [`NotificationKind::QueueOpponent`] notice:
+    /// switch that event off, and say where it is switched on again.
+    MuteQueueOpponent,
 }
 
 pub fn reduce(state: &mut NotificationState, event: &NotificationEvent) {
