@@ -166,7 +166,7 @@ pub use reviews::{
     clamp_score, own_review, summarize, Review, ReviewKind, ReviewSubmitStatus, ReviewSummary,
     ReviewTarget, ReviewsCommand, ReviewsEvent, ReviewsState, ReviewsStatus, MAX_SCORE, MIN_SCORE,
 };
-pub use session::{ConnectionStatus, SessionCommand, SessionEvent, SessionState};
+pub use session::{ConnectionStatus, FafEnvironment, SessionCommand, SessionEvent, SessionState};
 pub use settings::{
     AppearancePreferences, BrowsingPreferences, CachedGameVersion, ChatNameColors, ChatPreferences,
     CompanionLaunchKind, CompanionLaunches, CompanionProgram, CompanionTiming,

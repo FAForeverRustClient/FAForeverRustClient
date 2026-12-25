@@ -232,6 +232,7 @@ pub fn run() {
                 commands::report_event_cost,
                 commands::report_notification_skip,
                 commands::exit_app,
+                commands::switch_environment,
                 commands::page_ready,
                 commands::page_gone,
                 picked_paths::pick_path,

@@ -14,6 +14,7 @@ import {
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   ClientNotification,
+  FafEnvironment,
   GameAppCandidate,
   GameAppStatus,
   LogPreview,
@@ -383,6 +384,11 @@ export const native = {
    */
   onWindowResized(handler: (size: { width: number; height: number }) => void): Promise<() => void> {
     return getCurrentWindow().onResized((event) => handler(event.payload));
+  },
+
+  /** Use another FAF deployment and restart. Rejects with why it did not. */
+  switchEnvironment(environment: FafEnvironment): Promise<void> {
+    return invoke("switch_environment", { environment });
   },
 
   /** Terminate the application process cleanly. */

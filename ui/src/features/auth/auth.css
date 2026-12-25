@@ -215,6 +215,30 @@
   border-radius: var(--radius-sm);
 }
 
+/* Which FAF servers to use: folded away, since only developers have a second
+   set, and open while the client is on one of them. */
+.login-environment {
+  margin-top: 14px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.login-environment > summary {
+  cursor: pointer;
+}
+
+.login-environment-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.login-environment > p {
+  margin: 8px 0 0;
+}
+
 /* Development-only block. Deliberately looks like scaffolding rather than a
    second way to sign in: it is not one. */
 .login-dev {
