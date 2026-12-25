@@ -2,41 +2,26 @@
 //! (`ui/src/features/news/NewsView.tsx`); the native client does not embed web
 //! pages, since a child WebView2 costs about 260 MiB while shown. Instead this
 //! tab reads the news hub's own data (`news/feed.rs`) and draws its stories
-//! natively: the featured story large, the others as cards, and the boxes
-//! the page shows under them. Each story opens where it leads in the system
+//! natively, laid out as on the page itself (`news/page.rs`). Each story opens where it leads in the system
 //! browser, and the strip above keeps "Open in browser" for the whole page.
 //!
 //! Keep the constructor's signature: `views::build` calls it.
 
 mod feed;
+mod page;
 pub(crate) use feed::inspect_cache;
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use self::feed::{Feed, Invitation, Post, NEWS_HUB_URL};
+use self::feed::{Feed, NEWS_HUB_URL};
+use self::page::Measures;
 use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::t;
 use crate::theme::{icon, tokens, Tokens};
-
-/// The widest the stories are laid out; wider windows centre them.
-const MEASURE: f32 = 1120.;
-/// The narrowest a story card gets before the grid drops a column.
-const CARD_MIN: f32 = 250.;
-/// From this content width the featured story puts its picture beside the
-/// text rather than above it.
-const FEATURE_SIDE_BY_SIDE: f32 = 640.;
-/// The largest box a story picture fills: the stacked featured story stays
-/// under `FEATURE_SIDE_BY_SIDE` wide, beside its text it is half of
-/// `MEASURE`, and one card per row is narrower still. Pictures are kept no
-/// larger than this needs, a fixed box so resizing the window reuses them.
-const PICTURE_BOUND: Size<Pixels> = Size {
-    width: px(FEATURE_SIDE_BY_SIDE),
-    height: px(FEATURE_SIDE_BY_SIDE * 9. / 16.),
-};
 
 enum State {
     /// Not asked for yet: the first time the tab is drawn, it loads.
@@ -53,6 +38,8 @@ pub struct NewsView {
     _navigation: Subscription,
     active: bool,
     state: State,
+    /// Where the row of stories stands.
+    stories: ScrollHandle,
     _load: Option<Task<()>>,
 }
 
@@ -79,6 +66,7 @@ impl NewsView {
             _navigation: navigation,
             active: active(&core, cx),
             state: State::Idle,
+            stories: ScrollHandle::new(),
             _load: None,
         }
     }
@@ -138,7 +126,7 @@ impl NewsView {
     }
 
     /// What the tab shows below the strip: the feed, or why there is none.
-    fn body(&self, inner: f32, cx: &mut Context<Self>) -> AnyElement {
+    fn body(&self, measures: Measures, cx: &mut Context<Self>) -> AnyElement {
         let colors = tokens(cx).clone();
         let feed = match &self.state {
             State::Ready(feed) => feed,
@@ -156,16 +144,12 @@ impl NewsView {
                 return notice("news-failed", t("news.failed"), Some(retry), &colors);
             }
         };
-        let Some((featured, others)) = feed.posts.split_first() else {
+        if feed.posts.is_empty() {
             return notice("news-empty", t("news.empty"), None, &colors);
-        };
-        let gap = colors.space(4);
-        let columns = columns(inner, f32::from(gap));
-        let card_width = (inner - f32::from(gap) * (columns - 1) as f32) / columns as f32;
+        }
         div()
             .flex()
             .flex_col()
-            .gap(page_gap(&colors))
             .when(feed.cached, |body| {
                 let seconds = feed
                     .updated
@@ -178,20 +162,7 @@ impl NewsView {
                 );
                 body.child(quiet_line("news-cached", text, &colors))
             })
-            .child(featured_story(featured, inner, &colors))
-            .when(!others.is_empty(), |body| {
-                body.child(
-                    div().grid().grid_cols(columns as u16).gap(gap).children(
-                        others
-                            .iter()
-                            .enumerate()
-                            .map(|(index, post)| story_card(index, post, card_width, &colors)),
-                    ),
-                )
-            })
-            .when(!feed.invitations.is_empty(), |body| {
-                body.child(invitations(&feed.invitations, &colors))
-            })
+            .child(page::page(feed, measures, &self.stories))
             .into_any_element()
     }
 }
@@ -206,13 +177,9 @@ impl Render for NewsView {
         let workspace = (f32::from(window.viewport_size().width)
             - crate::shell::rail_width(window, cx))
         .max(200.);
-        let padding = page_gap(&colors);
-        // An estimate of the content width for the grid's columns and the
-        // pictures' heights; the layout itself sizes the boxes.
-        let inner = (workspace - 2. * f32::from(padding)).clamp(160., MEASURE);
+        let measures = Measures::at(workspace);
         let reload = crate::controls::button("news-reload")
             .h(px(32.))
-            .ghost()
             .icon(icon("refresh").size(px(14.)))
             .label(t("embed.reload"))
             .tooltip(t("embed.reloadTitle"))
@@ -232,285 +199,29 @@ impl Render for NewsView {
             ))
             .child(
                 div()
-                    .id("news-feed")
-                    .role(Role::Main)
-                    .aria_label(t("news.frameTitle"))
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scrollbar()
+                    .child(page::background(size(
+                        px(workspace),
+                        window.viewport_size().height,
+                    )))
                     .child(
-                        div().p(padding).child(
-                            div()
-                                .w_full()
-                                .max_w(px(MEASURE))
-                                .mx_auto()
-                                .child(self.body(inner, cx)),
-                        ),
+                        div()
+                            .id("news-feed")
+                            .role(Role::Main)
+                            .aria_label(t("news.frameTitle"))
+                            .size_full()
+                            .overflow_y_scrollbar()
+                            .child(
+                                div()
+                                    .px(px(measures.margin))
+                                    .py(px(measures.margin.min(30.)))
+                                    .child(self.body(measures, cx)),
+                            ),
                     ),
             )
     }
-}
-
-/// The page's outer padding and the gap between its sections: 24 px, as
-/// `space-4` plus `space-2` (the token scale stops at 16 px).
-fn page_gap(colors: &Tokens) -> Pixels {
-    colors.space(4) + colors.space(2)
-}
-
-/// How many story cards fit side by side, one to four.
-fn columns(inner: f32, gap: f32) -> usize {
-    (((inner + gap) / (CARD_MIN + gap)).floor() as usize).clamp(1, 4)
-}
-
-/// A story that leads somewhere: a link for screen readers and the keyboard,
-/// opening its address in the system browser. Without an address it stays a
-/// plain block.
-fn linked(
-    element: Stateful<Div>,
-    title: &str,
-    link: Option<&str>,
-    colors: &Tokens,
-) -> Stateful<Div> {
-    let Some(link) = link.map(str::to_owned) else {
-        return element.role(Role::Article).aria_label(title.to_owned());
-    };
-    let on_key = link.clone();
-    element
-        .role(Role::Link)
-        .aria_label(title.to_owned())
-        .aria_description(t("embed.openExternalTitle"))
-        .tab_index(0)
-        .cursor_pointer()
-        .hover({
-            let colors = colors.clone();
-            move |style| {
-                style
-                    .border_color(colors.border_strong)
-                    .bg(colors.surface_hover)
-            }
-        })
-        .focus_visible({
-            let colors = colors.clone();
-            move |style| style.border_color(colors.text)
-        })
-        .on_click(move |_, _, cx| cx.open_url(&link))
-        .on_key_down(move |event: &KeyDownEvent, _, cx| {
-            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                cx.open_url(&on_key);
-                cx.stop_propagation();
-            }
-        })
-}
-
-/// A story's picture filling `height`, or the surface behind it while it
-/// loads or when there is none.
-fn picture(url: Option<&str>, height: f32, colors: &Tokens) -> Div {
-    div()
-        .flex_none()
-        .w_full()
-        .h(px(height))
-        .overflow_hidden()
-        .bg(colors.surface_raised)
-        .flex()
-        .items_center()
-        .justify_center()
-        .map(|frame| match url {
-            Some(url) => frame.child(
-                crate::http::pictures::img_within(url.to_owned(), PICTURE_BOUND)
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .with_fallback(|| div().into_any_element()),
-            ),
-            None => frame.child(icon("news").size(px(24.)).text_color(colors.subtle)),
-        })
-}
-
-fn story_date(date: &str, colors: &Tokens) -> Option<Div> {
-    (!date.is_empty()).then(|| {
-        div()
-            .text_size(px(12.))
-            .line_height(relative(1.4))
-            .text_color(colors.muted)
-            .child(date.to_owned())
-    })
-}
-
-/// The first story, as the news hub's large feature: picture and text side by
-/// side when there is room, stacked otherwise.
-fn featured_story(post: &Post, inner: f32, colors: &Tokens) -> AnyElement {
-    let side_by_side = inner >= FEATURE_SIDE_BY_SIDE;
-    let picture_width = if side_by_side { inner * 0.5 } else { inner };
-    let text = div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(colors.space(2))
-        .p(page_gap(colors))
-        .children(story_date(&post.date, colors))
-        .child(
-            div()
-                .text_size(px(22.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .line_height(relative(1.35))
-                .text_color(colors.text)
-                .child(post.title.clone()),
-        )
-        .when(!post.text.is_empty(), |text| {
-            text.child(
-                div()
-                    .text_size(px(14.))
-                    .line_height(relative(1.55))
-                    .text_color(colors.muted)
-                    .line_clamp(8)
-                    .text_ellipsis()
-                    .child(post.text.clone()),
-            )
-        });
-    let card = div()
-        .id("news-featured")
-        .flex()
-        .when(side_by_side, |card| card.flex_row())
-        .when(!side_by_side, |card| card.flex_col())
-        .overflow_hidden()
-        .bg(colors.surface)
-        .border_1()
-        .border_color(colors.border)
-        .rounded(colors.radius("lg"))
-        .child(
-            div()
-                .flex_none()
-                .when(side_by_side, |frame| frame.w(relative(0.5)))
-                .when(!side_by_side, |frame| frame.w_full())
-                .child(picture(
-                    post.picture.as_deref(),
-                    picture_width * 9. / 16.,
-                    colors,
-                )),
-        )
-        .child(text);
-    linked(card, &post.title, post.link.as_deref(), colors).into_any_element()
-}
-
-/// One of the other stories, as a card in the grid.
-fn story_card(index: usize, post: &Post, width: f32, colors: &Tokens) -> AnyElement {
-    let card = div()
-        .id(("news-post", index))
-        .flex()
-        .flex_col()
-        .min_w_0()
-        .overflow_hidden()
-        .bg(colors.surface)
-        .border_1()
-        .border_color(colors.border)
-        .rounded(colors.radius("lg"))
-        .child(picture(post.picture.as_deref(), width * 9. / 16., colors))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(colors.space(1))
-                .p(colors.space(4))
-                .children(story_date(&post.date, colors))
-                .child(
-                    div()
-                        .text_size(px(15.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .line_height(relative(1.4))
-                        .text_color(colors.text)
-                        .line_clamp(2)
-                        .text_ellipsis()
-                        .child(post.title.clone()),
-                )
-                .when(!post.text.is_empty(), |body| {
-                    body.child(
-                        div()
-                            .text_size(px(13.))
-                            .line_height(relative(1.5))
-                            .text_color(colors.muted)
-                            .line_clamp(4)
-                            .text_ellipsis()
-                            .child(post.text.clone()),
-                    )
-                }),
-        );
-    linked(card, &post.title, post.link.as_deref(), colors).into_any_element()
-}
-
-/// The boxes under the stories, under their own heading.
-fn invitations(found: &[Invitation], colors: &Tokens) -> AnyElement {
-    let heading = t("news.getInvolved");
-    div()
-        .flex()
-        .flex_col()
-        .gap(colors.space(3))
-        .child(
-            div()
-                .id("news-involved-heading")
-                .role(Role::Heading)
-                .aria_level(2)
-                .aria_label(heading.clone())
-                .text_size(px(15.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .line_height(relative(1.4))
-                .text_color(colors.text)
-                .child(heading),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(colors.space(4))
-                .children(found.iter().enumerate().map(|(index, invitation)| {
-                    let card = div()
-                        .id(("news-invitation", index))
-                        .flex_1()
-                        .min_w(px(CARD_MIN))
-                        .flex()
-                        .items_start()
-                        .gap(colors.space(3))
-                        .p(colors.space(4))
-                        .bg(colors.surface)
-                        .border_1()
-                        .border_color(colors.border)
-                        .rounded(colors.radius("lg"))
-                        .child(
-                            icon("external")
-                                .size(px(16.))
-                                .flex_none()
-                                .mt(px(2.))
-                                .text_color(colors.muted),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(colors.space(1))
-                                .child(
-                                    div()
-                                        .text_size(px(14.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .line_height(relative(1.4))
-                                        .text_color(colors.text)
-                                        .child(invitation.title.clone()),
-                                )
-                                .when(!invitation.text.is_empty(), |copy| {
-                                    copy.child(
-                                        div()
-                                            .text_size(px(13.))
-                                            .line_height(relative(1.5))
-                                            .text_color(colors.muted)
-                                            .child(invitation.text.clone()),
-                                    )
-                                }),
-                        );
-                    linked(card, &invitation.title, Some(&invitation.link), colors)
-                }))
-                .into_any_element(),
-        )
-        .into_any_element()
 }
 
 /// A single quiet line in the middle of the feed, such as "Loading…".
@@ -519,11 +230,11 @@ fn quiet_line(id: &'static str, text: String, colors: &Tokens) -> AnyElement {
         .id(id)
         .role(Role::Status)
         .aria_label(text.clone())
-        .py(page_gap(colors))
+        .pb(colors.space(4))
         .flex()
         .justify_center()
         .text_size(px(13.))
-        .text_color(colors.muted)
+        .text_color(rgb(page::COPY))
         .child(text)
         .into_any_element()
 }
@@ -600,7 +311,7 @@ fn host(url: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::{columns, host};
+    use super::host;
 
     #[test]
     fn host_is_the_address_without_scheme_or_path() {
@@ -612,14 +323,5 @@ mod tests {
             host("https://unitdb.faforever.com/#/"),
             "unitdb.faforever.com"
         );
-    }
-
-    #[test]
-    fn story_cards_fill_one_to_four_columns() {
-        assert_eq!(columns(200., 16.), 1);
-        assert_eq!(columns(520., 16.), 2);
-        assert_eq!(columns(800., 16.), 3);
-        assert_eq!(columns(1120., 16.), 4);
-        assert_eq!(columns(5000., 16.), 4);
     }
 }

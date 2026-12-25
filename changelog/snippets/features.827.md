@@ -15,3 +15,5 @@
 - In the native beta, Settings, Diagnostics, "Performance" shows startup, tab switch and drawing times, slow frames by screen, image cache use, and client CPU and memory.
 - Settings, Cache in the native beta shows the space saved news and public data take and clears each on its own.
 - Leaderboard and native News show when saved data was last updated and let you refresh it.
+- The native beta's Units tab is a native version of the community unit database, read from your installed game: every unit by faction and tech level, filters, side-by-side comparison, weapon details and upgrades.
+- The native beta's News tab shows the whole FAF news hub: stories in a row to page through, links to follow and support FAF, menus and upcoming events.

@@ -13,7 +13,6 @@ use faf_domain::protocol::markup::{first_link_url, to_plain_text};
 use gpui_kit::http_client::{AsyncBody, HttpClient, Inner, Request};
 use serde_json::Value;
 
-use crate::datetime;
 use crate::http::Unqueued;
 
 /// The page the tab stands in for, opened by "Open in browser".
@@ -28,9 +27,6 @@ const COMMUNITY_URL: &str = "https://www.faforever.com/data/tournament-news.json
 pub struct Post {
     pub title: String,
     pub text: String,
-    /// The day it was posted, written for the client language; empty when
-    /// the post has no readable date.
-    pub date: String,
     /// Where the story leads (a tournament, a forum thread, the post).
     pub link: Option<String>,
     pub picture: Option<String>,
@@ -40,7 +36,8 @@ pub struct Post {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Invitation {
     pub title: String,
-    pub text: String,
+    /// The paragraphs under the title.
+    pub text: Vec<String>,
     pub link: String,
 }
 
@@ -89,8 +86,7 @@ pub async fn fetch(client: Arc<dyn HttpClient>) -> anyhow::Result<Feed> {
 
 /// The files as last fetched, kept under the client cache so the tab opens
 /// with the stories it showed last time while it asks for new ones. They are
-/// the website's public files, stored as they came and parsed again on read,
-/// so dates follow the language chosen now.
+/// the website's public files, stored as they came and parsed again on read.
 const POSTS_FILE: &str = "newshub.json";
 const COMMUNITY_FILE: &str = "tournament-news.json";
 /// Far above the real files (tens of kilobytes); a larger answer is not kept.
@@ -210,18 +206,9 @@ pub fn parse_posts(body: &[u8]) -> anyhow::Result<Vec<Post>> {
                 .and_then(Value::as_str)
                 .map(to_plain_text)
                 .unwrap_or_default();
-            // WordPress writes the site's local time without a zone, so only
-            // the day is shown, unshifted.
-            let date = entry
-                .get("date")
-                .and_then(Value::as_str)
-                .and_then(|date| date.get(..10))
-                .map(|day| datetime::short_date_of(day, ""))
-                .unwrap_or_default();
             Some(Post {
                 title,
                 text,
-                date,
                 link: https(entry.get("link")),
                 picture: https(entry.get("media")),
             })
@@ -262,7 +249,7 @@ fn invitations_in(html: &str) -> Vec<Invitation> {
         let Some(title) = paragraphs.next() else {
             continue;
         };
-        let text = paragraphs.collect::<Vec<_>>().join(" ");
+        let text = paragraphs.collect();
         if !link.is_empty() {
             found.push(Invitation { title, text, link });
         }
@@ -288,7 +275,6 @@ mod tests {
         assert_eq!(posts.len(), 2);
         assert_eq!(posts[0].title, "Cup \u{2013} 2v2");
         assert_eq!(posts[0].text, "Sign up by Friday.");
-        assert!(!posts[0].date.is_empty());
         assert_eq!(
             posts[0].link.as_deref(),
             Some("https://tournaments.example/t/1")
@@ -298,7 +284,6 @@ mod tests {
             Some("https://site.example/cup.jpg")
         );
         assert_eq!(posts[1].title, "Second");
-        assert_eq!(posts[1].date, "");
         assert_eq!(posts[1].link, None, "only https links are opened");
         assert_eq!(posts[1].picture, None);
     }
@@ -367,12 +352,12 @@ mod tests {
             vec![
                 Invitation {
                     title: "Planning an event?".into(),
-                    text: "Ask for a news post. It shows up here.".into(),
+                    text: vec!["Ask for a news post.".into(), "It shows up here.".into()],
                     link: "https://chat.example/requests".into(),
                 },
                 Invitation {
                     title: "Game night".into(),
-                    text: "Every other week.".into(),
+                    text: vec!["Every other week.".into()],
                     link: "https://forum.example/night".into(),
                 },
             ]
