@@ -90,7 +90,7 @@ pub fn map_analysis(folder_name: &str, game_path: &str) -> Result<MapAnalysis, S
 }
 
 /// `type = 'skirmish',` in the scenario file.
-fn scenario_type(scenario: &str) -> Option<String> {
+pub(super) fn scenario_type(scenario: &str) -> Option<String> {
     scenario.lines().find_map(|line| {
         let rest = line.trim_start().strip_prefix("type")?;
         let rest = rest.trim_start().strip_prefix('=')?.trim_start();
@@ -101,7 +101,7 @@ fn scenario_type(scenario: &str) -> Option<String> {
 }
 
 /// The first `RECTANGLE( x0, z0, x1, z1 )` of the save file's areas.
-fn first_area(save: &str) -> Option<Area> {
+pub(super) fn first_area(save: &str) -> Option<Area> {
     let areas = &save[save.find("Areas")?..];
     let inner = &areas[areas.find("RECTANGLE(")? + "RECTANGLE(".len()..];
     let inner = &inner[..inner.find(')')?];

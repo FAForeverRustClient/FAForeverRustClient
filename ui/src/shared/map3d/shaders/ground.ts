@@ -9,6 +9,7 @@ uniform float HeightScale;
 uniform mat4 View;
 uniform mat4 Projection;
 uniform float Step;                 // ogrids per quad
+uniform vec4 Playable;              // nothing is drawn beyond it
 layout(location = 0) in vec2 corner;
 layout(location = 1) in vec2 origin;
 #ifdef DECAL
@@ -26,8 +27,7 @@ out float vDepth;
 invariant gl_Position;
 
 void main() {
-  ivec2 last = textureSize(Heights, 0) - 1;
-  ivec2 at = min(ivec2(origin + corner * Step), last);
+  ivec2 at = ivec2(clamp(origin + corner * Step, Playable.xy, Playable.zw));
   vec3 position = vec3(float(at.x), float(texelFetch(Heights, at, 0).r) * HeightScale, float(at.y));
 #ifdef ON_WATER
   if (position.y < WaterElevation) position.y = WaterElevation + 0.01;
@@ -60,7 +60,9 @@ export const HEIGHT_NORMALS = /* glsl */ `
 uniform usampler2D Heights;
 uniform float HeightScale;
 out vec4 outColor;
-float h(ivec2 at) { return float(texelFetch(Heights, at, 0).r) * HeightScale; }
+// The ground goes on level beyond what is played on, so nothing from there blends into its edge.
+uniform vec4 Playable;
+float h(ivec2 at) { return float(texelFetch(Heights, clamp(at, ivec2(Playable.xy), ivec2(Playable.zw)), 0).r) * HeightScale; }
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy);
   float a = h(at);
@@ -85,7 +87,9 @@ uniform float WaterElevation;
 uniform float AbyssElevation;
 uniform bool HasWater;
 out vec4 outColor;
-float h(ivec2 at) { return float(texelFetch(Heights, at, 0).r) * HeightScale; }
+// The ground goes on level beyond what is played on, so nothing from there blends into its edge.
+uniform vec4 Playable;
+float h(ivec2 at) { return float(texelFetch(Heights, clamp(at, ivec2(Playable.xy), ivec2(Playable.zw)), 0).r) * HeightScale; }
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy);
   vec4 corners = vec4(h(at * 2), h(at * 2 + ivec2(2, 0)), h(at * 2 + ivec2(0, 2)), h(at * 2 + 2));
