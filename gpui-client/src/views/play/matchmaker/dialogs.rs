@@ -623,9 +623,12 @@ impl Render for MapPoolDialog {
                                 .copied()
                                 .unwrap_or(0);
                             let full_ban = per_map_cap.is_some_and(|cap| applied >= cap);
-                            let art =
-                                self.art
-                                    .image(&self.core, &self.maps, &map.folder_name, false, cx);
+                            let folder = &map.folder_name;
+                            let art = if full_ban {
+                                self.art.vetoed_image(&self.core, &self.maps, folder, cx)
+                            } else {
+                                self.art.image(&self.core, &self.maps, folder, false, cx)
+                            };
                             let meta = format!(
                                 "{} · {}",
                                 format_map_size(map.width, map.height),
@@ -716,9 +719,16 @@ impl Render for MapPoolDialog {
                                         .child(
                                             div()
                                                 .size_full()
-                                                .when(full_ban, |art| art.opacity(0.5))
                                                 .child(art),
                                         )
+                                        .when(full_ban, |el| {
+                                            el.child(
+                                                div()
+                                                    .absolute()
+                                                    .inset_0()
+                                                    .bg(black().opacity(0.28)),
+                                            )
+                                        })
                                         .when(applied > 0, |el| {
                                             el.child(
                                                 div()
@@ -763,6 +773,9 @@ impl Render for MapPoolDialog {
                                                     12.
                                                 }))
                                                 .font_weight(FontWeight::SEMIBOLD)
+                                                .when(full_ban, |name| {
+                                                    name.text_color(colors.subtle)
+                                                })
                                                 .child(map.display_name.clone()),
                                         )
                                         .when(!layout.compact, |foot| {

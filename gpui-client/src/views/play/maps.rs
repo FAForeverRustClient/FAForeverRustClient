@@ -264,6 +264,8 @@ struct PreviewPresentation<'a> {
     map: &'a str,
     label: &'a str,
     mission_faction: Option<faf_domain::state::CoopFaction>,
+    /// Drawn in black and white, for a map that is ruled out.
+    grayscale: bool,
 }
 
 #[derive(Default)]
@@ -427,6 +429,29 @@ impl PreviewCache {
         self.image_with_urls(core, maps, map, large, (None, None), cx)
     }
 
+    /// A small preview in black and white, for a vetoed map.
+    pub fn vetoed_image(
+        &mut self,
+        core: &Entity<Core>,
+        maps: &MapIndex,
+        map: &str,
+        cx: &mut App,
+    ) -> AnyElement {
+        self.render_preview(
+            core,
+            PreviewPresentation {
+                map,
+                label: maps.display_name(map),
+                mission_faction: None,
+                grayscale: true,
+            },
+            maps.find(map),
+            false,
+            (None, None),
+            cx,
+        )
+    }
+
     pub fn image_with_urls(
         &mut self,
         core: &Entity<Core>,
@@ -442,6 +467,7 @@ impl PreviewCache {
                 map,
                 label: maps.display_name(map),
                 mission_faction: None,
+                grayscale: false,
             },
             maps.find(map),
             large,
@@ -466,6 +492,7 @@ impl PreviewCache {
                 map,
                 label: name,
                 mission_faction: Some(faction),
+                grayscale: false,
             },
             maps.find(map),
             true,
@@ -496,6 +523,7 @@ impl PreviewCache {
                 map: &record.folder_name,
                 label,
                 mission_faction: None,
+                grayscale: false,
             },
             Some(record),
             large,
@@ -511,6 +539,7 @@ impl PreviewCache {
             map,
             label,
             mission_faction,
+            grayscale,
         }: PreviewPresentation<'_>,
         record: Option<&VaultMap>,
         large: bool,
@@ -709,7 +738,7 @@ impl PreviewCache {
                 .into_any_element();
         }
         let alt = t_args("common.mapPreview", &[("name", label)]);
-        let art = preview_chain(&sources, large, alt.into(), Rc::new(placeholder));
+        let art = preview_chain(&sources, large, grayscale, alt.into(), Rc::new(placeholder));
         div()
             .id("map-art")
             .size_full()
@@ -861,6 +890,7 @@ impl PreviewCache {
 fn preview_chain(
     sources: &[ImageSource],
     large: bool,
+    grayscale: bool,
     alt: SharedString,
     placeholder: Rc<dyn Fn() -> AnyElement>,
 ) -> AnyElement {
@@ -873,6 +903,7 @@ fn preview_chain(
         .role(Role::Image)
         .aria_label(alt.clone())
         .size_full()
+        .grayscale(grayscale)
         .object_fit(if large {
             ObjectFit::Contain
         } else {
@@ -882,7 +913,9 @@ fn preview_chain(
             let placeholder = placeholder.clone();
             move || placeholder()
         })
-        .with_fallback(move || preview_chain(&rest, large, alt.clone(), placeholder.clone()))
+        .with_fallback(move || {
+            preview_chain(&rest, large, grayscale, alt.clone(), placeholder.clone())
+        })
         .into_any_element()
 }
 

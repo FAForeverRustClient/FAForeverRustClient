@@ -35,3 +35,4 @@
 - Recent results in the native beta Matchmaker use the standard client's columns, which can be resized, moved and are remembered, and their replay button opens the game's replay details.
 - Browse replays on a leaderboard player in the native beta searches the Replay Vault for exactly that player.
 - Replay cards in one row of the native beta are equally tall, and live replay cards, their toolbar and their details are laid out as in the standard client.
+- Vetoed maps in the native beta's map pool are shown in black and white.
