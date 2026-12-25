@@ -17,7 +17,7 @@ mod text;
 mod units;
 mod units_model;
 mod verdict;
-mod widgets;
+pub(in crate::views) mod widgets;
 pub(crate) use widgets::flush_filters;
 
 use faf_domain::protocol::changelog::ChangelogSearchMatch;

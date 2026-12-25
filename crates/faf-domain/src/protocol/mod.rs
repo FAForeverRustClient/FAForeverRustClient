@@ -29,6 +29,7 @@ pub mod report_log;
 pub mod scmap;
 pub mod stun;
 pub mod tourney;
+pub mod unit_database;
 pub mod unit_history;
 pub mod vault_query;
 pub mod web_link;

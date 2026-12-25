@@ -167,6 +167,7 @@ pub mod tourney;
 pub mod tourney_fake;
 pub mod training;
 pub mod tutorials;
+pub mod unit_database;
 pub mod unit_history;
 pub mod unit_icons;
 pub mod updater;

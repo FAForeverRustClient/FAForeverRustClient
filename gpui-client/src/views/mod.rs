@@ -26,6 +26,7 @@ pub(in crate::views) mod saved_searches;
 pub mod settings;
 pub mod tournaments;
 pub mod training;
+pub(in crate::views) mod unit_pictures;
 pub mod units;
 
 /// Reuse only data the client already has. Hover never mounts a view,

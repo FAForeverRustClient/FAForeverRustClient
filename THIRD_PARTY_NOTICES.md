@@ -98,6 +98,14 @@ follows two other projects closely, without copying their code:
   (`dpsCalculator.spec.js`), distributed under the MIT License by its
   contributors. The calculation itself is the game's own unit view
   (`lua/ui/game/unitviewDetail.lua` in FAForever/fa).
+- The native client's Units tab
+  (`crates/faf-domain/src/protocol/unit_database/`,
+  `gpui-client/src/views/units/`) is a native version of the same
+  [FAForever/etfreeman-db](https://github.com/FAForever/etfreeman-db), MIT
+  License: which units it lists, the types and their order
+  (`categorizerData/`), the weapon cycles and notes, the arrangement of the
+  unit cards and the statistics players define. The unit values are read from
+  the installed game.
 
 A replay's build order (`ui/src/features/replays/analysis/buildOrder.ts`)
 follows faf-workshop's Build order tab the same way (`OpeningTimings.cs`,

@@ -6,8 +6,7 @@
 //! the page shows under them. Each story opens where it leads in the system
 //! browser, and the strip above keeps "Open in browser" for the whole page.
 //!
-//! [`ExternalPage`] is shared with the Units tab, which still stands in for
-//! its page. Keep the constructor's signature: `views::build` calls it.
+//! Keep the constructor's signature: `views::build` calls it.
 
 mod feed;
 pub(crate) use feed::inspect_cache;
@@ -593,83 +592,10 @@ fn toolbar(url: &'static str, extra: Option<AnyElement>, colors: &Tokens) -> Div
         )
 }
 
-/// A web page the web client shows in a frame, drawn natively as the web
-/// embed's frame: the strip above it naming the site with "Open in browser"
-/// at its end, and in place of the page what it is and where it opens.
-#[derive(IntoElement)]
-pub struct ExternalPage {
-    tab: &'static str,
-    title_key: &'static str,
-    url: &'static str,
-}
-
-impl ExternalPage {
-    /// `tab` is the tab's id in the catalogues (`nav.tab.<tab>.label`) and its
-    /// icon's name, `title_key` the page's own name (the web client's frame
-    /// title).
-    pub fn new(tab: &'static str, title_key: &'static str, url: &'static str) -> Self {
-        Self {
-            tab,
-            title_key,
-            url,
-        }
-    }
-}
-
 /// The host of an `https://` address, shown as the page's source.
 fn host(url: &str) -> &str {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     rest.split(['/', '#', '?']).next().unwrap_or(rest)
-}
-
-impl RenderOnce for ExternalPage {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = tokens(cx).clone();
-        let title = t(self.title_key);
-        // Where the web client draws the page: what it is, quietly, in the
-        // middle of the frame.
-        let body = div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(colors.space(4))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(colors.space(2))
-                    .max_w(px(420.))
-                    .text_center()
-                    .child(icon(self.tab).size(px(24.)).text_color(colors.muted))
-                    .child(
-                        div()
-                            .id("external-page-heading")
-                            .role(Role::Heading)
-                            .aria_level(1)
-                            .aria_label(title.clone())
-                            .text_size(px(15.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(colors.muted)
-                            .child(t(&format!("nav.tab.{}.description", self.tab))),
-                    ),
-            );
-        div()
-            .id(("external-page", self.tab.len()))
-            .size_full()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .child(toolbar(self.url, None, &colors))
-            .child(body)
-    }
 }
 
 #[cfg(test)]

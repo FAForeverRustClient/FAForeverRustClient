@@ -33,7 +33,7 @@ Both put the helpers (`natives/`) beside the executable, where a release build l
 - `src/views/<tab>.rs` holds one view per tab, mirroring `ui/src/features/<tab>/`, with its parts in `src/views/<tab>/`. `src/views/mod.rs` builds each tab's view.
 - Desktop integration lives next to them: tray, window state, single instance, updates, notifications, the log file and the panic hook.
 
-The Units tab opens the community unit database in the system browser instead of embedding it: an embedded WebView2 added about 260 MiB of memory while shown.
+The Units tab is a native version of the community unit database (FAForever/etfreeman-db) instead of an embedded page: a WebView2 added about 260 MiB of memory while shown. `faf_app::infra::unit_database` reads the units from the installed game, `faf_domain::protocol::unit_database` holds the calculations, and `src/views/units/` draws them.
 
 ## Rules
 

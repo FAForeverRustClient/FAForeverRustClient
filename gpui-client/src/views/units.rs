@@ -1,28 +1,818 @@
-//! The Units tab. The web client embeds the community unit database
-//! (`ui/src/features/units/UnitsView.tsx`); the native client does not embed
-//! web pages (see the News tab for why), so this tab says what the page is and
-//! opens it in the system browser. Keep the constructor's signature:
+//! The Units tab: every unit of the installed game with its values, side by
+//! side with as many others as the player picks. A native version of the FAF
+//! unit database (`unitdb.faforever.com`, FAForever/etfreeman-db), which the
+//! web client embeds; the values are read from the player's own game files
+//! (`faf_app::infra::unit_database`), so the tab works offline and always
+//! shows the installed version. Keep the constructor's signature:
 //! `views::build` calls it.
+//!
+//! - [`overview`]: the build icons, or the list by type
+//! - [`compare`]: the unit cards, from what [`card`] and [`offense`] work out
+//! - [`settings`] and [`stats`]: what the player can set up, kept by
+//!   [`preferences`]
 
+mod card;
+mod compare;
+mod numbers;
+mod offense;
+mod overview;
+mod preferences;
+mod settings;
+mod stats;
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use faf_domain::protocol::unit_database::catalogue::{BadSearch, Search, FACTIONS};
+use faf_domain::protocol::unit_database::{Unit, UnitClass, UnitDatabase};
+use faf_domain::state::Tab;
+use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Disableable, Icon, Sizable};
+use gpui_kit::prelude::*;
 use gpui_kit::*;
+use serde_json::json;
 
-use crate::core::Core;
-use crate::views::news::ExternalPage;
+use crate::core::{Core, Slice, StateChanged};
+use crate::i18n::{t, t_args, t_count};
+use crate::theme::{icon, tokens, Tokens};
+use crate::views::changelog::widgets;
+use crate::views::unit_pictures::{faction_emblem_svg, faction_unitdb_color};
+use card::{Card, Line};
+use preferences::Store;
 
 const UNIT_DATABASE_URL: &str = "https://unitdb.faforever.com/#/";
+const SEARCH_KEY: &str = "units.search";
+const FILTER_KEY: &str = "units.filter";
+
+/// The units, or why there are none yet.
+enum Data {
+    Loading,
+    Failed(String),
+    Ready(Arc<UnitDatabase>),
+}
+
+/// What the overview is narrowed to. An empty set narrows nothing.
+#[derive(Default, Clone, PartialEq)]
+struct Filters {
+    factions: BTreeSet<usize>,
+    classes: BTreeSet<UnitClass>,
+    techs: BTreeSet<u8>,
+}
+
+impl Filters {
+    fn allows(&self, unit: &Unit) -> bool {
+        let faction = FACTIONS.iter().position(|own| *own == unit.faction);
+        (self.factions.is_empty() || faction.is_some_and(|own| self.factions.contains(&own)))
+            && (self.classes.is_empty()
+                || unit.class.is_some_and(|own| self.classes.contains(&own)))
+            && (self.techs.is_empty() || self.techs.contains(&unit.tech))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.factions.is_empty() && self.classes.is_empty() && self.techs.is_empty()
+    }
+
+    fn to_json(&self) -> serde_json::Value {
+        json!({
+            "factions": self.factions.iter().map(|ix| FACTIONS[*ix]).collect::<Vec<_>>(),
+            "classes": self.classes.iter().map(|class| class.name()).collect::<Vec<_>>(),
+            "techs": self.techs,
+        })
+    }
+
+    fn from_json(value: &serde_json::Value) -> Self {
+        let list = |name: &str| {
+            value
+                .get(name)
+                .and_then(serde_json::Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+        };
+        let has = |names: &[serde_json::Value], name: &str| {
+            names.iter().any(|own| own.as_str() == Some(name))
+        };
+        let (factions, classes) = (list("factions"), list("classes"));
+        Self {
+            factions: (0..FACTIONS.len())
+                .filter(|ix| has(&factions, FACTIONS[*ix]))
+                .collect(),
+            classes: UnitClass::ALL
+                .into_iter()
+                .filter(|class| has(&classes, class.name()))
+                .collect(),
+            techs: list("techs")
+                .iter()
+                .filter_map(|tech| u8::try_from(tech.as_u64()?).ok())
+                .filter(|tech| (1..=4).contains(tech))
+                .collect(),
+        }
+    }
+}
+
+fn toggled<T: Ord>(set: &mut BTreeSet<T>, value: T) {
+    if !set.remove(&value) {
+        set.insert(value);
+    }
+}
 
 pub struct UnitsView {
-    _core: Entity<Core>,
+    core: Entity<Core>,
+    store: Entity<Store>,
+    store_read: bool,
+    data: Data,
+    game_path: String,
+    language: &'static str,
+    visible: bool,
+    search: Entity<InputState>,
+    query: Result<Search, BadSearch>,
+    filters: Filters,
+    /// The units picked to compare, in the order they were picked.
+    selected: Vec<usize>,
+    comparing: bool,
+    overview: overview::Layout,
+    tile_focus: HashMap<usize, FocusHandle>,
+    /// The tile the Tab key reaches.
+    current: Option<usize>,
+    cards: Rc<Vec<Card>>,
+    lines: Rc<Vec<Line>>,
+    per_row: usize,
+    compare: ListState,
+    /// Cards that show health and shield as one.
+    merged: HashSet<usize>,
+    /// Weapon lines shown without their single weapons.
+    folded: HashSet<(usize, String)>,
+    slots: HashMap<usize, &'static str>,
+    focus: FocusHandle,
+    load: Option<Task<()>>,
+    _subscriptions: [Subscription; 3],
 }
 
 impl UnitsView {
-    pub fn new(core: Entity<Core>, _window: &mut Window, _cx: &mut Context<Self>) -> Self {
-        Self { _core: core }
+    pub fn new(core: Entity<Core>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let store = cx.new(|_| Store::default());
+        let (game_path, tab, query, filters) = core.read(cx).read(|state| {
+            (
+                state.settings.game_path.clone(),
+                state.nav.active_tab,
+                widgets::stored_filter(state, SEARCH_KEY)
+                    .and_then(|value| value.as_str().map(str::to_owned))
+                    .unwrap_or_default(),
+                widgets::stored_filter(state, FILTER_KEY)
+                    .map(|value| Filters::from_json(&value))
+                    .unwrap_or_default(),
+            )
+        });
+        let search = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t("units.search"))
+                .default_value(query.clone())
+        });
+        let subscriptions = [
+            cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let text = input.read(cx).value().to_string();
+                    this.query = Search::parse(&text);
+                    widgets::remember_search(&this.core, SEARCH_KEY, text, cx);
+                    this.narrowed(cx);
+                }
+            }),
+            cx.subscribe_in(
+                &core,
+                window,
+                |this, _, event: &StateChanged, window, cx| this.refresh(event, window, cx),
+            ),
+            cx.observe(&store, |this, _, cx| {
+                this.narrowed(cx);
+                this.deal(cx);
+            }),
+        ];
+        let mut view = Self {
+            core,
+            store,
+            store_read: false,
+            data: Data::Loading,
+            game_path,
+            language: crate::i18n::language(),
+            // The shell builds a tab's view on its first visit.
+            visible: tab == Tab::Units,
+            search,
+            query: Search::parse(&query),
+            filters,
+            selected: Vec::new(),
+            comparing: false,
+            overview: overview::Layout::default(),
+            tile_focus: HashMap::new(),
+            current: None,
+            cards: Rc::default(),
+            lines: Rc::default(),
+            per_row: 0,
+            compare: ListState::new(0, ListAlignment::Top, px(600.)),
+            merged: HashSet::new(),
+            folded: HashSet::new(),
+            slots: HashMap::new(),
+            focus: cx.focus_handle(),
+            load: None,
+            _subscriptions: subscriptions,
+        };
+        view.load(cx);
+        view
+    }
+
+    fn refresh(&mut self, event: &StateChanged, window: &mut Window, cx: &mut Context<Self>) {
+        if event.touches(Slice::Settings) {
+            let path = self
+                .core
+                .read(cx)
+                .read(|state| state.settings.game_path.clone());
+            if path != self.game_path {
+                self.game_path = path;
+                self.data = Data::Loading;
+                self.load(cx);
+                cx.notify();
+            }
+        }
+        if event.touches(Slice::Nav) {
+            let visible = self
+                .core
+                .read(cx)
+                .read(|state| state.nav.active_tab == Tab::Units);
+            if visible == self.visible {
+                return;
+            }
+            self.visible = visible;
+            if visible {
+                // The game may have been updated or installed meanwhile.
+                self.load(cx);
+            } else {
+                widgets::flush_filters(&self.core, cx);
+                if widgets::forgets_filters(&self.core, cx) {
+                    self.filters = Filters::default();
+                    self.search
+                        .update(cx, |input, cx| input.set_value("", window, cx));
+                    self.query = Search::parse("");
+                    self.narrowed(cx);
+                }
+            }
+        }
+    }
+
+    /// Read the units, which costs nothing while the game files are the ones
+    /// read last.
+    fn load(&mut self, cx: &mut Context<Self>) {
+        let path = self.game_path.clone();
+        let read_store = !self.store_read;
+        self.load = Some(cx.spawn(async move |this, cx| {
+            let (database, preferences) = cx
+                .background_executor()
+                .spawn(async move {
+                    (
+                        faf_app::infra::unit_database::unit_database(&path),
+                        read_store.then(preferences::read),
+                    )
+                })
+                .await;
+            // The view is gone when this fails.
+            let _ = this.update(cx, |this, cx| {
+                if let Some(preferences) = preferences {
+                    this.store_read = true;
+                    this.store.update(cx, |store, cx| {
+                        store.preferences = preferences;
+                        cx.notify();
+                    });
+                }
+                this.loaded(database, cx);
+            });
+        }));
+    }
+
+    fn loaded(&mut self, result: Result<Arc<UnitDatabase>, String>, cx: &mut Context<Self>) {
+        let database = match result {
+            Ok(database) => database,
+            Err(reason) => {
+                self.selected.clear();
+                self.comparing = false;
+                self.data = Data::Failed(reason);
+                cx.notify();
+                return;
+            }
+        };
+        if let Data::Ready(own) = &self.data {
+            if Arc::ptr_eq(own, &database) {
+                return;
+            }
+            // Another version of the game: the same units, at other places.
+            self.selected = self
+                .selected
+                .iter()
+                .filter_map(|ix| {
+                    let id = &own.units.get(*ix)?.id;
+                    database.units.iter().position(|unit| unit.id == *id)
+                })
+                .collect();
+        } else {
+            self.selected.clear();
+        }
+        self.comparing &= !self.selected.is_empty();
+        self.tile_focus.clear();
+        self.current = None;
+        self.merged.clear();
+        self.folded.clear();
+        self.slots.clear();
+        self.data = Data::Ready(database);
+        self.narrowed(cx);
+        self.deal(cx);
+    }
+
+    fn database(&self) -> Option<&Arc<UnitDatabase>> {
+        match &self.data {
+            Data::Ready(database) => Some(database),
+            _ => None,
+        }
+    }
+
+    /// The overview shows other units, or shows them another way.
+    fn narrowed(&mut self, cx: &mut Context<Self>) {
+        self.overview.outdated = true;
+        cx.notify();
+    }
+
+    /// Work out the cards of the units being compared.
+    fn deal(&mut self, cx: &mut Context<Self>) {
+        if !self.comparing {
+            return;
+        }
+        let Some(database) = self.database().cloned() else {
+            return;
+        };
+        let store = self.store.read(cx);
+        self.cards = Rc::new(
+            self.selected
+                .iter()
+                .map(|ix| Card::new(*ix, &database.units[*ix], &database.constants, store))
+                .collect(),
+        );
+        self.line_up(cx);
+    }
+
+    /// Lay the cards out for the width at hand, keeping the scroll position
+    /// where the lines stay the same.
+    fn line_up(&mut self, cx: &mut Context<Self>) {
+        let compact = self.store.read(cx).preferences.compact;
+        let lines = card::lines(&self.cards, self.per_row, compact);
+        if lines == *self.lines {
+            self.compare.remeasure();
+        } else {
+            let top = self.compare.logical_scroll_top();
+            self.compare.reset(lines.len());
+            if top.item_ix < lines.len() {
+                self.compare.scroll_to(top);
+            }
+            self.lines = Rc::new(lines);
+        }
+        cx.notify();
+    }
+
+    fn toggle(&mut self, unit: usize, cx: &mut Context<Self>) {
+        match self.selected.iter().position(|own| *own == unit) {
+            Some(place) => {
+                self.selected.remove(place);
+            }
+            None => self.selected.push(unit),
+        }
+        self.current = Some(unit);
+        cx.notify();
+    }
+
+    /// Pick all of `units`, or none of them if they are all picked already.
+    fn toggle_all(&mut self, units: &[usize], cx: &mut Context<Self>) {
+        if units.iter().all(|unit| self.selected.contains(unit)) {
+            self.selected.retain(|unit| !units.contains(unit));
+        } else {
+            for unit in units {
+                if !self.selected.contains(unit) {
+                    self.selected.push(*unit);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// A click picks, a double click picks and compares.
+    fn clicked(
+        &mut self,
+        units: &[usize],
+        event: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.click_count() >= 2 {
+            for unit in units {
+                if !self.selected.contains(unit) {
+                    self.selected.push(*unit);
+                }
+            }
+            self.open_compare(window, cx);
+        } else if let [unit] = units {
+            self.toggle(*unit, cx);
+        } else {
+            self.toggle_all(units, cx);
+        }
+    }
+
+    fn open_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected.is_empty() {
+            return;
+        }
+        self.comparing = true;
+        self.compare.scroll_to(ListOffset::default());
+        self.deal(cx);
+        self.focus.focus(window, cx);
+    }
+
+    fn close_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.comparing = false;
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Take a unit out of the comparison.
+    fn drop_unit(&mut self, unit: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected.retain(|own| *own != unit);
+        if self.selected.is_empty() {
+            self.close_compare(window, cx);
+        } else {
+            self.deal(cx);
+        }
+    }
+
+    fn set_filters(&mut self, change: impl FnOnce(&mut Filters), cx: &mut Context<Self>) {
+        change(&mut self.filters);
+        widgets::persist_filter(&self.core, FILTER_KEY, self.filters.to_json(), cx);
+        self.narrowed(cx);
+    }
+
+    /// Letters typed anywhere on the page go to the search, and Escape leaves
+    /// the comparison.
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = &event.keystroke;
+        if self.comparing {
+            if key.key == "escape" && self.focus.contains_focused(window, cx) {
+                self.close_compare(window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        let modifiers = key.modifiers;
+        if modifiers.control || modifiers.alt || modifiers.platform {
+            return;
+        }
+        let search = self.search.read(cx).focus_handle(cx);
+        if search.is_focused(window) {
+            return;
+        }
+        let Some(text) = key
+            .key_char
+            .as_ref()
+            .filter(|text| text.chars().all(|letter| letter.is_alphanumeric()))
+        else {
+            return;
+        };
+        let text = text.clone();
+        search.focus(window, cx);
+        self.search
+            .update(cx, |input, cx| input.insert(text, window, cx));
+        cx.stop_propagation();
+    }
+
+    fn filter_bar(&self, colors: &Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+        let group = |key: &'static str| {
+            div()
+                .id(key)
+                .role(Role::Group)
+                .aria_label(crate::i18n::label(key))
+                .flex()
+                .flex_none()
+                .gap(px(4.))
+        };
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(colors.space(3))
+            .gap_y(colors.space(2))
+            .child(
+                group("units.filter.factions").children(FACTIONS.iter().enumerate().map(
+                    |(ix, faction)| {
+                        let on = self.filters.factions.contains(&ix);
+                        let color = colors.color(&format!("faction-{faction}"));
+                        chip(
+                            ("units-faction", ix),
+                            t(&format!("factions.{faction}")),
+                            on,
+                            colors,
+                        )
+                        .children(faction_emblem_svg(faction).map(|bytes| {
+                            Icon::default().data(bytes).size(px(16.)).text_color(color)
+                        }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_filters(|filters| toggled(&mut filters.factions, ix), cx)
+                        }))
+                    },
+                )),
+            )
+            .child(group("units.filter.classes").children(
+                UnitClass::ALL.into_iter().enumerate().map(|(ix, class)| {
+                    let name = t(class_key(class));
+                    chip(
+                        ("units-class", ix),
+                        name.clone(),
+                        self.filters.classes.contains(&class),
+                        colors,
+                    )
+                    .child(name)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_filters(|filters| toggled(&mut filters.classes, class), cx)
+                    }))
+                }),
+            ))
+            .child(group("units.filter.techs").children((1u8..=4).map(|tech| {
+                let name = tech_name(tech);
+                chip(
+                    ("units-tech", usize::from(tech)),
+                    name.clone(),
+                    self.filters.techs.contains(&tech),
+                    colors,
+                )
+                .child(name)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.set_filters(|filters| toggled(&mut filters.techs, tech), cx)
+                }))
+            })))
+            .when(!self.filters.is_empty(), |bar| {
+                bar.child(
+                    crate::controls::button("units-filter-clear")
+                        .ghost()
+                        .small()
+                        .label(t("units.filter.clear"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.set_filters(|filters| *filters = Filters::default(), cx)
+                        })),
+                )
+            })
+    }
+
+    fn version(&self, colors: &Tokens) -> impl IntoElement {
+        let version = self
+            .database()
+            .map(|database| database.constants.version.clone())
+            .unwrap_or_default();
+        div()
+            .ml_auto()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(colors.space(2))
+            .text_size(px(12.))
+            .text_color(colors.subtle)
+            .when(!version.is_empty(), |row| {
+                row.child(t_args("units.version", &[("version", &version)]))
+            })
+            .child(
+                crate::controls::button("units-open-web")
+                    .ghost()
+                    .small()
+                    .icon(icon("external").size(px(14.)))
+                    .accessibility_label(t("units.openWeb"))
+                    .tooltip(t("units.openWeb"))
+                    .on_click(|_, _, cx| cx.open_url(UNIT_DATABASE_URL)),
+            )
+    }
+
+    fn browse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let colors = tokens(cx).clone();
+        let count = self.selected.len();
+        let bad = self.query.is_err();
+        let top = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(colors.space(2))
+            .child(
+                div().flex_1().min_w(px(220.)).max_w(px(420.)).child(
+                    widgets::search_field(&self.search, "units.search", &colors)
+                        .cleanable(true)
+                        .when(bad, |field| field.border_color(colors.error)),
+                ),
+            )
+            .child(settings::overview_settings(&self.store, cx))
+            .child(settings::layout_switch(&self.store, cx))
+            .child(
+                crate::controls::button("units-compare")
+                    .primary()
+                    .h(px(34.))
+                    .disabled(count == 0)
+                    .label(if count == 0 {
+                        t("units.compare.none")
+                    } else {
+                        t_count("units.compare.open", count as i64)
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| this.open_compare(window, cx))),
+            )
+            .when(count > 0, |row| {
+                row.child(
+                    crate::controls::button("units-clear")
+                        .ghost()
+                        .h(px(34.))
+                        .label(t("units.compare.clear"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.selected.clear();
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(self.version(&colors));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(colors.space(3))
+            .child(top)
+            .child(self.filter_bar(&colors, cx))
+            .when(bad, |page| {
+                page.child(
+                    div()
+                        .id("units-search-error")
+                        .role(Role::Alert)
+                        .aria_label(crate::i18n::label("units.search.unbalanced"))
+                        .text_size(px(12.))
+                        .text_color(colors.color("error-text"))
+                        .child(t("units.search.unbalanced")),
+                )
+            })
+            .child(self.render_overview(window, cx))
+            .into_any_element()
+    }
+}
+
+fn class_key(class: UnitClass) -> &'static str {
+    match class {
+        UnitClass::Base => "units.class.base",
+        UnitClass::Land => "units.class.land",
+        UnitClass::Air => "units.class.air",
+        UnitClass::Naval => "units.class.naval",
+    }
+}
+
+fn tech_name(tech: u8) -> String {
+    if tech == 4 {
+        t("units.tech.experimental")
+    } else {
+        format!("T{tech}")
+    }
+}
+
+/// A choice that is on or off, as a small framed button.
+fn chip(id: impl Into<ElementId>, label: String, on: bool, colors: &Tokens) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .aria_toggled(on.into())
+        .tab_index(0)
+        .h(px(28.))
+        .min_w(px(34.))
+        .px(px(9.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .rounded(colors.radius("sm"))
+        .border_1()
+        .border_color(if on {
+            colors.border_strong
+        } else {
+            colors.border
+        })
+        .bg(if on {
+            colors.surface_hover
+        } else {
+            colors.surface
+        })
+        .text_size(px(12.))
+        .text_color(if on { colors.text } else { colors.muted })
+        .cursor_pointer()
+        .hover(|chip| chip.bg(colors.surface_hover).text_color(colors.text))
+        .focus_visible(|chip| chip.border_color(colors.accent))
+        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
+}
+
+/// A tooltip of several lines, as wide as its text needs up to a readable
+/// measure.
+fn explain(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    move |window, cx| {
+        let text = text.clone();
+        Tooltip::element(move |_, _| {
+            div()
+                .max_w(px(420.))
+                .text_size(px(12.))
+                .line_height(relative(1.45))
+                .children(text.split('\n').map(|line| {
+                    // An empty line keeps two notes apart.
+                    if line.is_empty() {
+                        div().h(px(6.))
+                    } else {
+                        div().child(line.to_owned())
+                    }
+                }))
+        })
+        .build(window, cx)
     }
 }
 
 impl Render for UnitsView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        ExternalPage::new("units", "units.frameTitle", UNIT_DATABASE_URL)
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let language = crate::i18n::language();
+        if language != self.language {
+            self.language = language;
+            self.search.update(cx, |input, cx| {
+                input.set_placeholder(t("units.search"), window, cx)
+            });
+            self.deal(cx);
+        }
+        let colors = tokens(cx).clone();
+        let body = match &self.data {
+            Data::Loading => div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(widgets::muted_line(t("units.loading"), cx))
+                .into_any_element(),
+            Data::Failed(reason) => widgets::empty_state(
+                "units",
+                t("units.failed"),
+                Some(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(colors.space(2))
+                        .child(t("units.failedHint"))
+                        .child(widgets::failure_line("units-failure", reason, &colors))
+                        .child(
+                            crate::controls::button("units-failed-web")
+                                .ghost()
+                                .label(t("units.openWeb"))
+                                .on_click(|_, _, cx| cx.open_url(UNIT_DATABASE_URL)),
+                        )
+                        .into_any_element(),
+                ),
+                Some(
+                    widgets::empty_action_button("units-retry", t("common.retry")).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.data = Data::Loading;
+                            this.load(cx);
+                            cx.notify();
+                        }),
+                    ),
+                ),
+                &colors,
+            ),
+            Data::Ready(_) if self.comparing => self.render_compare(window, cx),
+            Data::Ready(_) => self.browse(window, cx),
+        };
+        div()
+            .id("units-view")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key_down))
+            .size_full()
+            .flex()
+            .flex_col()
+            .p(crate::theme::page_padding(cx))
+            .child(body)
+    }
+}
+
+/// The colour a faction's things are marked in.
+fn faction_color(faction: &str, colors: &Tokens) -> Hsla {
+    faction_unitdb_color(faction, colors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{json, Filters, UnitClass};
+
+    #[test]
+    fn filters_survive_being_stored() {
+        let filters = Filters {
+            factions: [1, 3].into(),
+            classes: [UnitClass::Air].into(),
+            techs: [4].into(),
+        };
+        assert!(Filters::from_json(&filters.to_json()) == filters);
+        assert!(Filters::from_json(&json!({ "techs": [9, "x"] })).is_empty());
     }
 }
