@@ -148,9 +148,9 @@ fn picture_chain(sources: &[String], cover: Rc<dyn Fn() -> AnyElement>) -> AnyEl
     };
     let rest = rest.to_vec();
     let loading = cover.clone();
-    // Absolute, so the picture is fitted into the tile: a tile whose height
-    // only follows from its width gives a picture none to fill. Beside a
-    // picture of another shape its blurred copy fills the tile.
+    // The picture takes the tile's proportions rather than its own, or a square
+    // map would be as tall as the tile is wide and lose its lower half. Beside
+    // it its blurred copy fills the tile.
     div()
         .absolute()
         .inset_0()
@@ -158,6 +158,7 @@ fn picture_chain(sources: &[String], cover: Rc<dyn Fn() -> AnyElement>) -> AnyEl
         .child(
             crate::http::pictures::img(source.clone())
                 .size_full()
+                .aspect_ratio(16. / 9.)
                 .object_fit(ObjectFit::Contain)
                 .with_loading(move || loading())
                 .with_fallback(move || picture_chain(&rest, cover.clone())),
@@ -280,6 +281,13 @@ impl TrainingView {
             .map(|&index| &self.training.resources[index])
             .collect();
         let overflow = channels.len().saturating_sub(faces.len());
+        // As the web's `.training-channels-face`: near a third of the tile
+        // each. Five overlap a little more, so the row stays inside it.
+        let overlap = if faces.len() + usize::from(overflow > 0) > 4 {
+            FACE_WIDTH / 3.
+        } else {
+            FACE_WIDTH / 4.
+        };
         let title = t_args("training.library.channels.title", &[("mode", mode)]);
         let subtitle = t_count("training.library.channels.count", channels.len() as i64);
         ui::pressable(
@@ -320,18 +328,14 @@ impl TrainingView {
                         .items_center()
                         .justify_center()
                         .flex_1()
-                        .children(
-                            faces
-                                .into_iter()
-                                .enumerate()
-                                .map(|(ix, channel)| channel_face(channel, ix > 0, colors)),
-                        )
+                        .children(faces.into_iter().enumerate().map(|(ix, channel)| {
+                            channel_face(channel, colors)
+                                .when(ix > 0, |face| face.ml(relative(-overlap)))
+                        }))
                         .when(overflow > 0, |row| {
                             row.child(
-                                div()
-                                    .ml(px(-10.))
-                                    .size(px(44.))
-                                    .rounded_full()
+                                face_frame()
+                                    .ml(relative(-overlap))
                                     .bg(colors.surface)
                                     .border_2()
                                     .border_color(colors.surface_raised)
@@ -418,6 +422,7 @@ pub(super) fn creator_tile_with_action(
             let fallback = face.clone();
             crate::http::pictures::img(url)
                 .size_full()
+                .aspect_ratio(1.)
                 .rounded_full()
                 .object_fit(ObjectFit::Cover)
                 .with_fallback(fallback)
@@ -463,7 +468,20 @@ pub(super) fn creator_tile_with_action(
     })
 }
 
-fn channel_face(channel: &TrainingResource, overlap: bool, colors: &Tokens) -> Div {
+/// A face's share of the channels card's width.
+const FACE_WIDTH: f32 = 0.29;
+
+fn face_frame() -> Div {
+    div()
+        .flex_none()
+        .w(relative(FACE_WIDTH))
+        .min_w(px(40.))
+        .max_w(px(76.))
+        .aspect_square()
+        .rounded_full()
+}
+
+fn channel_face(channel: &TrainingResource, colors: &Tokens) -> Div {
     let name = strip_platform(&channel.title);
     let initial: String = name
         .trim()
@@ -495,6 +513,7 @@ fn channel_face(channel: &TrainingResource, overlap: bool, colors: &Tokens) -> D
             let fallback = fallback.clone();
             crate::http::pictures::img(url)
                 .size_full()
+                .aspect_ratio(1.)
                 .rounded_full()
                 .object_fit(ObjectFit::Cover)
                 .with_fallback(fallback)
@@ -502,10 +521,7 @@ fn channel_face(channel: &TrainingResource, overlap: bool, colors: &Tokens) -> D
         }
         None => fallback(),
     };
-    div()
-        .when(overlap, |el| el.ml(px(-10.)))
-        .size(px(44.))
-        .rounded_full()
+    face_frame()
         .overflow_hidden()
         .border_2()
         .border_color(colors.surface_raised)

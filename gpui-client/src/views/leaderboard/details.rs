@@ -286,31 +286,26 @@ impl LeaderboardView {
             .border_b_1()
             .border_color(colors.border)
             .children(facts.into_iter().enumerate().map(|(index, group)| {
+                // A grid, so the hairlines of every row stand in line.
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap(colors.space(3))
+                    .grid()
+                    .grid_cols(3)
+                    .gap_y(colors.space(3))
                     .when(index > 0, |group| {
                         group
                             .pt(colors.space(3))
                             .border_t_1()
                             .border_color(colors.border)
                     })
-                    .children(group.chunks(3).map(|cells| {
-                        div()
-                            .flex()
-                            .children(cells.iter().enumerate().map(|(col, fact)| {
-                                crate::views::maps::vault::fact_cell(
-                                    col,
-                                    &fact.label,
-                                    &fact.value,
-                                    fact.unknown,
-                                    fact.emphasis,
-                                    cx,
-                                )
-                            }))
-                            // A short last row keeps the columns above it.
-                            .children((cells.len()..3).map(|_| div().flex_1().min_w_0()))
+                    .children(group.iter().enumerate().map(|(index, fact)| {
+                        crate::views::maps::vault::fact_cell(
+                            index % 3,
+                            &fact.label,
+                            &fact.value,
+                            fact.unknown,
+                            fact.emphasis,
+                            cx,
+                        )
                     }))
             }));
 

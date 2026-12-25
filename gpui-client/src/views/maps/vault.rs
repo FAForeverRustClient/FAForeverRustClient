@@ -998,25 +998,23 @@ pub(in crate::views) fn detail_actions(actions: Vec<Button>, primary: AnyElement
 pub(in crate::views) fn facts_strip(facts: Vec<(String, String, bool)>, cx: &App) -> Div {
     let colors = tokens(cx);
     div()
-        .flex()
-        .flex_col()
-        .gap(colors.space(3))
+        .grid()
+        .grid_cols(2)
+        .gap_y(colors.space(3))
         .py(px(14.))
         .px(colors.space(4))
         .bg(colors.surface.blend(colors.bg.opacity(0.45)))
         .border_t_1()
         .border_b_1()
         .border_color(colors.border)
-        .children(facts.chunks(2).map(|cells| {
-            div().flex().children(
-                cells
-                    .iter()
-                    .enumerate()
-                    .map(|(col, (key, value, unknown))| {
-                        fact_cell(col, key, value, *unknown, false, cx)
-                    }),
-            )
-        }))
+        .children(
+            facts
+                .iter()
+                .enumerate()
+                .map(|(index, (key, value, unknown))| {
+                    fact_cell(index % 2, key, value, *unknown, false, cx)
+                }),
+        )
 }
 
 /// One figure of a facts strip, with a hairline before all but the first in
@@ -1031,16 +1029,14 @@ pub(in crate::views) fn fact_cell(
 ) -> Div {
     let colors = tokens(cx);
     div()
-        .flex_1()
         .min_w_0()
         .flex()
         .flex_col()
         .gap(px(3.))
-        .pr(colors.space(3))
+        // Room for "Abweichung" in a third of the leaderboard's panel.
+        .pr(px(2.))
         .when(col > 0, |cell| {
-            cell.pl(colors.space(3))
-                .border_l_1()
-                .border_color(colors.border)
+            cell.pl(px(8.)).border_l_1().border_color(colors.border)
         })
         .child(
             div()

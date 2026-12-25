@@ -2810,13 +2810,20 @@ fn preview(
             Some(url) => div()
                 .relative()
                 .size_full()
+                .flex()
+                .justify_center()
                 .child(crate::http::pictures::backdrop(url.clone()).opacity(0.25))
+                // As tall as the frame and square: a GPUI image follows its
+                // own proportions, which cut it off in a wider frame.
                 .child(
-                    crate::http::pictures::img(url)
-                        .size_full()
-                        .object_fit(ObjectFit::Contain)
-                        .with_loading(fallback)
-                        .with_fallback(fallback),
+                    div().h_full().max_w_full().aspect_square().child(
+                        crate::http::pictures::img(url)
+                            .size_full()
+                            .aspect_ratio(1.)
+                            .object_fit(ObjectFit::Contain)
+                            .with_loading(fallback)
+                            .with_fallback(fallback),
+                    ),
                 )
                 .into_any_element(),
             None => fallback(),
