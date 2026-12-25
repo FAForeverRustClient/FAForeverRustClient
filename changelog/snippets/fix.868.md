@@ -1,0 +1,1 @@
+- Cancelling an online game while it is starting now stops it.

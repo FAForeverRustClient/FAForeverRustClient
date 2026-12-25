@@ -1,0 +1,1 @@
+- On Windows, Steam status now also brings Steam's overlay (Shift+Tab) into the game. If you already have Steam status on, you get it automatically; you can turn the overlay off in Steam.

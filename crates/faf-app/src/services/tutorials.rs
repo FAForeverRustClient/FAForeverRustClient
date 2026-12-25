@@ -143,15 +143,17 @@ async fn launch(tutorial_id: i32, ctx: &ServiceCtx, out: &EventSink) {
         return;
     }
 
-    match ctx
-        .ports
-        .process
-        .launch_offline(
+    let Some(started) = cancel
+        .run_until_cancelled(ctx.ports.process.launch_offline(
             TUTORIALS_FEATURED_MOD.to_string(),
             tutorial.technical_name.clone(),
-        )
+        ))
         .await
-    {
+    else {
+        out.emit(TutorialsEvent::LaunchCancelled);
+        return;
+    };
+    match started {
         Ok(()) => {
             super::replays::cancel_live_tracking(out);
             out.emit(TutorialsEvent::Launched { tutorial_id });

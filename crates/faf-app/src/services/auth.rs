@@ -257,12 +257,14 @@ pub async fn handle(cmd: AuthCommand, ctx: &ServiceCtx, out: &EventSink) {
                     return;
                 }
             }
-            if let Err(reason) = ctx
-                .ports
-                .process
-                .launch_offline(OFFLINE_FEATURED_MOD.into(), String::new())
-                .await
-            {
+            let started = cancel
+                .run_until_cancelled(
+                    ctx.ports
+                        .process
+                        .launch_offline(OFFLINE_FEATURED_MOD.into(), String::new()),
+                )
+                .await;
+            if let Some(Err(reason)) = started {
                 offline_game_failed(
                     out,
                     format!("Forged Alliance could not be started: {reason}"),

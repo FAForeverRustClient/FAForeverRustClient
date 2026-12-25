@@ -590,9 +590,12 @@ pub(super) fn on_matchmaking<'a>(
     // prepared is stopped before it becomes a game, which is what
     // Java's `stopSearchMatchmaker` does by cancelling the launch
     // future. The launch checks the flag at its step boundaries.
-    if cancelled && was_launching && background.launch.is_some() {
+    let cancelled_launch = cancelled && was_launching && background.launch.is_some();
+    // A game already being started is stopped along with its launch, which the
+    // player is told. Before that there is no game to speak of.
+    let stopped_while_starting = cancelled_launch && ctx.ports.process.game_starting();
+    if cancelled_launch {
         ctx.lobby.operations.cancel();
-        launch.called_off = true;
     }
     let terminate_cancelled_game = cancelled
         && was_launching
@@ -666,6 +669,8 @@ pub(super) fn on_matchmaking<'a>(
     if terminate_cancelled_game {
         terminate_game(ctx, out);
         launch.session = None;
+    }
+    if terminate_cancelled_game || stopped_while_starting {
         notifications::add_required_text(
             out,
             NotificationKind::Error,
