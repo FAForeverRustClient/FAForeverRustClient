@@ -1356,7 +1356,6 @@
 .player-chip-avatar {
   width: 40px;
   height: 20px;
-  border-radius: var(--radius-sm);
   object-fit: contain;
   flex: none;
   image-rendering: -webkit-optimize-contrast;
@@ -1452,13 +1451,20 @@
    out over all of it. Cropped to cover a hero seven times as wide as it is
    tall, only the middle band survived, and which band depended on the
    window's width. Contained, the picture only scales: at any width it is the
-   same picture, anchored to the right edge.
+   same picture.
+
+   In the title's column, beside the way in: anchored to the hero's own edge,
+   the picture stood behind the Enter button, which covered what the organiser
+   had put on its right. A grid column makes that column the box `inset`
+   measures from.
 
    No fade from below any more: it laid a grey band along the hero's bottom
    edge while the artwork ran into the top one, so the banner looked cut off
    at one edge and not the other. */
 .tournament-hero-backdrop {
   position: absolute;
+  /* Both lines: left to `auto`, the end is the hero's own edge. */
+  grid-column: 1 / 2;
   inset: 0;
   z-index: -1;
 }
@@ -1477,9 +1483,9 @@
   object-fit: contain;
   object-position: right center;
   opacity: 0.55;
-  /* The picture's left edge melts into the surface instead of standing as
-     a hard line in the middle of the hero. */
-  mask-image: linear-gradient(90deg, transparent, black 30%);
+  /* The picture's sides melt into the surface instead of standing as hard
+     lines in the middle of the hero. */
+  mask-image: linear-gradient(90deg, transparent, black 15%, black 92%, transparent);
 }
 
 .tournament-hero-backdrop::after {
@@ -1489,8 +1495,8 @@
   background: linear-gradient(
     90deg,
     var(--color-surface) 22%,
-    color-mix(in srgb, var(--color-surface) 82%, transparent) 45%,
-    color-mix(in srgb, var(--color-surface) 30%, transparent) 100%
+    color-mix(in srgb, var(--color-surface) 70%, transparent) 45%,
+    transparent 100%
   );
 }
 
@@ -1558,9 +1564,10 @@
 }
 
 /* Under the banner, the facts: the Training hub's basis strip, on the darker
-   band, bleeding as far as the hero above it. */
+   band, bleeding as far as the hero above it and drawn up against it: the
+   pane's gap left a bare strip under the banner. */
 .tournament-hero-foot {
-  margin: 0 calc(-1 * var(--detail-pad-right)) 0 calc(-1 * var(--space-4));
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--detail-pad-right)) 0 calc(-1 * var(--space-4));
   padding: 14px 24px;
   padding-right: max(0px, 24px - var(--scrollbar-size));
   background: color-mix(in srgb, var(--color-bg) 45%, var(--color-surface));
@@ -8721,7 +8728,6 @@
   width: 40px;
   height: 20px;
   object-fit: contain;
-  border-radius: var(--radius-sm);
   image-rendering: -webkit-optimize-contrast;
   image-rendering: crisp-edges;
   image-rendering: pixelated;

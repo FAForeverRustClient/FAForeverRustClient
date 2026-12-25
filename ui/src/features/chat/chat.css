@@ -1938,7 +1938,6 @@ img.chat-game-map {
   width: 40px;
   height: 20px;
   overflow: hidden;
-  border-radius: var(--radius-sm);
 }
 
 /* Sharp on a scaled screen: a 40x20 avatar at 150 % covers 60x30 device
@@ -2287,7 +2286,6 @@ img.chat-game-map {
 
 .chat-player-card-avatar {
   flex: 0 0 auto;
-  border-radius: var(--radius-sm);
   image-rendering: -webkit-optimize-contrast;
   image-rendering: crisp-edges;
   image-rendering: pixelated;

@@ -517,7 +517,6 @@
 .leaderboard-avatar {
   flex: 0 0 auto;
   object-fit: contain;
-  border-radius: var(--radius-sm);
   image-rendering: -webkit-optimize-contrast;
   image-rendering: crisp-edges;
   image-rendering: pixelated;

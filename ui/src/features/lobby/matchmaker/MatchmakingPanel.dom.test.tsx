@@ -413,7 +413,12 @@ describe("MatchmakingPanel, mounted", () => {
 
   it("fills in the queue card's rating and in-range line when the profile arrives after the first render", () => {
     mountMatchmaker();
-    const { card } = queueCard("2 vs 2");
+    const push = (queuePopsAt: string) => applyEvent({
+      kind: "Lobby",
+      event: { type: "matchmakerQueuesUpdated", payload: { queues: [{ ...LADDER, boundary80s: TEAM.boundary80s, queuePopsAt }] } },
+    });
+    push("2026-10-01T12:00:00.000Z");
+    const { card } = queueCard("1 vs 1");
 
     // Before the profile: no rating, and the in-range line is held in place
     // but hidden, because there is no answer yet.
@@ -436,8 +441,8 @@ describe("MatchmakingPanel, mounted", () => {
       gamesPlayed: 120,
       ratings: [
         {
-          leaderboardId: 3,
-          technicalName: "tmm_2v2",
+          leaderboardId: 2,
+          technicalName: "ladder_1v1",
           rating: 1260,
           mean: 1500,
           deviation: 80,
@@ -467,8 +472,18 @@ describe("MatchmakingPanel, mounted", () => {
       formatNumber(1600),
       formatNumber(2400),
     ]);
-    // The 1v1 card has no rating for that board and stays unanswered.
-    expect(within(queueCard("1 vs 1").card).getByText("0 in your range").getAttribute("aria-hidden")).toBe("true");
+    // The range you can be matched in widens with a pop that finds no match.
+    const width = () => Number(card.querySelector(".matchmaker-queue-range")?.getAttribute("width"));
+    const before = width();
+    expect(before).toBeGreaterThan(0);
+    matchmaking({ type: "searching", payload: { queueNames: ["ladder1v1"] } });
+    expect(width()).toBe(before);
+    push("2026-10-01T12:01:30.000Z");
+    expect(width()).toBeGreaterThan(before);
+    // A team queue has no such range, and no line about one.
+    const team = queueCard("2 vs 2").card;
+    expect(within(team).queryByText(/in your range/)).toBeNull();
+    expect(team.querySelector(".matchmaker-queue-range")).toBeNull();
   });
 
   it("drops a running search on a reconnect, empties the tab while disconnected, and comes back idle", () => {
