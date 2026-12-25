@@ -317,10 +317,15 @@ fn rating_for_queue<'a>(
 }
 
 /// How many queued searches would take the player, or `None` when that cannot
-/// honestly be said. Twin of `playersInRatingRange` in `queueRatingRange.ts`,
+/// honestly be said. Follows `playersInRatingRange` in `queueRatingRange.ts`,
 /// which carries the reasoning: the windows are the server's, they are built
 /// from the mean rather than the displayed rating, and a rating the server is
 /// still unsure of has no answer.
+///
+/// Two differences, both because this speaks to somebody who is not searching:
+/// 1v1 counts everybody they could meet after waiting, where the card shows the
+/// range of this moment, and the team queues, which the card says nothing about,
+/// go by the published windows.
 fn players_in_rating_range(queue: &MatchmakerQueue, rating: &PlayerLobbyRating) -> Option<i32> {
     if rating.mean == 0.0 && rating.deviation == 0.0 {
         return None; // The lobby sent no rating for this board.

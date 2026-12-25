@@ -82,6 +82,7 @@ export function MatchmakingPanel({
   const join = useAppStore((state) => state.state.lobby.join);
   const lobbyUnavailable = useAppStore((state) => state.state.lobby.unavailable);
   const serverVetoes = useAppStore((state) => state.state.lobby.vetoes);
+  const failedPops = useAppStore((state) => state.state.lobby.failedPops);
   const player = useAppStore((state) => state.state.auth.player);
   const playerCard = useAppStore((state) => state.state.playerCard);
   const browsing = useAppStore((state) => state.state.settings.browsing);
@@ -409,6 +410,7 @@ export function MatchmakingPanel({
               const searchingThisQueue =
                 matchmaking.type === "searching" &&
                 matchmaking.payload.queueNames.includes(queue.queueName);
+              const popsSoFar = searchingThisQueue ? failedPops[queue.queueName] ?? 0 : 0;
               return (
                 <MatchmakerQueueCard
                   key={queue.queueName}
@@ -422,7 +424,8 @@ export function MatchmakingPanel({
                   rating={queueRating}
                   // Your own search is in the server's numbers and is not
                   // somebody you could be matched against.
-                  inRange={playersInRatingRange(queue, queueRating, searchingThisQueue ? 1 : 0)}
+                  inRange={playersInRatingRange(queue, queueRating, searchingThisQueue ? 1 : 0, popsSoFar)}
+                  failedPops={popsSoFar}
                   placement={queuePlacement}
                   onToggle={() => toggleQueue(queue)}
                   onOpenMapPool={() => openMapPool(queue)}

@@ -31,6 +31,13 @@ interface ModalProps {
    * cannot carry on past. Everything else stays dismissible.
    */
   dismissible?: boolean;
+  /**
+   * Where focus lands on open. `"control"` (default) moves straight to the
+   * first interactive control so form fields are ready for typing; `"panel"`
+   * focuses the dialog container itself so an automatically opened gate does
+   * not paint a keyboard focus ring onto its primary button on arrival.
+   */
+  initialFocus?: "control" | "panel";
 }
 
 const FOCUSABLE = [
@@ -67,6 +74,7 @@ export function Modal({
   className,
   ariaLabel,
   dismissible = true,
+  initialFocus = "control",
 }: ModalProps) {
   const { t } = useTranslation();
   // Most callers rely on this default for the dialog's accessible name.
@@ -107,10 +115,14 @@ export function Modal({
       panel.contains(document.activeElement) &&
       document.activeElement !== panel;
     if (!alreadyFocused) {
-      const requested = panel?.querySelector<HTMLElement>("[autofocus]");
-      const firstControl = panel?.querySelector<HTMLElement>(CONTENT_FOCUSABLE);
-      const fallback = panel?.querySelector<HTMLElement>(FOCUSABLE);
-      (requested ?? firstControl ?? fallback ?? panel)?.focus();
+      if (initialFocus === "panel") {
+        panel?.focus();
+      } else {
+        const requested = panel?.querySelector<HTMLElement>("[autofocus]");
+        const firstControl = panel?.querySelector<HTMLElement>(CONTENT_FOCUSABLE);
+        const fallback = panel?.querySelector<HTMLElement>(FOCUSABLE);
+        (requested ?? firstControl ?? fallback ?? panel)?.focus();
+      }
     }
 
     const previousOverflow = document.body.style.overflow;
@@ -119,7 +131,7 @@ export function Modal({
       document.body.style.overflow = previousOverflow || "hidden";
       restoreFocus(previousFocus);
     };
-  }, []);
+  }, [initialFocus]);
 
   const trapFocus = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Tab") return;
