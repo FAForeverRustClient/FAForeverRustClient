@@ -594,7 +594,7 @@ vec3 PBR_old(vec3 albedo, vec3 n, float roughness, float waterDepth) {
   float terrainShadow = ALB(9, TerrainScale * vFa.xz).w;
   shadow *= terrainShadow;
   float facingSpecular = 0.04;
-  float underwater = mix(step(vFa.y, WaterElevation), saturate(waterDepth * 20.0), smoothstep(10.0, 200.0, CameraPosition.y - WaterElevation));
+  float underwater = WaterShown ? mix(step(vFa.y, WaterElevation), saturate(waterDepth * 20.0), smoothstep(10.0, 200.0, CameraPosition.y - WaterElevation)) : 0.0;
   facingSpecular *= 1.0 - 0.9 * underwater;
   vec3 v = normalize(-viewDir());
   vec3 F0 = vec3(facingSpecular);
