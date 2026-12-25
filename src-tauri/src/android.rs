@@ -50,6 +50,24 @@ pub(crate) fn plugin() -> TauriPlugin<Wry> {
         .build()
 }
 
+/// Give the client the app's own folders, asked of Android itself.
+///
+/// The client finds its folders as a Linux program does, under `HOME`, and
+/// `MainActivity` sets that before this library starts. What the activity sets
+/// does not always arrive here: an arm64 build on an x86_64 device runs
+/// translated, and has an environment of its own. Without `HOME` no settings
+/// were saved and no replay could be opened. The folders are the ones
+/// `MainActivity` names, so nothing moves where that already worked.
+pub(crate) fn use_app_folders(app: &tauri::App) -> tauri::Result<()> {
+    let data = app.path().app_data_dir()?;
+    std::env::set_var("HOME", data.join("files"));
+    std::env::set_var("TMPDIR", app.path().app_cache_dir()?);
+    // Android's `getNoBackupFilesDir`: private to the app, and left out of its
+    // backups.
+    faf_app::infra::secret_store::use_folder(data.join("no_backup"));
+    Ok(())
+}
+
 /// The engine app's launcher, for the commands in [`crate::game_app`].
 pub(crate) fn launcher(
     app: &tauri::AppHandle,

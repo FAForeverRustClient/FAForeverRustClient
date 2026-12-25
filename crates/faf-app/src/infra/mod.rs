@@ -156,6 +156,7 @@ pub mod reporting;
 pub(crate) mod review_totals;
 pub mod reviews;
 pub mod scmap;
+pub mod secret_store;
 pub mod session;
 pub mod settings_fake;
 pub mod settings_file;

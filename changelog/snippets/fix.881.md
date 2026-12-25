@@ -1,1 +1,3 @@
 - Android: signing in no longer ends with "The server could not be reached" after the browser; it finishes when you return to the client.
+- Android: "Stay signed in" now keeps you signed in after the app is closed.
+- Android: on x86 devices and emulators, settings are saved and replays no longer stop with "Could not resolve a cache directory".

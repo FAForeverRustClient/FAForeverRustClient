@@ -32,6 +32,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt as _, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use url::Url;
 
+use crate::infra::secret_store;
 use crate::infra::session::TokenStore;
 use crate::ports::{AuthError, AuthPort, AuthResult};
 use crate::sync::LockExt;
@@ -50,6 +51,9 @@ const SIGN_IN_ATTEMPTS: u32 = if cfg!(target_os = "android") { 120 } else { 1 };
 
 /// The pause between two of those attempts.
 const SIGN_IN_RETRY_DELAY: Duration = Duration::from_secs(1);
+
+/// The name the refresh token is kept under, per keyring service.
+const REFRESH_TOKEN: &str = "refresh_token";
 
 /// This client's own public PKCE client with FAF Hydra, "FAF Rust Client",
 /// registered by FAForever/gitops-stack#335.
@@ -204,9 +208,7 @@ impl RefreshCredentials for KeyringCredentials {
         store_refresh_token(&self.0, token);
     }
     fn clear(&self) {
-        if let Ok(entry) = keyring::Entry::new(&self.0.keyring_service, "refresh_token") {
-            let _ = entry.delete_credential();
-        }
+        secret_store::delete(&self.0.keyring_service, REFRESH_TOKEN);
     }
 }
 
@@ -670,16 +672,11 @@ fn store_refresh_token(config: &OAuthConfig, stored: &StoredRefresh) {
 }
 
 fn write_refresh_token(service: &str, raw: &str) {
-    if let Ok(entry) = keyring::Entry::new(service, "refresh_token") {
-        let _ = entry.set_password(raw);
-    }
+    secret_store::write(service, REFRESH_TOKEN, raw);
 }
 
 fn read_refresh_token(service: &str) -> Option<String> {
-    keyring::Entry::new(service, "refresh_token")
-        .ok()
-        .and_then(|entry| entry.get_password().ok())
-        .filter(|token| !token.is_empty())
+    secret_store::read(service, REFRESH_TOKEN)
 }
 
 /// The stored refresh token, falling back to the pre-rename keyring service.
@@ -698,9 +695,7 @@ fn load_refresh_token(config: &OAuthConfig) -> Option<StoredRefresh> {
     // Copied as it is: decoding happens on the way out, so the copy keeps
     // naming whichever client the token was issued to.
     write_refresh_token(&config.keyring_service, &raw);
-    if let Ok(entry) = keyring::Entry::new(crate::infra::LEGACY_APP_SLUG, "refresh_token") {
-        let _ = entry.delete_credential();
-    }
+    secret_store::delete(crate::infra::LEGACY_APP_SLUG, REFRESH_TOKEN);
     Some(StoredRefresh::decode(&raw))
 }
 
