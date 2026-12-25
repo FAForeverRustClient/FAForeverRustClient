@@ -44,7 +44,8 @@ impl CameraView {
 }
 
 pub struct OrbitCamera {
-    size: [f32; 2],
+    /// The west, north, east and south end of what it moves over.
+    sides: [f32; 4],
     ground: f32,
     pub target: Vec3,
     zoom: f32,
@@ -57,9 +58,9 @@ pub struct OrbitCamera {
 }
 
 impl OrbitCamera {
-    pub fn new(size: [f32; 2], ground: f32) -> Self {
+    pub fn new(sides: [f32; 4], ground: f32) -> Self {
         let mut camera = Self {
-            size,
+            sides,
             ground,
             target: [0.; 3],
             zoom: 0.,
@@ -73,16 +74,21 @@ impl OrbitCamera {
 
     /// Back to the whole map, seen from the south.
     pub fn reset(&mut self) {
-        let [width, height] = self.size;
-        self.target = [width / 2., self.ground, height / 2.];
-        self.zoom = width.max(height) * 1.15;
+        let [x0, z0, x1, z1] = self.sides;
+        self.target = [(x0 + x1) / 2., self.ground, (z0 + z1) / 2.];
+        self.zoom = self.longest() * 1.15;
         self.heading = 0.;
         self.pitch = 0.9;
         self.lift = 0.;
     }
 
+    fn longest(&self) -> f32 {
+        let [x0, z0, x1, z1] = self.sides;
+        (x1 - x0).max(z1 - z0)
+    }
+
     fn max_zoom(&self) -> f32 {
-        self.size[0].max(self.size[1]) * 2.
+        self.longest() * 2.
     }
 
     /// Turn around the point looked at, by a share of the screen. Once the eye
@@ -109,8 +115,9 @@ impl OrbitCamera {
 
     /// Move over the ground, in ogrids.
     pub fn shift(&mut self, x: f32, z: f32) {
-        self.target[0] = (self.target[0] + x).clamp(0., self.size[0]);
-        self.target[2] = (self.target[2] + z).clamp(0., self.size[1]);
+        let [x0, z0, x1, z1] = self.sides;
+        self.target[0] = (self.target[0] + x).clamp(x0, x1);
+        self.target[2] = (self.target[2] + z).clamp(z0, z1);
     }
 
     /// The point looked at sinks and climbs with the ground it is moved over.
@@ -216,8 +223,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn it_stays_over_what_is_played_on() {
+        let mut camera = OrbitCamera::new([128., 256., 896., 512.], 20.);
+        assert_eq!(camera.target, [512., 20., 384.]);
+        assert_eq!(camera.max_zoom(), 1536.);
+        camera.shift(-5000., 5000.);
+        assert_eq!(camera.target, [128., 20., 512.]);
+    }
+
+    #[test]
     fn zooming_keeps_the_ground_under_the_pointer() {
-        let mut camera = OrbitCamera::new([512., 512.], 20.);
+        let mut camera = OrbitCamera::new([0., 0., 512., 512.], 20.);
         camera.zoom_by(0.4);
         let at = [0.3, 0.6];
         let before = camera.ground_at(at, 1.6).unwrap();
@@ -229,7 +245,7 @@ mod tests {
 
     #[test]
     fn tilting_down_to_the_ground_goes_on_over_the_horizon() {
-        let mut camera = OrbitCamera::new([512., 512.], 0.);
+        let mut camera = OrbitCamera::new([0., 0., 512., 512.], 0.);
         camera.turn(0., -0.4);
         assert_eq!(camera.pitch, LOWEST_PITCH);
         assert!(camera.lift > 0.);
@@ -240,7 +256,7 @@ mod tests {
 
     #[test]
     fn the_middle_of_the_picture_is_the_point_looked_at() {
-        let camera = OrbitCamera::new([1024., 512.], 10.);
+        let camera = OrbitCamera::new([0., 0., 1024., 512.], 10.);
         let at = camera.ground_at([0.5, 0.5], 1.).unwrap();
         assert!((at[0] - 512.).abs() < 0.5 && (at[1] - 256.).abs() < 0.5);
         assert!((camera.view(1.).width_at(camera.target) - 1024. * 1.15).abs() < 0.5);

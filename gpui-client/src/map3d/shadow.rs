@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn the_sun_sees_what_the_camera_looks_at_and_only_from_nearby() {
-        let mut camera = OrbitCamera::new([512., 512.], 20.);
+        let mut camera = OrbitCamera::new([0., 0., 512., 512.], 20.);
         let (min, max) = ([0., 0., 0.], [512., 40., 512.]);
         let sun = [0.5, 0.7, 0.2];
         assert!(light_view(&camera.view(1.5), sun, min, max).is_none());

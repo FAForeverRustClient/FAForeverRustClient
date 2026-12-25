@@ -202,8 +202,9 @@ impl World {
         ground.take_layers(&scene, &data, assets)?;
         let technique = terrain_technique(&scene.shader);
         let defines: Vec<&str> = technique.defines.iter().map(String::as_str).collect();
-        let size = [scene.width as f32, scene.height as f32];
-        let camera = OrbitCamera::new(size, ground.height_at(size[0] / 2., size[1] / 2.));
+        let [x0, z0, x1, z1] = ground.playable;
+        let middle = ground.height_at((x0 + x1) / 2., (z0 + z1) / 2.);
+        let camera = OrbitCamera::new(ground.playable, middle);
         let screen = |name, fragment| Program::new(gl, name, SCREEN_VERTEX, fragment, &[]);
         let surface = unsafe {
             let surface = gl.create_vertex_array()?;
@@ -476,15 +477,15 @@ impl World {
         }
         self.seen = Some(now);
         let (scene, ground) = (&self.scene, &mut self.ground);
-        let size = [scene.width as f32, scene.height as f32];
+        let [x0, z0, x1, z1] = ground.playable;
         self.light = shown
             .shadows
             .then(|| {
                 light_view(
                     camera,
                     scene.light.sun_direction,
-                    [0., ground.low, 0.],
-                    [size[0], ground.high + 8., size[1]],
+                    [x0, ground.low, z0],
+                    [x1, ground.high + 8., z1],
                 )
             })
             .flatten();
@@ -603,6 +604,7 @@ impl World {
         place.extend(uniforms! {
             WaterElevation: water.elevation,
             TerrainScale: [1. / self.scene.width as f32, 1. / self.scene.height as f32],
+            Playable: self.ground.playable,
             ViewPosition: camera.eye,
             normalRepeatRate: water.waves.iter().map(|wave| wave.repeat).collect::<Vec<_>>(),
         });

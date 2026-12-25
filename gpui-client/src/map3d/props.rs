@@ -13,6 +13,7 @@ use glow::HasContext as _;
 use super::assets::{key_of, Assets};
 use super::camera::CameraView;
 use super::gl::{bytes_of, plain_texture, uniforms, Gl, Program, Texture, Uniform};
+use super::ground::sides;
 use super::math::{box_visible, Plane};
 use super::mesh::Mesh;
 use super::scene::{SceneData, PROP_WORDS};
@@ -149,6 +150,7 @@ impl Props {
             }
             kinds.push(lods);
         }
+        let [x0, z0, x1, z1] = sides(scene.playable);
         let props = data
             .props
             .as_chunks()
@@ -158,6 +160,10 @@ impl Props {
                 let model = words[0] as usize;
                 let scale = scene.props.get(model).map_or(0., |model| model.scale);
                 read_prop(words, model, scale)
+            })
+            .filter(|prop| {
+                let (x, z) = (prop.matrix[3], prop.matrix[11]);
+                (x0..=x1).contains(&x) && (z0..=z1).contains(&z)
             })
             .collect();
         Ok(Self {

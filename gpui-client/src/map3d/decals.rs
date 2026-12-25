@@ -112,6 +112,9 @@ impl Decals {
             for row in cells([z0, z1], extents.down) {
                 for column in cells([x0, x1], extents.across) {
                     let [low, high] = extents.reach[row * extents.across + column];
+                    if low > high {
+                        continue;
+                    }
                     let min = [column as f32 * span, low, row as f32 * span];
                     let max = [min[0] + span, high, min[2] + span];
                     if !meets(&decal.u, min, max)
@@ -174,6 +177,7 @@ impl Decals {
         program.set(&uniforms! {
             Heights: ground.heights,
             Step: ground.step as f32,
+            Playable: ground.playable,
             DecalMaskSampler: mask.texture,
         });
         unsafe {

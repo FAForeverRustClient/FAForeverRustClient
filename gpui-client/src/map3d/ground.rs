@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use faf_domain::native::MapScene;
+use faf_domain::native::{MapArea, MapScene};
 use faf_domain::protocol::scmap_scene::GroundLayer;
 use glow::HasContext as _;
 
@@ -29,7 +29,8 @@ const LARGEST_LAYER: u32 = 2048;
 /// The water's height where there is none: far below everything.
 pub const NO_WATER: f32 = -10000.;
 
-/// The lowest and highest point of each square, for one step.
+/// The lowest and highest point of each square, for one step. Where nothing of
+/// a square is played on, the lowest is above the highest.
 pub struct Extents {
     pub across: usize,
     pub down: usize,
@@ -43,6 +44,9 @@ pub struct Ground {
     height: usize,
     height_scale: f32,
     samples: Vec<u16>,
+    area: MapArea,
+    /// West, north, east and south, as the shaders want it.
+    pub playable: [f32; 4],
     pub heights: glow::Texture,
     pub low: f32,
     pub high: f32,
@@ -70,6 +74,10 @@ impl Ground {
         let samples = std::mem::take(&mut data.heights);
         if samples.len() != (width as usize + 1) * (height as usize + 1) {
             return Err("the map's heights do not fit its size".into());
+        }
+        let area = scene.playable;
+        if area.x0 >= area.x1 || area.z0 >= area.z1 || area.x1 > width || area.z1 > height {
+            return Err("the map's playable area is not on it".into());
         }
         unsafe {
             let heights = empty_texture(gl, glow::R16UI, width + 1, height + 1, glow::NEAREST)?;
@@ -101,6 +109,8 @@ impl Ground {
                 height: height as usize,
                 height_scale: scene.height_scale,
                 samples,
+                area: scene.playable,
+                playable: sides(scene.playable),
                 heights,
                 low: 0.,
                 high: 0.,
@@ -204,6 +214,7 @@ impl Ground {
             program.start().set(values).set(&uniforms! {
                 Heights: self.heights,
                 HeightScale: self.height_scale,
+                Playable: self.playable,
             });
             gl.draw_screen();
             gl.delete_framebuffer(frame);
@@ -212,9 +223,11 @@ impl Ground {
     }
 
     pub fn height_at(&self, x: f32, z: f32) -> f32 {
-        let at = |value: f32, last: usize| (value.round().max(0.) as usize).min(last);
-        let (x, z) = (at(x, self.width), at(z, self.height));
-        self.sample(x, z)
+        let [x0, z0, x1, z1] = self.playable;
+        self.sample(
+            x.round().clamp(x0, x1) as usize,
+            z.round().clamp(z0, z1) as usize,
+        )
     }
 
     fn sample(&self, x: usize, z: usize) -> f32 {
@@ -238,12 +251,16 @@ impl Ground {
         }
         let span = SQUARE * step;
         let (across, down) = (self.width.div_ceil(span), self.height.div_ceil(span));
+        let [west, north, east, south] = corners_of(self.area);
         let reach = (0..across * down)
             .map(|square| {
                 let (x0, z0) = (square % across * span, square / across * span);
                 let mut reach = [f32::INFINITY, f32::NEG_INFINITY];
-                for z in z0..=(z0 + span).min(self.height) {
-                    for x in x0..=(x0 + span).min(self.width) {
+                if x0 >= east || z0 >= south || x0 + span <= west || z0 + span <= north {
+                    return reach;
+                }
+                for z in z0.max(north)..=(z0 + span).min(south) {
+                    for x in x0.max(west)..=(x0 + span).min(east) {
                         let y = self.sample(x, z);
                         reach = [reach[0].min(y), reach[1].max(y)];
                     }
@@ -268,7 +285,7 @@ impl Ground {
         for (square, [low, high]) in extents.reach.iter().enumerate() {
             let x = (square % extents.across) as f32 * span;
             let z = (square / extents.across) as f32 * span;
-            if box_visible(planes, [x, *low, z], [x + span, *high, z + span]) {
+            if low <= high && box_visible(planes, [x, *low, z], [x + span, *high, z + span]) {
                 origins.extend([x, z]);
             }
         }
@@ -289,6 +306,7 @@ impl Ground {
             Heights: self.heights,
             HeightScale: self.height_scale,
             Step: self.step as f32,
+            Playable: self.playable,
         });
         unsafe {
             self.gl.bind_vertex_array(Some(self.vertices));
@@ -311,14 +329,14 @@ impl Ground {
         self.gl.unbind_vertices();
     }
 
-    /// From the map's edge straight down to its lowest point.
+    /// From the edge of what is played on straight down to its lowest point.
     fn make_skirt(&self) -> Result<(glow::VertexArray, i32), String> {
-        let (width, height) = (self.width, self.height);
-        let edge: Vec<(usize, usize)> = (0..width)
-            .map(|x| (x, 0))
-            .chain((0..height).map(|z| (width, z)))
-            .chain((1..=width).rev().map(|x| (x, height)))
-            .chain((1..=height).rev().map(|z| (0, z)))
+        let [x0, z0, x1, z1] = corners_of(self.area);
+        let edge: Vec<(usize, usize)> = (x0..x1)
+            .map(|x| (x, z0))
+            .chain((z0..z1).map(|z| (x1, z)))
+            .chain((x0 + 1..=x1).rev().map(|x| (x, z1)))
+            .chain((z0 + 1..=z1).rev().map(|z| (x0, z)))
             .collect();
         let low = self.low;
         let corners: Vec<f32> = edge
@@ -409,6 +427,15 @@ impl Ground {
         .to_vec();
         Ok(())
     }
+}
+
+fn corners_of(area: MapArea) -> [usize; 4] {
+    [area.x0, area.z0, area.x1, area.z1].map(|side| side as usize)
+}
+
+/// West, north, east and south, as the shaders and the camera want it.
+pub fn sides(area: MapArea) -> [f32; 4] {
+    [area.x0, area.z0, area.x1, area.z1].map(|side| side as f32)
 }
 
 /// The corners of one square and its triangles, bound to the vertex array

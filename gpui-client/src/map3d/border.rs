@@ -10,6 +10,7 @@ use glow::HasContext as _;
 
 use super::assets::Assets;
 use super::gl::{uniforms, Gl, Program, Uniform};
+use super::ground::sides;
 use super::math::Vec3;
 use super::mesh::Mesh;
 use super::shaders::{BORDER_FRAGMENT, BORDER_VERTEX};
@@ -56,12 +57,14 @@ fn files(shape: &Shape) -> [[String; 4]; 2] {
     })
 }
 
+/// Around what is played on.
+fn shape_of(scene: &MapScene) -> Option<Shape> {
+    let area = scene.playable;
+    border_for(area.x1 - area.x0, area.z1 - area.z0)
+}
+
 pub fn texture_paths(scene: &MapScene) -> Vec<String> {
-    border_for(scene.width, scene.height)
-        .iter()
-        .flat_map(files)
-        .flatten()
-        .collect()
+    shape_of(scene).iter().flat_map(files).flatten().collect()
 }
 
 struct Part {
@@ -80,7 +83,8 @@ pub struct Border {
 impl Border {
     /// `low` and `high` are the lowest and the highest point of the ground.
     pub fn new(gl: &Rc<Gl>, scene: &MapScene, low: f32, high: f32) -> Result<Self, String> {
-        let shape = border_for(scene.width, scene.height);
+        let shape = shape_of(scene);
+        let [x0, z0, x1, z1] = sides(scene.playable);
         Ok(Self {
             gl: gl.clone(),
             parts: shape
@@ -90,9 +94,9 @@ impl Border {
                 .collect(),
             shape,
             middle: [
-                scene.width as f32 / 2.,
+                (x0 + x1) / 2.,
                 (low + high) / 2. + scene.border_elevation,
-                scene.height as f32 / 2.,
+                (z0 + z1) / 2.,
             ],
             program: Program::new(gl, "border", BORDER_VERTEX, BORDER_FRAGMENT, &[])?,
         })
