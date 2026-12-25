@@ -3283,7 +3283,6 @@ export const es: Partial<Record<MessageKey, Message>> = {
   "settings.updates.lastChecked": "comprobado {time}",
   "mods.vault.inUse": "En uso",
   "mods.vault.inUseHint": "Instalado y activado, así que tu próxima partida lo usará.",
-  "vault.readDescription": "Leer la descripción completa",
   "vault.copyDescription": "Copiar la descripción",
   "vault.descriptionCopied": "Copiada",
   "mods.rename.action": "Cambiar el nombre",

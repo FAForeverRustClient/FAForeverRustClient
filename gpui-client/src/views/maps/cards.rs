@@ -261,6 +261,9 @@ impl MapsView {
             div()
                 .w(DETAILS_WIDTH)
                 .flex_none()
+                .flex()
+                .flex_col()
+                .min_h_0()
                 .pt(SUMMARY_OFFSET)
                 .child(self.details(map, false, cx))
         });
@@ -923,7 +926,7 @@ impl MapsView {
     fn details(
         &mut self,
         item: &MapItem,
-        compact: bool,
+        dialog: bool,
         cx: &mut Context<Self>,
     ) -> vault::Inspector {
         let artwork = self.detail_preview(item, cx);
@@ -1013,7 +1016,6 @@ impl MapsView {
             t("maps.vault.description"),
             map.description.map(str::to_owned),
             t("maps.vault.noDescription"),
-            compact,
             cx,
         );
 
@@ -1077,7 +1079,8 @@ impl MapsView {
                 )
             });
         vault::Inspector {
-            compact,
+            dialog,
+            aspect: 1.,
             id: "map-side-detail",
             name: item.name().to_owned(),
             artwork,
@@ -1683,7 +1686,6 @@ struct MapInspector {
 
 impl Render for MapInspector {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let compact = window.viewport_size().height < px(660.);
         let zoom = self.zoom.clone();
         let copied = self.copied;
         let inspector = cx.entity().downgrade();
@@ -1796,7 +1798,7 @@ impl Render for MapInspector {
                     })
                     .into_any_element()
             } else {
-                view.details(&item, compact, cx).into_any_element()
+                view.details(&item, true, cx).into_any_element()
             }
         })
     }

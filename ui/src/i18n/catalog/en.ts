@@ -2378,7 +2378,6 @@ export const en = {
   "mods.view.searchInHint": "Mod name: every word in the box has to appear in the name. Name and description: a word may match the description or the UID as well. Exact mod name: the box has to be the whole name.",
   "mods.vault.inUse": "In use",
   "mods.vault.inUseHint": "Installed and enabled, so your next game uses it.",
-  "vault.readDescription": "Read full description",
   "vault.copyDescription": "Copy description",
   "vault.descriptionCopied": "Copied",
   "mods.rename.action": "Rename",

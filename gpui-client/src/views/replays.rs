@@ -6,7 +6,7 @@ mod detail;
 mod filters;
 mod friend;
 mod live;
-mod roster;
+pub(in crate::views) mod roster;
 mod rows;
 mod saved;
 mod search;

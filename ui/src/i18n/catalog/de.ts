@@ -2966,7 +2966,6 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "mods.vault.noDescription": "Für diese Version gibt es keine Beschreibung.",
   "mods.vault.inUse": "Aktiv",
   "mods.vault.inUseHint": "Installiert und aktiviert, wird also in deiner nächsten Partie verwendet.",
-  "vault.readDescription": "Vollständige Beschreibung lesen",
   "vault.copyDescription": "Beschreibung kopieren",
   "vault.descriptionCopied": "Kopiert",
   "mods.rename.action": "Umbenennen",

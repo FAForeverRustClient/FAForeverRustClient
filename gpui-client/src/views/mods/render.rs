@@ -1614,7 +1614,7 @@ impl ModsView {
     fn vault_details(
         &self,
         row: &ModRow,
-        compact: bool,
+        dialog: bool,
         cx: &mut Context<Self>,
     ) -> vault::Inspector {
         let colors = tokens(cx).clone();
@@ -1712,7 +1712,6 @@ impl ModsView {
                 t("mods.vault.description"),
                 text,
                 t("mods.vault.noDescription"),
-                compact,
                 cx,
             )
         };
@@ -1959,7 +1958,8 @@ impl ModsView {
                 )
             });
         vault::Inspector {
-            compact,
+            dialog,
+            aspect: 16. / 10.,
             id: "mod-detail",
             name: name.to_owned(),
             artwork: preview(
@@ -1999,7 +1999,6 @@ impl ModsView {
             .unwrap_or_default();
         window.open_dialog(cx, move |dialog, window, _| {
             let width = vault::detail_dialog_width(window);
-            let compact = window.viewport_size().height < px(660.);
             let parent = parent.clone();
             let uid = uid.clone();
             let fallback = row.clone();
@@ -2014,7 +2013,7 @@ impl ModsView {
                             .iter()
                             .find(|r| r.vault.as_ref().is_some_and(|v| v.uid == uid))
                             .unwrap_or(&fallback);
-                        this.vault_details(current, compact, cx)
+                        this.vault_details(current, true, cx)
                     });
                     body.min_h_0().child(panel)
                 })
@@ -2807,11 +2806,18 @@ fn preview(
         .size_full()
         .overflow_hidden()
         .child(match art {
-            Some(url) => crate::http::pictures::img(url)
+            // The logo whole, its darkened blurred copy at its sides.
+            Some(url) => div()
+                .relative()
                 .size_full()
-                .object_fit(ObjectFit::Contain)
-                .with_loading(fallback)
-                .with_fallback(fallback)
+                .child(crate::http::pictures::backdrop(url.clone()).opacity(0.25))
+                .child(
+                    crate::http::pictures::img(url)
+                        .size_full()
+                        .object_fit(ObjectFit::Contain)
+                        .with_loading(fallback)
+                        .with_fallback(fallback),
+                )
                 .into_any_element(),
             None => fallback(),
         })

@@ -8,8 +8,7 @@ use std::ops::Range;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Disableable, Selectable, Sizable, WindowExt};
+use gpui_kit::component::{Disableable, Selectable, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -855,14 +854,18 @@ pub(in crate::views) fn detail_dialog_width(window: &Window) -> Pixels {
     (window.viewport_size().width - px(48.)).clamp(px(1.), px(510.))
 }
 
-/// One compact identity block, followed by metadata and paired actions.
-/// The original artwork stays square, including on narrow sidebars.
+/// The selected map or mod: its picture across the panel, then who made it,
+/// its facts, the whole description and the actions one to a line. The panel
+/// scrolls inside itself when the window is too short for it.
 #[derive(IntoElement)]
 pub(in crate::views) struct Inspector {
-    pub compact: bool,
+    /// Shown in a dialog of its own rather than beside the results.
+    pub dialog: bool,
     pub id: &'static str,
     pub name: String,
     pub artwork: AnyElement,
+    /// Width over height of the picture beside the results.
+    pub aspect: f32,
     pub bylines: Vec<String>,
     pub report: Option<Button>,
     pub badges: Div,
@@ -875,165 +878,190 @@ pub(in crate::views) struct Inspector {
 // Render after the view has returned. This keeps the inspector layout
 // off the call stack that constructs the rest of the vault.
 impl RenderOnce for Inspector {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let compact = self.compact;
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let dialog = self.dialog;
+        let aspect = self.aspect;
         let colors = tokens(cx);
-        let side = if compact { px(62.) } else { px(100.) };
-        let name = self.name.clone();
         let title = div()
             .id(SharedString::from(format!("{}-heading", self.id)))
             .role(Role::Heading)
-            .aria_label(name.clone())
-            .text_size(px(if compact { 16. } else { 18. }))
-            .line_height(relative(1.2))
+            .aria_label(self.name.clone())
+            .flex_1()
+            .min_w_0()
+            .text_size(px(20.))
+            .line_height(relative(1.25))
             .font_weight(FontWeight::BOLD)
-            .line_clamp(2)
-            .text_ellipsis()
-            .overflow_hidden()
-            .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
             .child(self.name.clone());
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .child(
-                div()
-                    .size(side)
-                    .flex_none()
-                    .relative()
-                    .bg(colors.sidebar)
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .child(self.artwork)
-                    .child(rounded_corners(colors.radius("md"), colors.surface)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(title)
-                    .children(self.bylines.into_iter().enumerate().map(|(i, line)| {
-                        div()
-                            .id((self.id, i))
-                            .truncate()
-                            .text_size(px(12.))
-                            .text_color(colors.muted)
-                            .child(line.clone())
-                            .tooltip(move |window, cx| Tooltip::new(line.clone()).build(window, cx))
-                    })),
-            )
-            .children(self.report);
-        div()
-            .id(self.id)
-            .role(Role::Region)
-            .aria_label(self.name)
-            .w_full()
+        let picture = div()
+            .relative()
             .flex_none()
+            .w_full()
+            .map(|frame| {
+                if dialog {
+                    frame.h(px(260.))
+                } else {
+                    frame.aspect_ratio(aspect)
+                }
+            })
+            .overflow_hidden()
+            .bg(colors.sidebar)
+            .rounded_t(colors.radius("lg"))
+            .border_b_1()
+            .border_color(colors.border)
+            // An absolute frame has a height the picture can fill; one that
+            // only follows from the panel's width does not count as one.
+            .child(div().absolute().inset_0().child(self.artwork));
+        let head = div()
             .flex()
             .flex_col()
-            .overflow_hidden()
-            .bg(colors.surface)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(colors.radius("lg"))
-            .text_size(colors.font_size)
+            .flex_none()
+            .gap(px(6.))
+            .p(colors.space(4))
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(colors.space(2))
+                    .min_w_0()
+                    .child(title)
+                    .children(self.report),
+            )
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(8.))
-                    .p(px(if compact { 8. } else { 14. }))
-                    .child(header)
-                    .child(self.badges),
+                    .gap(px(2.))
+                    .text_size(px(12.))
+                    .text_color(colors.muted)
+                    .children(self.bylines),
             )
-            .child(facts_strip(self.facts, cx))
-            .child(
-                div()
-                    .px(px(14.))
-                    .py(px(if compact { 4. } else { 10. }))
-                    .child(self.description),
-            )
-            .child(detail_actions(self.actions, self.primary, cx))
+            .child(self.badges);
+        let body = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(colors.space(4))
+            .p(colors.space(4))
+            .child(self.description)
+            .child(detail_actions(self.actions, self.primary, cx));
+        let panel = crate::scrollbars::panel(
+            div()
+                .id(self.id)
+                .role(Role::Region)
+                .aria_label(self.name.clone())
+                .w_full()
+                .flex()
+                .flex_col()
+                .overflow_y_scroll()
+                .bg(colors.surface)
+                .border_1()
+                .border_color(colors.border)
+                .rounded(colors.radius("lg"))
+                .text_size(colors.font_size)
+                .child(picture)
+                .child(head)
+                .child(facts_strip(self.facts, cx).flex_none())
+                .child(body),
+            None,
+        );
+        // Named after the item, so another selection starts at its top.
+        div()
+            .id(SharedString::from(format!("{}-{}", self.id, self.name)))
+            .relative()
+            .w_full()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .when(dialog, |frame| {
+                frame.max_h((window.viewport_size().height - px(96.)).max(px(200.)))
+            })
+            .child(panel)
+            .when(!dialog, |frame| {
+                frame.child(rounded_corners(colors.radius("lg"), colors.bg))
+            })
     }
 }
 
-/// Keep each pair aligned, including the last row with an odd number of actions.
+/// One action to a line, so a label is never cut, and the one the panel is
+/// for last.
 pub(in crate::views) fn detail_actions(actions: Vec<Button>, primary: AnyElement, cx: &App) -> Div {
-    let colors = tokens(cx);
-    let mut grid = div().flex().flex_col().gap(px(6.));
-    let mut buttons = actions.into_iter();
-    while let Some(left) = buttons.next() {
-        let right = buttons.next();
-        grid = grid.child(
-            div()
-                .flex()
-                .gap(px(6.))
-                .child(div().flex_1().min_w_0().child(left))
-                .child(div().flex_1().min_w_0().children(right)),
-        );
-    }
     div()
         .flex()
         .flex_col()
-        .gap(px(10.))
-        .p(px(12.))
-        .border_t_1()
-        .border_color(colors.border)
-        .child(grid)
+        .gap(tokens(cx).space(2))
+        .child(div().flex().flex_col().gap(px(2.)).children(actions))
         .child(primary)
 }
 
-/// Vault maps have six facts, mods have four. Keep two rows of
-/// equally sized cells so a long translated label cannot move its neighbours.
+/// The web's `FactsStrip` with two columns: a tinted band of figures, each
+/// under its label in small capitals. Long labels and values wrap.
 pub(in crate::views) fn facts_strip(facts: Vec<(String, String, bool)>, cx: &App) -> Div {
     let colors = tokens(cx);
-    let columns = if facts.len() == 6 { 3 } else { 2 };
     div()
         .flex()
         .flex_col()
-        .gap(px(10.))
-        .py(px(10.))
+        .gap(colors.space(3))
+        .py(px(14.))
+        .px(colors.space(4))
         .bg(colors.surface.blend(colors.bg.opacity(0.45)))
         .border_t_1()
         .border_b_1()
         .border_color(colors.border)
-        .children(facts.chunks(columns).enumerate().map(|(row, cells)| {
+        .children(facts.chunks(2).map(|cells| {
             div().flex().children(
                 cells
                     .iter()
                     .enumerate()
                     .map(|(col, (key, value, unknown))| {
-                        let full = format!("{key}: {value}");
-                        div()
-                            .id(("vault-fact", row * columns + col))
-                            .flex_1()
-                            .min_w_0()
-                            .px(px(10.))
-                            .when(col > 0, |cell| {
-                                cell.border_l_1().border_color(colors.border)
-                            })
-                            .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(11.))
-                                    .text_color(colors.muted)
-                                    .child(key.clone()),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(14.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(if *unknown { colors.muted } else { colors.text })
-                                    .child(value.clone()),
-                            )
+                        fact_cell(col, key, value, *unknown, false, cx)
                     }),
             )
         }))
+}
+
+/// One figure of a facts strip, with a hairline before all but the first in
+/// its row.
+pub(in crate::views) fn fact_cell(
+    col: usize,
+    label: &str,
+    value: &str,
+    unknown: bool,
+    emphasis: bool,
+    cx: &App,
+) -> Div {
+    let colors = tokens(cx);
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .pr(colors.space(3))
+        .when(col > 0, |cell| {
+            cell.pl(colors.space(3))
+                .border_l_1()
+                .border_color(colors.border)
+        })
+        .child(
+            div()
+                .text_size(px(11.))
+                .font_weight(FontWeight(650.))
+                .text_color(if emphasis { colors.text } else { colors.subtle })
+                .child(label.to_uppercase()),
+        )
+        .child(
+            div()
+                .text_size(px(15.))
+                .font_weight(if unknown {
+                    FontWeight::MEDIUM
+                } else if emphasis {
+                    FontWeight::BOLD
+                } else {
+                    FontWeight::SEMIBOLD
+                })
+                .text_color(if unknown { colors.muted } else { colors.text })
+                .child(value.to_owned()),
+        )
 }
 
 pub(in crate::views) fn detail_action(
@@ -1070,11 +1098,8 @@ pub(in crate::views) fn detail_action_frame(id: impl Into<ElementId>, cx: &App) 
         .ghost()
         .w_full()
         .h(px(32.))
-        .px(px(8.))
+        .px(colors.space(3))
         .rounded(colors.radius("md"))
-        .border_1()
-        .border_color(colors.border)
-        .bg(colors.surface_raised)
 }
 
 pub(in crate::views) fn detail_action_content(
@@ -1086,26 +1111,25 @@ pub(in crate::views) fn detail_action_content(
         .w_full()
         .flex()
         .items_center()
-        .gap(px(6.))
+        .gap(px(8.))
         .min_w_0()
         .child(icon)
         .child(
             div()
                 .truncate()
                 .min_w_0()
-                .text_size(px(12.))
+                .text_size(px(13.))
                 .child(label.into()),
         )
 }
 
-/// Keep the summary short. The separate reader retains all lines, links
-/// and the full text for copying, even when the sidebar is very short.
+/// The whole description with its lines and links: the panel around it
+/// scrolls.
 pub(in crate::views) fn detail_description(
     id: &'static str,
     title: String,
     description: Option<String>,
     empty: String,
-    compact: bool,
     cx: &App,
 ) -> Div {
     let colors = tokens(cx);
@@ -1130,35 +1154,6 @@ pub(in crate::views) fn detail_description(
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
             })
     });
-    let open = description.as_ref().map(|text| {
-        let text = text.clone();
-        let heading = title.clone();
-        let label = t("vault.readDescription");
-        crate::controls::button(SharedString::from(format!("{id}-open")))
-            .ghost()
-            .w(px(24.))
-            .h(px(22.))
-            .px_0()
-            .icon(crate::theme::icon("external").size(px(13.)))
-            .accessibility_label(label.clone())
-            .tooltip(label)
-            .on_click(move |_, window, cx| {
-                let text = text.clone();
-                let heading = heading.clone();
-                window.open_dialog(cx, move |dialog, window, cx| {
-                    dialog
-                        .title(heading.clone())
-                        .width((window.viewport_size().width - px(64.)).min(px(620.)))
-                        .child(
-                            div()
-                                .pr(crate::scrollbars::GUTTER)
-                                .text_size(px(14.))
-                                .line_height(relative(1.5))
-                                .child(linked_text(id, text.clone(), cx)),
-                        )
-                });
-            })
-    });
     let text = description.unwrap_or(empty);
     div()
         .flex()
@@ -1174,28 +1169,21 @@ pub(in crate::views) fn detail_description(
                 .child(
                     div()
                         .flex_1()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors.text)
-                        .child(title),
+                        .text_size(px(11.))
+                        .font_weight(FontWeight(650.))
+                        .text_color(colors.subtle)
+                        .child(title.to_uppercase()),
                 )
-                .children(copy)
-                .children(open),
+                .children(copy),
         )
-        .when(!compact, |section| {
-            section.child(
-                div()
-                    .min_w_0()
-                    .text_size(px(13.))
-                    .line_height(px(18.))
-                    .text_color(colors.muted)
-                    .line_clamp(4)
-                    .text_ellipsis()
-                    .max_h(px(72.))
-                    .overflow_hidden()
-                    .child(linked_text(id, text, cx)),
-            )
-        })
+        .child(
+            div()
+                .min_w_0()
+                .text_size(px(12.5))
+                .line_height(relative(1.45))
+                .text_color(colors.muted)
+                .child(linked_text(id, text, cx)),
+        )
 }
 
 fn linked_text(id: &'static str, text: String, cx: &App) -> impl IntoElement {

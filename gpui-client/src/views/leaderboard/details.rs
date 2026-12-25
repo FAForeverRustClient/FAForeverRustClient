@@ -168,6 +168,10 @@ impl LeaderboardView {
             .friends
             .iter()
             .any(|friend| friend.eq_ignore_ascii_case(&login));
+        let name_color = self
+            .core
+            .read(cx)
+            .read(|state| crate::views::replays::roster::player_name_color(state, &login, &colors));
         let copied = self.copied == Some(player_id);
         let copy_label = t(if copied {
             "leaderboard.player.copied"
@@ -198,6 +202,7 @@ impl LeaderboardView {
                     .text_size(px(20.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .line_height(relative(1.35))
+                    .text_color(name_color)
                     .child(if login.is_empty() {
                         t("common.unknown")
                     } else {
@@ -268,54 +273,46 @@ impl LeaderboardView {
                 )
             });
         let facts = self.facts(kind, &entry);
-        // The figures as the web strip: side by side over hairlines, each
-        // with its label in small capitals.
-        let strips = facts.into_iter().map(|group| {
-            div()
-                .flex()
-                .border_b_1()
-                .border_color(colors.border)
-                .children(group.into_iter().enumerate().map(|(index, fact)| {
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .px(colors.space(4))
-                        .py(px(12.))
-                        .when(index > 0, |cell| {
-                            cell.border_l_1().border_color(colors.border)
-                        })
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(if fact.emphasis {
-                                    colors.text
-                                } else {
-                                    colors.subtle
-                                })
-                                .truncate()
-                                .child(fact.label.to_uppercase()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(15.))
-                                .font_weight(if fact.emphasis {
-                                    FontWeight::BOLD
-                                } else {
-                                    FontWeight::SEMIBOLD
-                                })
-                                .text_color(if fact.unknown {
-                                    colors.subtle
-                                } else {
-                                    colors.text
-                                })
-                                .child(fact.value),
-                        )
-                }))
-        });
+        // The web strip: three figures to a row over a tinted band, the
+        // boards apart from what the ranked number is made of.
+        let strip = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(colors.space(3))
+            .px(colors.space(4))
+            .py(px(14.))
+            .bg(colors.surface.blend(colors.bg.opacity(0.45)))
+            .border_b_1()
+            .border_color(colors.border)
+            .children(facts.into_iter().enumerate().map(|(index, group)| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(colors.space(3))
+                    .when(index > 0, |group| {
+                        group
+                            .pt(colors.space(3))
+                            .border_t_1()
+                            .border_color(colors.border)
+                    })
+                    .children(group.chunks(3).map(|cells| {
+                        div()
+                            .flex()
+                            .children(cells.iter().enumerate().map(|(col, fact)| {
+                                crate::views::maps::vault::fact_cell(
+                                    col,
+                                    &fact.label,
+                                    &fact.value,
+                                    fact.unknown,
+                                    fact.emphasis,
+                                    cx,
+                                )
+                            }))
+                            // A short last row keeps the columns above it.
+                            .children((cells.len()..3).map(|_| div().flex_1().min_w_0()))
+                    }))
+            }));
 
         // The actions one to a line, icon first, as the web panel lists them.
         let action = |id: &'static str, icon: &str, key: &str| {
@@ -467,7 +464,7 @@ impl LeaderboardView {
                     .child(name_row)
                     .child(standing),
             )
-            .children(strips)
+            .child(strip)
             .child(actions)
             .into_any_element()
     }

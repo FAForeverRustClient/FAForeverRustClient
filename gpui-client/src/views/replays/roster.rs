@@ -397,7 +397,7 @@ pub(super) fn is_sole_team(teams: &[Team]) -> bool {
 
 /// Resolve a player's nickname colour matching `usePlayerStyle` in
 /// `ui/src/shared/components/nameColors.tsx`.
-fn player_name_color(state: &AppState, name: &str, colors: &Tokens) -> Hsla {
+pub(in crate::views) fn player_name_color(state: &AppState, name: &str, colors: &Tokens) -> Hsla {
     if name.is_empty() {
         return colors.text;
     }

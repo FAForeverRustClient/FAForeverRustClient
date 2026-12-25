@@ -3773,7 +3773,6 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "settings.updates.lastChecked": "проверено {time}",
   "mods.vault.inUse": "Используется",
   "mods.vault.inUseHint": "Установлен и включён, так что следующая игра пойдёт с ним.",
-  "vault.readDescription": "Читать полное описание",
   "vault.copyDescription": "Скопировать описание",
   "vault.descriptionCopied": "Скопировано",
   "mods.rename.action": "Переименовать",
