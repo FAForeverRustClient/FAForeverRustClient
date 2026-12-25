@@ -112,6 +112,15 @@ impl Filters {
     }
 }
 
+/// Wide windows get larger icons and text, as on the site.
+fn zoom_for(width: f32) -> f32 {
+    if width >= 2400. {
+        1.2
+    } else {
+        1.
+    }
+}
+
 fn toggled<T: Ord>(set: &mut BTreeSet<T>, value: T) {
     if !set.remove(&value) {
         set.insert(value);
@@ -139,6 +148,11 @@ pub struct UnitsView {
     cards: Rc<Vec<Card>>,
     lines: Rc<Vec<Line>>,
     per_row: usize,
+    /// How much larger than on the site the cards are drawn, by the width
+    /// of the window.
+    zoom: f32,
+    /// The least a unit card is wide.
+    card: f32,
     compare: ListState,
     /// Cards that show health and shield as one.
     merged: HashSet<usize>,
@@ -209,6 +223,8 @@ impl UnitsView {
             cards: Rc::default(),
             lines: Rc::default(),
             per_row: 0,
+            zoom: 1.,
+            card: 0.,
             compare: ListState::new(0, ListAlignment::Top, px(600.)),
             merged: HashSet::new(),
             folded: HashSet::new(),
@@ -495,27 +511,32 @@ impl UnitsView {
                 .aria_label(crate::i18n::label(key))
                 .flex()
                 .flex_none()
-                .gap(px(4.))
         };
+        let Filters {
+            factions,
+            classes,
+            techs,
+        } = &self.filters;
         div()
             .flex()
             .flex_wrap()
             .items_center()
-            .gap_x(colors.space(3))
-            .gap_y(colors.space(2))
+            .gap_x(colors.space(4))
+            .gap_y(colors.space(1))
             .child(
                 group("units.filter.factions").children(FACTIONS.iter().enumerate().map(
                     |(ix, faction)| {
-                        let on = self.filters.factions.contains(&ix);
-                        let color = colors.color(&format!("faction-{faction}"));
-                        chip(
+                        let on = factions.contains(&ix);
+                        let color = faction_color(faction, colors);
+                        filter_mark(
                             ("units-faction", ix),
                             t(&format!("factions.{faction}")),
                             on,
+                            on || factions.is_empty(),
                             colors,
                         )
                         .children(faction_emblem_svg(faction).map(|bytes| {
-                            Icon::default().data(bytes).size(px(16.)).text_color(color)
+                            Icon::default().data(bytes).size(px(24.)).text_color(color)
                         }))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.set_filters(|filters| toggled(&mut filters.factions, ix), cx)
@@ -526,12 +547,15 @@ impl UnitsView {
             .child(group("units.filter.classes").children(
                 UnitClass::ALL.into_iter().enumerate().map(|(ix, class)| {
                     let name = t(class_key(class));
-                    chip(
+                    let on = classes.contains(&class);
+                    filter_mark(
                         ("units-class", ix),
                         name.clone(),
-                        self.filters.classes.contains(&class),
+                        on,
+                        on || classes.is_empty(),
                         colors,
                     )
+                    .child(Icon::default().data(class_shape(class)).size(px(16.)))
                     .child(name)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_filters(|filters| toggled(&mut filters.classes, class), cx)
@@ -540,10 +564,12 @@ impl UnitsView {
             ))
             .child(group("units.filter.techs").children((1u8..=4).map(|tech| {
                 let name = tech_name(tech);
-                chip(
+                let on = techs.contains(&tech);
+                filter_mark(
                     ("units-tech", usize::from(tech)),
                     name.clone(),
-                    self.filters.techs.contains(&tech),
+                    on,
+                    on || techs.is_empty(),
                     colors,
                 )
                 .child(name)
@@ -600,19 +626,13 @@ impl UnitsView {
             .flex_wrap()
             .items_center()
             .gap(colors.space(2))
-            .child(
-                div().flex_1().min_w(px(220.)).max_w(px(420.)).child(
-                    widgets::search_field(&self.search, "units.search", &colors)
-                        .cleanable(true)
-                        .when(bad, |field| field.border_color(colors.error)),
-                ),
-            )
-            .child(settings::overview_settings(&self.store, cx))
             .child(settings::layout_switch(&self.store, cx))
             .child(
                 crate::controls::button("units-compare")
                     .primary()
                     .h(px(34.))
+                    // As wide with and without a selection, so nothing moves.
+                    .min_w(px(220.))
                     .disabled(count == 0)
                     .label(if count == 0 {
                         t("units.compare.none")
@@ -621,18 +641,27 @@ impl UnitsView {
                     })
                     .on_click(cx.listener(|this, _, window, cx| this.open_compare(window, cx))),
             )
-            .when(count > 0, |row| {
-                row.child(
-                    crate::controls::button("units-clear")
-                        .ghost()
-                        .h(px(34.))
-                        .label(t("units.compare.clear"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.selected.clear();
-                            cx.notify();
-                        })),
-                )
-            })
+            .child(
+                crate::controls::button("units-clear")
+                    .size(px(34.))
+                    .icon(icon("close").size(px(15.)))
+                    .disabled(count == 0)
+                    .accessibility_label(t("units.compare.clear"))
+                    .tooltip(t("units.compare.clear"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.selected.clear();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div().w(px(240.)).child(
+                    widgets::search_field(&self.search, "units.search", &colors)
+                        .cleanable(true)
+                        .when(bad, |field| field.border_color(colors.error)),
+                ),
+            )
+            .child(settings::overview_settings(&self.store, cx))
+            .child(self.filter_bar(&colors, cx))
             .child(self.version(&colors));
         div()
             .size_full()
@@ -640,7 +669,6 @@ impl UnitsView {
             .flex_col()
             .gap(colors.space(3))
             .child(top)
-            .child(self.filter_bar(&colors, cx))
             .when(bad, |page| {
                 page.child(
                     div()
@@ -674,39 +702,47 @@ fn tech_name(tech: u8) -> String {
     }
 }
 
-/// A choice that is on or off, as a small framed button.
-fn chip(id: impl Into<ElementId>, label: String, on: bool, colors: &Tokens) -> Stateful<Div> {
+/// The shape of the class's strategic icons in the game.
+fn class_shape(class: UnitClass) -> &'static [u8] {
+    match class {
+        UnitClass::Base => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M2 6h20v12H2Z"/></svg>"#,
+        UnitClass::Land => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1 23 12 12 23 1 12Z"/></svg>"#,
+        UnitClass::Air => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 22 21H2Z"/></svg>"#,
+        UnitClass::Naval => br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M2 18a10 11 0 0 1 20 0Z"/></svg>"#,
+    }
+}
+
+/// A filter that is on or off. `lit` marks what is on show, which without
+/// any filter of its kind is everything.
+fn filter_mark(
+    id: impl Into<ElementId>,
+    label: String,
+    on: bool,
+    lit: bool,
+    colors: &Tokens,
+) -> Stateful<Div> {
     div()
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
         .aria_toggled(on.into())
         .tab_index(0)
-        .h(px(28.))
-        .min_w(px(34.))
-        .px(px(9.))
+        .h(px(34.))
+        .px(px(6.))
         .flex()
         .flex_none()
         .items_center()
-        .justify_center()
-        .gap(px(6.))
+        .gap(px(5.))
         .rounded(colors.radius("sm"))
         .border_1()
-        .border_color(if on {
-            colors.border_strong
-        } else {
-            colors.border
-        })
-        .bg(if on {
-            colors.surface_hover
-        } else {
-            colors.surface
-        })
-        .text_size(px(12.))
-        .text_color(if on { colors.text } else { colors.muted })
+        .border_color(colors.text.opacity(0.))
+        .text_size(px(14.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(colors.text)
+        .when(!lit, |mark| mark.opacity(0.4))
         .cursor_pointer()
-        .hover(|chip| chip.bg(colors.surface_hover).text_color(colors.text))
-        .focus_visible(|chip| chip.border_color(colors.accent))
+        .hover(|mark| mark.bg(colors.surface_hover).opacity(1.))
+        .focus_visible(|mark| mark.border_color(colors.accent))
         .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
 }
 

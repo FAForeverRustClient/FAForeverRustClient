@@ -10,11 +10,11 @@ use crate::views::changelog::widgets::mix_srgb;
 use crate::views::unit_pictures::{faction_tile_edge, faction_tile_fill};
 
 /// The narrowest card, plus what each optional weapon column asks for.
-const CARD: f32 = 372.;
+const CARD: f32 = 384.;
 const CARD_PER_COLUMN: f32 = 16.;
-/// Wider than this a card's values are too far from their names.
-const CARD_MOST: f32 = 500.;
-const PAD: f32 = 12.;
+/// How far a card grows into spare room.
+const CARD_MOST: f32 = 1.1;
+const PAD: f32 = 10.;
 
 const MASS: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 21 7v10l-9 5-9-5V7l9-5Zm0 3.2L6.3 8.4 12 11.6l5.7-3.2L12 5.2Z"/></svg>"#;
 const ENERGY: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 2 4 13.5h6.5L9.5 22 20 9.5h-7L13.5 2Z"/></svg>"#;
@@ -44,7 +44,9 @@ impl UnitsView {
         .into_iter()
         .filter(|on| *on)
         .count();
-        let card = CARD + extra as f32 * CARD_PER_COLUMN;
+        self.zoom = zoom_for(width);
+        self.card = (CARD + extra as f32 * CARD_PER_COLUMN) * self.zoom;
+        let card = self.card;
         let per_row = (((width + gap) / (card + gap)).floor() as usize).max(1);
         if per_row != self.per_row {
             self.per_row = per_row;
@@ -62,8 +64,8 @@ impl UnitsView {
                     .label(t("units.compare.back"))
                     .on_click(cx.listener(|this, _, window, cx| this.close_compare(window, cx))),
             )
+            .child(settings::section_settings(&self.store, cx))
             .child(settings::compare_settings(&self.store, cx))
-            .child(settings::section_chips(&self.store, &colors, cx))
             .child(self.version(&colors));
         div()
             .size_full()
@@ -110,7 +112,9 @@ impl UnitsView {
             - 2. * f32::from(crate::theme::page_padding(cx))
             - f32::from(crate::scrollbars::GUTTER);
         let columns = self.per_row.max(1) as f32;
-        let width = ((space - gap * (columns - 1.)) / columns).min(CARD_MOST);
+        let width = ((space - gap * (columns - 1.)) / columns).min(self.card * CARD_MOST);
+        let zoom = self.zoom;
+        let pad = px(PAD * zoom);
         let first = line.sections.first() == Some(&SectionKind::Header);
         let titles = !self.store.read(cx).preferences.hide_titles;
         div()
@@ -131,22 +135,28 @@ impl UnitsView {
                     .w(px(width))
                     .flex_none()
                     .flex()
-                    .bg(colors.surface)
+                    .bg(overview::ground(&colors))
                     .border_x_1()
                     .border_color(faction_tile_edge(&unit.faction, &colors))
                     .when(first, |cell| {
                         cell.border_t_1().rounded_t(colors.radius("md"))
                     })
                     .when(line.last, |cell| {
-                        cell.border_b_1()
-                            .rounded_b(colors.radius("md"))
-                            .pb(px(PAD - 4.))
+                        cell.border_b_1().rounded_b(colors.radius("md"))
                     })
-                    .children(own.into_iter().enumerate().map(|(place, (kind, content))| {
+                    .when(own.is_empty(), |cell| {
+                        cell.child(div().flex_1().bg(faction_tile_fill(&unit.faction, &colors)))
+                    })
+                    .children(own.into_iter().map(|(kind, content)| {
                         let content =
                             self.section(card.unit, unit, kind, content, half, width, &colors, cx);
                         if kind == SectionKind::Header {
-                            return div().flex_1().min_w_0().child(content);
+                            return div()
+                                .flex_1()
+                                .min_w_0()
+                                // As high as the highest header of the row.
+                                .bg(faction_tile_fill(&unit.faction, &colors))
+                                .child(content);
                         }
                         div()
                             .flex_1()
@@ -155,14 +165,20 @@ impl UnitsView {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(5.))
-                            .px(px(PAD))
-                            .pt(px(9.))
-                            .when(place > 0, |cell| cell.pl_0())
+                            .bg(faction_tile_fill(&unit.faction, &colors))
                             .when(titles && kind != SectionKind::Defense, |cell| {
-                                cell.child(section_title(card.unit, kind, &colors))
+                                cell.child(section_title(card.unit, unit, kind, zoom, &colors))
                             })
-                            .child(content)
+                            .child(
+                                div()
+                                    // The upgrades run from edge to edge.
+                                    .when(kind != SectionKind::Upgrades, |body| {
+                                        let top =
+                                            if kind == SectionKind::Defense { 0. } else { 7. };
+                                        body.px(pad).pt(px(top)).pb(px(10. * zoom))
+                                    })
+                                    .child(content),
+                            )
                     }))
                     .into_any_element()
             }))
@@ -192,7 +208,7 @@ impl UnitsView {
             Content::Economy { items, ammunition } => div()
                 .flex()
                 .flex_col()
-                .gap(px(5.))
+                .gap(px(6.))
                 .when(!items.is_empty(), |economy| {
                     economy.child(self.items(index, kind, items, half, colors))
                 })
@@ -206,14 +222,14 @@ impl UnitsView {
                         .px(px(8.))
                         .py(px(5.))
                         .rounded(colors.radius("sm"))
-                        .bg(colors.surface_raised)
-                        .text_size(px(12.))
+                        .bg(shade(colors))
+                        .text_size(px(14. * self.zoom))
                         .text_color(colors.text)
                         .child(div().flex_1().min_w(px(110.)).child(name.clone()))
                         .child(cost_row(
                             &format!("ammunition-{index}-{place}"),
                             costs,
-                            12.,
+                            14. * self.zoom,
                             colors,
                         ))
                 }))
@@ -222,7 +238,7 @@ impl UnitsView {
             Content::Abilities(abilities) => div()
                 .flex()
                 .flex_wrap()
-                .gap_y(px(3.))
+                .gap_y(px(5.))
                 .children(abilities.iter().enumerate().map(|(place, (name, tip))| {
                     div()
                         .id(SharedString::from(format!("ability-{index}-{place}")))
@@ -230,10 +246,18 @@ impl UnitsView {
                         .pr(px(6.))
                         .flex()
                         .items_start()
-                        .gap(px(7.))
-                        .text_size(px(12.))
+                        .gap(px(6.))
+                        .text_size(px(15. * self.zoom))
+                        .line_height(relative(1.3))
                         .text_color(colors.text)
-                        .child(div().mt(px(6.)).size(px(4.)).flex_none().bg(colors.subtle))
+                        .child(
+                            div()
+                                .mt(px(6. * self.zoom))
+                                .size(px(7. * self.zoom))
+                                .rounded(px(4. * self.zoom))
+                                .flex_none()
+                                .bg(faction_color(&unit.faction, colors)),
+                        )
                         .child(div().min_w_0().child(name.clone()))
                         .when_some(tip.clone(), |line, tip| line.tooltip(explain(tip)))
                 }))
@@ -244,10 +268,10 @@ impl UnitsView {
                 .gap(px(5.))
                 .child(self.items(index, kind, items, half, colors))
                 .when(!levels.is_empty(), |section| {
-                    section.child(level_table(levels, colors))
+                    section.child(level_table(levels, self.zoom, colors))
                 })
                 .into_any_element(),
-            Content::Upgrades(slots) => self.upgrades(index, slots, colors, cx),
+            Content::Upgrades(slots) => self.upgrades(index, unit, slots, colors, cx),
         }
     }
 
@@ -263,25 +287,34 @@ impl UnitsView {
         let title = unit.name.clone().unwrap_or_else(|| unit.subtitle());
         let url = blueprint_url(&unit.id);
         let show_id = self.store.read(cx).preferences.show_id;
+        let zoom = self.zoom;
+        let hovered = SharedString::from(format!("unit-header-{index}"));
         div()
+            .group(hovered.clone())
             .relative()
             .flex()
-            .gap(px(12.))
-            .p(px(PAD))
+            .gap(px(9.))
+            .p(px(PAD * zoom))
             .overflow_hidden()
             .rounded_t(colors.radius("md"))
-            .bg(faction_tile_fill(&unit.faction, colors))
-            .border_b_1()
-            .border_color(faction_tile_edge(&unit.faction, colors))
             .children(faction_emblem_svg(&unit.faction).map(|bytes| {
-                div().absolute().right(px(10.)).bottom(px(-14.)).child(
-                    Icon::default()
-                        .data(bytes)
-                        .size(px(76.))
-                        .text_color(color.opacity(0.14)),
-                )
+                div()
+                    .absolute()
+                    .right(px(10. * zoom))
+                    .top(px(10. * zoom))
+                    .child(
+                        Icon::default()
+                            .data(bytes)
+                            .size(px(62. * zoom))
+                            .text_color(color.opacity(0.24)),
+                    )
             }))
-            .child(overview::portrait(unit, 64., &self.game_path, colors))
+            .child(overview::portrait(
+                unit,
+                (66. * zoom).round(),
+                &self.game_path,
+                colors,
+            ))
             .child(
                 div()
                     .flex_1()
@@ -295,17 +328,19 @@ impl UnitsView {
                             .role(Role::Heading)
                             .aria_level(2)
                             .aria_label(unit.full_name())
-                            .pr(px(52.))
-                            .text_size(px(16.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(if unit.name.is_some() { 19. } else { 17. } * zoom))
+                            .line_height(relative(1.2))
+                            .font_weight(FontWeight::BOLD)
                             .text_color(colors.text)
                             .child(title),
                     )
                     .when(unit.name.is_some(), |head| {
                         head.child(
                             div()
-                                .text_size(px(12.))
-                                .text_color(colors.muted)
+                                .text_size(px(14. * zoom))
+                                .line_height(relative(1.25))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(colors.text)
                                 .child(unit.subtitle()),
                         )
                     })
@@ -321,17 +356,19 @@ impl UnitsView {
                     .child(div().mt(px(2.)).child(cost_row(
                         &format!("unit-{index}"),
                         costs,
-                        13.,
+                        16. * zoom,
                         colors,
                     ))),
             )
             .child(
                 div()
                     .absolute()
-                    .top(px(6.))
-                    .right(px(6.))
+                    .top(px(4.))
+                    .right(px(4.))
                     .flex()
                     .gap(px(2.))
+                    .opacity(0.45)
+                    .group_hover(hovered, |buttons| buttons.opacity(1.))
                     .child(
                         crate::controls::button(("unit-blueprint", index))
                             .ghost()
@@ -369,75 +406,81 @@ impl UnitsView {
     ) -> AnyElement {
         let merged = shield.is_some() && self.merged.contains(&index);
         let shield_color = colors.color("unitdb-uef");
-        let line = |bar: &Bar, from: Hsla, to: Hsla| {
-            let tint = |color: Hsla| mix_srgb(colors.surface, color, 0.32);
+        let zoom = self.zoom;
+        let line = |bar: &Bar, from: Hsla, to: Hsla, more: Option<AnyElement>| {
+            let tint = |color: Hsla| mix_srgb(overview::ground(colors), color, 0.55);
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(7.))
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .h(px(26.))
-                        .px(px(9.))
+                        .w(relative(0.62))
+                        .flex_none()
+                        .h(px((21. * zoom).round()))
+                        .px(px(6.))
                         .flex()
                         .items_center()
+                        .justify_center()
                         .rounded(colors.radius("sm"))
+                        .border_1()
+                        .border_color(from.opacity(0.7))
                         .bg(linear_gradient(
                             90.,
                             linear_color_stop(tint(from), 0.),
                             linear_color_stop(tint(to), 1.),
                         ))
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(15. * zoom))
+                        .font_weight(FontWeight::BOLD)
                         .text_color(colors.text)
                         .child(div().truncate().child(bar.text.clone())),
                 )
                 .child(
                     div()
-                        .w(px(112.))
-                        .flex_none()
-                        .text_right()
-                        .text_size(px(12.))
-                        .text_color(colors.muted)
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(15. * zoom))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(colors.text)
                         .child(bar.efficiency.clone()),
                 )
+                .children(more)
         };
+        let merge = shield.is_some().then(|| {
+            let label = t(if merged {
+                "units.shield.split"
+            } else {
+                "units.shield.merge"
+            });
+            crate::controls::button(("unit-merge", index))
+                .ghost()
+                .xsmall()
+                .size(px(20.))
+                .icon(icon(if merged { "minus" } else { "plus" }).size(px(12.)))
+                .accessibility_label(label.clone())
+                .tooltip(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.merged.remove(&index) {
+                        this.merged.insert(index);
+                    }
+                    this.compare.remeasure();
+                    cx.notify();
+                }))
+                .into_any_element()
+        });
         div()
             .flex()
             .flex_col()
             .gap(px(5.))
             .map(|section| match shield {
-                Some((_, both)) if merged => section.child(line(both, colors.ok, shield_color)),
+                Some((_, both)) if merged => {
+                    section.child(line(both, colors.ok, shield_color, merge))
+                }
                 Some((own, _)) => section
-                    .child(line(health, colors.ok, colors.ok))
-                    .child(line(own, shield_color, shield_color)),
-                None => section.child(line(health, colors.ok, colors.ok)),
-            })
-            .when(shield.is_some(), |section| {
-                section.child(
-                    div().flex().child(
-                        crate::controls::button(("unit-merge", index))
-                            .ghost()
-                            .xsmall()
-                            .h(px(22.))
-                            .px(px(4.))
-                            .icon(icon(if merged { "minus" } else { "plus" }).size(px(11.)))
-                            .label(t(if merged {
-                                "units.shield.split"
-                            } else {
-                                "units.shield.merge"
-                            }))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.merged.remove(&index) {
-                                    this.merged.insert(index);
-                                }
-                                this.compare.remeasure();
-                                cx.notify();
-                            })),
-                    ),
-                )
+                    .child(line(health, colors.ok, colors.ok, None))
+                    .child(line(own, shield_color, shield_color, merge)),
+                None => section.child(line(health, colors.ok, colors.ok, None)),
             })
             .when(!items.is_empty(), |section| {
                 section.child(self.items(index, SectionKind::Defense, items, false, colors))
@@ -457,7 +500,7 @@ impl UnitsView {
         div()
             .flex()
             .flex_wrap()
-            .gap_y(px(3.))
+            .gap_y(px(5.))
             .children(items.iter().enumerate().map(|(place, item)| {
                 let wide = half || item.wide;
                 let id = format!("{}-{index}-{place}", kind.key());
@@ -466,12 +509,11 @@ impl UnitsView {
                     .w(if wide { relative(1.) } else { relative(0.5) })
                     .flex()
                     .items_baseline()
-                    .justify_between()
+                    // The value right behind its name, as the eye reads it.
                     .gap(px(6.))
-                    // The two columns keep a gutter between them.
-                    .when(!wide && place % 2 == 0, |line| line.pr(px(9.)))
-                    .when(!wide && place % 2 == 1, |line| line.pl(px(9.)))
-                    .text_size(px(12.))
+                    .pr(px(6.))
+                    .text_size(px(14. * self.zoom))
+                    .line_height(relative(1.3))
                     .child(match item.stat {
                         Some(stat) => {
                             let unit = self
@@ -487,7 +529,7 @@ impl UnitsView {
                                 .tab_index(0)
                                 .min_w_0()
                                 .cursor_pointer()
-                                .text_color(colors.muted)
+                                .text_color(colors.text.opacity(0.78))
                                 .underline()
                                 .hover(|label| label.text_color(colors.text))
                                 .focus_visible(|label| label.text_color(colors.accent))
@@ -499,7 +541,7 @@ impl UnitsView {
                         }
                         None => div()
                             .min_w_0()
-                            .text_color(colors.muted)
+                            .text_color(colors.text.opacity(0.78))
                             .child(item.label.clone())
                             .into_any_element(),
                     })
@@ -507,8 +549,8 @@ impl UnitsView {
                         div()
                             .flex_none()
                             .max_w(relative(0.75))
-                            .text_right()
-                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(15. * self.zoom))
+                            .font_weight(FontWeight::BOLD)
                             .text_color(colors.text)
                             .when(item.tip.is_some(), |value| {
                                 value
@@ -532,7 +574,13 @@ impl UnitsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let needed: f32 = table.heads.iter().map(|head| room(head.column)).sum();
-        let space = width - 2. * PAD - 2.;
+        let zoom = self.zoom;
+        let space = width - 2. * PAD * zoom - 2.;
+        // The largest text the columns have room for, as on the site.
+        let size = (space / needed * 11.).min(14. * zoom).max(11.);
+        let factor = size / 11.;
+        let needed = needed * factor;
+        let size = px(size);
         let highlight = self.store.read(cx).preferences.highlight_groups;
         let mut rows: Vec<AnyElement> = Vec::new();
         for (place, group) in table.groups.iter().enumerate() {
@@ -544,17 +592,22 @@ impl UnitsView {
                 &table.heads,
                 &group.total,
                 several.then_some(open),
+                factor,
                 colors,
             )
             .border_t_1()
-            .border_color(colors.border);
+            .border_color(if open {
+                colors.text.opacity(0.4)
+            } else {
+                colors.border_strong
+            });
             rows.push(if several {
                 row.role(Role::Button)
                     .aria_label(group.name.clone())
                     .aria_expanded(open)
                     .tab_index(0)
                     .cursor_pointer()
-                    .when(highlight && !open, |row| row.bg(colors.surface_raised))
+                    .when(highlight && !open, |row| row.bg(shade(colors)))
                     .hover(|row| row.bg(colors.surface_hover))
                     .focus_visible(|row| row.bg(colors.surface_hover))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -575,10 +628,12 @@ impl UnitsView {
                         &table.heads,
                         weapon,
                         None,
+                        factor,
                         colors,
                     )
-                    .bg(colors.surface_raised.opacity(0.5))
-                    .text_color(colors.muted)
+                    .bg(shade(colors))
+                    .border_t_1()
+                    .border_color(colors.border)
                     .into_any_element()
                 }));
             }
@@ -592,14 +647,14 @@ impl UnitsView {
                     .w(px(needed.max(space)))
                     .flex()
                     .flex_col()
-                    .text_size(px(11.))
-                    .line_height(relative(1.3))
+                    .text_size(size)
+                    .line_height(relative(1.2))
                     .text_color(colors.text)
-                    .child(div().flex().items_end().pb(px(4.)).children(
+                    .child(div().flex().items_center().pb(px(4.)).children(
                         table.heads.iter().enumerate().map(|(place, head)| {
-                            column(head.column)
+                            column(head.column, factor)
                                 .id(SharedString::from(format!("head-{index}-{place}")))
-                                .text_color(colors.subtle)
+                                .font_weight(FontWeight::BOLD)
                                 .child(head.text.clone())
                                 .when_some(head.tip.clone(), |cell, tip| cell.tooltip(explain(tip)))
                         }),
@@ -612,6 +667,7 @@ impl UnitsView {
     fn upgrades(
         &self,
         index: usize,
+        unit: &Unit,
         slots: &[Slot],
         colors: &Tokens,
         cx: &mut Context<Self>,
@@ -623,29 +679,30 @@ impl UnitsView {
                 _ => "units.slot.back",
             })
         };
+        let color = faction_color(&unit.faction, colors);
         let list = |slot: &Slot| {
-            div().flex().flex_col().children(
-                slot.upgrades
-                    .iter()
-                    .enumerate()
-                    .map(|(place, upgrade)| self.upgrade(index, slot.key, place, upgrade, colors)),
-            )
+            div()
+                .flex()
+                .flex_col()
+                .children(slot.upgrades.iter().enumerate().map(|(place, upgrade)| {
+                    self.upgrade(index, slot.key, place, upgrade, color, colors)
+                }))
         };
         if !self.store.read(cx).preferences.upgrade_tabs {
             return div()
                 .flex()
                 .flex_col()
-                .gap(px(8.))
                 .children(slots.iter().map(|slot| {
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(5.))
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .px(px(PAD * self.zoom))
+                                .py(px(5. * self.zoom))
+                                .text_size(px(15. * self.zoom))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(colors.muted)
+                                .text_color(colors.text)
                                 .child(name(slot.key)),
                         )
                         .child(list(slot))
@@ -660,29 +717,44 @@ impl UnitsView {
         div()
             .flex()
             .flex_col()
-            .gap(px(8.))
             .child(
+                // One strip from edge to edge, as the title above it.
                 div()
                     .id(("upgrade-slots", index))
                     .role(Role::TabList)
                     .flex()
-                    .gap(px(4.))
-                    .children(slots.iter().map(|slot| {
+                    .children(slots.iter().enumerate().map(|(place, slot)| {
                         let key = slot.key;
-                        chip(
-                            SharedString::from(format!("upgrade-slot-{index}-{key}")),
-                            name(key),
-                            key == open.key,
-                            colors,
-                        )
-                        .role(Role::Tab)
-                        .flex_1()
-                        .child(name(key))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.slots.insert(index, key);
-                            this.compare.remeasure();
-                            cx.notify();
-                        }))
+                        let on = key == open.key;
+                        div()
+                            .id(SharedString::from(format!("upgrade-slot-{index}-{key}")))
+                            .role(Role::Tab)
+                            .aria_label(name(key))
+                            .aria_selected(on)
+                            .tab_index(0)
+                            .flex_1()
+                            .flex_basis(px(0.))
+                            .min_w_0()
+                            .h(px((30. * self.zoom).round()))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(place > 0, |tab| tab.border_l_1())
+                            .border_b_2()
+                            .border_color(if on { color } else { color.opacity(0.2) })
+                            .when(on, |tab| tab.bg(shade(colors)))
+                            .text_size(px(14. * self.zoom))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.text.opacity(if on { 1. } else { 0.6 }))
+                            .cursor_pointer()
+                            .hover(|tab| tab.bg(color.opacity(0.15)).text_color(colors.text))
+                            .focus_visible(|tab| tab.border_color(colors.accent))
+                            .child(div().truncate().child(name(key)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.slots.insert(index, key);
+                                this.compare.remeasure();
+                                cx.notify();
+                            }))
                     })),
             )
             .child(list(open))
@@ -695,6 +767,7 @@ impl UnitsView {
         slot: &str,
         place: usize,
         upgrade: &Upgrade,
+        color: Hsla,
         colors: &Tokens,
     ) -> AnyElement {
         div()
@@ -704,9 +777,6 @@ impl UnitsView {
                 div()
                     .flex()
                     .flex_col()
-                    .rounded(colors.radius("sm"))
-                    .border_1()
-                    .border_color(colors.border)
                     .child(
                         div()
                             .flex()
@@ -714,17 +784,20 @@ impl UnitsView {
                             .items_center()
                             .gap_x(px(10.))
                             .gap_y(px(2.))
-                            .px(px(8.))
-                            .py(px(5.))
-                            .bg(colors.surface_raised)
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::MEDIUM)
+                            .px(px(PAD * self.zoom))
+                            .py(px(5. * self.zoom))
+                            .bg(shade(colors))
+                            .when(place > 0, |head| {
+                                head.border_t_1().border_color(color.opacity(0.3))
+                            })
+                            .text_size(px(14. * self.zoom))
+                            .font_weight(FontWeight::BOLD)
                             .text_color(colors.text)
                             .child(div().flex_1().min_w(px(120.)).child(upgrade.name.clone()))
                             .child(cost_row(
                                 &format!("upgrade-{index}-{slot}-{place}"),
                                 &upgrade.costs,
-                                12.,
+                                14. * self.zoom,
                                 colors,
                             )),
                     )
@@ -733,9 +806,9 @@ impl UnitsView {
                             div()
                                 .flex()
                                 .flex_wrap()
-                                .gap_y(px(2.))
-                                .px(px(8.))
-                                .py(px(5.))
+                                .gap_y(px(4.))
+                                .px(px(PAD * self.zoom))
+                                .py(px(7.))
                                 .children(upgrade.items.iter().enumerate().map(|(own, item)| {
                                     div()
                                         .id(SharedString::from(format!(
@@ -744,20 +817,19 @@ impl UnitsView {
                                         .w(relative(0.5))
                                         .flex()
                                         .items_baseline()
-                                        .justify_between()
                                         .gap(px(5.))
-                                        .when(own % 2 == 0, |line| line.pr(px(8.)))
-                                        .when(own % 2 == 1, |line| line.pl(px(8.)))
-                                        .text_size(px(12.))
+                                        .pr(px(6.))
+                                        .text_size(px(14. * self.zoom))
                                         .child(
                                             div()
                                                 .min_w_0()
-                                                .text_color(colors.muted)
+                                                .text_color(colors.text.opacity(0.78))
                                                 .child(item.label.clone()),
                                         )
                                         .child(
                                             div()
                                                 .flex_none()
+                                                .font_weight(FontWeight::BOLD)
                                                 .text_color(colors.text)
                                                 .child(item.value.clone()),
                                         )
@@ -768,7 +840,7 @@ impl UnitsView {
             // The next one builds on this one.
             .child(
                 div()
-                    .h(px(if upgrade.leads_on { 14. } else { 6. }))
+                    .h(px(if upgrade.leads_on { 16. } else { 0. }))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -780,20 +852,42 @@ impl UnitsView {
     }
 }
 
-fn section_title(index: usize, kind: SectionKind, colors: &Tokens) -> impl IntoElement {
+/// Darker than what it lies on in a dark theme, and lighter than the text.
+fn shade(colors: &Tokens) -> Hsla {
+    if colors.is_dark() {
+        hsla(0., 0., 0., 0.3)
+    } else {
+        hsla(0., 0., 0., 0.06)
+    }
+}
+
+/// A band in the faction's colour across the section, so the eye finds the
+/// sections on every card.
+fn section_title(
+    index: usize,
+    unit: &Unit,
+    kind: SectionKind,
+    zoom: f32,
+    colors: &Tokens,
+) -> impl IntoElement {
     let title = kind.title();
+    let color = faction_color(&unit.faction, colors);
     div()
         .id(SharedString::from(format!("title-{index}-{}", kind.key())))
         .role(Role::Heading)
         .aria_level(3)
         .aria_label(title.clone())
-        .pb(px(2.))
-        .border_b_1()
-        .border_color(colors.border)
-        .text_size(px(12.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(colors.muted)
-        .child(title)
+        .h(px((30. * zoom).round()))
+        .px(px(PAD * zoom))
+        .flex()
+        .items_center()
+        .bg(color.opacity(0.1))
+        .border_t_2()
+        .border_color(color.opacity(0.2))
+        .text_size(px(16. * zoom))
+        .font_weight(FontWeight::BOLD)
+        .text_color(colors.text)
+        .child(div().min_w_0().truncate().child(title))
 }
 
 /// Mass, energy and build time, each behind its sign.
@@ -803,15 +897,23 @@ fn cost_row(id: &str, costs: &Costs, size: f32, colors: &Tokens) -> Div {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(4.))
+            .gap(px(3.))
             .child(mark.size(px(size)).text_color(color))
-            .child(numbers::plain(value))
+            .child(numbers::short(value))
             .id(SharedString::from(format!("{id}-cost-{name}")))
             .aria_label(format!(
                 "{}: {}",
                 t(&format!("units.cost.{name}")),
                 numbers::plain(value)
             ))
+            .tooltip({
+                let text = format!(
+                    "{}: {}",
+                    t(&format!("units.cost.{name}")),
+                    numbers::plain(value)
+                );
+                move |window, cx| Tooltip::new(text.clone()).build(window, cx)
+            })
     };
     div()
         .flex()
@@ -819,8 +921,9 @@ fn cost_row(id: &str, costs: &Costs, size: f32, colors: &Tokens) -> Div {
         .items_center()
         .gap_x(px(10.))
         .gap_y(px(2.))
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
+        .text_size(px(size))
+        .line_height(relative(1.3))
+        .font_weight(FontWeight::SEMIBOLD)
         .text_color(colors.text)
         .children(
             costs
@@ -839,25 +942,31 @@ fn cost_row(id: &str, costs: &Costs, size: f32, colors: &Tokens) -> Div {
         )
 }
 
-fn level_table(levels: &[(String, Vec<String>)], colors: &Tokens) -> impl IntoElement {
+fn level_table(levels: &[(String, Vec<String>)], zoom: f32, colors: &Tokens) -> impl IntoElement {
     let count = levels.iter().map(|(_, own)| own.len()).max().unwrap_or(0);
-    let row = |name: String, values: Vec<String>, color: Hsla| {
+    let row = |name: String, values: Vec<String>, head: bool| {
         div()
             .flex()
+            .items_center()
             .gap(px(4.))
-            .py(px(2.))
-            .text_color(color)
-            .child(div().w(px(96.)).flex_none().child(name))
+            .py(px(3.))
+            .when(head, |row| row.font_weight(FontWeight::BOLD))
+            .when(!head, |row| {
+                row.border_t_1().border_color(colors.border_strong)
+            })
+            .child(div().w(px(100. * zoom)).flex_none().child(name))
             .children(
                 values
                     .into_iter()
-                    .map(|value| div().flex_1().min_w_0().text_right().child(value)),
+                    .map(|value| div().flex_1().min_w_0().text_center().child(value)),
             )
     };
     div()
         .flex()
         .flex_col()
-        .text_size(px(11.))
+        .text_size(px(14. * zoom))
+        .line_height(relative(1.2))
+        .text_color(colors.text)
         .child(row(
             String::new(),
             ["I", "II", "III", "IV", "V"]
@@ -865,28 +974,28 @@ fn level_table(levels: &[(String, Vec<String>)], colors: &Tokens) -> impl IntoEl
                 .take(count)
                 .map(str::to_owned)
                 .collect(),
-            colors.subtle,
+            true,
         ))
         .children(
             levels
                 .iter()
-                .map(|(name, values)| row(name.clone(), values.clone(), colors.text)),
+                .map(|(name, values)| row(name.clone(), values.clone(), false)),
         )
 }
 
-/// The least width a column needs.
+/// The least width a column needs at the smallest text.
 fn room(column: Column) -> f32 {
     match column {
-        Column::Type => 82.,
-        Column::Cycle | Column::ShieldCycle => 64.,
-        Column::Range | Column::Deploy => 48.,
-        Column::Randomness | Column::RandomnessMoving => 46.,
-        _ => 38.,
+        Column::Type => 72.,
+        Column::Cycle | Column::ShieldCycle => 62.,
+        Column::Range | Column::Deploy => 44.,
+        Column::Randomness | Column::RandomnessMoving => 38.,
+        _ => 34.,
     }
 }
 
-fn column(column: Column) -> Div {
-    let room = room(column);
+fn column(column: Column, factor: f32) -> Div {
+    let room = room(column) * factor;
     let mut cell = div()
         .flex_shrink_0()
         .flex_basis(px(room))
@@ -894,11 +1003,7 @@ fn column(column: Column) -> Div {
         .min_w_0();
     // Spare width goes to the columns in step with what they hold.
     cell.style().flex_grow = Some(room);
-    if column == Column::Type {
-        cell
-    } else {
-        cell.text_center()
-    }
+    cell.text_center()
 }
 
 /// `open` is `None` for a line that does not fold.
@@ -907,13 +1012,13 @@ fn weapon_row(
     heads: &[Head],
     row: &Row,
     open: Option<bool>,
+    factor: f32,
     colors: &Tokens,
 ) -> Stateful<Div> {
     div()
         .id(SharedString::from(id.to_owned()))
         .flex()
-        .items_center()
-        .py(px(4.))
+        .items_stretch()
         .children(
             heads
                 .iter()
@@ -934,14 +1039,16 @@ fn weapon_row(
                                 .split('\n')
                                 .map(|line| div().child(line.to_owned())),
                         );
-                    column(head.column)
+                    column(head.column, factor)
                         .id(SharedString::from(format!("{id}-{place}")))
+                        .py(px(5.))
                         .flex()
                         .items_center()
-                        .when(!first, |cell| cell.justify_center())
+                        .justify_center()
+                        .when(!first, |cell| cell.border_l_1().border_color(colors.border))
                         .when(first, |cell| {
-                            cell.gap(px(4.))
-                                .font_weight(FontWeight::MEDIUM)
+                            cell.gap(px(3.))
+                                .when(open.is_some(), |cell| cell.font_weight(FontWeight::BOLD))
                                 .children(open.map(|open| {
                                     icon(if open { "chevronDown" } else { "chevronRight" })
                                         .size(px(11.))

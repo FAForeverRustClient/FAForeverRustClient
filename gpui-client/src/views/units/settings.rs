@@ -12,11 +12,16 @@ use super::*;
 use crate::checkbox::CheckboxText;
 use crate::views::settings::segmented_control;
 
-fn trigger(id: &'static str) -> gpui_kit::component::button::Button {
+fn trigger(
+    id: &'static str,
+    mark: &'static str,
+    label: &str,
+) -> gpui_kit::component::button::Button {
     crate::controls::button(id)
-        .h(px(34.))
-        .icon(icon("settings").size(px(15.)))
-        .label(t("units.settings"))
+        .size(px(34.))
+        .icon(icon(mark).size(px(16.)))
+        .accessibility_label(t(label))
+        .tooltip(t(label))
 }
 
 fn heading(key: &str, colors: &Tokens) -> Div {
@@ -53,7 +58,11 @@ pub(super) fn overview_settings(store: &Entity<Store>, _cx: &App) -> impl IntoEl
     let store = store.clone();
     Popover::new("units-overview-settings")
         .anchor(Anchor::TopLeft)
-        .trigger(trigger("units-overview-settings-open"))
+        .trigger(trigger(
+            "units-overview-settings-open",
+            "settings",
+            "units.settings",
+        ))
         .content(move |_, _, cx| {
             let colors = tokens(cx).clone();
             let fields = store.read(cx).preferences.search_fields.clone();
@@ -118,7 +127,11 @@ pub(super) fn compare_settings(store: &Entity<Store>, _cx: &App) -> impl IntoEle
     let store = store.clone();
     Popover::new("units-compare-settings")
         .anchor(Anchor::TopLeft)
-        .trigger(trigger("units-compare-settings-open"))
+        .trigger(trigger(
+            "units-compare-settings-open",
+            "settings",
+            "units.settings",
+        ))
         .content(move |_, _, cx| {
             let popover = cx.entity();
             let colors = tokens(cx).clone();
@@ -258,36 +271,49 @@ pub(super) fn compare_settings(store: &Entity<Store>, _cx: &App) -> impl IntoEle
 }
 
 /// The cards' sections, each to show or hide.
-pub(super) fn section_chips(store: &Entity<Store>, colors: &Tokens, cx: &App) -> impl IntoElement {
-    let preferences = &store.read(cx).preferences;
-    div()
-        .id("units-sections")
-        .role(Role::Group)
-        .aria_label(crate::i18n::label("units.settings.sections"))
-        .flex()
-        .flex_wrap()
-        .gap(px(4.))
-        .children(
-            SectionKind::OPTIONAL
-                .into_iter()
-                .filter(|kind| *kind != SectionKind::Custom || !preferences.stats.is_empty())
-                .map(|kind| {
-                    let store = store.clone();
-                    chip(
-                        SharedString::from(format!("units-section-chip-{}", kind.key())),
-                        kind.title(),
-                        !preferences.hidden_sections.contains(&kind),
-                        colors,
-                    )
-                    .child(kind.title())
-                    .on_click(move |_, _, cx| {
-                        store.update(cx, |store, cx| {
-                            store.change(
-                                |preferences| toggled(&mut preferences.hidden_sections, kind),
-                                cx,
-                            )
+pub(super) fn section_settings(store: &Entity<Store>, _cx: &App) -> impl IntoElement {
+    let store = store.clone();
+    Popover::new("units-sections")
+        .anchor(Anchor::TopLeft)
+        .trigger(trigger(
+            "units-sections-open",
+            "filter",
+            "units.settings.sections",
+        ))
+        .content(move |_, _, cx| {
+            let colors = tokens(cx).clone();
+            let preferences = store.read(cx).preferences.clone();
+            div()
+                .w(px(220.))
+                .flex()
+                .flex_col()
+                .gap(px(7.))
+                .child(heading("units.settings.sections", &colors))
+                .children(
+                    SectionKind::OPTIONAL
+                        .into_iter()
+                        .filter(|kind| {
+                            *kind != SectionKind::Custom || !preferences.stats.is_empty()
                         })
-                    })
-                }),
-        )
+                        .map(|kind| {
+                            let store = store.clone();
+                            Checkbox::new(SharedString::from(format!(
+                                "units-section-{}",
+                                kind.key()
+                            )))
+                            .checked(!preferences.hidden_sections.contains(&kind))
+                            .text_label(cx, kind.title())
+                            .on_click(move |_, _, cx| {
+                                store.update(cx, |store, cx| {
+                                    store.change(
+                                        |preferences| {
+                                            toggled(&mut preferences.hidden_sections, kind)
+                                        },
+                                        cx,
+                                    )
+                                })
+                            })
+                        }),
+                )
+        })
 }

@@ -817,6 +817,9 @@ pub fn lines(cards: &[Card], per_row: usize, compact: bool) -> Vec<Line> {
                 Some((kind, compact && own.all(Content::is_compact)))
             })
             .collect();
+        // What only some of the cards have goes last, so nobody's card has a
+        // hole in the middle.
+        left.sort_by_key(|(kind, _)| row.iter().any(|card| card.section(*kind).is_none()));
         while !left.is_empty() {
             let (kind, narrow) = left.remove(0);
             let mut sections = vec![kind];
