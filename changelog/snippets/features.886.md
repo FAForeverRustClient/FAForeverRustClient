@@ -1,0 +1,1 @@
+- Windows: this update brings the new, faster client. Choose it or the classic one on the first start, and switch in Settings, Updates.

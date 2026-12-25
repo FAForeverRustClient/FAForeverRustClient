@@ -1,4 +1,4 @@
-- Windows: the update brings a new, faster client without a web view. Choose it or the classic client on the first start, and switch in Settings, Updates. On Linux it is a separate download on the release page.
+- Linux: a beta of the new native client, built without a web view, is on the release page beside the regular packages.
 - In the native beta on Windows, Settings, Appearance, "Interface scale" enlarges everything in the window, as in the standard client.
 - In the native beta, a Swiss tournament lists its deciders for the final under their own tab.
 - In the native beta, a tournament's qualifying bracket is drawn above the playoffs with numbered rounds.
