@@ -381,6 +381,14 @@ impl GameProcess {
                 "the configured {what} path is the original Steam/retail game, not a FAF-managed executable: select the ForgedAlliance.exe under FAForever\\bin"
             ));
         }
+        // A path picked before Settings refused this one: the second client
+        // it starts opens the game's `/savereplay` address as a replay file
+        // and exits, and the game never comes up (#860).
+        if is_client_executable(&exe) {
+            return Err(format!(
+                "the configured {what} path is this FAF client, not the game: select the ForgedAlliance.exe under FAForever\\bin in Settings → Paths"
+            ));
+        }
         // Two instances of one install do not coexist: they fight over that
         // install's shader cache and lock files, and the older one freezes on a
         // blank post-shader-compile screen with no crash and no error. Refusing
@@ -885,10 +893,14 @@ impl ProcessPort for GameProcess {
 
     #[cfg(not(target_os = "android"))]
     fn replay_upload_pending(&self) -> bool {
+        // Once the game is gone, only a recorder it reached has work left.
+        let game_running = self.game_child.lock_or_recover().is_some();
         self.replay_recorder
             .lock_or_recover()
             .as_ref()
-            .is_some_and(|recorder| !recorder.is_finished())
+            .is_some_and(|recorder| {
+                !recorder.is_finished() && (game_running || recorder.is_connected())
+            })
     }
 
     #[cfg(not(target_os = "android"))]
@@ -1107,6 +1119,10 @@ impl ProcessPort for GameProcess {
 
     fn is_original_game_install(&self, path: &str) -> bool {
         is_original_game_executable(Path::new(path))
+    }
+
+    fn is_this_client(&self, path: &str) -> bool {
+        is_client_executable(Path::new(path))
     }
 
     fn replay_path_beside_game(&self, game_path: &str) -> Option<String> {
@@ -1614,6 +1630,18 @@ fn replay_path_beside(game_path: &str) -> Option<String> {
 fn same_install(left: &str, right: &str) -> bool {
     match (install_dir_of(left), install_dir_of(right)) {
         (Some(left), Some(right)) => install_key(&left) == install_key(&right),
+        _ => false,
+    }
+}
+
+/// Whether `exe` is the executable of this running client, however it is
+/// spelled. A path that cannot be resolved is not.
+fn is_client_executable(exe: &Path) -> bool {
+    let Ok(client) = std::env::current_exe() else {
+        return false;
+    };
+    match (std::fs::canonicalize(exe), std::fs::canonicalize(client)) {
+        (Ok(picked), Ok(client)) => picked == client,
         _ => false,
     }
 }

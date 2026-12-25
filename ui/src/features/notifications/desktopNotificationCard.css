@@ -51,12 +51,15 @@
   outline-offset: -2px;
 }
 
+/* As wide for a player's avatar as for a map, and as tall as the picture is:
+   a map preview is square, an avatar is 40x20 and was cropped to its middle. */
 .desktop-notification-art {
   flex: none;
+  align-self: center;
   width: 40px;
-  height: 40px;
+  height: auto;
+  max-height: 40px;
   object-fit: cover;
-  border-radius: var(--radius-sm);
 }
 
 .desktop-notification-text {

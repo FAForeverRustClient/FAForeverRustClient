@@ -1,9 +1,8 @@
-// How many people waiting in a queue would be a fair match for you.
+// Which ratings a 1v1 search can be matched with right now, and how many of
+// the people waiting are in that range.
 //
-// Mirrors the Python client's `handle_matchmaker_info`, which does this for
-// the 1v1 ladder only and uses it to decide whether to show a "someone is
-// waiting" hint. The server publishes the same windows for *every* queue, so
-// there is no reason for the other queues to stay quiet about it.
+// For 1v1 only. The team matchmaker balances whole teams against each other,
+// and nothing a queue publishes says whether one search would fit another.
 
 import type { MatchmakerQueue, PlayerRatingSummary } from "../../../ipc/bindings";
 
@@ -55,12 +54,16 @@ function windowsFor(
 
 /** `trueskill.setup(beta=240)` in the server's `config.py`. */
 const TRUESKILL_BETA = 240;
-/** `LADDER_SEARCH_EXPANSION_MAX`: how far a threshold drops, at most. */
-const SEARCH_EXPANSION_MAX = 0.25;
-/** `LADDER_SEARCH_EXPANSION_STEP`: how far it drops per pop that fails to match. */
-const SEARCH_EXPANSION_STEP = 0.05;
-/** `QUEUE_POP_TIME_MAX`: the longest the server waits between two pops. */
-export const QUEUE_POP_INTERVAL_SECONDS = 90;
+/**
+ * How far a threshold drops per pop that fails to match, and at most
+ * (`LADDER_*SEARCH_EXPANSION_STEP` and `_MAX`). The server has a pair for top
+ * players and one for new accounts, whose opponents are harder to find.
+ */
+const SEARCH_EXPANSION = { step: 0.05, max: 0.25 };
+const TOP_PLAYER_SEARCH_EXPANSION = { step: 0.15, max: 0.3 };
+const NEWBIE_SEARCH_EXPANSION = { step: 0.1, max: 0.6 };
+/** `TOP_PLAYER_MIN_RATING`, in the displayed rating. */
+const TOP_PLAYER_MIN_RATING = 2000;
 /** `NEWBIE_MIN_GAMES` and `NEWBIE_BASE_MEAN`: a new account is matched on a
  *  mean pulled towards 500 until it has played this many games. */
 const NEWBIE_MIN_GAMES = 10;
@@ -88,49 +91,50 @@ export function matchReach(deviation: number, expansion: number): number {
   return Math.sqrt(-2 * c2 * Math.log(ratio));
 }
 
-/**
- * The reach now, after the threshold has dropped as far as it goes, and how
- * much it grows per pop on the way there, averaged over the pops it takes.
- */
-export function matchReaches(
-  rating: PlayerRatingSummary,
-): { now: number; waited: number; perPop: number } | null {
-  if (rating.deviation === null) return null;
-  const now = matchReach(rating.deviation, 0);
-  const waited = matchReach(rating.deviation, SEARCH_EXPANSION_MAX);
-  return { now, waited, perPop: (waited - now) / (SEARCH_EXPANSION_MAX / SEARCH_EXPANSION_STEP) };
+/** How far the server has lowered its bar for this search: `search_expansion`. */
+export function searchExpansion(rating: PlayerRatingSummary, failedPops: number): number {
+  const { step, max } =
+    rating.rating >= TOP_PLAYER_MIN_RATING ? TOP_PLAYER_SEARCH_EXPANSION
+    : rating.gamesPlayed <= NEWBIE_MIN_GAMES ? NEWBIE_SEARCH_EXPANSION
+    : SEARCH_EXPANSION;
+  return Math.min(failedPops * step, max);
+}
+
+export interface MatchRange {
+  min: number;
+  max: number;
 }
 
 /**
- * Whether a published window's search could be matched with you: for 1v1 by
- * the server's quality rule after a few minutes of waiting, measured from the
- * middle of the window, which is that search's rating; elsewhere by the old
- * overlap test, since the team matchmaker weighs team balance instead and
- * nothing the queue publishes describes it.
- */
-function reachesYou(
-  queue: MatchmakerQueue,
-  rating: PlayerRatingSummary,
-): ((window: { min: number; max: number }) => boolean) | null {
-  if (rating.mean === null || rating.deviation === null) return null;
-  if (queue.teamSize === 1) {
-    const mean = matchmakingMean(rating);
-    const reaches = matchReaches(rating);
-    if (mean === null || !reaches) return null;
-    return (window) => Math.abs((window.min + window.max) / 2 - mean) <= reaches.waited;
-  }
-  const mean = rating.mean;
-  return (window) => window.min < mean && mean < window.max;
-}
-
-/**
- * The number of queued searches that could be matched with you, or `null`
- * when that cannot honestly be said.
+ * The ratings a 1v1 search can be matched with at the next pop, or `null` when
+ * that cannot honestly be said: another queue, no rating, or one the server is
+ * still unsure of.
  *
- * `null` means "no answer", not "nobody": an unrated queue, a rating the
- * server is still unsure of, or a queue the server published no windows for.
- * Those are different from a real zero and the interface should not print a
- * count for them.
+ * `failedPops` is how many pops the search has been through without a match,
+ * zero before it starts. The range widens with each of them, which is why it
+ * is read again rather than given once (#871). In means, not displayed
+ * ratings: the server matches on mu, while the client shows mu - 3*sigma
+ * everywhere else.
+ */
+export function matchRange(
+  queue: MatchmakerQueue,
+  rating: PlayerRatingSummary | null,
+  failedPops: number,
+): MatchRange | null {
+  if (queue.teamSize !== 1 || !rating || rating.deviation === null) return null;
+  if (rating.deviation > UNCERTAIN_ABOVE) return null;
+  const mean = matchmakingMean(rating);
+  if (mean === null) return null;
+  const reach = matchReach(rating.deviation, searchExpansion(rating, failedPops));
+  return { min: mean - reach, max: mean + reach };
+}
+
+/**
+ * The number of queued searches inside `matchRange`, or `null` when there is no
+ * such range or the queue published nobody.
+ *
+ * `null` means "no answer", not "nobody", and the interface should not print a
+ * count for it.
  *
  * `ownSearches` is your own search in this queue, which the server counts and
  * you are not looking for.
@@ -139,20 +143,16 @@ export function playersInRatingRange(
   queue: MatchmakerQueue,
   rating: PlayerRatingSummary | null,
   ownSearches: number,
+  failedPops: number,
 ): number | null {
-  if (!rating || rating.mean === null || rating.deviation === null) return null;
-  if (rating.deviation > UNCERTAIN_ABOVE) return null;
-
+  const range = matchRange(queue, rating, failedPops);
   const windows = windowsFor(queue, rating);
-  if (windows.length === 0) return null;
-
-  // The mean, not the displayed rating: the server builds these windows from
-  // mu, while the client shows mu - 3*sigma everywhere else. Comparing the
-  // displayed number against them would shift everybody down by their own
-  // uncertainty. See `reachesYou` for what counts as in range.
-  const reaches = reachesYou(queue, rating);
-  if (!reaches) return null;
-  const inRange = windows.filter(reaches).length;
+  if (!range || windows.length === 0) return null;
+  // The middle of a published window is that search's rating.
+  const inRange = windows.filter((window) => {
+    const middle = (window.min + window.max) / 2;
+    return range.min <= middle && middle <= range.max;
+  }).length;
   return Math.max(0, inRange - ownSearches);
 }
 
@@ -189,6 +189,8 @@ export interface RatingGraphMarker {
 export interface QueueRatingGraph {
   points: RatingGraphPoint[];
   marker: RatingGraphMarker | null;
+  /** The part of the axis you can be matched in, 1v1 only: `matchRange`. */
+  range: MatchRange | null;
 }
 
 /**
@@ -200,6 +202,7 @@ export interface QueueRatingGraph {
 export function queueRatingGraph(
   queue: MatchmakerQueue,
   rating: PlayerRatingSummary | null = null,
+  failedPops = 0,
 ): QueueRatingGraph | null {
   const windows = windowsFor(queue, rating);
   const [from, to] = RATING_GRAPH_DOMAIN;
@@ -236,10 +239,10 @@ export function queueRatingGraph(
     value: rawSamples[index] / peak,
   }));
 
-  // The same certainty test `playersInRatingRange` makes: an uncertain or
-  // absent rating has no marker on the axis.
-  const mean =
-    playersInRatingRange(queue, rating, 0) === null ? null : (rating?.mean ?? null);
+  // An uncertain or absent rating has no marker on the axis. In 1v1 the mean
+  // the server matches on, so the marker is the middle of the range.
+  const certain = rating !== null && rating.deviation !== null && rating.deviation <= UNCERTAIN_ABOVE;
+  const mean = !certain ? null : queue.teamSize === 1 ? matchmakingMean(rating) : rating.mean;
   const markerRating = mean === null ? null : clamp(mean);
   const marker: RatingGraphMarker | null =
     markerRating === null
@@ -249,5 +252,8 @@ export function queueRatingGraph(
           value: Math.min(1, rawDensity(markerRating) / peak),
         };
 
-  return { points, marker };
+  const reach = matchRange(queue, rating, failedPops);
+  const range = reach && { min: clamp(reach.min), max: clamp(reach.max) };
+
+  return { points, marker, range };
 }

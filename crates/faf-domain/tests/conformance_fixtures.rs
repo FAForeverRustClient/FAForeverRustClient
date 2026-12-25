@@ -929,6 +929,7 @@ fn tourney_match(
         replay_ids: Vec::new(),
         draw_replay_ids: Vec::new(),
         forfeit: None,
+        games: Vec::new(),
     }
 }
 
@@ -3074,6 +3075,7 @@ fn tourney_report_cases() -> Vec<TourneyReportCase> {
             replay_ids: Vec::new(),
             draw_replay_ids: Vec::new(),
             forfeit: None,
+            games: Vec::new(),
         };
     let ids = |count: usize| -> Vec<String> {
         (0..count).map(|index| format!("replay-{index}")).collect()
@@ -3184,6 +3186,7 @@ fn tourney_report_cases() -> Vec<TourneyReportCase> {
                 draw_replay_ids: Vec::new(),
                 winner: None,
                 forfeit: None,
+                games: None,
             };
             TourneyReportCase {
                 name: name.to_string(),
@@ -5540,6 +5543,43 @@ fn cases() -> Vec<Case> {
                 .into(),
                 LobbyEvent::Disconnected.into(),
             ],
+        ),
+        case(
+            "a search counts the queue pops that found it no match",
+            {
+                let push = |at: &str| {
+                    LobbyEvent::MatchmakerQueuesUpdated {
+                        queues: vec![MatchmakerQueue {
+                            queue_name: "ladder1v1".into(),
+                            team_size: 1,
+                            num_players: 1,
+                            queue_pop_time_seconds: 90,
+                            queue_pops_at: at.into(),
+                            boundary_80s: Vec::new(),
+                            boundary_75s: Vec::new(),
+                        }],
+                    }
+                    .into()
+                };
+                let search = |queue_names: Vec<String>| {
+                    LobbyEvent::MatchmakingUpdated {
+                        state: MatchmakingState::Searching { queue_names },
+                    }
+                    .into()
+                };
+                vec![
+                    push("2026-10-01T12:00:00.000Z"),
+                    search(vec!["ladder1v1".into()]),
+                    // The same pop, named again when somebody joined.
+                    push("2026-10-01T12:00:00.400Z"),
+                    push("2026-10-01T12:01:30.000Z"),
+                    search(vec!["ladder1v1".into(), "tmm2v2".into()]),
+                    push("2026-10-01T12:03:00.000Z"),
+                    // The connection ends the search; the next one starts over.
+                    LobbyEvent::Connecting.into(),
+                    search(vec!["ladder1v1".into()]),
+                ]
+            },
         ),
         case(
             "lobby keeps the play mode across a disconnect",

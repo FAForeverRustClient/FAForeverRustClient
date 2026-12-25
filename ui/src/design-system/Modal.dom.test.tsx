@@ -125,4 +125,18 @@ describe("Modal, mounted", () => {
     await user.keyboard("{Tab}");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close" }));
   });
+
+  it("can keep initial focus on the panel until the user tabs to a control", async () => {
+    const user = userEvent.setup();
+    render(
+      <Modal ariaLabel="Gate" dismissible={false} initialFocus="panel" onClose={() => undefined}>
+        <button type="button">What's new</button>
+        <button type="button">Download and install</button>
+      </Modal>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Gate" });
+    expect(document.activeElement).toBe(dialog);
+    await user.keyboard("{Tab}");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "What's new" }));
+  });
 });

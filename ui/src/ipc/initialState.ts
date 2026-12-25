@@ -118,6 +118,7 @@ export const INITIAL_STATE: AppState = {
     "matchmaking": {
       "type": "idle"
     },
+    "failedPops": {},
     "party": {
       "ownerId": null,
       "members": []

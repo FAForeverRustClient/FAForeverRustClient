@@ -1,0 +1,1 @@
+- The required update window now uses a cleaner layout without an initial focus outline around its main button.
