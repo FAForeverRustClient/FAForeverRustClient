@@ -1,0 +1,1 @@
+- Android: signing in no longer ends with "The server could not be reached" after the browser; it finishes when you return to the client.
