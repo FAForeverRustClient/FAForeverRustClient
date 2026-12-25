@@ -160,6 +160,7 @@ pub mod secret_store;
 pub mod session;
 pub mod settings_fake;
 pub mod settings_file;
+pub mod sign_in_hold;
 pub mod steam_presence;
 pub mod streams;
 pub mod tourney;

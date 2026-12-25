@@ -95,7 +95,9 @@ pub fn run() {
     // FAF's game app, the Android port of the game, which replays and
     // offline games start in there (`game_app`).
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(android::plugin());
+    let builder = builder
+        .plugin(android::plugin())
+        .plugin(android::sign_in_plugin());
     // Where the window was, how big, on which monitor, and whether it was
     // maximised. Restored on the next start, and it belongs here rather
     // than in the settings store: it is a property of the shell, not of the

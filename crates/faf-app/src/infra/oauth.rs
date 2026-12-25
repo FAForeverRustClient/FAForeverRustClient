@@ -416,6 +416,10 @@ impl AuthPort for OAuthAuth {
         let state = random_token(16);
         let auth_url = build_authorize_url(&self.config, &state, &challenge, &redirect_uri);
 
+        // From here until this sign-in ends, the browser's answer and the
+        // exchange after it have to reach a client in the background.
+        let _reachable = crate::infra::sign_in_hold::Hold::start().await;
+
         // 3. Offer the address to the login screen first, then hand it to the
         //    system browser. A browser that never appears (no default browser,
         //    a launcher that fails quietly) still leaves the player a way in:

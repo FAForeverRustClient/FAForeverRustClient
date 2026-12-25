@@ -1,6 +1,8 @@
 //! What the Android client needs from its own Kotlin in `gen/android`: the
-//! engine app, through `GameAppPlugin`. The logic is in [`crate::game_app`],
-//! built on every platform; this is the Kotlin call alone.
+//! engine app, through `GameAppPlugin`, whose logic is in
+//! [`crate::game_app`], built on every platform; and the network while the
+//! browser has the sign-in, through `SignInPlugin`. This is the Kotlin calls
+//! alone.
 
 use std::sync::Arc;
 
@@ -45,6 +47,23 @@ pub(crate) fn plugin() -> TauriPlugin<Wry> {
             ));
             faf_app::infra::game_app::set_game_app(launcher.clone());
             app.manage(GameApp(launcher));
+            Ok(())
+        })
+        .build()
+}
+
+/// The Tauri plugin that registers `SignInPlugin`, which keeps the client on
+/// the network while a sign-in waits for the browser.
+pub(crate) fn sign_in_plugin() -> TauriPlugin<Wry> {
+    Builder::new("android-sign-in")
+        .setup(|_app, api| {
+            let kotlin = api.register_android_plugin(APP_PACKAGE, "SignInPlugin")?;
+            faf_app::infra::sign_in_hold::set_hold(Arc::new(move |on| {
+                let command = if on { "hold" } else { "release" };
+                if let Err(error) = kotlin.run_mobile_plugin::<serde_json::Value>(command, ()) {
+                    tracing::warn!(%error, command, "the sign-in's foreground service");
+                }
+            }));
             Ok(())
         })
         .build()
