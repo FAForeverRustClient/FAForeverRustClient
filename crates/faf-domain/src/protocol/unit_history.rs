@@ -734,7 +734,7 @@ pub fn weapon_dps(weapon: &LuaTable) -> Option<f64> {
     } else {
         cycle_time += firing_cooldown;
     }
-    (cycle_time > 0.0 && cycle_projectiles > 0.0).then(|| damage * cycle_projectiles / cycle_time)
+    (cycle_time > 0.0 && cycle_projectiles > 0.0).then_some(damage * cycle_projectiles / cycle_time)
 }
 
 /// The DPS as the unit view prints it: rounded to a whole number.
