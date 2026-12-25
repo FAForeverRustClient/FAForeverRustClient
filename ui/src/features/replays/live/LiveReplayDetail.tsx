@@ -346,6 +346,7 @@ export function LiveReplayDetail({
         >
           <MapPreviewFrame
             title={mapLabel}
+            folderName={game.map}
             subtitle={title === mapLabel ? undefined : title}
             footer={game.map ? (
               <div className="replay-preview-overlay-name">
