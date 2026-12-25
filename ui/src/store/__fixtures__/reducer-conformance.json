@@ -6718,12 +6718,14 @@
           },
           "expected": {
             "backendVersion": "",
+            "environment": "production",
             "offlineAuth": false,
             "status": "connecting"
           },
           "update": {
             "event": {
               "backendVersion": "",
+              "environment": "production",
               "offlineAuth": false,
               "status": "connecting"
             },
@@ -6734,6 +6736,7 @@
           "event": {
             "event": {
               "payload": {
+                "environment": "production",
                 "offlineAuth": false,
                 "version": "1.2.3"
               },
@@ -6743,12 +6746,14 @@
           },
           "expected": {
             "backendVersion": "1.2.3",
+            "environment": "production",
             "offlineAuth": false,
             "status": "connected"
           },
           "update": {
             "event": {
               "backendVersion": "1.2.3",
+              "environment": "production",
               "offlineAuth": false,
               "status": "connected"
             },
@@ -6764,6 +6769,7 @@
           "event": {
             "event": {
               "payload": {
+                "environment": "test",
                 "offlineAuth": true,
                 "version": "1.2.3"
               },
@@ -6773,12 +6779,14 @@
           },
           "expected": {
             "backendVersion": "1.2.3",
+            "environment": "test",
             "offlineAuth": true,
             "status": "connected"
           },
           "update": {
             "event": {
               "backendVersion": "1.2.3",
+              "environment": "test",
               "offlineAuth": true,
               "status": "connected"
             },
@@ -6794,12 +6802,14 @@
           },
           "expected": {
             "backendVersion": "",
+            "environment": "test",
             "offlineAuth": true,
             "status": "disconnected"
           },
           "update": {
             "event": {
               "backendVersion": "",
+              "environment": "test",
               "offlineAuth": true,
               "status": "disconnected"
             },
@@ -6815,12 +6825,14 @@
           },
           "expected": {
             "backendVersion": "",
+            "environment": "test",
             "offlineAuth": true,
             "status": "connecting"
           },
           "update": {
             "event": {
               "backendVersion": "",
+              "environment": "test",
               "offlineAuth": true,
               "status": "connecting"
             },
@@ -140679,6 +140691,7 @@
     },
     "session": {
       "backendVersion": "",
+      "environment": "production",
       "offlineAuth": false,
       "status": "disconnected"
     },

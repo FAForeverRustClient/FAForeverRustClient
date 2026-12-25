@@ -1930,6 +1930,7 @@ mod tests {
         app_loop.sink.emit(SessionEvent::BackendReady {
             version: "1.2.3".into(),
             offline_auth: false,
+            environment: faf_domain::state::FafEnvironment::Production,
         });
         assert!(matches!(
             events.recv().await,
@@ -1961,6 +1962,7 @@ mod tests {
         app_loop.sink.emit(SessionEvent::BackendReady {
             version: "1.2.3".into(),
             offline_auth: true,
+            environment: faf_domain::state::FafEnvironment::Production,
         });
         let first = events.recv().await.unwrap();
         let second = events.recv().await.unwrap();

@@ -210,6 +210,9 @@ pub struct Ports {
     /// this build. Against real ports the test login fabricates a player the
     /// server has never heard of, so the UI must not offer it.
     pub offline_auth: bool,
+    /// The FAF deployment the ports were built for, shown on the sign-in
+    /// screen. Fixed at startup: see [`crate::infra::environment`].
+    pub environment: faf_domain::state::FafEnvironment,
     /// The user's language as the OS reports it, read once at startup, empty
     /// when the platform does not say.
     ///

@@ -7,7 +7,8 @@ export const INITIAL_STATE: AppState = {
   "session": {
     "backendVersion": "",
     "status": "disconnected",
-    "offlineAuth": false
+    "offlineAuth": false,
+    "environment": "production"
   },
   "install": {
     "gameReady": false,

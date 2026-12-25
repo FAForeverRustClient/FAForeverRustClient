@@ -287,6 +287,9 @@ pub(crate) fn start_core(app: &tauri::App, backend_version: String) -> Arc<App> 
     // Real OAuth2 auth and the real lobby WebSocket
     // (`infra::LobbyClient`). Set FAF_FAKE_AUTH=1 to run fully offline
     // without a browser login during local dev.
+    // The environment first: the ports read their addresses as they are built.
+    let environment = faf_app::infra::environment::load();
+    tracing::info!(?environment, "FAF environment");
     let ports = faf_app::infra::ports_from_env();
     let cleanup_files = !ports.offline_auth;
     let (core, app_loop) = App::new(backend_version, ports);

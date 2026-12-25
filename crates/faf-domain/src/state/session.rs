@@ -16,6 +16,19 @@ pub enum ConnectionStatus {
     Connected,
 }
 
+/// The FAF deployment a run of the client talks to (issue 863).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FafEnvironment {
+    /// The live servers, `faforever.com`.
+    #[default]
+    Production,
+    /// FAF's test cluster, `faforever.xyz`.
+    Test,
+    /// A stack on this computer, `faforever.localhost`.
+    Local,
+}
+
 /// State of the session slice.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +45,8 @@ pub struct SessionState {
     /// a way that looks like the client is broken. The UI uses this to decide
     /// whether to offer it at all.
     pub offline_auth: bool,
+    /// Which FAF deployment this process talks to. Fixed for its lifetime.
+    pub environment: FafEnvironment,
 }
 
 /// Things that have happened to the session. The only way [`SessionState`] changes.
@@ -43,6 +58,7 @@ pub enum SessionEvent {
     BackendReady {
         version: String,
         offline_auth: bool,
+        environment: FafEnvironment,
     },
     Disconnected,
 }
@@ -64,15 +80,17 @@ pub fn reduce(state: &mut SessionState, event: &SessionEvent) {
         SessionEvent::BackendReady {
             version,
             offline_auth,
+            environment,
         } => {
             state.status = ConnectionStatus::Connected;
             state.backend_version = version.clone();
             state.offline_auth = *offline_auth;
+            state.environment = *environment;
         }
         SessionEvent::Disconnected => {
             state.status = ConnectionStatus::Disconnected;
             state.backend_version.clear();
-            // Deliberately kept: which ports this process was built with does
+            // Deliberately kept, like the environment: which ports this process was built with does
             // not change when the socket drops, and clearing it would make the
             // login screen hide the development affordance on reconnect.
         }
@@ -99,6 +117,7 @@ mod tests {
             &SessionEvent::BackendReady {
                 version: "1.2.3".into(),
                 offline_auth: false,
+                environment: FafEnvironment::Production,
             },
         );
         assert_eq!(s.status, ConnectionStatus::Connected);
@@ -117,6 +136,7 @@ mod tests {
             &SessionEvent::BackendReady {
                 version: "1.2.3".into(),
                 offline_auth: true,
+                environment: FafEnvironment::Production,
             },
         );
         assert!(s.offline_auth);
@@ -128,6 +148,7 @@ mod tests {
             backend_version: "1.2.3".into(),
             status: ConnectionStatus::Connected,
             offline_auth: true,
+            environment: FafEnvironment::Test,
         };
         reduce(&mut s, &SessionEvent::Disconnected);
         assert_eq!(s.status, ConnectionStatus::Disconnected);
@@ -136,5 +157,6 @@ mod tests {
             s.offline_auth,
             "which ports were built does not change when a socket drops"
         );
+        assert_eq!(s.environment, FafEnvironment::Test);
     }
 }

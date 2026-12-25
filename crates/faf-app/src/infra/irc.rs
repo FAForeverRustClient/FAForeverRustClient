@@ -65,11 +65,11 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
 
-use crate::infra::env_or;
 use crate::infra::irc_session::{
     self, Effect, HistoryLine, SessionContext, SessionEnd, SessionState,
 };
 use crate::infra::session::TokenStore;
+use crate::infra::{env_or, environment};
 use crate::ports::{ChatPort, ChatUpdate};
 use crate::sync::LockExt;
 
@@ -104,7 +104,9 @@ impl IrcConfig {
     pub fn faf() -> Self {
         Self {
             host: env_or("FAF_IRC_HOST", "chat.faforever.com"),
-            port: env_or("FAF_IRC_PORT", "443").parse().unwrap_or(443),
+            port: env_or("FAF_IRC_PORT", "")
+                .parse()
+                .unwrap_or_else(|_| environment::chat_port()),
             user_api_base: env_or("FAF_USER_API_BASE", "https://user.faforever.com"),
         }
     }
@@ -670,7 +672,7 @@ impl Supervisor {
                 }
             };
 
-        let url = format!("wss://{}:{}", self.config.host, self.config.port);
+        let url = environment::chat_url(&self.config.host, self.config.port);
         let request = match build_request(&url) {
             Ok(r) => r,
             Err(e) => {

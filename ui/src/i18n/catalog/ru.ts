@@ -185,6 +185,13 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "auth.devBuild": "Сборка для разработки",
   "auth.enterTestMode": "Перейти в тестовый режим",
   "auth.devHint": "Локальная тестовая учётная запись. Без браузера и без сервера.",
+  "auth.developers": "Для разработчиков",
+  "auth.environment": "Серверы FAF",
+  "auth.environment.production": "Основные",
+  "auth.environment.test": "Тестовые",
+  "auth.environment.local": "Этот компьютер",
+  "auth.environmentHint": "При смене клиент перезапустится. Учётные записи везде свои.",
+  "auth.environmentFailed": "Не удалось переключиться: {reason}",
 
   "status.bar.aria": "Состояние клиента",
   "status.service.chat": "Чат",

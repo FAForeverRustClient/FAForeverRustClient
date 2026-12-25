@@ -32,6 +32,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt as _, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use url::Url;
 
+use crate::infra::env_or;
 use crate::infra::secret_store;
 use crate::infra::session::TokenStore;
 use crate::ports::{AuthError, AuthPort, AuthResult};
@@ -94,7 +95,8 @@ impl OAuthConfig {
 
     /// Like [`Self::faf`] but lets each value be overridden via environment
     /// variables (`FAF_HYDRA_BASE`, `FAF_API_BASE`, `FAF_OAUTH_CLIENT_ID`,
-    /// `FAF_OAUTH_SCOPES`): handy for pointing at staging.
+    /// `FAF_OAUTH_SCOPES`), and with the active environment's addresses and
+    /// keyring entry (see [`environment`](crate::infra::environment)).
     pub fn from_env() -> Self {
         let base = Self::faf();
         Self {
@@ -102,16 +104,9 @@ impl OAuthConfig {
             api_base: env_or("FAF_API_BASE", base.api_base),
             client_id: env_or("FAF_OAUTH_CLIENT_ID", base.client_id),
             scopes: env_or("FAF_OAUTH_SCOPES", base.scopes),
-            keyring_service: base.keyring_service,
+            keyring_service: crate::infra::environment::keyring_service(),
         }
     }
-}
-
-fn env_or(key: &str, fallback: String) -> String {
-    std::env::var(key)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or(fallback)
 }
 
 /// Production [`AuthPort`]: OAuth2 Authorization Code + PKCE against FAF Hydra.
@@ -693,6 +688,11 @@ fn read_refresh_token(service: &str) -> Option<String> {
 fn load_refresh_token(config: &OAuthConfig) -> Option<StoredRefresh> {
     if let Some(raw) = read_refresh_token(&config.keyring_service) {
         return Some(StoredRefresh::decode(&raw));
+    }
+    // The old entry is a live sign-in: another environment must neither send it
+    // to its own server nor move it away from the live one.
+    if config.keyring_service != crate::infra::APP_SLUG {
+        return None;
     }
     let raw = read_refresh_token(crate::infra::LEGACY_APP_SLUG)?;
     tracing::info!("migrating the stored refresh token to the renamed keyring service");

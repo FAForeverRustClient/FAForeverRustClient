@@ -332,6 +332,13 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "auth.devBuild": "Entwicklungsversion",
   "auth.enterTestMode": "Testmodus starten",
   "auth.devHint": "Lokales Beispielkonto. Kein Browser, kein Server.",
+  "auth.developers": "Für Entwickler",
+  "auth.environment": "FAF-Server",
+  "auth.environment.production": "Live",
+  "auth.environment.test": "Test",
+  "auth.environment.local": "Dieser Computer",
+  "auth.environmentHint": "Beim Wechsel startet der Client neu. Jeder hat eigene Konten.",
+  "auth.environmentFailed": "Wechsel nicht möglich: {reason}",
 
   "status.bar.aria": "Client-Status",
   "status.service.chat": "Chat",

@@ -177,6 +177,13 @@ export const es: Partial<Record<MessageKey, Message>> = {
   "auth.devBuild": "Compilación de desarrollo",
   "auth.enterTestMode": "Entrar en modo de prueba",
   "auth.devHint": "Cuenta de ejemplo local. Sin navegador ni servidor.",
+  "auth.developers": "Para desarrolladores",
+  "auth.environment": "Servidores de FAF",
+  "auth.environment.production": "Producción",
+  "auth.environment.test": "Prueba",
+  "auth.environment.local": "Este equipo",
+  "auth.environmentHint": "Al cambiar se reinicia el cliente. Cada uno tiene sus propias cuentas.",
+  "auth.environmentFailed": "No se pudo cambiar: {reason}",
 
   "status.bar.aria": "Estado del cliente",
   "status.service.chat": "Chat",

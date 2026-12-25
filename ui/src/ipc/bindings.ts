@@ -3212,6 +3212,15 @@ export type FactionVetoGame = {
 	next: FactionStep | null,
 };
 
+/**  The FAF deployment a run of the client talks to (issue 863). */
+export type FafEnvironment =
+/**  The live servers, `faforever.com`. */
+"production" |
+/**  FAF's test cluster, `faforever.xyz`. */
+"test" |
+/**  A stack on this computer, `faforever.localhost`. */
+"local";
+
 /**
  *  Why something the client tried did not happen, where the client knows the
  *  cause for certain rather than guessing it from an error's wording.
@@ -11089,6 +11098,7 @@ export type SessionCommand =
 export type SessionEvent = { type: "connecting" } | { type: "backendReady"; payload: {
 	version: string,
 	offlineAuth: boolean,
+	environment: FafEnvironment,
 } } | { type: "disconnected" };
 
 /**  State of the session slice. */
@@ -11107,6 +11117,8 @@ export type SessionState = {
 	 *  whether to offer it at all.
 	 */
 	offlineAuth: boolean,
+	/**  Which FAF deployment this process talks to. Fixed for its lifetime. */
+	environment: FafEnvironment,
 };
 
 export type SettingsCommand = { type: "load" } | { type: "setTheme"; payload: {
