@@ -78,6 +78,15 @@ class GameAppPlugin(private val activity: Activity) : Plugin(activity) {
 
   override fun load(webView: WebView) {
     super.load(webView)
+    clearExpiredLogs()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    clearExpiredLogs()
+  }
+
+  private fun clearExpiredLogs() {
     kotlin.concurrent.thread(name = "expired engine logs") { EngineLogs.clearExpired(activity) }
   }
 
@@ -155,12 +164,14 @@ class GameAppPlugin(private val activity: Activity) : Plugin(activity) {
         val name = trustedChoice() ?: throw IllegalStateException("Choose a trusted engine app first")
         if (!hasProvider(name)) throw IllegalStateException("This engine app does not provide game logs")
         val archive = EngineLogs.fetch(activity, name)
-        if (share) {
+        if (archive == null) {
+          invoke.resolve(JSObject()) // no file and nothing shared: no logs yet
+        } else if (share) {
           val chooser = EngineLogs.chooser(activity, archive)
           activity.runOnUiThread {
             try {
               activity.startActivity(chooser)
-              invoke.resolve()
+              invoke.resolve(JSObject().put("shared", true))
             } catch (error: RuntimeException) {
               invoke.reject("Could not open the share sheet", error)
             }

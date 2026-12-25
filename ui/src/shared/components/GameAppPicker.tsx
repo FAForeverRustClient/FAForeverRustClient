@@ -27,18 +27,26 @@ export function GameAppPicker({ onClose }: { onClose: () => void }) {
   const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Listed again whenever the client comes back to the front: a player who
+  // finds no app here leaves to install one, with this dialog still open.
   useEffect(() => {
     let alive = true;
-    native.gameAppCandidates().then(
-      (found) => {
-        if (alive) setApps(found);
-      },
-      () => {
-        if (alive) setApps(null);
-      },
-    );
+    const list = () => {
+      if (document.visibilityState !== "visible") return;
+      native.gameAppCandidates().then(
+        (found) => {
+          if (alive) setApps(found);
+        },
+        () => {
+          if (alive) setApps(null);
+        },
+      );
+    };
+    list();
+    document.addEventListener("visibilitychange", list);
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", list);
     };
   }, []);
 

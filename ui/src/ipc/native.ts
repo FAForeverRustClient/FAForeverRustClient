@@ -313,7 +313,8 @@ export const native = {
   },
 
   /** Fetch a fresh engine archive and let Android show the share sheet. */
-  shareGameLogs(): Promise<void> {
+  /** False when the engine app has no logs to share yet. */
+  shareGameLogs(): Promise<boolean> {
     return invoke("share_game_logs");
   },
 

@@ -36,9 +36,11 @@ export function DiagnosticsSettingsSection() {
   const android = runsOnAndroid();
   const [reading, setReading] = useState(false);
   const shareGameLogs = () => {
+    if (reading) return;
     setOutcome(null);
     setReading(true);
     void native.shareGameLogs()
+      .then((shared) => { if (!shared) setOutcome({ kind: "noLogs" }); })
       .catch((reason) => setOutcome({ kind: "failed", reason: String(reason), retry: shareGameLogs }))
       .finally(() => setReading(false));
   };
@@ -48,6 +50,7 @@ export function DiagnosticsSettingsSection() {
       setOutcome({ kind: "failed", reason: String(reason), retry: () => openFolder(kind) }));
   };
   const viewLatest = (kind: LogKind) => {
+    if (kind === "game" && reading) return;
     setOutcome(null);
     if (kind === "game") setReading(true);
     void native.readLatestLog(kind)
@@ -60,10 +63,12 @@ export function DiagnosticsSettingsSection() {
   return (
     <SettingsGroup>
       <SettingRow label={t("settings.diagnostics.gameLogs")} hint={t(android ? "gameApp.logsHint" : "settings.diagnostics.gameLogsHint")}>
-        <div className="settings-diagnostic-actions">
-          <Button disabled={reading} onClick={() => viewLatest("game")}>{t("settings.diagnostics.viewLatest")}</Button>
+        <div className="settings-diagnostic-actions" aria-busy={reading}>
+          {/* Not `disabled`: a button that is loses the focus, and the log's
+              dialog would have nowhere to give it back to. */}
+          <Button aria-disabled={reading} onClick={() => viewLatest("game")}>{t("settings.diagnostics.viewLatest")}</Button>
           {android
-            ? <Button disabled={reading} onClick={shareGameLogs}>{t("gameApp.shareLogs")}</Button>
+            ? <Button aria-disabled={reading} onClick={shareGameLogs}>{t("gameApp.shareLogs")}</Button>
             : <Button onClick={() => openFolder("game")}>{t("settings.diagnostics.openFolder")}</Button>}
         </div>
       </SettingRow>

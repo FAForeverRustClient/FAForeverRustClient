@@ -70,11 +70,17 @@ The Bundle contains a Parcelable `uri` with a temporary read grant or a
 immediately because the next request revokes the previous grant.
 
 The client checks that the content URI belongs to the selected app. It
-limits the ZIP and extracted log to 64 MiB each. Preview reads the first
-non-empty file among `game.log`, `game.previous.log` and `scfa_diag.log`,
-scans it, removes the temporary copy and shows the last 512 KiB. Sharing
-fetches a fresh ZIP and opens Android's chooser. Logs may contain personal
-data. The client never uploads them automatically.
+limits the ZIP to 64 MiB. Preview reads the first non-empty file among
+`game.log`, `game.previous.log` and `scfa_diag.log`, of a longer one the last
+64 MiB, scans it, removes the temporary copy and shows the last 512 KiB.
+Sharing fetches a fresh ZIP and opens Android's chooser. Before its first game
+the engine answers `No game logs yet.`, which the client shows as its own
+sentence and not as a failure.
+
+Logs may contain personal data. The client never uploads them automatically.
+A shared ZIP stays in `cache/engine-logs/`, as the other app may still read
+it. Copies older than a day are removed when the client starts, comes back to
+the front or fetches logs again.
 
 ## What the client can start
 

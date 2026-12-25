@@ -429,14 +429,15 @@ fn engine_log_preview(
 }
 
 /// Open the Android share sheet only on a separate, explicit user request.
+/// False when the engine app has no logs yet.
 #[tauri::command]
-pub(crate) async fn share_game_logs(app: tauri::AppHandle) -> Result<(), String> {
+pub(crate) async fn share_game_logs(app: tauri::AppHandle) -> Result<bool, String> {
     #[cfg(target_os = "android")]
     {
         crate::android::launcher(&app)?
             .call("shareLogs", serde_json::Value::Null)
             .await
-            .map(|_| ())
+            .map(|raw| raw["shared"].as_bool().unwrap_or(false))
     }
     #[cfg(not(target_os = "android"))]
     {
