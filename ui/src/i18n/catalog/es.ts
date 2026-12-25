@@ -2236,7 +2236,6 @@ export const es: Partial<Record<MessageKey, Message>> = {
   "lobby.matchmaker.activeCount": { one: "{count} en curso", other: "{count} en curso" },
   "lobby.party.ofPlayers": "{count} de {max} jugadores",
   "lobby.matchmaker.inRangeHint": "Jugadores en esta cola con los que podrías emparejarte ahora, sin contar tu propia búsqueda. El rango se amplía con cada ronda en la que no encuentras partida.",
-  "lobby.matchmaker.matchRange": "Tu rango ahora mismo",
   "lobby.matchmaker.mapPool": "Conjunto de mapas",
   "lobby.matchmaker.state.searching": "Buscando",
   "lobby.matchmaker.state.found": "Partida encontrada",

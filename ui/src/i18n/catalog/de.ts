@@ -799,7 +799,6 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "lobby.matchmaker.activeCount": { one: "{count} laufend", other: "{count} laufend" },
   "lobby.party.ofPlayers": "{count} von {max} Spielern",
   "lobby.matchmaker.inRangeHint": "Spieler in dieser Queue, mit denen du jetzt gematcht werden könntest, ohne deine eigene Suche. Der Bereich wächst mit jeder Runde, die kein Match für dich findet.",
-  "lobby.matchmaker.matchRange": "Dein Bereich gerade",
   "lobby.matchmaker.mapPool": "Kartenpool",
   "lobby.matchmaker.explain.open": "Wie es funktioniert",
   "lobby.matchmaker.explain.title": "Wie der Matchmaker funktioniert",

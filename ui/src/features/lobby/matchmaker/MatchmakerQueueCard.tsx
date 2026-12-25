@@ -285,11 +285,6 @@ export function MatchmakerQueueCard({
                   <b>{t("lobby.matchmaker.queueByRating")}</b>
                 </span>
                 <QueueRatingPlot graph={graph} />
-                {graph.range && (
-                  <span className="matchmaker-queue-range-key">
-                    <i /> {t("lobby.matchmaker.matchRange")}
-                  </span>
-                )}
               </span>
             )}
           </span>

@@ -1878,27 +1878,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The ratings a search can be matched with now, and its key below the axis. */
+/* The ratings a search can be matched with now. */
 .matchmaker-queue-range {
   fill: color-mix(in srgb, var(--color-text) 9%, transparent);
   stroke: none;
-}
-
-.matchmaker-queue-range-key {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 5px;
-  padding: 0 2px;
-  color: var(--color-muted);
-  font-size: 11px;
-}
-
-.matchmaker-queue-range-key i {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  background: color-mix(in srgb, var(--color-text) 18%, transparent);
 }
 
 .matchmaker-queue-curve-fill {

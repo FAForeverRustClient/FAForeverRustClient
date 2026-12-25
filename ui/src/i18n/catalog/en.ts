@@ -900,7 +900,6 @@ export const en = {
   "lobby.matchmaker.activeCount": { one: "{count} active", other: "{count} active" },
   "lobby.party.ofPlayers": "{count} of {max} players",
   "lobby.matchmaker.inRangeHint": "Players waiting in this queue who could be matched with you now, not counting your own search. The range widens with every round that finds you no match.",
-  "lobby.matchmaker.matchRange": "Your range right now",
   "lobby.matchmaker.mapPool": "Map pool",
   // What a queue actually does to your game. The questions it answers are the
   // ones the maintainer says people ask: how am I matched, how far apart can we

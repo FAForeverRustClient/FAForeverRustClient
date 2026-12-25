@@ -2506,7 +2506,6 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "lobby.matchmaker.activeCount": { one: "{count} активная игра", few: "{count} активные игры", many: "{count} активных игр", other: "{count} активных игр" },
   "lobby.party.ofPlayers": "{count} из {max} игроков",
   "lobby.matchmaker.inRangeHint": "Игроки в этой очереди, с которыми вас сейчас могут свести, без учёта вашего собственного поиска. Диапазон расширяется с каждым раундом, в котором матч для вас не нашёлся.",
-  "lobby.matchmaker.matchRange": "Ваш диапазон сейчас",
   "lobby.matchmaker.mapPool": "Пул карт",
   "lobby.matchmaker.state.searching": "Поиск",
   "lobby.matchmaker.state.found": "Матч найден",

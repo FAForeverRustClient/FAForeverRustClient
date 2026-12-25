@@ -2267,7 +2267,6 @@ export const pl: Partial<Record<MessageKey, Message>> = {
   "lobby.matchmaker.activeCount": { one: "{count} w toku", few: "{count} w toku", many: "{count} w toku", other: "{count} w toku" },
   "lobby.party.ofPlayers": "{count} z {max} graczy",
   "lobby.matchmaker.inRangeHint": "Gracze w tej kolejce, z którymi możesz teraz zostać dobrany, bez twojego własnego wyszukiwania. Zakres poszerza się z każdą rundą, która nie znajdzie ci meczu.",
-  "lobby.matchmaker.matchRange": "Twój zakres w tej chwili",
   "lobby.matchmaker.mapPool": "Pula map",
   "lobby.matchmaker.state.searching": "Szukanie",
   "lobby.matchmaker.state.found": "Znaleziono grę",
