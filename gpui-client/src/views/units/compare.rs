@@ -6,7 +6,6 @@ use faf_domain::protocol::unit_database::Unit;
 use super::card::{Bar, Content, Costs, Item, SectionKind, Slot, Upgrade};
 use super::offense::{Column, Head, Row, Table};
 use super::*;
-use crate::views::changelog::widgets::mix_srgb;
 use crate::views::unit_pictures::{faction_tile_edge, faction_tile_fill};
 
 /// The narrowest card, plus what each optional weapon column asks for.
@@ -19,6 +18,13 @@ const PAD: f32 = 10.;
 const MASS: &[u8] = include_bytes!("../../../assets/unitdb/mass.png");
 const ENERGY: &[u8] = include_bytes!("../../../assets/unitdb/energy.png");
 const BUILD_TIME: &[u8] = include_bytes!("../../../assets/unitdb/buildtime.svg");
+
+/// The site's bars, from top to bottom (`LineItem.vue`), and their text.
+const HEALTH: [u32; 4] = [0x90ee90, 0x008000, 0x006400, 0x90ee90];
+const SHIELD: [u32; 7] = [
+    0x00ced1, 0x008b8b, 0x006b6b, 0x005b5b, 0x006b6b, 0x008b8b, 0x00ced1,
+];
+const BAR_TEXT: u32 = 0xc8f7c5;
 
 /// Where a unit's blueprint stands for the version the players have.
 fn blueprint_url(id: &str) -> String {
@@ -414,29 +420,12 @@ impl UnitsView {
         colors: &Tokens,
     ) -> AnyElement {
         let zoom = self.zoom;
-        let line = |bar: &Bar, color: Hsla| {
+        let line = |bar: &Bar, bands: &[u32]| {
             div()
                 .flex()
                 .items_center()
                 .gap(px(7.))
-                .child(
-                    div()
-                        .w(relative(0.62))
-                        .flex_none()
-                        .h(px((21. * zoom).round()))
-                        .px(px(6.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(colors.radius("sm"))
-                        .border_1()
-                        .border_color(color.opacity(0.7))
-                        .bg(mix_srgb(overview::ground(colors), color, 0.55))
-                        .text_size(px(15. * zoom))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(colors.text)
-                        .child(div().truncate().child(bar.text.clone())),
-                )
+                .child(value_bar(&bar.text, bands, zoom))
                 .child(
                     div()
                         .flex_1()
@@ -452,8 +441,8 @@ impl UnitsView {
             .flex()
             .flex_col()
             .gap(px(5.))
-            .child(line(health, colors.ok))
-            .children(shield.map(|shield| line(shield, colors.color("unitdb-uef"))))
+            .child(line(health, &HEALTH))
+            .children(shield.map(|shield| line(shield, &SHIELD)))
             .when(!items.is_empty(), |section| {
                 section.child(self.items(index, SectionKind::Defense, items, false, colors))
             })
@@ -886,6 +875,49 @@ fn head_text(text: &str, colors: &Tokens) -> AnyElement {
             )
             .into_any_element(),
     }
+}
+
+/// Health or a shield as a bar shaded over `bands`, its text edged in black to
+/// stay readable on every one of them.
+fn value_bar(text: &str, bands: &[u32], zoom: f32) -> Div {
+    let radius = px(4.);
+    let last = bands.len().saturating_sub(2);
+    let label = |color: Hsla| {
+        div()
+            .absolute()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(color)
+            .child(div().truncate().child(text.to_owned()))
+    };
+    let edge = [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)];
+    div()
+        .relative()
+        .w(relative(0.62))
+        .flex_none()
+        .h(px((21. * zoom).round()))
+        .flex()
+        .flex_col()
+        .rounded(radius)
+        .text_size(px(15. * zoom))
+        .font_weight(FontWeight::BOLD)
+        // A gradient here has two colours, so each pair is a band of its own.
+        .children(bands.windows(2).enumerate().map(|(place, pair)| {
+            div()
+                .flex_1()
+                .w_full()
+                .when(place == 0, |band| band.rounded_t(radius))
+                .when(place == last, |band| band.rounded_b(radius))
+                .bg(linear_gradient(
+                    180.,
+                    linear_color_stop(rgb(pair[0]), 0.),
+                    linear_color_stop(rgb(pair[1]), 1.),
+                ))
+        }))
+        .children(edge.map(|(x, y)| label(hsla(0., 0., 0., 1.)).left(px(x)).top(px(y))))
+        .child(label(rgb(BAR_TEXT).into()).left_0().top_0())
 }
 
 /// The round ground of the site's signs for costs.
