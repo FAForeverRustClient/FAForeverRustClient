@@ -85,61 +85,65 @@ impl MatchmakerView {
             let confirm_parent = parent.clone();
             let cancel_parent = parent.clone();
             let close_parent = on_close_parent.clone();
-            dialog
-                .title(t("lobby.matchmaker.factions.confirmTitle"))
-                .width(px(440.))
-                .on_close(move |_, _, cx| {
-                    let _ = close_parent.update(cx, |this, cx| {
-                        this.pending_factions = None;
-                        this.faction_confirm_open = false;
-                        cx.notify();
-                    });
-                })
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(colors.space(3))
-                        .child(
-                            div()
-                                .text_color(colors.text)
-                                .child(crate::i18n::label("lobby.matchmaker.factions.confirmBody")),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .justify_end()
-                                .gap(colors.space(2))
-                                .child(
-                                    crate::controls::button("cancel-faction-change")
-                                        .h(px(32.))
-                                        .label(crate::i18n::label("common.cancel"))
-                                        .on_click(move |_, window, cx| {
-                                            window.close_dialog(cx);
-                                            let _ = cancel_parent.update(cx, |this, cx| {
-                                                this.pending_factions = None;
-                                                this.faction_confirm_open = false;
-                                                cx.notify();
-                                            });
-                                        }),
-                                )
-                                .child(
-                                    crate::controls::button("confirm-faction-change")
-                                        .primary()
-                                        .h(px(32.))
-                                        .label(crate::i18n::label(
-                                            "lobby.matchmaker.factions.confirmAction",
-                                        ))
-                                        .on_click(move |_, window, cx| {
-                                            window.close_dialog(cx);
-                                            let _ = confirm_parent.update(cx, |this, cx| {
-                                                this.faction_confirm_open = false;
-                                                this.confirm_pending_factions(cx);
-                                            });
-                                        }),
-                                ),
-                        ),
-                )
+            super::super::dialog::titled(
+                dialog,
+                t("lobby.matchmaker.factions.confirmTitle"),
+                16.,
+                cx,
+            )
+            .width(px(440.))
+            .on_close(move |_, _, cx| {
+                let _ = close_parent.update(cx, |this, cx| {
+                    this.pending_factions = None;
+                    this.faction_confirm_open = false;
+                    cx.notify();
+                });
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(colors.space(3))
+                    .child(
+                        div()
+                            .text_color(colors.text)
+                            .child(crate::i18n::label("lobby.matchmaker.factions.confirmBody")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(colors.space(2))
+                            .child(
+                                crate::controls::button("cancel-faction-change")
+                                    .h(px(32.))
+                                    .label(crate::i18n::label("common.cancel"))
+                                    .on_click(move |_, window, cx| {
+                                        window.close_dialog(cx);
+                                        let _ = cancel_parent.update(cx, |this, cx| {
+                                            this.pending_factions = None;
+                                            this.faction_confirm_open = false;
+                                            cx.notify();
+                                        });
+                                    }),
+                            )
+                            .child(
+                                crate::controls::button("confirm-faction-change")
+                                    .primary()
+                                    .h(px(32.))
+                                    .label(crate::i18n::label(
+                                        "lobby.matchmaker.factions.confirmAction",
+                                    ))
+                                    .on_click(move |_, window, cx| {
+                                        window.close_dialog(cx);
+                                        let _ = confirm_parent.update(cx, |this, cx| {
+                                            this.faction_confirm_open = false;
+                                            this.confirm_pending_factions(cx);
+                                        });
+                                    }),
+                            ),
+                    ),
+            )
         });
     }
 
@@ -183,12 +187,14 @@ impl MatchmakerView {
                 640.
             };
             let width = (layout.width() + 50.).max(minimum).min(maximum);
-            super::super::dialog::surface(dialog, width, 24., cx)
-                .title(super::super::dialog::title(
-                    t_args("lobby.mapPool.title", &[("queue", &title)]),
-                    20.,
-                ))
-                .child(modal.clone())
+            let dialog = super::super::dialog::surface(dialog, width, 24., cx);
+            super::super::dialog::titled(
+                dialog,
+                t_args("lobby.mapPool.title", &[("queue", &title)]),
+                20.,
+                cx,
+            )
+            .child(modal.clone())
         });
     }
 
@@ -197,9 +203,8 @@ impl MatchmakerView {
             return;
         }
         let modal = cx.new(|cx| ExplainerDialog::new(self.core.clone(), window, cx));
-        window.open_dialog(cx, move |dialog, window, _| {
-            dialog
-                .title(t("lobby.matchmaker.explain.title"))
+        window.open_dialog(cx, move |dialog, window, cx| {
+            super::super::dialog::titled(dialog, t("lobby.matchmaker.explain.title"), 16., cx)
                 .width(px(f32::from(window.viewport_size().width).min(760.) - 40.))
                 .child(modal.clone())
         });

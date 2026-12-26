@@ -1,0 +1,2 @@
+- Native client buttons, switches, and Contacts names now show the pointer cursor when hovered.
+- Game folders, status and player menu entries, and Play and Matchmaker dialog close buttons now show the pointer cursor.

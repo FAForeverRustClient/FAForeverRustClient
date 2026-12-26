@@ -1971,6 +1971,7 @@ fn folder_entry(icon_name: &'static str, key: &'static str) -> PopupMenuItem {
             .text_size(px(13.0))
             .font_weight(FontWeight(450.0))
             .text_color(tokens.text)
+            .cursor_pointer()
             .child(
                 div()
                     .flex_none()

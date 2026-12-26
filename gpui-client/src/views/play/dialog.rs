@@ -24,6 +24,51 @@ pub(super) fn title(text: String, size: f32) -> Div {
         .child(text)
 }
 
+/// Sets `dialog`'s heading paired with [`close_button`] and hides `gpui-kit`'s
+/// built-in close button.
+pub(super) fn titled(dialog: Dialog, text: String, size: f32, cx: &App) -> Dialog {
+    dialog.close_button(false).title(
+        div()
+            .w_full()
+            .flex()
+            .items_start()
+            .gap(px(8.))
+            .child(title(text, size).pr_0().min_w_0().flex_1())
+            .child(close_button(cx)),
+    )
+}
+
+/// A dialog's close button, matching `gpui-kit`'s built-in one with a
+/// pointing-hand cursor.
+fn close_button(cx: &App) -> impl IntoElement {
+    let colors = tokens(cx);
+    let (hover, accent, text, muted, radius) = (
+        colors.surface_hover,
+        colors.accent,
+        colors.text,
+        colors.muted,
+        colors.radius("sm"),
+    );
+    gpui_kit::base::DialogClose::new()
+        .flex_none()
+        .trigger(move |button| {
+            button
+                .size(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .border_1()
+                .border_color(gpui_kit::transparent_black())
+                .rounded(radius)
+                .text_color(muted)
+                .cursor_pointer()
+                .hover(move |style| style.bg(hover).text_color(text))
+                .focus_visible(move |style| style.bg(hover).border_color(accent).text_color(text))
+                .accessibility_label(t("common.close"))
+                .child(icon("close").size(px(14.)))
+        })
+}
+
 pub(super) fn footer(colors: &Tokens) -> Div {
     div()
         .flex()
