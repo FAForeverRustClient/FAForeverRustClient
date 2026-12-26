@@ -28,8 +28,8 @@ pub use cancellation::CancellationSlot;
 pub(crate) use command_policy::{end_turn, expect_admitted, Key};
 use command_policy::{CommandAdmission, Lane, Pair, PairHalf};
 pub use policies::{
-    AutoReconnect, CancelTicket, Cancellable, LatestRequest, LoadedFromDisk, LobbyOperation,
-    LobbyOperations, NewestAnswer, RunningGame, SerialMutation, SingleFlight,
+    AutoReconnect, CancelTicket, Cancellable, HeldAnswer, LatestRequest, LoadedFromDisk,
+    LobbyOperation, LobbyOperations, NewestAnswer, RunningGame, SerialMutation, SingleFlight,
 };
 
 /// Context handed to every service: shared dependencies plus one operational

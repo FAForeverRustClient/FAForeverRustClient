@@ -232,7 +232,7 @@ impl MapsView {
         view.send(MapsCommand::LoadVault, cx);
         view.rescan(cx);
         if view.online() {
-            view.search(cx);
+            view.visit(cx);
         }
         view
     }
@@ -263,6 +263,18 @@ impl MapsView {
         if !self.local_results() {
             self.send(
                 MapsCommand::SearchVault {
+                    query: self.query(),
+                },
+                cx,
+            );
+        }
+    }
+
+    /// The vault came on screen: the page held is kept while it is recent.
+    fn visit(&self, cx: &App) {
+        if !self.local_results() {
+            self.send(
+                MapsCommand::VisitVault {
                     query: self.query(),
                 },
                 cx,
@@ -372,13 +384,17 @@ impl MapsView {
         });
         if was_active && !self.active && self.filter_memory == FilterMemory::Never {
             self.reset_unremembered_filters(window, cx);
+            self.back_to_start();
         }
-        if self.active && (old_section != self.section || !was_active) {
-            self.selected = None;
-            self.page = 1;
-            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        let section_changed = old_section != self.section;
+        if self.active && (section_changed || !was_active) {
+            // Coming back to the tab finds the page where it was left, as in
+            // the web client; the other section is a different list.
+            if section_changed {
+                self.back_to_start();
+            }
             self.rescan(cx);
-            self.search(cx);
+            self.visit(cx);
             changed = true;
         } else if old_page_size != self.page_size || old_player != self.player_id {
             self.page = 1;
@@ -403,6 +419,12 @@ impl MapsView {
         if self.active || was_active {
             cx.notify();
         }
+    }
+
+    fn back_to_start(&mut self) {
+        self.selected = None;
+        self.page = 1;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
     }
 
     fn refresh_results(&mut self) {

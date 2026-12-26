@@ -353,6 +353,12 @@ pub enum ModsCommand {
     SearchVault {
         query: ModVaultQuery,
     },
+    /// The vault came on screen with this search. The page already held is
+    /// kept while it answers the same query and is recent; otherwise this is
+    /// `SearchVault`.
+    VisitVault {
+        query: ModVaultQuery,
+    },
     /// Scan the user's mods folder (mirrors `MapsCommand::LoadInstalled`).
     LoadInstalled,
     /// Download and extract a mod version's zip (mirrors

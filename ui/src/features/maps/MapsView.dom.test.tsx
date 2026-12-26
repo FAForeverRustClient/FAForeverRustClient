@@ -7,7 +7,7 @@
 // is not guarded against a double click until the backend says it is
 // installing.
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StrictMode } from "react";
@@ -69,10 +69,10 @@ function sentMaps(type: string): AppCommand[] {
 /** The vault tab as it opens, and the search it sent for its first page. */
 function mountVault(): { query: MapVaultQuery } {
   render(<MapsView />);
-  const searches = sentMaps("searchVault");
+  const searches = sentMaps("visitVault");
   expect(searches).toHaveLength(1);
   const search = searches[0];
-  if (search.kind !== "Maps" || search.command.type !== "searchVault") throw new Error("not a vault search");
+  if (search.kind !== "Maps" || search.command.type !== "visitVault") throw new Error("not a vault search");
   clearSentCommands();
   return { query: search.command.payload.query };
 }
@@ -114,7 +114,34 @@ describe("Map vault, mounted", () => {
     render(<MapsView />);
     expect(sentMaps("loadVault")).toHaveLength(1);
     expect(sentMaps("loadInstalled")).toHaveLength(1);
-    expect(sentMaps("searchVault")).toHaveLength(1);
+    expect(sentMaps("visitVault")).toHaveLength(1);
+    expect(sentMaps("searchVault")).toEqual([]);
+  });
+
+  it("searches again for Refresh and for a new filter", async () => {
+    const user = userEvent.setup();
+    const { query } = mountVault();
+    answerSearch(query, [vaultMap(1, "Alpha")]);
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(sentMaps("searchVault")).toEqual([{ kind: "Maps", command: { type: "searchVault", payload: { query } } }]);
+    clearSentCommands();
+    await user.selectOptions(screen.getByLabelText("Sort by"), "newest");
+    expect(sentMaps("searchVault")).toEqual([{
+      kind: "Maps",
+      command: { type: "searchVault", payload: { query: { ...query, sortBy: "newest" } } },
+    }]);
+    expect(sentMaps("visitVault")).toEqual([]);
+  });
+
+  it("shows the held page at once when the tab is opened again", () => {
+    const { query } = mountVault();
+    answerSearch(query, [vaultMap(1, "Alpha")]);
+    cleanup();
+    render(<MapsView />);
+    expect(cardOf("Alpha").closest("[aria-busy='true']")).toBeNull();
+    // The installed list is still read again: the folder changes under the client.
+    expect(sentMaps("loadInstalled")).toHaveLength(1);
+    expect(sentMaps("visitVault")).toEqual([{ kind: "Maps", command: { type: "visitVault", payload: { query } } }]);
   });
 
   it("offers Retry on a failed search and sends the same search again", async () => {
@@ -246,7 +273,7 @@ describe("opening a specific map in the vault", () => {
   };
   const lastSearch = () => {
     const queries = sentCommands().flatMap(command =>
-      command.kind === "Maps" && command.command.type === "searchVault" ? [command.command.payload.query] : []);
+      command.kind === "Maps" && (command.command.type === "searchVault" || command.command.type === "visitVault") ? [command.command.payload.query] : []);
     return queries[queries.length - 1];
   };
 

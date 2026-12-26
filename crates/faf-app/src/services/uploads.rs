@@ -155,6 +155,12 @@ async fn start(ctx: &ServiceCtx, out: &EventSink) {
             failed
         }
     };
+    if outcome == UploadStatus::Succeeded {
+        match kind {
+            UploadKind::Map => ctx.maps.vault_changed(),
+            UploadKind::Mod => ctx.mods.vault_changed(),
+        }
+    }
     announce_if_hidden(out, kind, &name, &outcome);
 }
 

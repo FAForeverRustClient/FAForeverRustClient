@@ -5,9 +5,12 @@
 //! actual API calls, folder scan, zip extraction, and `game.prefs`
 //! read/write live entirely behind the port: see `infra/mods.rs`.
 
+use faf_domain::protocol::vault_query::ModVaultQuery;
 use faf_domain::state::{ModListStatus, ModsCommand, ModsEvent};
 
-use crate::runtime::{Cancellable, CancellationSlot, EventSink, LatestRequest, ServiceCtx};
+use crate::runtime::{
+    Cancellable, CancellationSlot, EventSink, HeldAnswer, LatestRequest, ServiceCtx,
+};
 
 mod catalogue;
 
@@ -20,6 +23,8 @@ pub struct ModsContext {
     /// otherwise replace its page with results for filters no longer on
     /// screen.
     search_generation: LatestRequest,
+    /// How old the page on screen is, for `VisitVault`.
+    held: HeldAnswer,
     catalogue: CancellationSlot,
     /// Held for the length of one load or check of the mod catalogue, so a
     /// check waits for a background load already running instead of racing it
@@ -41,30 +46,56 @@ fn install_progress(out: &EventSink, uid: &str) -> crate::ports::VaultInstallPro
     })
 }
 
+impl ModsContext {
+    /// The vault changed through this client: the next visit searches again.
+    pub(crate) fn vault_changed(&self) {
+        self.held.forget();
+    }
+}
+
+async fn search_vault(query: ModVaultQuery, ctx: &ServiceCtx, out: &EventSink) {
+    // Same newest-wins rule as `services::maps`: an older query that
+    // answers late must not replace the newer one's page, totals or
+    // error. Separate from the catalogue crawl, which is single-flight
+    // and has no newer request to lose to.
+    let generation = ctx.mods.search_generation.begin();
+    let asked = ctx.mods.held.asking();
+    let player = player_id(out);
+    out.emit(ModsEvent::VaultSearching);
+    let result = ctx.ports.mods.search_vault(query.clone()).await;
+    if !ctx.mods.search_generation.is_current(generation) {
+        return;
+    }
+    match result {
+        Ok(page) => {
+            out.emit(ModsEvent::VaultSearched {
+                mods: page.mods,
+                query,
+                total_pages: page.total_pages,
+                total_records: page.total_records,
+            });
+            ctx.mods.held.answered(asked, player);
+        }
+        Err(reason) => out.emit(ModsEvent::VaultSearchFailed { reason }),
+    }
+}
+
+fn player_id(out: &EventSink) -> Option<i32> {
+    out.with_state(|state| state.auth.player.as_ref().map(|player| player.id))
+}
+
 pub async fn handle(cmd: ModsCommand, ctx: &ServiceCtx, out: &EventSink) {
     match cmd {
         ModsCommand::CancelVaultLoad => ctx.mods.catalogue.cancel(),
         ModsCommand::LoadVault => catalogue::load(ctx, out, false).await,
         ModsCommand::ReloadVault => catalogue::load(ctx, out, true).await,
-        ModsCommand::SearchVault { query } => {
-            // Same newest-wins rule as `services::maps`: an older query that
-            // answers late must not replace the newer one's page, totals or
-            // error. Separate from the catalogue crawl, which is single-flight
-            // and has no newer request to lose to.
-            let generation = ctx.mods.search_generation.begin();
-            out.emit(ModsEvent::VaultSearching);
-            let result = ctx.ports.mods.search_vault(query.clone()).await;
-            if !ctx.mods.search_generation.is_current(generation) {
-                return;
-            }
-            match result {
-                Ok(page) => out.emit(ModsEvent::VaultSearched {
-                    mods: page.mods,
-                    query,
-                    total_pages: page.total_pages,
-                    total_records: page.total_records,
-                }),
-                Err(reason) => out.emit(ModsEvent::VaultSearchFailed { reason }),
+        ModsCommand::SearchVault { query } => search_vault(query, ctx, out).await,
+        ModsCommand::VisitVault { query } => {
+            let answered = out.with_state(|state| {
+                state.mods.browse_status == ModListStatus::Ready && state.mods.browse_query == query
+            });
+            if !(answered && ctx.mods.held.is_recent(player_id(out))) {
+                search_vault(query, ctx, out).await;
             }
         }
         ModsCommand::QueryDownloadSizes { targets } => {

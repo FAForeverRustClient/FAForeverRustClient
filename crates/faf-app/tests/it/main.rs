@@ -96,5 +96,6 @@ mod tutorials;
 mod unit_history_budget;
 mod updater_cancellation;
 mod uploads;
+mod vault_visits;
 mod web_link;
 mod without_lobby;

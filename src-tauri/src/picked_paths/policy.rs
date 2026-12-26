@@ -235,6 +235,7 @@ pub(super) fn path_rule(command: &AppCommand) -> PathRule<'_> {
             MapsCommand::CancelVaultLoad
             | MapsCommand::LoadVault
             | MapsCommand::SearchVault { query: _ }
+            | MapsCommand::VisitVault { query: _ }
             | MapsCommand::LoadInstalled
             | MapsCommand::ResolveVaultFolders { folder_names: _ }
             | MapsCommand::ResolveVaultNames { display_names: _ }
@@ -272,6 +273,7 @@ pub(super) fn path_rule(command: &AppCommand) -> PathRule<'_> {
             | ModsCommand::LoadVault
             | ModsCommand::ReloadVault
             | ModsCommand::SearchVault { query: _ }
+            | ModsCommand::VisitVault { query: _ }
             | ModsCommand::LoadInstalled
             | ModsCommand::InstallMod {
                 uid: _,
