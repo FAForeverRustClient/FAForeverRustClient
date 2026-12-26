@@ -21,6 +21,7 @@ out vec2 mLayer3;
 out vec3 mViewVec;
 out vec4 mScreenPos;
 uniform vec2 TerrainScale;           // 1 / the map's sides
+uniform vec4 Playable;
 uniform mat4 View;
 uniform mat4 Projection;
 layout(location = 0) in vec2 corner;
@@ -28,9 +29,12 @@ out vec2 mTexUV;
 out float vDepth;
 
 void main() {
-  vec3 inPos = vec3(corner.x / TerrainScale.x, WaterElevation, corner.y / TerrainScale.y);
+  vec2 place = mix(Playable.xy, Playable.zw, corner);
+  vec3 inPos = vec3(place.x, WaterElevation, place.y);
   vec4 seen = View * vec4(inPos, 1.0);
   vDepth = -seen.z;
+  // As far back as the ground is drawn, or it would cover flat land just above it from afar.
+  seen.xyz *= 1.0005;
   gl_Position = Projection * seen;
   mScreenPos = gl_Position;
 

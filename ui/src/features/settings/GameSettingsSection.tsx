@@ -220,6 +220,18 @@ export function GameSettingsSection() {
             />
           </SettingRow>
         )}
+        {runsOnWindows() && preferences.borderlessWindow && (
+          <SettingRow
+            label={t("settings.game.borderlessAllScreens")}
+            hint={t("settings.game.borderlessAllScreensHint")}
+          >
+            <SettingsSwitch
+              checked={preferences.borderlessAllScreens ?? false}
+              onChange={(borderlessAllScreens) => void save({ borderlessAllScreens })}
+              label={t("settings.game.borderlessAllScreens")}
+            />
+          </SettingRow>
+        )}
 
         {/* Windows only too: the debugger is a Windows program, and the
             client starts it on Windows alone. */}

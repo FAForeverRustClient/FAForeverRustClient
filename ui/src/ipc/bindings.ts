@@ -3885,6 +3885,13 @@ export type GamePreferences = {
 	 */
 	borderlessWindow?: boolean,
 	/**
+	 *  Spread the borderless window over every monitor instead of one. Only
+	 *  with [`Self::borderless_window`]. Screens of different heights are used
+	 *  as far as they share it, and an arrangement that is neither a row, a
+	 *  stack nor a grid keeps the window on one. Off by default. Windows only.
+	 */
+	borderlessAllScreens?: boolean,
+	/**
 	 *  Let more than one Forged Alliance run from this client at once: a
 	 *  replay opened while another is still open starts beside it instead of
 	 *  replacing it, "Play offline" and tutorials start beside whatever game
@@ -3956,6 +3963,7 @@ export type GamePreferencesPatch = {
 	mapGeneratorInstances?: number,
 	steamPresence?: boolean,
 	borderlessWindow?: boolean,
+	borderlessAllScreens?: boolean,
 	allowMultipleInstances?: boolean,
 	companions?: CompanionProgram[],
 	autoUpdateMapAndMods?: boolean,
@@ -5654,6 +5662,14 @@ export type MapAnalysis = {
 	reclaim: ReclaimPicture,
 };
 
+/**  A rectangle of a map, in ogrids. */
+export type MapArea = {
+	x0: number,
+	z0: number,
+	x1: number,
+	z1: number,
+};
+
 export type MapCirrusLayer = {
 	frequency: [(number | null), (number | null)],
 	speed: number | null,
@@ -6011,6 +6027,8 @@ export type MapScene = {
 	/**  In ogrids. */
 	width: number,
 	height: number,
+	/**  What of it is played on, the whole map where nothing says otherwise. */
+	playable: MapArea,
 	heightScale: number | null,
 	/**  The terrain shader's technique, `TTerrainXP`. */
 	shader: string,

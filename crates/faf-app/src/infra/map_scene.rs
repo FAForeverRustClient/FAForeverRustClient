@@ -14,8 +14,9 @@ use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
-use faf_domain::native::{MapScene, PropLod, PropModel};
+use faf_domain::native::{MapArea, MapScene, PropLod, PropModel};
 use faf_domain::protocol::blueprint::{parse_blueprint, LuaTable, LuaValue};
+use faf_domain::protocol::map_bounds::PlayableBounds;
 use faf_domain::protocol::scmap_scene::{parse_scene, MapProp, ScmapScene};
 
 /// The largest `.scmap` read. An 81 km map is a few hundred megabytes; more
@@ -55,9 +56,13 @@ pub fn map_scene(folder_name: &str, game_path: &str) -> Result<MapScene, String>
         .iter()
         .map(|path| prop_model(&mut files, path))
         .collect();
+    let bounds = super::map_files::installed_map(&super::maps::maps_dir(), folder_name)
+        .ok()
+        .and_then(|map| map.playable_bounds);
     Ok(MapScene {
         width: scene.width,
         height: scene.height,
+        playable: playable(bounds, scene.width, scene.height),
         height_scale: scene.height_scale,
         shader: scene.shader,
         environment_cubes: scene.environment_cubes,
@@ -70,6 +75,32 @@ pub fn map_scene(folder_name: &str, game_path: &str) -> Result<MapScene, String>
         border_elevation: scene.border_elevation,
         props,
     })
+}
+
+/// The part of a skirmish map its script leaves to the players with
+/// `SetPlayableArea`, which rounds down to four ogrids. Beyond it a file can
+/// hold anything: the map generator leaves the ground at 0 there, which is
+/// under water even on a map without any.
+fn playable(bounds: Option<PlayableBounds>, width: u32, height: u32) -> MapArea {
+    let whole = MapArea {
+        x0: 0,
+        z0: 0,
+        x1: width,
+        z1: height,
+    };
+    let Some(bounds) = bounds else { return whole };
+    let side = |value: i32, last: u32| (value.max(0) as u32 / 4 * 4).min(last);
+    let area = MapArea {
+        x0: side(bounds.x0, width),
+        z0: side(bounds.z0, height),
+        x1: side(bounds.x1, width),
+        z1: side(bounds.z1, height),
+    };
+    if area.x0 < area.x1 && area.z0 < area.z1 {
+        area
+    } else {
+        whole
+    }
 }
 
 /// The large blocks of the same map: how many bytes each has, as six
@@ -413,6 +444,21 @@ mod tests {
         assert_eq!(parts("/env/../../secret.dds"), None);
         assert_eq!(parts("/maps/C:/secret.dds"), None);
         assert_eq!(parts("a.dds"), None);
+    }
+
+    #[test]
+    fn the_playable_area_is_rounded_down_to_four_ogrids() {
+        let sides = |bounds: Option<[i32; 4]>| {
+            let bounds = bounds.map(|[x0, z0, x1, z1]| PlayableBounds { x0, z0, x1, z1 });
+            let area = playable(bounds, 1024, 512);
+            [area.x0, area.z0, area.x1, area.z1]
+        };
+        let whole = [0, 0, 1024, 512];
+        assert_eq!(sides(Some([128, 128, 896, 384])), [128, 128, 896, 384]);
+        assert_eq!(sides(Some([5, 201, 1019, 512])), [4, 200, 1016, 512]);
+        assert_eq!(sides(None), whole);
+        // The scenario file can name a larger size than the `.scmap` has.
+        assert_eq!(sides(Some([2000, 0, 3000, 1024])), whole);
     }
 
     #[test]

@@ -4992,6 +4992,8 @@ export const de: Partial<Record<MessageKey, Message>> = {
 
   "settings.game.borderlessWindowHint": "Entfernt den Rahmen des Spielfensters und zieht es über den ganzen Bildschirm, solange das Spiel läuft. Forged Alliance selbst muss dafür auf Fenstermodus stehen.",
   "settings.game.borderlessWindow": "Randloses Fenster",
+  "settings.game.borderlessAllScreens": "Über alle Bildschirme",
+  "settings.game.borderlessAllScreensHint": "Ein breites Spielfenster über alle Monitore, am besten bei gleich hohen Bildschirmen nebeneinander. Gilt ab dem nächsten Spiel.",
   "settings.game.multipleInstancesHint": "Öffnet ein weiteres Replay neben dem bereits offenen, statt es zu schließen, und startet „Offline spielen“ und Tutorials neben einem laufenden Spiel. Ein Online-Spiel zur Zeit bleibt die Regel des Servers. Kopien einer Installation teilen sich ihre Dateien: Ein Replay einer anderen Spielversion startet unter Umständen nicht, solange ein anderes offen ist.",
   "settings.game.multipleInstances": "Mehrere Instanzen erlauben",
   "settings.game.forceAffinity": "Spiel von den ersten CPU-Kernen fernhalten",
