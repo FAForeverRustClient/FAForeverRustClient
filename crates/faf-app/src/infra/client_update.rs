@@ -54,7 +54,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::infra::{cache_dir, env_or};
+use crate::infra::{cache_dir, dev_env_or, env_or};
 use crate::ports::{ClientUpdatePort, DownloadProgress};
 
 /// Installer kinds this platform can run, best first.
@@ -195,15 +195,25 @@ pub struct ClientUpdateConfig {
 
 impl ClientUpdateConfig {
     pub fn faf() -> Self {
-        let repo = env_or("FAF_CLIENT_UPDATE_REPO", DEFAULT_REPO);
+        Self::read(env_or, dev_env_or)
+    }
+
+    /// The configuration from its variables: `any` reads one that counts in
+    /// every build, `dev` one that a release build ignores.
+    fn read(any: impl Fn(&str, String) -> String, dev: impl Fn(&str, String) -> String) -> Self {
         // Where the client's own installer comes from is not an
-        // environment variable in a shipped build: see `dev_env_or`.
-        let download_prefix = crate::infra::dev_env_or(
+        // environment variable in a shipped build: see `dev_env_or`. The
+        // download prefix follows from the repository, so both are.
+        let repo = dev("FAF_CLIENT_UPDATE_REPO", DEFAULT_REPO.into());
+        let download_prefix = dev(
             "FAF_CLIENT_UPDATE_DOWNLOAD_PREFIX",
             format!("https://github.com/{repo}/releases/download/"),
         );
         Self {
-            api_base: env_or("FAF_CLIENT_UPDATE_API_BASE", "https://api.github.com"),
+            api_base: any(
+                "FAF_CLIENT_UPDATE_API_BASE",
+                "https://api.github.com".into(),
+            ),
             repo,
             download_prefix,
             installers: INSTALLER_FLAVOR.get().copied().unwrap_or_default(),
@@ -1051,6 +1061,20 @@ impl ClientUpdatePort for FakeClientUpdates {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_release_build_ignores_another_update_repository() {
+        // What `dev_env_or` does in a release build, with every variable set.
+        let config = ClientUpdateConfig::read(
+            |_, _| "https://api.example.invalid".into(),
+            |_, fallback| fallback,
+        );
+        assert_eq!(config.repo, DEFAULT_REPO);
+        assert_eq!(
+            config.download_prefix,
+            format!("https://github.com/{DEFAULT_REPO}/releases/download/")
+        );
+    }
 
     /// A desktop-only 1.0.2, published as required, after a 1.0.1 that carries
     /// the APK.

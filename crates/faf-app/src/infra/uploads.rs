@@ -1068,12 +1068,7 @@ async fn upload_mod(
             ))
             .send()
             .await
-            .map_err(|error| {
-                format!(
-                    "could not upload the archive: {}",
-                    describe_transport_error(&error)
-                )
-            })?;
+            .map_err(storage_failure)?;
         check_upload(stored, "the archive upload", total_bytes).await
     };
     // From here on FAF knows this upload by its request id, which is what an
@@ -1118,6 +1113,16 @@ async fn upload_mod(
     check(completed, "completing the mod upload")
         .await
         .map_err(known_as)
+}
+
+/// Why the archive did not reach the storage. The error names the address it
+/// was sent to, which is signed, and this text ends up in the report people
+/// paste into Discord, so the address is left out.
+fn storage_failure(error: reqwest::Error) -> String {
+    format!(
+        "could not upload the archive: {}",
+        describe_transport_error(&error.without_url())
+    )
 }
 
 /// What the dialog says when the vault took the upload but no answer came
@@ -2202,6 +2207,29 @@ mod failure_report_tests {
 
     /// The storage URL is signed in its query, and the report is meant to be
     /// pasted where anyone can read it.
+    #[tokio::test]
+    async fn an_unreachable_storage_is_reported_without_its_signed_address() {
+        // Nothing listens on the port once the listener is gone.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let error = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .put(format!(
+                "http://127.0.0.1:{port}/mods/abc.zip?X-Amz-Signature=SIG"
+            ))
+            .send()
+            .await
+            .unwrap_err();
+        let reason = storage_failure(error);
+        assert!(reason.starts_with("could not upload the archive: "));
+        assert!(!reason.contains("SIG"), "{reason}");
+    }
+
     #[test]
     fn the_reported_url_carries_no_signature() {
         let signed = reqwest::Url::parse(

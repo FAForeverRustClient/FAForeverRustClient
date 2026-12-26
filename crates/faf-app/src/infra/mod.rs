@@ -438,8 +438,8 @@ pub(crate) fn or_disabled(value: Option<String>, fallback: impl Into<String>) ->
 
 /// [`env_or`] for a variable that decides where executable content comes from.
 ///
-/// Ignored outside a development build. The update download prefix, the
-/// Galactic War download base and the map generator's release URLs all name a
+/// Ignored outside a development build. The update repository and download
+/// prefix, the Galactic War download base and the map generator's release URLs all name a
 /// server whose bytes end up running on the machine, and in a release binary
 /// the only answer to "where does the client fetch its own installer from" is
 /// the one compiled into it. Redirecting that is a debugging tool, not a
