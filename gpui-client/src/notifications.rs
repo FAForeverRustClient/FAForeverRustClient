@@ -1014,6 +1014,7 @@ impl NotificationCenter {
                         .rounded(colors.radius("sm"))
                         .text_size(px(12.))
                         .text_color(colors.muted)
+                        .cursor_pointer()
                         .hover(|button| button.bg(colors.surface_hover).text_color(colors.text))
                         .accessibility_label(t("notifications.clearAll"))
                         .child(t("notifications.clearAll"))

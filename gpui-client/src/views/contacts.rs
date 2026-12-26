@@ -830,6 +830,7 @@ impl ContactsDialog {
                         .line_height(relative(1.45))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(colors.text)
+                        .when(!open_profile_disabled, |name| name.cursor_pointer())
                         .hover(|name| name.underline())
                         .active(|name| name.opacity(0.8))
                         .accessibility_label(name.clone())
