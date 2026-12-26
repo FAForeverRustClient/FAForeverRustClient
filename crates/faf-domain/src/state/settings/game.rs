@@ -223,6 +223,12 @@ pub struct GamePreferences {
     /// game itself set to windowed. Off by default. Windows only.
     #[serde(default)]
     pub borderless_window: bool,
+    /// Spread the borderless window over every monitor instead of one. Only
+    /// with [`Self::borderless_window`]. Screens of different heights are used
+    /// as far as they share it, and an arrangement that is neither a row, a
+    /// stack nor a grid keeps the window on one. Off by default. Windows only.
+    #[serde(default)]
+    pub borderless_all_screens: bool,
     /// Let more than one Forged Alliance run from this client at once: a
     /// replay opened while another is still open starts beside it instead of
     /// replacing it, "Play offline" and tutorials start beside whatever game
@@ -305,6 +311,7 @@ impl Default for GamePreferences {
             map_generator_instances: 0,
             steam_presence: false,
             borderless_window: false,
+            borderless_all_screens: false,
             allow_multiple_instances: false,
             companions: Vec::new(),
             auto_update_map_and_mods: false,
@@ -369,6 +376,7 @@ preference_patch! {
         map_generator_instances: u32,
         steam_presence: bool,
         borderless_window: bool,
+        borderless_all_screens: bool,
         allow_multiple_instances: bool,
         companions: Vec<CompanionProgram>,
         auto_update_map_and_mods: bool,

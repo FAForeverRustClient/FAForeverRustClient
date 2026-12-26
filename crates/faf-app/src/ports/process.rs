@@ -295,9 +295,9 @@ pub trait ProcessPort: Send + Sync {
     fn set_steam_presence(&self, _enabled: bool) {}
 
     /// Whether the next game's window should be made borderless and stretched
-    /// over its monitor (#445). Read at launch, like the Steam status, and
+    /// over its monitor (#445), or over `all_screens`. Read at launch, like the Steam status, and
     /// defaulted to nothing for a launcher that starts no process.
-    fn set_borderless_window(&self, _enabled: bool) {}
+    fn set_borderless_window(&self, _enabled: bool, _all_screens: bool) {}
 
     /// Whether the next launches go through FAF's debugger, FADeepProbe
     /// (Settings, Game). Read at each launch, and defaulted to nothing for a

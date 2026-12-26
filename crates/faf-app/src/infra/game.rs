@@ -341,6 +341,8 @@ pub struct GameProcess {
     steam_presence: AtomicBool,
     /// Make the game's window borderless; see `infra::borderless`.
     borderless_window: AtomicBool,
+    /// Spread that window over every monitor instead of one.
+    borderless_all_screens: AtomicBool,
     /// Start the game through FAF's debugger; see `infra::fa_debugger`.
     faf_debugger: AtomicBool,
     /// The account last signed in, for the name of a first `game.prefs`
@@ -376,6 +378,7 @@ impl GameProcess {
             replay_relay: None,
             steam_presence: AtomicBool::new(false),
             borderless_window: AtomicBool::new(false),
+            borderless_all_screens: AtomicBool::new(false),
             faf_debugger: AtomicBool::new(false),
             player_login: Mutex::new(None),
             companions: Arc::new(Companions::system()),
@@ -879,7 +882,8 @@ impl GameProcess {
         if self.borderless_window.load(Ordering::Relaxed) {
             if let Some(game_pid) = game_pid {
                 let through = through_a_program.then_some(exe.as_path());
-                crate::infra::borderless::start(game_pid, through);
+                let all_screens = self.borderless_all_screens.load(Ordering::Relaxed);
+                crate::infra::borderless::start(game_pid, through, all_screens);
             }
         }
         self.companions
@@ -1360,8 +1364,10 @@ impl ProcessPort for GameProcess {
         self.steam_presence.store(enabled, Ordering::Relaxed);
     }
 
-    fn set_borderless_window(&self, enabled: bool) {
+    fn set_borderless_window(&self, enabled: bool, all_screens: bool) {
         self.borderless_window.store(enabled, Ordering::Relaxed);
+        self.borderless_all_screens
+            .store(all_screens, Ordering::Relaxed);
     }
 
     fn set_faf_debugger(&self, enabled: bool) {

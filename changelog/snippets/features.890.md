@@ -1,0 +1,1 @@
+- The borderless game window can spread over all screens (Settings, Game; Windows).

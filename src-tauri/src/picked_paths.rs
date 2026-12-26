@@ -475,6 +475,7 @@ fn launch_change(patch: &GamePreferencesPatch, current: &GamePreferences) -> Opt
         map_generator_instances: _,
         steam_presence: _,
         borderless_window: _,
+        borderless_all_screens: _,
         allow_multiple_instances: _,
         auto_update_map_and_mods: _,
         force_affinity: _,
