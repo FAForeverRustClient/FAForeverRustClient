@@ -411,6 +411,7 @@ fn stats_table<T>(
         // the card sits on the card's own edge and draws no rule.
         let edge = last && position + 1 == shown;
         div()
+            .id(("stats-row", row))
             .flex()
             .when(!edge, |row| row.border_b_1().border_color(colors.border))
             .text_size(px(12.))
@@ -422,6 +423,7 @@ fn stats_table<T>(
     // `.player-tab-table`: the table runs to the card's sides, and to its
     // foot when nothing follows it.
     div()
+        .id(id)
         .flex()
         .flex_col()
         .min_w_0()

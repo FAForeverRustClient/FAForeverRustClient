@@ -380,6 +380,7 @@ impl UnitsPanel {
                     .when_some(emblem, |btn, bytes| {
                         btn.child(
                             div()
+                                .id("emblem")
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -1431,6 +1432,7 @@ impl UnitsPanel {
                 .children(groups.into_iter().enumerate().map(
                     |(group_index, (title, group_keys))| {
                         div()
+                            .id(("unit-value-group", group_index))
                             .flex()
                             .flex_col()
                             .gap(px(1.))
@@ -1466,6 +1468,7 @@ impl UnitsPanel {
                                     colors.muted
                                 };
                                 div()
+                                    .id(("unit-value-row", key_index))
                                     .flex()
                                     .items_center()
                                     .gap(px(8.))
