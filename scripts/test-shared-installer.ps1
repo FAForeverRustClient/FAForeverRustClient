@@ -36,6 +36,19 @@ function Install-ClientPackage([string]$Path, [switch]$Update) {
     if ($process.ExitCode -ne 0) { throw "Installer returned $($process.ExitCode): $Path" }
 }
 
+function Get-ClassicPackageHash([string]$Path) {
+    # Tauri CLI 2.11.2 patches the first bundle token for NSIS and then
+    # restores the standalone binary (tauri-bundler/src/bundle.rs).
+    # Reproduce that change on a copy so every installed byte is checked.
+    $bytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $Path).Path)
+    $token = '__TAURI_BUNDLE_TYPE_VAR_UNK'
+    # Latin-1 maps each byte to one character, keeping the offset exact.
+    $offset = [Text.Encoding]::Latin1.GetString($bytes).IndexOf($token, [StringComparison]::Ordinal)
+    if ($offset -lt 0) { throw "Missing Tauri bundle token in $Path. Check the pinned CLI version." }
+    [Text.Encoding]::ASCII.GetBytes('__TAURI_BUNDLE_TYPE_VAR_NSS').CopyTo($bytes, $offset)
+    return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+}
+
 # Pin both the release and its published SHA-256 before running the installer.
 Invoke-WebRequest -Uri 'https://github.com/FAForeverRustClient/FAForeverRustClient/releases/download/v1.1.0/FAForever.Client_1.1.0_x64-setup.exe' -OutFile $previous
 if ((Get-FileHash -LiteralPath $previous).Hash -ne '76bc471cbea80f96bbd055ce2c6da4e089ffd85c51b9a72fb7e43dbd24c3d585') {
@@ -47,13 +60,13 @@ if (!(Test-Path -LiteralPath $classic -PathType Leaf) -or (Test-Path -LiteralPat
 }
 
 Install-ClientPackage $setup[0].FullName -Update
-foreach ($pair in @(
-    @{ Source = 'target/release/faforever-rust-client.exe'; Installed = $classic }
-    @{ Source = 'gpui-client/target/release/faf-gpui.exe'; Installed = $native }
-)) {
-    if ((Get-FileHash -LiteralPath $pair.Source).Hash -ne (Get-FileHash -LiteralPath $pair.Installed).Hash) {
-        throw "Installed executable differs from the build: $($pair.Installed)"
-    }
+$expectedClassic = Get-ClassicPackageHash 'target/release/faforever-rust-client.exe'
+if ((Get-FileHash -LiteralPath $classic).Hash -ne $expectedClassic) {
+    throw "Installed executable differs from the expected NSIS build: $classic"
+}
+$expectedNative = (Get-FileHash -LiteralPath 'gpui-client/target/release/faf-gpui.exe').Hash
+if ((Get-FileHash -LiteralPath $native).Hash -ne $expectedNative) {
+    throw "Installed executable differs from the build: $native"
 }
 foreach ($name in 'faf-uid.exe', 'faf-pioneer.exe', 'exp-java-ice-adapter/faf-ice-adapter.jar', 'jre/bin/java.exe', 'steam/steam_api64.dll') {
     if (!(Test-Path -LiteralPath (Join-Path $install "natives/$name") -PathType Leaf)) {

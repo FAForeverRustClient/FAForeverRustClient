@@ -1,8 +1,8 @@
 ; Tauri's own installer script (crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi
 ; at tauri-cli-v2.11.2, MIT or Apache-2.0, Tauri Programme within The Commons
-; Conservancy) with one change, marked "FAForever": replacing an older version
-; keeps the shortcuts and the taskbar pin. Tauri has no setting or hook for it.
-; When @tauri-apps/cli moves on, take its new script and carry the change over.
+; Conservancy) with two changes marked "FAForever": preserve shortcuts and the
+; taskbar pin on upgrade, and quote the launcher path in replay commands.
+; When @tauri-apps/cli moves on, take its new script and carry both changes over.
 Unicode true
 ManifestDPIAware true
 ; Add in `dpiAwareness` `PerMonitorV2` to manifest for Windows 10 1607+ (note this should not affect lower versions since they should be able to ignore this and pick up `dpiAware` `true` set by `ManifestDPIAware true`)
@@ -666,10 +666,10 @@ Section Install
     File /a "/oname={{this}}" "{{no-escape @key}}"
   {{/each}}
 
-  ; Create file associations
+  ; FAForever: quote the launcher and the replay path independently.
   {{#each file_associations as |association| ~}}
     {{#each association.ext as |ext| ~}}
-       !insertmacro APP_ASSOCIATE "{{ext}}" "{{or association.name ext}}" "{{association-description association.description ext}}" "$INSTDIR\${MAINBINARYNAME}.exe,0" "Open with ${PRODUCTNAME}" "$INSTDIR\${MAINBINARYNAME}.exe $\"%1$\""
+       !insertmacro APP_ASSOCIATE "{{ext}}" "{{or association.name ext}}" "{{association-description association.description ext}}" "$INSTDIR\${MAINBINARYNAME}.exe,0" "Open with ${PRODUCTNAME}" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
     {{/each}}
   {{/each}}
 
