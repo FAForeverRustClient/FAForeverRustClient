@@ -12,7 +12,7 @@ use std::time::Duration;
 use faf_domain::state::{Theme as DomainTheme, UiDensity};
 use gpui_kit::*;
 
-pub use icons::{icon, star};
+pub use icons::{chevron, icon, star, tick};
 
 const TOKENS_CSS: &str = include_str!("../../ui/src/design-system/tokens.css");
 
@@ -702,6 +702,27 @@ fn motion_tokens(reduce_motion: bool) -> gpui_kit::component::MotionTokens {
         motion.distance_medium = rems(0.0);
     }
     motion
+}
+
+/// CSS `color-mix(in srgb, top share, base)`: both colours weighted with their
+/// own alpha, and the alpha mixed too. `Hsla::blend` keeps the base's alpha, so
+/// a border mixed with it stayed at the hairline's 8 %.
+pub fn color_mix(top: Hsla, share: f32, base: Hsla) -> Hsla {
+    let (top, base) = (Rgba::from(top), Rgba::from(base));
+    let rest = 1. - share;
+    let a = top.a * share + base.a * rest;
+    if a <= 0. {
+        return gpui_kit::transparent_black();
+    }
+    let channel = |top_value: f32, base_value: f32| {
+        (top_value * top.a * share + base_value * base.a * rest) / a
+    };
+    Hsla::from(Rgba {
+        r: channel(top.r, base.r),
+        g: channel(top.g, base.g),
+        b: channel(top.b, base.b),
+        a,
+    })
 }
 
 /// `.btn-primary:hover` in `ui/src/styles.css`.

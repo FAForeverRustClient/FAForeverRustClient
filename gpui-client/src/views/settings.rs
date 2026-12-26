@@ -14,7 +14,7 @@ mod appearance;
 mod cache;
 mod chat;
 mod connectivity;
-mod controls;
+pub(in crate::views) mod controls;
 mod diagnostics;
 mod game;
 mod general;
@@ -893,7 +893,14 @@ impl SettingsView {
                             .font_weight(FontWeight::SEMIBOLD)
                     })
                     .when(dimmed, |btn| btn.opacity(0.4))
-                    .hover(|btn| btn.bg(colors.surface).text_color(colors.text))
+                    .hover(|btn| {
+                        btn.bg(if active {
+                            colors.surface_raised
+                        } else {
+                            colors.surface
+                        })
+                        .text_color(colors.text)
+                    })
                     .child(
                         div()
                             .flex_none()
@@ -1082,7 +1089,8 @@ impl Render for SettingsView {
                     .min_h_0()
                     .h_full()
                     .overflow_y_scroll()
-                    .pr(px(4.))
+                    // The web keeps the scrollbar's gutter beside the cards.
+                    .pr(px(15.))
                     .child(page_content),
                 Some(&self.page_scroll),
             ))

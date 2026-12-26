@@ -1,12 +1,12 @@
-use faf_domain::state::replays::{LiveReplayTarget, LocalReplayPlayer, ReplayPlayer};
-use faf_domain::state::settings::{PreferenceList, PLAYER_NOTE_CHARACTER_LIMIT};
+use faf_domain::state::replays::{LocalReplayPlayer, ReplayPlayer};
+use faf_domain::state::settings::PLAYER_NOTE_CHARACTER_LIMIT;
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::base::Popover;
 use gpui_kit::component::input::{Textarea, TextareaState};
-use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::PopupMenu;
 
 use crate::theme::{hex_color, Tokens};
-use crate::views::leaderboard::player_card;
+use crate::views::player_menu::PlayerMenu;
 
 use super::{rows::ReplayItem, *};
 
@@ -468,319 +468,15 @@ impl PlayerTarget {
     }
 
     /// Build the full shared player context menu (`UserMenu.tsx` / `usePlayerMenu.tsx`).
-    fn build_menu(&self, mut menu: PopupMenu, cx: &App) -> PopupMenu {
-        let core = &self.actions.core;
-        let name = self.name.as_str();
-        let close_replay = self.actions.close_replay;
-        let replay_id = self.actions.replay_id;
-
-        let (
-            id,
-            online_id,
-            lookup_needed,
-            lookup_not_found,
-            is_self,
-            chat_connected,
-            friend,
-            foe,
-            muted,
-            in_party,
-            may_invite,
-            owns_party,
-            game,
-        ) = core.read(cx).read(|state| {
-            let self_name = if state.chat.username.is_empty() {
-                state
-                    .auth
-                    .player
-                    .as_ref()
-                    .map_or("", |player| player.name.as_str())
-            } else {
-                &state.chat.username
-            };
-            let online_id = state.social.player(name).map(|player| player.id);
-            let lookup = state
-                .social
-                .login_lookups
-                .iter()
-                .rev()
-                .find(|item| item.login.eq_ignore_ascii_case(name));
-            let contact_id = state
-                .social
-                .contacts
-                .entries
-                .iter()
-                .find(|entry| {
-                    entry
-                        .login
-                        .as_deref()
-                        .is_some_and(|login| login.eq_ignore_ascii_case(name))
-                })
-                .map(|entry| entry.player_id);
-            let id = online_id
-                .or(contact_id)
-                .or_else(|| lookup.and_then(|item| item.id));
-            let lookup_not_found = id.is_none() && lookup.is_some_and(|item| item.id.is_none());
-            let owner = state.lobby.party.owner_id;
-            let own_id = state.auth.player.as_ref().map(|player| player.id);
-            let game =
-                crate::directory::game_for(&state.lobby.games, &state.lobby.live_games, name)
-                    .map(|(game, live)| (game.clone(), live));
-            (
-                id,
-                online_id,
-                id.is_none() && lookup.is_none(),
-                lookup_not_found,
-                !self_name.is_empty() && name.eq_ignore_ascii_case(self_name),
-                state.chat.status == ChatStatus::Connected,
-                state.social.is_friend(name),
-                state.social.is_foe(name),
-                state
-                    .settings
-                    .chat
-                    .muted_players
-                    .iter()
-                    .any(|login| login.eq_ignore_ascii_case(name)),
-                online_id.is_some_and(|pid| {
-                    state
-                        .lobby
-                        .party
-                        .members
-                        .iter()
-                        .any(|member| member.player_id == pid)
-                }),
-                owner.is_none() || owner == own_id,
-                own_id.is_some() && owner == own_id,
-                game,
-            )
-        });
-
-        if lookup_needed {
-            core.read(cx).dispatch(SocialCommand::LookUpLogin {
-                login: name.to_owned(),
-            });
+    fn build_menu(&self, menu: PopupMenu, cx: &App) -> PopupMenu {
+        let entry =
+            PlayerMenu::new(&self.actions.core, self.name.clone()).game(self.actions.replay_id);
+        if self.actions.close_replay {
+            entry.leaving(|window, cx| window.close_dialog(cx))
+        } else {
+            entry
         }
-
-        // View profile
-        {
-            let core = core.clone();
-            let login = name.to_owned();
-            menu = menu.item(PopupMenuItem::new(t("chat.menu.viewProfile")).on_click(
-                move |_, window, cx| {
-                    if close_replay {
-                        window.close_dialog(cx);
-                    }
-                    player_card::open(&core, id, login.clone(), None, window, cx);
-                },
-            ));
-        }
-
-        // Private message
-        if !is_self {
-            let core = core.clone();
-            let login = name.to_owned();
-            menu = menu.item(
-                PopupMenuItem::new(t("chat.menu.privateMessage"))
-                    .disabled(!chat_connected)
-                    .on_click(move |_, window, cx| {
-                        if close_replay {
-                            window.close_dialog(cx);
-                        }
-                        let core = core.read(cx);
-                        core.dispatch(ChatCommand::JoinChannel {
-                            channel: login.clone(),
-                        });
-                        core.dispatch(ChatCommand::SelectChannel {
-                            channel: login.clone(),
-                        });
-                        core.dispatch(NavCommand::Select { tab: Tab::Chat });
-                    }),
-            );
-        }
-
-        // Copy username
-        {
-            let login = name.to_owned();
-            menu = menu.item(PopupMenuItem::new(t("chat.menu.copyUsername")).on_click(
-                move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(login.clone()));
-                },
-            ));
-        }
-
-        // Activity & account utilities: Join/Watch, View replays, Edit note
-        let has_account = !lookup_not_found;
-        let has_middle = (online_id.is_some() && game.is_some()) || has_account;
-        if has_middle {
-            menu = menu.separator();
-        }
-        if online_id.is_some() {
-            if let Some((game, live)) = game {
-                let core = core.clone();
-                let key = if live {
-                    "chat.menu.watchLive"
-                } else {
-                    "chat.menu.joinGame"
-                };
-                menu = menu.item(PopupMenuItem::new(t(key)).on_click(move |_, window, cx| {
-                    if close_replay {
-                        window.close_dialog(cx);
-                    }
-                    if live {
-                        core.read(cx)
-                            .dispatch(ReplayCommand::WatchLive(LiveReplayTarget {
-                                uid: game.id,
-                                mod_name: game.mod_name.clone(),
-                                map: game.map.clone(),
-                            }));
-                    } else {
-                        crate::views::play::join_progress::remember_join_request(game.id);
-                        core.read(cx).dispatch(LobbyCommand::Join {
-                            id: game.id,
-                            password: None,
-                            replace_mods: false,
-                        });
-                    }
-                }));
-            }
-        }
-        if has_account {
-            let replays_core = core.clone();
-            let login = name.to_owned();
-            menu = menu.item(PopupMenuItem::new(t("chat.menu.viewReplays")).on_click(
-                move |_, window, cx| {
-                    if close_replay {
-                        window.close_dialog(cx);
-                    }
-                    let core = replays_core.read(cx);
-                    core.dispatch(NavCommand::SelectReplaysSection {
-                        section: ReplaysSection::Online,
-                    });
-                    core.dispatch(NavCommand::Select { tab: Tab::Replays });
-                    core.dispatch(ReplayCommand::SearchVault {
-                        query: Box::new(ReplayQuery {
-                            player: login.clone(),
-                            exact_player: true,
-                            ..ReplayQuery::default()
-                        }),
-                    });
-                },
-            ));
-            let note_core = core.clone();
-            let note_login = name.to_owned();
-            menu = menu.item(
-                PopupMenuItem::new(t("chat.menu.editNote"))
-                    .disabled(id.is_none())
-                    .on_click(move |_, window, cx| {
-                        if let Some(pid) = id {
-                            open_player_note_dialog(
-                                &note_core,
-                                pid,
-                                note_login.clone(),
-                                window,
-                                cx,
-                            );
-                        }
-                    }),
-            );
-        }
-
-        // Social & party actions
-        if !is_self {
-            let can_invite = online_id.is_some() && !in_party && may_invite;
-            let can_kick = online_id.is_some() && in_party && owns_party;
-            if can_invite || can_kick || has_account || muted {
-                menu = menu.separator();
-            }
-            if let Some(pid) = online_id.filter(|_| can_invite) {
-                let core = core.clone();
-                menu = menu.item(PopupMenuItem::new(t("chat.menu.inviteToParty")).on_click(
-                    move |_, _, cx| {
-                        core.read(cx)
-                            .dispatch(LobbyCommand::InviteToParty { player_id: pid });
-                    },
-                ));
-            }
-            if has_account {
-                for (relation, current, add, remove) in [
-                    (
-                        Relation::Friend,
-                        friend,
-                        "chat.menu.addFriend",
-                        "chat.menu.removeFriend",
-                    ),
-                    (
-                        Relation::Foe,
-                        foe,
-                        "chat.menu.addFoe",
-                        "chat.menu.removeFoe",
-                    ),
-                ] {
-                    let core = core.clone();
-                    let login = name.to_owned();
-                    menu = menu.item(
-                        PopupMenuItem::new(t(if current { remove } else { add }))
-                            .disabled(id.is_none())
-                            .on_click(move |_, _, cx| {
-                                if let Some(pid) = id {
-                                    core.read(cx).dispatch(SocialCommand::SetRelation {
-                                        player_id: pid,
-                                        login: login.clone(),
-                                        relation,
-                                        member: !current,
-                                    });
-                                }
-                            }),
-                    );
-                }
-            }
-            if muted {
-                let core = core.clone();
-                let login = name.to_owned();
-                menu = menu.item(PopupMenuItem::new(t("chat.menu.unmute")).on_click(
-                    move |_, _, cx| {
-                        core.read(cx).dispatch(SettingsCommand::SetListMember {
-                            list: PreferenceList::MutedPlayers,
-                            value: login.clone(),
-                            member: false,
-                        });
-                    },
-                ));
-            }
-            if let Some(pid) = online_id.filter(|_| can_kick) {
-                let core = core.clone();
-                menu = menu.item(PopupMenuItem::new(t("chat.menu.kickFromParty")).on_click(
-                    move |_, _, cx| {
-                        core.read(cx)
-                            .dispatch(LobbyCommand::KickPartyMember { player_id: pid });
-                    },
-                ));
-            }
-            if has_account {
-                menu = menu.separator();
-                let core = core.clone();
-                let login = name.to_owned();
-                menu = menu.item(PopupMenuItem::new(t("chat.menu.reportPlayer")).on_click(
-                    move |_, window, cx| {
-                        if close_replay {
-                            window.close_dialog(cx);
-                        }
-                        if let Some(pid) = id {
-                            crate::reporting::open_report(&core, pid, login.clone(), replay_id, cx);
-                        } else {
-                            crate::reporting::open_report_by_login(
-                                &core,
-                                login.clone(),
-                                replay_id,
-                                cx,
-                            );
-                        }
-                    },
-                ));
-            }
-        }
-
-        menu
+        .build(menu, cx)
     }
 }
 
@@ -1001,7 +697,7 @@ struct PlayerNoteDialog {
     _subscription: Subscription,
 }
 
-fn open_player_note_dialog(
+pub(in crate::views) fn open_player_note_dialog(
     core: &Entity<Core>,
     player_id: i32,
     login: String,
@@ -1041,8 +737,8 @@ fn open_player_note_dialog(
         let colors = tokens(cx);
         dialog
             .centered()
-            .width(px(440.))
-            .p(colors.space(4))
+            .width(px(520.))
+            .p(px(22.))
             .bg(colors.surface)
             .border_color(colors.border)
             .rounded(colors.radius("lg"))
@@ -1057,6 +753,10 @@ impl Render for PlayerNoteDialog {
         let length = value.trim().chars().count();
         let over = length > PLAYER_NOTE_CHARACTER_LIMIT;
         let title = t_args("playerCard.note.label", &[("login", &self.login)]);
+        let had_note = self
+            .core
+            .read(cx)
+            .read(|state| state.settings.social.note_for(self.player_id).is_some());
         let save_label = t(if value.trim().is_empty() {
             "playerCard.note.remove"
         } else {
@@ -1065,15 +765,37 @@ impl Render for PlayerNoteDialog {
         div()
             .flex()
             .flex_col()
-            .gap(colors.space(3))
+            .gap(colors.space(2))
             .child(
                 div()
-                    .text_size(px(15.))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight(650.))
+                    .text_color(colors.muted)
+                    .child(t("playerCard.note.modalEyebrow").to_uppercase()),
+            )
+            .child(
+                div()
+                    .text_size(px(20.))
+                    .line_height(px(24.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(colors.text)
-                    .child(title.clone()),
+                    .child(self.login.clone()),
             )
-            .child(Textarea::new(&self.input).bg(colors.bg).aria_label(title))
+            .child(
+                div()
+                    .mb(colors.space(2))
+                    .text_color(colors.muted)
+                    .child(t("playerCard.note.modalHint")),
+            )
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(title.clone()))
+            .child(
+                Textarea::new(&self.input)
+                    .min_h(px(96.))
+                    .bg(colors.surface)
+                    .border_color(colors.border_strong)
+                    .rounded(colors.radius("sm"))
+                    .aria_label(title),
+            )
             .child(
                 div()
                     .flex()
@@ -1095,10 +817,8 @@ impl Render for PlayerNoteDialog {
                             .flex()
                             .items_center()
                             .gap(colors.space(2))
-                            .child(
+                            .children(had_note.then(|| {
                                 crate::controls::button("player-note-clear")
-                                    .small()
-                                    .ghost()
                                     .disabled(value.is_empty())
                                     .label(crate::i18n::label("playerCard.note.clear"))
                                     .on_click(cx.listener(|this, _, window, cx| {
@@ -1106,17 +826,15 @@ impl Render for PlayerNoteDialog {
                                             state.set_value("", window, cx);
                                         });
                                         cx.notify();
-                                    })),
-                            )
+                                    }))
+                            }))
                             .child(
                                 crate::controls::button("player-note-cancel")
-                                    .small()
                                     .label(crate::i18n::label("playerCard.note.cancel"))
                                     .on_click(|_, window, cx| window.close_dialog(cx)),
                             )
                             .child(
                                 crate::controls::button("player-note-save")
-                                    .small()
                                     .primary()
                                     .disabled(over)
                                     .label(save_label)

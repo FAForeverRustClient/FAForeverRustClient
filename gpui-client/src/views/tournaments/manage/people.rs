@@ -174,7 +174,7 @@ pub(super) fn organisers(panel: &Manage<'_>) -> Div {
         )
 }
 
-fn add_staff(panel: &Manage<'_>, caster: bool) -> gpui_kit::component::button::Button {
+fn add_staff(panel: &Manage<'_>, caster: bool) -> crate::controls::Button {
     let key = if caster {
         "tournaments.casters.add"
     } else {
@@ -558,6 +558,13 @@ pub(super) fn series(panel: &Manage<'_>) -> Div {
                         })
                     },
                 )
+                .extra(|form, _, cx| {
+                    let refused = form.values.number("cutoff").is_some_and(|n| n < 1);
+                    div().when(refused, |note| {
+                        note.text_color(tokens(cx).color("error-text"))
+                            .child(t("tournaments.qualifiers.rejection.cutoffTooLow"))
+                    })
+                })
             },
         )))
     });

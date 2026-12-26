@@ -2,17 +2,16 @@
 //! the unit values a formula can use, and a small one for the values of a
 //! statistic's variables.
 
+use crate::checkbox::Checkbox;
 use faf_domain::protocol::unit_database::formula::{
     parse_label, Formula, FormulaError, LabelError, VARIABLES,
 };
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, Textarea, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::WindowExt;
 
 use super::preferences::Stat;
 use super::*;
-use crate::checkbox::CheckboxText;
 
 pub(super) fn open_manager(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
     let manager = cx.new(|cx| Manager::new(store.clone(), window, cx));

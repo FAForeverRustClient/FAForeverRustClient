@@ -1,6 +1,6 @@
 use faf_domain::state::tourney::*;
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::{Disableable, IconName};
+use gpui_kit::component::Disableable;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -102,14 +102,15 @@ pub(super) fn render(panel: &Manage<'_>) -> Div {
                 ))
             },
         );
-    let url = super::super::event_frame::event_link(&panel.state.asset_base, id);
+    // The site the client reads from, or the public one before it has named it.
+    let url = super::super::event_frame::event_link(&panel.state.asset_base, id)
+        .or_else(|| super::super::event_frame::event_link(PUBLIC_SITE, id));
     let website = card("tournaments.manage.website", colors)
         .h_full()
         .child(muted(t("tournaments.manage.explanation"), colors))
         .child(
             actions(colors).child(
                 button("manage-website", t("tournaments.manage.open"))
-                    .icon(IconName::ExternalLink)
                     .disabled(url.is_none())
                     .on_click(move |_, _, cx| {
                         if let Some(url) = &url {
@@ -207,14 +208,20 @@ pub(super) fn render(panel: &Manage<'_>) -> Div {
         .child(tile_column(progress.h_full()))
         .child(tile_column(website));
     if playoffs.is_none() && early.is_none() {
-        return row.child(tile_column(ending));
+        return row.child(tile_column(ending)).child(tile_column(div()));
     }
     stack(colors)
         .child(row)
         .children(playoffs)
         .children(early)
-        .child(tile_grid(colors).child(tile_column(ending)))
+        .child(
+            tile_grid(colors)
+                .child(tile_column(ending))
+                .child(tile_column(div())),
+        )
 }
+
+const PUBLIC_SITE: &str = "https://tournaments.faforever.com";
 
 fn advance(id: &str, phase: TourneyPhase, config: Option<BracketConfig>) -> TourneyWrite {
     TourneyWrite::Advance {

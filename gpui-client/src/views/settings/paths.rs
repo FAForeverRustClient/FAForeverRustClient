@@ -7,9 +7,9 @@
 
 use std::rc::Rc;
 
+use crate::controls::Button;
 use faf_domain::state::settings::PathPreferencesPatch;
 use faf_domain::state::{InstallState, SettingsCommand, SettingsState};
-use gpui_kit::component::button::Button;
 use gpui_kit::component::Disableable;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -252,7 +252,6 @@ pub fn render_paths_panels(
                     NoticeTone::Error,
                     plain_error(reason),
                     Some((t("common.retry"), retry_cb)),
-                    colors,
                 ))
                 .into_any_element(),
         );
@@ -310,7 +309,7 @@ fn path_row(
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(px(13.))
+                        .text_size(crate::text_scale::body())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(colors.text)
                         .child(label),

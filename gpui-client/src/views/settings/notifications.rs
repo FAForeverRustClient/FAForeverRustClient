@@ -32,7 +32,7 @@ use crate::notifications::test_dialog::open_test_dialog;
 use crate::theme::{icon, Tokens};
 
 use super::controls::{
-    choice_menu, number_stepper, plain_error, setting_row, setting_switch, settings_group,
+    number_field, plain_error, setting_row, setting_switch, settings_group, settings_select,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -435,14 +435,14 @@ fn sound_choice(
     let on_change = Rc::new(on_change);
     let selected = value.clone();
     crate::controls::button(id)
-        .min_w(px(148.))
-        .max_w(px(220.))
-        .h(px(32.))
+        .w(px(220.))
+        .h(px(34.))
         .icon(icon("volume").size(px(14.)))
         .label(current)
         .accessibility_label(aria)
         .disabled(disabled)
         .dropdown_caret(true)
+        .field()
         .font_weight(FontWeight::NORMAL)
         .accessible_menu(move |menu, _, _| {
             choices.iter().fold(menu, |menu, (choice, text)| {
@@ -484,11 +484,12 @@ fn multi_queue_picker(
     let on_toggle = Rc::new(on_toggle);
     crate::controls::button(id)
         .min_w(px(220.))
-        .h(px(32.))
+        .h(px(34.))
         .label(summary.clone())
         .accessibility_label(format!("{label}: {summary}"))
         .disabled(disabled)
         .dropdown_caret(true)
+        .field()
         .font_weight(FontWeight::NORMAL)
         .accessible_menu(move |menu, _, _| {
             options.iter().fold(menu, |menu, (val, text)| {
@@ -590,7 +591,7 @@ pub fn render_notifications_panels(
             Some(t("settings.notifications.announceHint")),
             None,
             None,
-            choice_menu(
+            settings_select(
                 "settings-notif-announce",
                 mode.label(),
                 t("settings.notifications.announce"),
@@ -619,7 +620,7 @@ pub fn render_notifications_panels(
             Some(t("settings.notifications.durationHint")),
             None,
             None,
-            number_stepper(
+            number_field(
                 "settings-notif-duration",
                 u32::from(prefs.toast_duration_seconds),
                 2,
@@ -637,7 +638,6 @@ pub fn render_notifications_panels(
                         cx,
                     );
                 },
-                colors,
             ),
             colors,
         )
@@ -651,7 +651,7 @@ pub fn render_notifications_panels(
             Some(t("settings.notifications.repeatCooldownHint")),
             None,
             None,
-            number_stepper(
+            number_field(
                 "settings-notif-cooldown",
                 u32::from(prefs.repeat_cooldown_seconds),
                 0,
@@ -672,7 +672,6 @@ pub fn render_notifications_panels(
                         cx,
                     );
                 },
-                colors,
             ),
             colors,
         )
@@ -686,7 +685,7 @@ pub fn render_notifications_panels(
             Some(t("settings.notifications.historyLifetimeHint")),
             None,
             None,
-            number_stepper(
+            number_field(
                 "settings-notif-history-lifetime",
                 prefs.history_lifetime_seconds,
                 0,
@@ -706,7 +705,6 @@ pub fn render_notifications_panels(
                         cx,
                     );
                 },
-                colors,
             ),
             colors,
         )
@@ -735,9 +733,9 @@ pub fn render_notifications_panels(
     let vol_control = div()
         .flex()
         .items_center()
-        .gap(colors.space(3))
+        .gap(colors.space(2))
         .child(
-            div().w(px(140.)).child(
+            div().w(px(140.)).px(px(2.)).child(
                 crate::views::replays::slider::ReplaySlider::single(
                     view.notifications_ui.volume_slider.clone(),
                     t("settings.notifications.volumeAria"),
@@ -747,8 +745,7 @@ pub fn render_notifications_panels(
         )
         .child(
             div()
-                .min_w(px(40.))
-                .text_right()
+                .w(px(48.))
                 .text_size(px(12.))
                 .text_color(colors.muted)
                 .child(format!("{}%", view.notifications_ui.volume_draft)),
@@ -769,7 +766,7 @@ pub fn render_notifications_panels(
     // dialog, as the web row. The picked path goes through the same import as
     // a typed one.
     let volume = prefs.volume;
-    let mut sound_list = div().flex().flex_col().gap(px(6.)).min_w(px(260.));
+    let mut sound_list = div().flex().flex_col().gap(px(4.));
     for (ix, name) in custom_sounds.iter().enumerate() {
         let rm_name = name.clone();
         let preview_name = name.clone();
@@ -777,20 +774,13 @@ pub fn render_notifications_panels(
             div()
                 .flex()
                 .items_center()
-                .justify_between()
-                .gap(colors.space(2))
-                .px(colors.space(2))
-                .py(px(3.))
-                .bg(colors.surface_raised)
-                .border_1()
-                .border_color(colors.border)
-                .rounded(colors.radius("sm"))
+                .gap(px(4.))
                 .child(
                     crate::controls::button(("settings-sound-play", ix))
-                        .ghost()
-                        .h(px(26.))
+                        .h(px(32.))
                         .flex_1()
                         .min_w_0()
+                        .text_size(px(12.))
                         .label(name.clone())
                         .accessibility_label(t_args(
                             "settings.notifications.sound.preview",
@@ -805,9 +795,8 @@ pub fn render_notifications_panels(
                 )
                 .child(
                     crate::controls::button(("settings-sound-rm", ix))
-                        .ghost()
-                        .small()
-                        .size(px(24.))
+                        .w(px(27.))
+                        .h(px(32.))
                         .icon(icon("close").size(px(13.)))
                         .accessibility_label(t_args(
                             "settings.notifications.sound.remove",
@@ -821,9 +810,9 @@ pub fn render_notifications_panels(
         );
     }
     sound_list = sound_list.child(
-        div().flex().justify_end().child(
+        div().flex().child(
             crate::controls::button("settings-sound-browse")
-                .h(px(34.))
+                .h(px(32.))
                 .label(t("settings.notifications.sound.add"))
                 .on_click(cx.listener(|_, _, window, cx| {
                     let pick =
@@ -958,7 +947,7 @@ pub fn render_notifications_panels(
                 .flex()
                 .items_center()
                 .gap(colors.space(2))
-                .child(choice_menu(
+                .child(settings_select(
                     "settings-notif-desktop-style",
                     desktop_style_label(prefs.desktop_style),
                     t("settings.notifications.desktopStyle"),
@@ -988,7 +977,6 @@ pub fn render_notifications_panels(
                 ))
                 .child(
                     crate::controls::button("settings-notif-test")
-                        .ghost()
                         .h(px(32.))
                         .label(t("notifications.test.open"))
                         .on_click(move |_, window, cx| {
@@ -1039,7 +1027,7 @@ pub fn render_notifications_panels(
                     .unwrap_or_else(|| display_label(name)),
             };
             let core_dm = core.clone();
-            choice_menu(
+            settings_select(
                 "settings-notif-desktop-monitor",
                 current_label,
                 t("settings.notifications.desktopMonitor"),
@@ -1079,7 +1067,7 @@ pub fn render_notifications_panels(
                 None,
                 None,
                 None,
-                choice_menu(
+                settings_select(
                     "settings-notif-desktop-pos",
                     toast_position_label(prefs.desktop_position),
                     t("settings.notifications.desktopPosition"),
@@ -1170,7 +1158,7 @@ pub fn render_notifications_panels(
         None,
         None,
         None,
-        choice_menu(
+        settings_select(
             "settings-notif-toast-pos",
             toast_position_label(prefs.toast_position),
             t("settings.notifications.toastPositionLabel"),

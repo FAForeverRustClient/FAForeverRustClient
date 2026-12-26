@@ -135,15 +135,14 @@ pub(super) fn field(control: impl IntoElement, cx: &App) -> Div {
         .min_w_0()
         .flex()
         .flex_col()
-        .gap(colors.space(1))
+        .gap(px(3.))
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(4.))
-                .text_color(colors.muted)
-                .text_size(px(12.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.text)
+                .text_size(colors.font_size)
                 .child(t("replays.search.slot"))
                 .child(
                     div()

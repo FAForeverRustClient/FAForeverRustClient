@@ -41,7 +41,7 @@ impl GeneratorDialog {
                     .label(crate::i18n::label("common.retry"))
                     .on_click(cx.listener(|this, _, _, cx| this.retry(cx)))
             });
-            failure_notice("generate-map-failure", &reason, retry_btn, None, cx)
+            failure_notice("generate-map-failure", &reason, retry_btn, None)
         });
 
         let body: AnyElement = if busy {
@@ -332,7 +332,11 @@ impl GeneratorDialog {
                             .ghost()
                             .h(CONTROL_HEIGHT)
                             .border_1()
-                            .border_color(colors.border.blend(colors.error.opacity(0.45)))
+                            .border_color(crate::theme::color_mix(
+                                colors.error,
+                                0.45,
+                                colors.border,
+                            ))
                             .rounded(colors.radius("md"))
                             .text_color(colors.color("error-text"))
                             .icon(

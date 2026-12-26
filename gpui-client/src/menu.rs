@@ -13,7 +13,7 @@
 //! The button does not stop that press, so pointer, keyboard, focus and the
 //! menu itself behave exactly as with `dropdown_menu`.
 
-use gpui_kit::component::button::Button;
+use crate::controls::Button;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu};
 use gpui_kit::*;
 

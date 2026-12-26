@@ -4,9 +4,12 @@
 //! halo artifact).
 
 use gpui_kit::base::slider::{Slider, SliderIndicator, SliderState, SliderThumb, SliderTrack};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::slider::{SliderEvent, SliderValue};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
+use crate::i18n::{t, t_args};
 use crate::theme::tokens;
 
 #[derive(IntoElement)]
@@ -24,6 +27,7 @@ impl ReplaySlider {
             unbounded: false,
             disabled: false,
             height: px(24.),
+            native: true,
         }
     }
 }
@@ -35,6 +39,10 @@ pub(crate) struct UiSlider {
     pub unbounded: bool,
     pub disabled: bool,
     pub height: Pixels,
+    /// Drawn as the browser draws its own `<input type="range">`, which the
+    /// web client leaves alone wherever there is one value: a thicker rail and
+    /// a solid thumb.
+    pub native: bool,
 }
 
 impl UiSlider {
@@ -57,16 +65,18 @@ impl RenderOnce for ReplaySlider {
             unbounded: self.unbounded,
             disabled: false,
             height: px(34.),
+            native: false,
         }
     }
 }
 
 impl RenderOnce for UiSlider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let colors = tokens(cx);
+        let colors = tokens(cx).clone();
         let rail = colors.border_strong;
         let fill = colors.accent;
         let cutout = colors.surface;
+        let native = self.native;
         let state = self.state.read(cx);
         let is_range = state.value().is_range();
         let range = state.percentage();
@@ -93,11 +103,11 @@ impl RenderOnce for UiSlider {
                 .disabled(self.disabled)
                 .absolute()
                 .left(relative(position))
-                .ml(px(-7.))
+                .ml(if native { px(-16. * position) } else { px(-7.) })
                 .top(px(-5.))
-                .size(px(14.))
+                .size(px(if native { 16. } else { 14. }))
                 .rounded_full()
-                .bg(cutout)
+                .bg(if native { thumb_color } else { cutout })
                 .flex()
                 .items_center()
                 .justify_center()
@@ -132,16 +142,19 @@ impl RenderOnce for UiSlider {
                     .h(self.height)
                     // Keep the 14 px thumbs inside the track bounds at 0% and
                     // 100%, matching native `<input type="range">` geometry.
-                    .px(px(7.))
+                    .px(px(if native { 1. } else { 7. }))
                     .flex()
                     .items_center()
                     .child(
                         SliderIndicator::new(&self.state)
                             .relative()
                             .w_full()
-                            .h(px(4.))
+                            .h(px(if native { 8. } else { 4. }))
                             .rounded_full()
-                            .bg(rail)
+                            .when(native, |track| {
+                                track.border_1().border_color(colors.muted.opacity(0.7))
+                            })
+                            .bg(if native { colors.surface_raised } else { rail })
                             .when(!self.unbounded, |track| {
                                 track.child(
                                     div()
@@ -156,6 +169,148 @@ impl RenderOnce for UiSlider {
                             .when(is_range, |track| track.child(thumb(range.start, true)))
                             .child(thumb(range.end, false)),
                     ),
+            )
+    }
+}
+
+/// Where a [`RangeField`]'s slider starts, how far it goes and in what steps.
+#[derive(Clone, Copy)]
+pub(crate) struct Scale {
+    pub min: f32,
+    pub max: f32,
+    pub step: f32,
+}
+
+/// Two bounds as one slider, as the web `RangeSlider`: the label and what is
+/// chosen over the track. The bounds live in two text states, where an empty
+/// one means the slider's end, so presets, saved searches and Clear set them
+/// like any other field.
+#[derive(IntoElement)]
+pub(crate) struct RangeField {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub scale: Scale,
+    pub low: Entity<InputState>,
+    pub high: Entity<InputState>,
+    /// How a value reads, such as "3★".
+    pub format: fn(f32) -> String,
+}
+
+struct RangeFieldSlider {
+    slider: Entity<SliderState>,
+    _change: Subscription,
+}
+
+impl RenderOnce for RangeField {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self {
+            id,
+            label,
+            scale: Scale { min, max, step },
+            low,
+            high,
+            format,
+        } = self;
+        let bound = |input: &Entity<InputState>, cx: &App| -> Option<f32> {
+            input.read(cx).value().trim().replace(',', ".").parse().ok()
+        };
+        let from = bound(&low, cx).filter(|value| *value > min);
+        let to = bound(&high, cx).filter(|value| *value < max);
+        let held = window.use_keyed_state(id, cx, |window, cx| {
+            let slider = cx.new(|_| {
+                SliderState::new()
+                    .min(min)
+                    .max(max)
+                    .step(step)
+                    .default_value(SliderValue::Range(min, max))
+            });
+            let _change = cx.subscribe_in(
+                &slider,
+                window,
+                move |_, _, event: &SliderEvent, window, cx| {
+                    let SliderEvent::Change(value) = event else {
+                        return;
+                    };
+                    let (from, to) = (value.start(), value.end());
+                    for (input, open, value) in [(&low, from <= min, from), (&high, to >= max, to)]
+                    {
+                        let text = if open {
+                            String::new()
+                        } else {
+                            value.to_string()
+                        };
+                        if input.read(cx).value().as_ref() != text {
+                            input.update(cx, |input, cx| {
+                                input.set_value(text, window, cx);
+                                // Setting a value is silent; the search
+                                // listens for typing.
+                                cx.emit(InputEvent::Change);
+                            });
+                        }
+                    }
+                },
+            );
+            RangeFieldSlider { slider, _change }
+        });
+        let slider = held.read(cx).slider.clone();
+        // The fields may have changed some other way.
+        let low_value = from.unwrap_or(min).clamp(min, max);
+        let high_value = to.unwrap_or(max).clamp(min, max);
+        let value = SliderValue::Range(low_value.min(high_value), high_value.max(low_value));
+        if slider.read(cx).value() != value {
+            slider.update(cx, |state, cx| state.set_value(value, window, cx));
+        }
+
+        let readout = match (from, to) {
+            (None, None) => None,
+            (Some(a), Some(b)) if a == b => Some(format(a)),
+            (Some(a), None) => Some(t_args("common.rangeFrom", &[("low", &format(a))])),
+            (None, Some(b)) => Some(t_args("common.rangeUpTo", &[("high", &format(b))])),
+            (Some(a), Some(b)) => Some(t_args(
+                "common.rangeBetween",
+                &[("low", &format(a)), ("high", &format(b))],
+            )),
+        };
+        let colors = tokens(cx).clone();
+        let unbounded = readout.is_none();
+        div()
+            .w_full()
+            .max_w(px(240.))
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .justify_between()
+                    .gap(colors.space(2))
+                    .child(crate::views::maps::vault::label(label, cx))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if unbounded {
+                                colors.subtle
+                            } else {
+                                colors.text
+                            })
+                            .child(readout.unwrap_or_else(|| t("common.any"))),
+                    ),
+            )
+            .child(
+                div()
+                    .h(px(34.))
+                    .mx(px(4.))
+                    .flex()
+                    .items_center()
+                    .child(ReplaySlider {
+                        state: slider,
+                        label: t(label),
+                        unbounded,
+                    }),
             )
     }
 }

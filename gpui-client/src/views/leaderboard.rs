@@ -377,10 +377,9 @@ impl Render for LeaderboardView {
                     &[("reason", &format::plain_error(reason))],
                 );
                 Some(
-                    notice("leaderboard-catalog-failed", sentence, reason, cx)
-                        .child(
+                    notice("leaderboard-catalog-failed", sentence, reason)
+                        .action(
                             crate::controls::button("leaderboard-catalog-retry")
-                                .small()
                                 .label(t("leaderboard.view.retry"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.send(LeaderboardCommand::LoadCatalog, cx)
@@ -496,25 +495,9 @@ impl Render for LeaderboardView {
 }
 
 /// A failure said in a plain sentence, with the reason as sent on hover.
-fn notice(id: &'static str, sentence: String, reason: &str, cx: &App) -> Stateful<Div> {
-    let colors = tokens(cx).clone();
-    let detail = reason.trim().to_string();
-    div()
-        .id(id)
-        .role(Role::Alert)
-        .aria_label(sentence.clone())
-        .flex()
-        .items_center()
-        .gap(colors.space(3))
-        .px(colors.space(3))
-        .py(colors.space(2))
-        .rounded(colors.radius("md"))
-        .border_1()
-        .border_color(colors.error.opacity(0.4))
-        .bg(colors.error.opacity(0.08))
-        .text_color(colors.color("error-text"))
-        .child(div().flex_1().min_w_0().child(sentence))
-        .when(!detail.is_empty(), |this| this.tooltip(tip(detail)))
+fn notice(id: &'static str, sentence: String, reason: &str) -> crate::notice::StatusNotice {
+    crate::notice::StatusNotice::new(id, crate::notice::Tone::Error, sentence)
+        .detail(reason.trim().to_string())
 }
 
 /// A failure inside a panel: the plain sentence in the error colour, the

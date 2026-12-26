@@ -29,7 +29,6 @@ use faf_domain::state::*;
 use faf_domain::AppState;
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{Icon, IconName, Selectable, Sizable, WindowExt};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -38,6 +37,7 @@ use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::{t, t_args};
 use crate::theme::tokens;
 use crate::views::leaderboard::format;
+use crate::views::player_menu::PlayerMenu;
 use parts::tip;
 
 /// The card's sections, in the web client's order: games before the things
@@ -580,6 +580,9 @@ impl PlayerCard {
             (known, me, friend, presence)
         });
         let is_me = profile.is_some_and(|profile| me == Some(profile.player_id));
+        let name_color = self.read(cx, |state| {
+            crate::views::replays::roster::player_name_color(state, &display_name, &colors)
+        });
         let worn = profile.and_then(|profile| {
             profile
                 .avatars
@@ -648,6 +651,7 @@ impl PlayerCard {
                     .text_size(px(24.))
                     .line_height(relative(1.2))
                     .font_weight(FontWeight(650.))
+                    .text_color(name_color)
                     .truncate()
                     .child(display_name),
             )
@@ -796,7 +800,7 @@ impl PlayerCard {
                                 );
                             })),
                     )
-                    .child(self.more_menu(player_id, login.clone(), cx))
+                    .child(self.more_menu(player_id, login.clone()))
                     .child(
                         crate::controls::button("player-card-message")
                             .primary()
@@ -839,70 +843,20 @@ impl PlayerCard {
             .children(actions.map(|row| row.flex_wrap().justify_end()))
     }
 
-    /// Everything else the player menu offers, behind one button: foe, party
-    /// invite, copy the name.
-    fn more_menu(&self, player_id: i32, login: String, cx: &mut Context<Self>) -> impl IntoElement {
-        let (foe, in_party, may_invite) = self.read(cx, |state| {
-            let owner = state.lobby.party.owner_id;
-            let own = state.auth.player.as_ref().map(|player| player.id);
-            (
-                state.social.is_foe(&login),
-                state
-                    .lobby
-                    .party
-                    .members
-                    .iter()
-                    .any(|member| member.player_id == player_id),
-                owner.is_none() || owner == own,
-            )
-        });
+    /// Everything else the player menu offers, behind one button.
+    fn more_menu(&self, player_id: i32, login: String) -> impl IntoElement {
         let core = self.core.clone();
         // The word first and the chevron after it, the size of the buttons
         // beside it.
         crate::controls::button("player-card-more")
             .label(crate::i18n::label("playerCard.action.more"))
             .child(crate::theme::icon("chevronDown").size(px(14.)))
-            .accessible_menu(move |menu, _, _| {
-                let foe_core = core.clone();
-                let foe_login = login.clone();
-                let mut menu = menu.item(
-                    PopupMenuItem::new(t(if foe {
-                        "chat.menu.removeFoe"
-                    } else {
-                        "chat.menu.addFoe"
-                    }))
-                    .on_click(move |_, _, cx| {
-                        foe_core.read(cx).dispatch(SocialCommand::SetRelation {
-                            player_id,
-                            login: foe_login.clone(),
-                            relation: Relation::Foe,
-                            member: !foe,
-                        });
-                    }),
-                );
-                if may_invite {
-                    let party_core = core.clone();
-                    let (key, command) = if in_party {
-                        (
-                            "chat.menu.kickFromParty",
-                            LobbyCommand::KickPartyMember { player_id },
-                        )
-                    } else {
-                        (
-                            "chat.menu.inviteToParty",
-                            LobbyCommand::InviteToParty { player_id },
-                        )
-                    };
-                    menu = menu.item(PopupMenuItem::new(t(key)).on_click(move |_, _, cx| {
-                        party_core.read(cx).dispatch(command.clone());
-                    }));
-                }
-                let copy = login.clone();
-                menu.item(PopupMenuItem::new(t("chat.menu.copyUsername")).on_click(
-                    move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                    },
-                ))
+            .accessible_menu(move |menu, _, cx| {
+                PlayerMenu::new(&core, login.clone())
+                    .id(Some(player_id))
+                    .leaving(|window, cx| window.close_dialog(cx))
+                    .on_profile()
+                    .build(menu, cx)
             })
     }
 
@@ -995,9 +949,9 @@ impl PlayerCard {
                 // tab strip.
                 Input::new(&self.lookup)
                     .small()
-                    .h(px(30.))
+                    .min_h(px(30.))
                     .gap(px(8.))
-                    .bg(colors.bg)
+                    .bg(colors.surface)
                     .border_color(colors.border_strong)
                     .rounded(colors.radius("md"))
                     .prefix(
@@ -1239,6 +1193,7 @@ impl Render for PlayerCard {
             .flex_col()
             .overflow_hidden()
             .rounded(colors.radius("xl"))
+            .bg(colors.surface)
             .text_size(px(13.))
             .text_color(colors.text)
             .child(self.hero(profile.as_deref(), cx))
@@ -1263,7 +1218,6 @@ impl Render for PlayerCard {
                             login: requested.clone(),
                         });
                     },
-                    cx,
                 ))
             })
             .child(
@@ -1275,6 +1229,7 @@ impl Render for PlayerCard {
                     .items_center()
                     .gap(colors.space(3))
                     .px(colors.space(4))
+                    .pl(px(30.))
                     .border_b_1()
                     .border_color(colors.border)
                     .when(narrow, |nav| {

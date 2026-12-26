@@ -147,7 +147,7 @@ pub(super) fn render(
         .child(
             Input::new(&filter)
                 .small()
-                .h(px(34.))
+                .min_h(px(34.))
                 .px(colors.space(3))
                 .bg(colors.bg)
                 .border_color(colors.border_strong)

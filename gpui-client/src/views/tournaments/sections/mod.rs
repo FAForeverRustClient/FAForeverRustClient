@@ -13,8 +13,8 @@ mod teams;
 
 use std::time::Duration;
 
+use crate::controls::Button;
 use faf_domain::state::tourney::{Tourney, TourneyRead, TourneyState, TourneyWrite};
-use gpui_kit::component::button::Button;
 use gpui_kit::component::Disableable;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -303,11 +303,10 @@ fn actions(colors: &Tokens) -> Div {
 }
 
 fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    use crate::controls::ControlLabel;
     crate::controls::button(id)
         .h(px(32.))
         .px(px(12.))
-        .body_label(label)
+        .label(label)
 }
 
 fn write(
@@ -358,8 +357,7 @@ fn audit_log(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
     let colors = d.colors;
     let rows = event.audit_log.clone();
     let len = rows.len();
-    panel(colors)
-        .child(heading("tourney-log-heading", t("tournaments.section.log")))
+    stack(colors)
         .when(len == 0, |p| {
             p.child(muted(t("tournaments.log.none"), colors))
         })
@@ -378,8 +376,10 @@ fn audit_log(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
                     div()
                         .id(("tourney-audit-record", i))
                         .role(Role::ListItem)
+                        .w_full()
                         .flex()
-                        .gap(colors.space(2))
+                        .gap(colors.space(3))
+                        .text_size(px(13.))
                         .border_b_1()
                         .border_color(colors.border)
                         .py(colors.space(2))
@@ -391,15 +391,18 @@ fn audit_log(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
                                 ),
                                 &colors,
                             )
+                            .w(px(126.))
                             .flex_none(),
                         )
                         .child(
                             div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(row.by.clone())
-                                .flex_none(),
+                                .w(px(84.))
+                                .flex_none()
+                                .truncate()
+                                .font_weight(FontWeight(550.))
+                                .child(row.by.clone()),
                         )
-                        .child(div().min_w_0().child(row.text.clone()))
+                        .child(div().flex_1().min_w_0().child(row.text.clone()))
                         .into_any_element()
                 })
                 .h(px((len as f32 * 44.).clamp(80., 540.))),

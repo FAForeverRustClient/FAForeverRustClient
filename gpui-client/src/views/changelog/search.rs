@@ -10,6 +10,7 @@ use faf_domain::state::changelog::ChangelogSearchState;
 use faf_domain::state::{ChangelogCommand, ChangelogStatus};
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::Disableable;
 use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -17,7 +18,6 @@ use gpui_kit::*;
 use super::text::{historical_kind_key, iso_day, release_label};
 use super::widgets::{self, Tone};
 use super::ChangelogView;
-use crate::controls::PrimaryDisabled;
 use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::{t, t_args};
 use crate::theme::tokens;
@@ -365,7 +365,7 @@ impl Render for ArchiveSearch {
                             .h(px(32.))
                             .px(px(12.))
                             .label(t("changelog.archive.submit"))
-                            .primary_disabled(query.trim().is_empty(), cx)
+                            .disabled(query.trim().is_empty())
                             .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
                     )
                     .when(loading, |row| {
@@ -420,7 +420,6 @@ impl Render for ArchiveSearch {
                                 cx.listener(move |this, _, _, cx| this.search(query.clone(), cx)),
                             ),
                         ),
-                        &colors,
                     ))
                 },
             )
@@ -443,7 +442,6 @@ impl Render for ArchiveSearch {
                             cx.listener(move |this, _, _, cx| this.search(query.clone(), cx)),
                         ),
                     ),
-                    &colors,
                 ))
             })
             .when(

@@ -1,7 +1,6 @@
 use faf_domain::state::tourney::{
     BanScope, RatingCheck, RatingKind, TourneyLoadStatus, TourneyStatus,
 };
-use gpui_kit::component::button::ButtonVariants;
 
 use super::super::super::chrome::failure_text;
 use super::*;
@@ -119,10 +118,14 @@ pub(super) fn render(
                 colors,
             ))
             .child(
-                actions(colors)
+                div()
+                    .flex()
+                    .items_end()
+                    .gap(px(6.))
                     .child(
                         div()
-                            .text_size(px(28.))
+                            .text_size(px(30.))
+                            .line_height(px(30.))
                             .font_weight(FontWeight::BOLD)
                             .child(count.to_string()),
                     )
@@ -135,10 +138,14 @@ pub(super) fn render(
                                 "tournaments.section.players"
                             } else {
                                 "tournaments.section.teams"
-                            }),
+                            })
+                            .to_uppercase(),
                             colors,
                         )
-                        .text_size(px(11.)),
+                        .text_size(px(11.))
+                        .font_weight(FontWeight(650.))
+                        .text_color(colors.subtle)
+                        .pl(px(4.)),
                     ),
             )
             .when(event.max_teams > 0, |p| {
@@ -209,11 +216,16 @@ pub(super) fn render(
                                 .min_w_0()
                                 .gap(colors.space(1))
                                 .when(index > 0, |stat| {
-                                    stat.pl(colors.space(2))
+                                    stat.pl(colors.space(3))
                                         .border_l_1()
                                         .border_color(colors.border)
                                 })
-                                .child(muted(t(key).to_uppercase(), colors).text_size(px(11.)))
+                                .child(
+                                    muted(t(key).to_uppercase(), colors)
+                                        .text_size(px(11.))
+                                        .font_weight(FontWeight(650.))
+                                        .text_color(colors.subtle),
+                                )
                                 .child(
                                     div()
                                         .text_size(px(18.))
@@ -227,6 +239,7 @@ pub(super) fn render(
     }
     aside = aside.children(requirements(event, state, d, organiser));
     let main = stack(colors)
+        .gap(colors.space(4))
         .children(organiser.then(|| requests(event, state, d)).flatten())
         .child(page_panel(colors).child(if event.players.is_empty() {
             muted(t("tournaments.entrants.none"), colors).into_any_element()
@@ -373,7 +386,6 @@ fn requirements(
                                     "tournaments.entry.checkRating"
                                 }),
                             )
-                            .primary()
                             .disabled(checking || !ready_write(state))
                             .on_click(move |_, _, cx| core.read(cx).dispatch(check.clone())),
                         ),

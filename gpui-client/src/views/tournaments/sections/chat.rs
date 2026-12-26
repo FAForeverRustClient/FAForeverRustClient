@@ -10,7 +10,7 @@ use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{IconName, Selectable};
 
-use super::super::super::chrome::failure_text;
+use super::super::super::chrome::{count_chip, failure_text, section_tab};
 use super::*;
 use crate::i18n::{t_args, t_count};
 use crate::tab_keys::tab_key_target;
@@ -59,6 +59,8 @@ pub(super) struct Room {
     tail: ListState,
     posts: Rc<Vec<ChatPost>>,
     sending: bool,
+    /// What the composer says while empty: it names the room and the commands.
+    placeholder: String,
     /// One focus handle per room tab, so arrow keys can move between them.
     room_focus: HashMap<String, FocusHandle>,
 }
@@ -87,6 +89,7 @@ impl Room {
             tail: ListState::new(0, ListAlignment::Bottom, px(360.)),
             posts: Rc::default(),
             sending: false,
+            placeholder: String::new(),
             room_focus: HashMap::new(),
         }
     }
@@ -195,9 +198,7 @@ impl Room {
             return;
         }
         let input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t("tournaments.chat.placeholder"))
-                .validate(|text, _| text.encode_utf16().count() <= 500)
+            InputState::new(window, cx).validate(|text, _| text.encode_utf16().count() <= 500)
         });
         let composer = cx.subscribe_in(
             &input,
@@ -397,6 +398,17 @@ impl Room {
     }
 }
 
+fn composer_label(room: &ChatRoom, organiser: bool) -> String {
+    t_args(
+        if organiser {
+            "tournaments.chat.placeholderOrganiser"
+        } else {
+            "tournaments.chat.placeholderPlayer"
+        },
+        &[("room", &room.name)],
+    )
+}
+
 pub(super) fn paused(state: &faf_domain::state::AppState) -> bool {
     matches!(
         state.lobby.join,
@@ -421,6 +433,18 @@ impl Render for Room {
             window,
             cx,
         );
+        let placeholder = room
+            .active
+            .as_ref()
+            .map_or_else(String::new, |active| composer_label(active, room.organiser));
+        if self.placeholder != placeholder {
+            if let Some(input) = &self.input {
+                input.update(cx, |input, cx| {
+                    input.set_placeholder(placeholder.clone(), window, cx)
+                });
+            }
+            self.placeholder = placeholder;
+        }
         if !Rc::ptr_eq(&self.posts, &room.posts) {
             splice_posts(&self.tail, &self.posts, &room.posts);
             self.posts = room.posts.clone();
@@ -474,31 +498,58 @@ impl Render for Room {
                 });
             }
             body = body.child(
-                actions(&colors)
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(colors.space(1))
+                    .border_b_1()
+                    .border_color(colors.border)
                     .id("room-tabs")
                     .role(Role::TabList)
                     .aria_label(t("tournaments.chat.roomsAria"))
                     .children(room.rooms.iter().enumerate().map(|(index, tab)| {
-                        let label = match tab.badge() {
-                            RoomBadge::Mentioned => format!("{} · @", tab.name),
-                            RoomBadge::Unread => format!("{} · {}", tab.name, tab.unread),
-                            RoomBadge::None => tab.name.clone(),
+                        let count = match tab.badge() {
+                            RoomBadge::Mentioned => Some(("@".to_owned(), true)),
+                            RoomBadge::Unread => Some((tab.unread.to_string(), false)),
+                            RoomBadge::None => None,
+                        };
+                        let called = tab.needs_organiser && room.organiser;
+                        let hint = if called {
+                            Some("tournaments.chat.needsOrganiser")
+                        } else if matches!(tab.badge(), RoomBadge::Mentioned) {
+                            Some("tournaments.chat.mentioned")
+                        } else {
+                            None
                         };
                         let room_id = tab.id.clone();
-                        button(
+                        let active = self.room.as_ref() == Some(&room_id);
+                        section_tab(
                             (ElementId::from("room"), SharedString::from(room_id.clone())),
-                            label,
+                            active,
+                            &colors,
                         )
-                        .when(tab.needs_organiser && room.organiser, |b| {
-                            b.icon(IconName::Bell)
-                                .tooltip(t("tournaments.chat.needsOrganiser"))
+                        .role(Role::Tab)
+                        .aria_selected(active)
+                        .aria_label(tab.name.clone())
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.))
+                                .child(crate::theme::icon("chat").size(px(15.)))
+                                .child(tab.name.clone())
+                                .when(called, |label| {
+                                    label.child(crate::theme::icon("bell").size(px(14.)))
+                                }),
+                        )
+                        .children(count.map(|(count, named)| count_chip(count, named, &colors)))
+                        .when_some(hint, |tab, hint| {
+                            tab.tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(t(hint))
+                                    .build(window, cx)
+                            })
                         })
-                        .when(
-                            matches!(tab.badge(), RoomBadge::Mentioned)
-                                && !(tab.needs_organiser && room.organiser),
-                            |b| b.tooltip(t("tournaments.chat.mentioned")),
-                        )
-                        .selected(self.room.as_ref() == Some(&room_id))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.read(
                                 TourneyRead::OpenRoom {
@@ -538,6 +589,16 @@ impl Render for Room {
                         }
                         p.child(
                             button("tourney-completed-rooms", label)
+                                .ghost()
+                                .text_color(colors.muted)
+                                .icon(
+                                    crate::theme::icon(if self.show_completed {
+                                        "chevronDown"
+                                    } else {
+                                        "chevronRight"
+                                    })
+                                    .size(px(14.)),
+                                )
                                 .selected(self.show_completed)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.show_completed = !this.show_completed;
@@ -605,6 +666,9 @@ impl Render for Room {
                 })
                 .child(
                     button("tourney-chat-find", t("chat.search.open"))
+                        .h(px(30.))
+                        .px(px(10.))
+                        .text_size(px(12.))
                         .icon(crate::theme::icon("search").size(px(14.)))
                         .selected(self.search)
                         .on_click(
@@ -621,6 +685,10 @@ impl Render for Room {
                                 "tournaments.chat.pinRight"
                             }),
                         )
+                        .h(px(30.))
+                        .px(px(10.))
+                        .text_size(px(12.))
+                        .icon(crate::theme::icon("panelRight").size(px(14.)))
                         .tooltip(t(if pinned {
                             "tournaments.chat.pinClose"
                         } else {
@@ -717,7 +785,7 @@ impl Render for Room {
                     .items_center()
                     .justify_center()
                     .h(self.log_height(window))
-                    .rounded(colors.radius("md"))
+                    .rounded(colors.radius("lg"))
                     .border_1()
                     .border_color(colors.border)
                     .bg(colors.surface)
@@ -753,34 +821,49 @@ impl Render for Room {
                 .when(side_by_side, |panel| panel.w(px(240.)).flex_none())
                 .child(
                     stack(&colors)
-                        .gap(colors.space(2))
-                        .p(colors.space(3))
+                        .gap(px(1.))
+                        .p(px(4.))
                         .flex_1()
                         .child(
-                            actions(&colors)
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .h(px(27.))
+                                .px(px(6.))
+                                .text_size(px(13.))
                                 .child(
                                     heading(
                                         "tourney-chat-organisers",
                                         t("tournaments.chat.organisersTitle"),
                                     )
                                     .flex_1()
-                                    .text_size(px(12.))
                                     .text_color(colors.muted),
                                 )
                                 .child(
-                                    muted(room.organisers.len().to_string(), &colors)
-                                        .text_size(px(11.)),
+                                    div()
+                                        .font_weight(FontWeight(550.))
+                                        .text_color(colors.subtle)
+                                        .child(room.organisers.len().to_string()),
                                 ),
                         )
                         .children(room.organisers.iter().enumerate().map(|(i, name)| {
-                            shared::entrant_name(
-                                ("tourney-chat-organiser", i),
-                                name,
-                                None,
-                                None,
-                                &self.core,
-                                cx,
-                            )
+                            div()
+                                .min_h(px(26.))
+                                .flex()
+                                .items_center()
+                                .pl(px(28.))
+                                .pr(px(6.))
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(shared::entrant_name(
+                                    ("tourney-chat-organiser", i),
+                                    name,
+                                    None,
+                                    None,
+                                    &self.core,
+                                    cx,
+                                ))
                         })),
                 )
                 .child(
@@ -792,14 +875,22 @@ impl Render for Room {
                         .text_size(px(12.))
                         .line_height(px(17.))
                         .when(room.prestart, |p| {
-                            p.child(muted(
-                                format!(
-                                    "{} {}",
-                                    t("tournaments.chat.prestartTitle"),
-                                    t("tournaments.chat.prestartBody")
+                            let title = t("tournaments.chat.prestartTitle");
+                            let bold = HighlightStyle {
+                                color: Some(colors.text),
+                                font_weight: Some(FontWeight::SEMIBOLD),
+                                ..Default::default()
+                            };
+                            let end = title.len();
+                            p.child(
+                                div().text_color(colors.muted).child(
+                                    StyledText::new(format!(
+                                        "{title} {}",
+                                        t("tournaments.chat.prestartBody")
+                                    ))
+                                    .with_highlights([(0..end, bold)]),
                                 ),
-                                &colors,
-                            ))
+                            )
                         })
                         .when(room.prestart && !room.contact.is_empty(), |p| {
                             p.child(muted(
@@ -853,14 +944,7 @@ impl Room {
         };
         let text = input.read(cx).value();
         let busy = room.busy || self.sending;
-        let label = t_args(
-            if room.organiser {
-                "tournaments.chat.placeholderOrganiser"
-            } else {
-                "tournaments.chat.placeholderPlayer"
-            },
-            &[("room", &active.name)],
-        );
+        let label = composer_label(active, room.organiser);
         let suggestions = text.rsplit_once('@').and_then(|(prefix, query)| {
             if !query.chars().any(char::is_whitespace)
                 && (prefix.is_empty() || prefix.ends_with(char::is_whitespace))
@@ -902,6 +986,7 @@ impl Room {
             )
             .child(
                 actions(colors)
+                    .items_stretch()
                     .child(
                         div()
                             .id("tourney-chat-composer")
@@ -913,7 +998,14 @@ impl Room {
                                 ))
                                 .build(window, cx)
                             })
-                            .child(Input::new(input).bg(colors.bg).aria_label(label)),
+                            .child(
+                                Input::new(input)
+                                    .min_h(px(38.))
+                                    .px(px(12.))
+                                    .bg(colors.surface)
+                                    .rounded(colors.radius("lg"))
+                                    .aria_label(label),
+                            ),
                     )
                     .when(!room.organiser, |p| {
                         p.child(
@@ -932,6 +1024,7 @@ impl Room {
                     })
                     .child(
                         button("tourney-chat-send", t("tournaments.chat.send"))
+                            .h(px(38.))
                             .primary()
                             .disabled(busy || text.trim().is_empty())
                             .on_click(

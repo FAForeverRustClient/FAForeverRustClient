@@ -179,11 +179,11 @@ impl EventFrame {
         });
         let error = if let TourneyLoadStatus::Failed { reason, kind } = &detail.status {
             Some(
-                error_notice("tourney-detail-error", failure_text(reason, *kind), &colors)
-                    .when_some(self.selected.clone(), |node, tournament_id| {
-                        node.child(
+                error_notice("tourney-detail-error", failure_text(reason, *kind)).when_some(
+                    self.selected.clone(),
+                    |node, tournament_id| {
+                        node.action(
                             crate::controls::button("retry-tourney-detail")
-                                .h(px(32.))
                                 .label(t("common.retry"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.dispatch(
@@ -194,7 +194,8 @@ impl EventFrame {
                                     )
                                 })),
                         )
-                    }),
+                    },
+                ),
             )
         } else {
             None

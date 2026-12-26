@@ -10,10 +10,10 @@ use faf_domain::state::maps::MapInstallStatus;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tooltip::Tooltip;
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use crate::i18n::t_count;
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::menu::PopupMenuItem;
+use crate::views::player_menu::player_name;
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 
 use super::*;
 
@@ -211,15 +211,16 @@ impl PlayView {
         let gap = tokens(cx).space(2);
         let surface = tokens(cx).surface;
         let current_sort = self.preferences.sort;
-        use crate::controls::ControlLabel;
         let sort_menu = crate::controls::button("game-sort")
             .h(px(34.))
             .bg(surface)
-            .body_label(t(SORTS
+            .label(t(SORTS
                 .iter()
                 .find(|(sort, _)| *sort == current_sort)
                 .unwrap()
                 .1))
+            .widest(SORTS.iter().map(|(_, key)| t(key)))
+            .px(px(10.))
             .accessibility_label(crate::i18n::label("lobby.toolbar.sortAria"))
             .dropdown_caret(true)
             .font_weight(FontWeight::NORMAL)
@@ -325,7 +326,7 @@ impl PlayView {
                 None,
             )
         };
-        let folded = self.preferences.detail_hidden;
+        let folded = self.detail_away;
         let colors = tokens(cx).clone();
         let checks: Vec<AnyElement> = toggles
             .into_iter()
@@ -373,7 +374,7 @@ impl PlayView {
                     .h(px(34.))
                     .px(px(12.))
                     .icon(crate::theme::icon("plus").size(px(16.)))
-                    .body_label(crate::i18n::label("lobby.toolbar.hostGame"))
+                    .label(crate::i18n::label("lobby.toolbar.hostGame"))
                     .disabled(self.status != LobbyStatus::Connected)
                     .on_click(cx.listener(|this, _, window, cx| this.open_host(None, window, cx))),
             )
@@ -394,7 +395,7 @@ impl PlayView {
                     .h(px(34.))
                     .px(px(12.))
                     .icon(crate::theme::icon("filter").size(px(15.)))
-                    .body_label(filter_label)
+                    .label(filter_label)
                     .on_click(cx.listener(|this, _, window, cx| this.open_filters(window, cx))),
             )
             .child(sort_menu)
@@ -465,13 +466,20 @@ impl PlayView {
                     .tooltip(t(details_key))
                     .selected(!folded)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.patch_browser(
-                            CustomGameBrowserPreferencesPatch {
-                                detail_hidden: Some(!folded),
-                                ..Default::default()
-                            },
-                            cx,
-                        )
+                        this.empty_detail_kept = folded;
+                        this.detail_reveal = None;
+                        // A panel that only stepped aside is not saved as
+                        // folded: it comes back by itself.
+                        if !folded || this.preferences.detail_hidden {
+                            this.patch_browser(
+                                CustomGameBrowserPreferencesPatch {
+                                    detail_hidden: Some(!folded),
+                                    ..Default::default()
+                                },
+                                cx,
+                            );
+                        }
+                        cx.notify();
                     })),
             )
             .children(stacked_search)
@@ -518,7 +526,20 @@ impl PlayView {
             stored => stored as f32,
         }
         .min(max_detail);
-        let details = !self.preferences.detail_hidden;
+        let gives_way = self.detail_reveal.is_some()
+            || (!stacked
+                && !self.empty_detail_kept
+                && self.layout == CustomGameView::List
+                && self.detail_drag.is_none()
+                && !matches!(self.join, JoinState::Failed { .. })
+                && self
+                    .selected
+                    .is_none_or(|id| !self.displayed.iter().any(|&ix| self.games[ix].id == id))
+                && self.columns_squeezed(
+                    width - rail - f32::from(colors.space(3)) * 3. - detail_width,
+                ));
+        let details = !self.preferences.detail_hidden && !gives_way;
+        self.detail_away = !details;
         let side_by_side = details && !stacked;
         let gutters = f32::from(colors.space(3)) * if side_by_side { 3. } else { 2. };
         let estimated_width = width - rail - gutters - if side_by_side { detail_width } else { 0. };
@@ -735,24 +756,27 @@ impl PlayView {
                     }),
                 None,
             ))
-            .when(!details && selected.is_some(), |node| {
-                let game = selected.as_ref().unwrap();
-                node.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(colors.space(2))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .truncate()
-                                .child(shown_title(&game.title)),
-                        )
-                        .child(self.preview_button(game, cx))
-                        .child(self.join_button(game, cx)),
-                )
-            })
+            .when(
+                self.preferences.detail_hidden && selected.is_some(),
+                |node| {
+                    let game = selected.as_ref().unwrap();
+                    node.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(colors.space(2))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .truncate()
+                                    .child(shown_title(&game.title)),
+                            )
+                            .child(self.preview_button(game, cx))
+                            .child(self.join_button(game, cx)),
+                    )
+                },
+            )
     }
 
     fn details_panel(
@@ -783,8 +807,9 @@ impl PlayView {
                     panel
                         .items_center()
                         .justify_center()
-                        .gap(px(8.))
-                        .text_color(colors.subtle)
+                        .gap(px(20.))
+                        .text_size(crate::text_scale::body())
+                        .text_color(colors.muted)
                         .child(crate::theme::icon("play").size(px(24.)))
                         .child(
                             div()
@@ -922,11 +947,45 @@ impl PlayView {
         let view = cx.weak_entity();
         let tags_view = view.clone();
         let lineup_view = view.clone();
+        let menu_view = view.clone();
+        let menu_title = title.clone();
+        // `.game-context-menu`: the game's name over joining it and its map.
+        let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
+            // The lineup steps aside while the menu is open (`hideGlobalLineup`).
+            let popup = cx.entity();
+            let _ = menu_view.update(cx, |this, cx| {
+                this.game_menu = Some(cx.subscribe(&popup, |this, _, _: &DismissEvent, cx| {
+                    this.game_menu = None;
+                    cx.notify();
+                }));
+                cx.notify();
+            });
+            let (join, map) = (menu_view.clone(), menu_view.clone());
+            menu.min_w(px(190.))
+                .max_w(px(280.))
+                .label(menu_title.clone())
+                .item(PopupMenuItem::new(t("lobby.browser.joinGame")).on_click(
+                    move |_, window, cx| {
+                        let _ = join.update(cx, |this, cx| this.request_join(id, window, cx));
+                    },
+                ))
+                .item(PopupMenuItem::new(t("lobby.browser.previewMap")).on_click(
+                    move |_, window, cx| {
+                        let _ = map.update(cx, |this, cx| this.open_preview(id, window, cx));
+                    },
+                ))
+        };
         let button = div()
             .id(("custom-game", id as usize))
-            .hoverable_tooltip(move |_, cx| {
-                cx.new(|_| lineup::Lineup::new(lineup_view.clone(), id))
-                    .into()
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, _, cx| this.select_game(id, cx)),
+            )
+            .when(self.game_menu.is_none(), |row| {
+                row.hoverable_tooltip(move |_, cx| {
+                    cx.new(|_| lineup::Lineup::new(lineup_view.clone(), id))
+                        .into()
+                })
             })
             .role(Role::ListItem)
             .aria_selected(active)
@@ -974,7 +1033,7 @@ impl PlayView {
             let hover_border = if has_friend {
                 friend
             } else {
-                colors.border_strong.blend(colors.text.opacity(0.25))
+                crate::theme::color_mix(colors.text, 0.25, colors.border_strong)
             };
             let (bg, border) = if active {
                 (
@@ -986,7 +1045,7 @@ impl PlayView {
                     if has_friend {
                         colors.accent
                     } else {
-                        colors.border_strong.blend(colors.text.opacity(0.5))
+                        crate::theme::color_mix(colors.text, 0.5, colors.border_strong)
                     },
                 )
             } else {
@@ -1286,8 +1345,8 @@ impl PlayView {
                             ),
                     ),
                 div().child({
-                    // The column, less its 4 px right padding, as
-                    // `FittingChips` measures the web row.
+                    // A hair less than the column, as `FittingChips` keeps
+                    // the last chip off the next one.
                     let badges = self.badges(game);
                     let labels: Vec<String> =
                         badges.iter().map(|badge| badge.label.clone()).collect();
@@ -1330,17 +1389,30 @@ impl PlayView {
                     .text_color(colors.muted)
                     .child(age),
             ];
+            // `.game-browser-row.has-friend`: a friend's game is tinted.
+            let friend =
+                hex_color(&self.name_colors.friends).unwrap_or_else(|| colors.color("friend"));
+            let tint = |base: Hsla| {
+                if has_friend {
+                    base.blend(friend.opacity(0.11))
+                } else {
+                    base
+                }
+            };
+            let (raised, hovered) = (tint(colors.surface_raised), tint(colors.surface_hover));
             button
                 .flex()
                 .items_center()
-                .px(colors.space(3))
+                .when(has_friend, |row| row.bg(friend.opacity(0.07)))
+                .px(px(columns::PADDING))
+                .gap(px(columns::GAP))
                 .py(px(5.))
                 .min_h(px(48.))
                 .border_b_1()
                 .border_color(colors.border)
-                .when(active, |row| row.bg(colors.surface_raised))
-                .hover(|style| style.bg(colors.surface_hover))
-                .focus_visible(|style| style.bg(colors.surface_hover))
+                .when(active, |row| row.bg(raised))
+                .hover(|style| style.bg(hovered))
+                .focus_visible(|style| style.bg(hovered))
                 .when(active, |row| {
                     row.child(
                         div()
@@ -1357,9 +1429,9 @@ impl PlayView {
                         .w(px(widths[column] as f32))
                         .flex_none()
                         .min_w_0()
-                        .pr(colors.space(1))
                         .child(std::mem::replace(&mut cells[column], div()))
                 }))
+                .context_menu(menu)
                 .into_any_element()
         }
     }
@@ -1569,6 +1641,17 @@ impl PlayView {
         if self.selected == Some(id) {
             return;
         }
+        if self.detail_away && !self.preferences.detail_hidden {
+            self.detail_reveal = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(500))
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    this.detail_reveal = None;
+                    cx.notify();
+                });
+            }));
+        }
         self.selected = Some(id);
         if let Some(game) = self.game(id).filter(|game| is_generated_map(&game.map)) {
             let decoded = self
@@ -1731,8 +1814,13 @@ impl PlayView {
                         .iter()
                         .map(|name| {
                             let profile = state.social.player(name);
+                            let id = profile.map(|player| player.id);
+                            let note = id
+                                .and_then(|id| state.settings.social.note_for(id))
+                                .map(|entry| entry.note.trim().to_owned())
+                                .filter(|note| !note.is_empty());
                             (
-                                name.clone(),
+                                (name.clone(), id, note),
                                 profile
                                     .map(|player| player.country.clone())
                                     .unwrap_or_default(),
@@ -1767,6 +1855,10 @@ impl PlayView {
                 .map(t),
         };
         let host_color = self.name_color(&game.host, cx);
+        let host_id = self
+            .core
+            .read(cx)
+            .read(|state| state.social.player(&game.host).map(|player| player.id));
         let summary_row = |label: String, value: AnyElement| {
             div()
                 .flex()
@@ -1826,7 +1918,8 @@ impl PlayView {
                             })),
                     )
                     .children(players.into_iter().enumerate().map(
-                        |(slot, (player, country, rating))| {
+                        |(slot, ((player, player_id, note), country, rating))| {
+                            let key = index * 100 + slot;
                             let color = self.name_color(&player, cx);
                             div()
                                 .flex()
@@ -1835,7 +1928,7 @@ impl PlayView {
                                 .text_size(px(12.))
                                 .child(match crate::flags::flag(&country) {
                                     Some(flag) => crate::flags::labelled(
-                                        ("game-player-flag", index * 100 + slot),
+                                        ("game-player-flag", key),
                                         &country,
                                         flag,
                                         true,
@@ -1844,7 +1937,26 @@ impl PlayView {
                                     .into_any_element(),
                                     None => div().size(px(16.)).flex_none().into_any_element(),
                                 })
-                                .child(div().min_w_0().truncate().text_color(color).child(player))
+                                .child(player_name(
+                                    ("game-detail-player", key),
+                                    &self.core,
+                                    &player,
+                                    player_id,
+                                    color,
+                                ))
+                                .children(note.map(|note| {
+                                    let label = t_args("chat.roster.noteMark", &[("note", &note)]);
+                                    div()
+                                        .id(("game-detail-note", key))
+                                        .role(Role::Image)
+                                        .aria_label(label.clone())
+                                        .flex_none()
+                                        .text_color(colors.muted)
+                                        .tooltip(move |window, cx| {
+                                            Tooltip::new(label.clone()).build(window, cx)
+                                        })
+                                        .child(crate::theme::icon("note").size(px(12.)))
+                                }))
                                 .children(rating.filter(|_| !observers).map(|rating| {
                                     div()
                                         .ml_auto()
@@ -1943,7 +2055,13 @@ impl PlayView {
                     .text_size(px(11.))
                     .text_color(colors.muted)
                     .child(crate::i18n::label("lobby.details.hostLabel"))
-                    .child(div().text_color(host_color).child(game.host.clone())),
+                    .child(player_name(
+                        "game-detail-host",
+                        &self.core,
+                        &game.host,
+                        host_id,
+                        host_color,
+                    )),
             )
             .child(
                 div()

@@ -21,10 +21,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::controls::Button;
 use faf_domain::protocol::map_generator::{is_generated_map, GENERATED_MAP_PREFIX};
 use faf_domain::state::settings::{BrowsingPreferencesPatch, CustomGameView};
 use faf_domain::state::*;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Selectable, Sizable, WindowExt};
 use gpui_kit::prelude::*;
@@ -782,11 +783,12 @@ impl ReplaysView {
                 .into_iter()
                 .filter(|(source, _)| !self.offline || *source == ReplaysSection::Local)
                 .map(|(source, key)| {
-                    vault::source_button(key, key, self.source == source, cx)
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    let tab = vault::source_button(key, key, self.source == source, cx).on_click(
+                        cx.listener(move |this, _, _, cx| {
                             this.send(NavCommand::SelectReplaysSection { section: source }, cx)
-                        }))
-                        .into_any_element()
+                        }),
+                    );
+                    vault::source_tab(tab, self.source == source, cx)
                 })
                 .collect::<Vec<_>>(),
             cx,
@@ -801,10 +803,16 @@ impl Render for ReplaysView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let source = self.sources(cx);
         let search = match self.source {
-            ReplaysSection::Online => self.online_form.render(&self.core, true, false, cx),
+            ReplaysSection::Online => {
+                let current = self.current_search(true, cx);
+                self.online_form
+                    .render(&self.core, true, false, &current, cx)
+            }
             ReplaysSection::Local => {
+                let current = self.current_search(false, cx);
+                let busy = self.playback_busy(cx);
                 self.local_form
-                    .render(&self.core, false, self.playback_busy(cx), cx)
+                    .render(&self.core, false, busy, &current, cx)
             }
             ReplaysSection::Live => self.live_panel(cx),
         };

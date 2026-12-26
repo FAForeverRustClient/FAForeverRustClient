@@ -183,6 +183,7 @@ pub(super) fn game_presence(
 }
 
 /// Find the authoritative game presence for one player without indexing every game.
+#[cfg(test)]
 pub(super) fn game_presence_for_player(
     open_games: &[Game],
     live_games: &[Game],
@@ -968,51 +969,51 @@ impl ChatView {
                         let country = player.country.clone();
                         let view = view.clone();
 
-                        let name_el =
-                            div()
-                                .id(SharedString::from(format!(
-                                    "chat-game-player-{game_id}-{}-{ix}",
-                                    team.id
-                                )))
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(colors.text)
-                                .when(interactive_players, |el| {
-                                    el.cursor_pointer().hover(|s| s.underline()).on_click(
-                                        cx.listener(move |this, event: &ClickEvent, window, cx| {
-                                            if event.click_count() >= 2 {
-                                                this.open_conversation(
-                                                    login_click.clone(),
-                                                    window,
-                                                    cx,
-                                                );
-                                            } else {
-                                                player_card::open(
-                                                    &this.core,
-                                                    player_id,
-                                                    login_click.clone(),
-                                                    None,
-                                                    window,
-                                                    cx,
-                                                );
-                                            }
-                                        }),
-                                    )
-                                })
-                                .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
-                                    if *hovered {
-                                        this.schedule_rating_card(
-                                            login_hover.clone(),
-                                            f32::from(window.mouse_position().y),
-                                            window,
-                                            cx,
-                                        );
-                                    } else {
-                                        this.cancel_rating_card(&login_hover, cx);
-                                    }
-                                }))
-                                .child(login);
+                        let name_el = div()
+                            .id(SharedString::from(format!(
+                                "chat-game-player-{game_id}-{}-{ix}",
+                                team.id
+                            )))
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(colors.text)
+                            .when(interactive_players, |el| {
+                                el.cursor_pointer().on_click(cx.listener(
+                                    move |this, event: &ClickEvent, window, cx| {
+                                        if event.click_count() >= 2 {
+                                            this.open_conversation(login_click.clone(), window, cx);
+                                        } else {
+                                            player_card::open(
+                                                &this.core,
+                                                player_id,
+                                                login_click.clone(),
+                                                None,
+                                                window,
+                                                cx,
+                                            );
+                                        }
+                                    },
+                                ))
+                            })
+                            .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                                if *hovered {
+                                    this.schedule_rating_card(
+                                        login_hover.clone(),
+                                        f32::from(window.mouse_position().y),
+                                        window,
+                                        cx,
+                                    );
+                                } else {
+                                    this.cancel_rating_card(&login_hover, cx);
+                                }
+                            }))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .when(interactive_players, |name| name.hover(|s| s.underline()))
+                                    .child(login),
+                            );
 
                         let name_el = if interactive_players {
                             name_el

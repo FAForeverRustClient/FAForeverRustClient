@@ -15,8 +15,8 @@ use crate::i18n::{t, t_args, t_count};
 use crate::theme::{icon, Tokens};
 
 use super::controls::{
-    choice_menu, format_bytes, number_stepper, open_folder_in_file_manager, open_https_url,
-    setting_block, setting_row, setting_switch, settings_group,
+    format_bytes, number_field, open_folder_in_file_manager, open_https_url, setting_block,
+    setting_row, setting_switch, settings_group, settings_select,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -323,7 +323,7 @@ pub fn render_cache_panels(
             div()
                 .id("settings-cache-keep-gen-limit-hint")
                 .tooltip(move |window, cx| Tooltip::new(limit_hint.clone()).build(window, cx))
-                .child(number_stepper(
+                .child(number_field(
                     "settings-cache-keep-gen-limit",
                     prefs.keep_generated_maps_limit,
                     0,
@@ -341,7 +341,6 @@ pub fn render_cache_panels(
                             cx,
                         );
                     },
-                    colors,
                 )),
         );
     group1.push(
@@ -364,7 +363,7 @@ pub fn render_cache_panels(
             None,
             None,
             None,
-            choice_menu(
+            settings_select(
                 "settings-cache-lifetime",
                 lifetime_label(current_lifetime),
                 t("settings.game.cacheLifetime"),
@@ -399,7 +398,7 @@ pub fn render_cache_panels(
             Some(t("settings.game.cacheSizeAlertHint")),
             None,
             None,
-            choice_menu(
+            settings_select(
                 "settings-cache-alert",
                 size_alert_label(current_alert),
                 t("settings.game.cacheSizeAlert"),
@@ -584,7 +583,7 @@ pub fn render_cache_panels(
                         crate::controls::button(("settings-cache-ver-link", ix))
                             .ghost()
                             .size(px(32.))
-                            .icon(icon("external").size(px(14.)))
+                            .icon(icon("external").size(px(14.)).text_color(colors.muted))
                             .accessibility_label(t_args(
                                 "settings.game.openReleaseNotes",
                                 &[("name", &ver.name)],

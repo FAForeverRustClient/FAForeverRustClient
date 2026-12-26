@@ -39,6 +39,19 @@ pub fn star(filled: bool) -> Icon {
     }
 }
 
+/// The checkbox's tick, the mask `ui/src/styles.css` draws it with.
+pub fn tick() -> Icon {
+    Icon::default().data(include_bytes!("../../assets/icons/filled/tick.svg"))
+}
+
+/// A select's chevron, as `html select` in `ui/src/styles.css` paints it: two
+/// 1.5 px strokes, 13 px wide.
+pub fn chevron() -> Icon {
+    Icon::default()
+        .data(include_bytes!("../../assets/icons/filled/chevron.svg"))
+        .size(px(14.0))
+}
+
 macro_rules! icon_table {
     ($($name:literal => $file:literal,)*) => {
         pub(crate) fn icon_bytes(name: &str) -> Option<&'static [u8]> {

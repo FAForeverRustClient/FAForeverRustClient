@@ -5,11 +5,12 @@
 //! a button with a menu to reconnect or disconnect, the FAF one also opening the
 //! connection check.
 
+use crate::controls::Button;
 use crate::menu::AccessibleMenu;
 use faf_domain::state::replays::{ReplayDownloadStatus, VaultStatus};
 use faf_domain::state::*;
 use faf_domain::{AppCommand, AppState};
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::Sizable;
@@ -802,7 +803,7 @@ impl StatusBar {
                     .child(div().flex_none().size(px(7.)).rounded_full().bg(dot))
                     .child(summary)
                     // The web client's small marker that the cell opens a menu.
-                    .child(div().ml_auto().pl(px(6.)).child(chevron(colors.muted))),
+                    .child(div().ml_auto().child(chevron(colors.muted))),
             )
             // Above the cell, as the marker says and the web client does.
             // Opened downwards, the window edge pushed the menu back over the

@@ -10,20 +10,24 @@ use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::HashMap;
 
 use faf_domain::state::settings::{
-    AppearancePreferencesPatch, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, SIDEBAR_RAIL_BELOW,
+    AppearancePreferencesPatch, NavigationPreferences, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH,
+    SIDEBAR_RAIL_BELOW,
 };
 use faf_domain::state::{
     session::ConnectionStatus, AppState, AuthCommand, AuthMode, AuthStatus, LobbyStatus,
     MatchmakingState, NavCommand, SettingsCommand, SocialCommand, Tab, Theme, UiDensity,
 };
 use gpui_kit::accesskit::{AriaCurrent, Live};
+use gpui_kit::base::actions::Cancel;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
+use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::core::{CommandDeliveryFailed, Core, Slice, StartupChanged, StateChanged};
 use crate::i18n::{self, t, t_args, t_count, ActiveLanguage};
 use crate::install_banner::InstallBanner;
+use crate::nav_history::{self, NavHistory, Place, Step};
 use crate::notifications::NotificationCenter;
 use crate::theme::{icon, tokens, Tokens};
 use crate::views::leaderboard::player_card;
@@ -320,6 +324,8 @@ pub struct Shell {
     replay_start: Entity<crate::views::replays::starting::ReplayStartDialog>,
     /// The missing-install banner at the top of the workspace.
     install_banner: Entity<InstallBanner>,
+    /// The one-time warning about a vault the game cannot read.
+    _vault_location: Entity<crate::vault_location::VaultLocation>,
     /// The profile button at the foot of the rail.
     profile: ProfileLine,
     /// The rail's width, from `settings.appearance.sidebar_width` and while
@@ -350,6 +356,14 @@ pub struct Shell {
     _contacts_observation: Subscription,
     _replay_start_observation: Subscription,
     _language_task: Task<()>,
+    /// Back and forward through the places shown (`nav_history.rs`).
+    /// The window the shell is in; keystrokes arrive from every window.
+    window: WindowId,
+    history: NavHistory,
+    navigation: NavigationPreferences,
+    /// Where the right button went down, while it may become a gesture.
+    gesture_start: Option<Point<Pixels>>,
+    _navigation_keys: Subscription,
 }
 
 impl Shell {
@@ -393,6 +407,8 @@ impl Shell {
             cx.new(|cx| crate::views::replays::starting::ReplayStartDialog::new(core.clone(), cx));
         let replay_start_observation = cx.observe(&replay_start, |_, _, cx| cx.notify());
         let install_banner = cx.new(|cx| InstallBanner::new(core.clone(), cx));
+        let vault_location =
+            cx.new(|cx| crate::vault_location::VaultLocation::new(&core, window, cx));
         let subscription = cx.subscribe_in(
             &core,
             window,
@@ -430,6 +446,10 @@ impl Shell {
                 shell.command_error = Some(event.0.clone());
                 cx.notify();
             });
+        // After everything else has passed on a key: an open menu, dialog or
+        // field takes Escape first.
+        let navigation_keys = cx.observe_keystrokes(Self::navigation_key);
+        let history = NavHistory::new(core.read(cx).read(|state| Place::of(&state.nav)));
         let mut shell = Self {
             core,
             active: Tab::default(),
@@ -454,6 +474,7 @@ impl Shell {
             contacts,
             replay_start,
             install_banner,
+            _vault_location: vault_location,
             profile: ProfileLine::default(),
             sidebar_width: clamp_sidebar_width(f32::from(
                 faf_domain::state::settings::AppearancePreferences::default().sidebar_width,
@@ -474,6 +495,11 @@ impl Shell {
             _contacts_observation: contacts_observation,
             _replay_start_observation: replay_start_observation,
             _language_task: language_task,
+            window: window.window_handle().window_id(),
+            history,
+            navigation: NavigationPreferences::default(),
+            gesture_start: None,
+            _navigation_keys: navigation_keys,
         };
         shell.refresh(window, cx);
         shell.refresh_profile(cx);
@@ -668,6 +694,14 @@ impl Shell {
                 state.settings.appearance.background_dim,
             )
         });
+        let (place, navigation) = self.core.read(cx).read(|state| {
+            (
+                Place::of(&state.nav),
+                state.settings.general.navigation.clone(),
+            )
+        });
+        self.history.visit(place);
+        self.navigation = navigation;
         // Changed in Settings rather than by dragging; a drag in progress wins.
         let sidebar_width = clamp_sidebar_width(f32::from(sidebar_width));
         if self.resize_drag.is_none() && sidebar_width != self.sidebar_width {
@@ -725,6 +759,120 @@ impl Shell {
         if view_changed || appearance_changed || wallpaper_changed {
             cx.notify();
         }
+    }
+
+    /// Goes one place back or forward, if there is one.
+    fn step(&mut self, step: Step, cx: &App) {
+        let Some(place) = self.history.step(step).filter(|_| self.signed_in) else {
+            return;
+        };
+        for command in place.commands() {
+            self.core.read(cx).dispatch(command);
+        }
+    }
+
+    /// Whether a dialog or panel covers the tab, so that the back key and the
+    /// mouse belong to it.
+    fn covered(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        window.has_active_dialog(cx)
+            || self.notifications.read(cx).is_open()
+            || self.join_progress.read(cx).is_visible()
+            || self.reporting.read(cx).is_modal_open()
+            || self.contacts.read(cx).is_open()
+            || self.replay_start.read(cx).is_visible()
+    }
+
+    fn navigation_key(
+        &mut self,
+        event: &KeystrokeEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.action.is_some()
+            || !self.signed_in
+            || window.window_handle().window_id() != self.window
+        {
+            return;
+        }
+        let key = &event.keystroke;
+        if self.navigation.cycle_tabs {
+            if let Some(step) = nav_history::tab_step(key) {
+                if let Some(tab) = nav_history::cycle_tab(&TAB_ORDER, self.active, step) {
+                    self.core.read(cx).dispatch(NavCommand::Select { tab });
+                }
+                return;
+            }
+        }
+        // A field where the key already means something.
+        if event
+            .context_stack
+            .iter()
+            .any(|context| context.contains("Input"))
+        {
+            return;
+        }
+        if let Some(step) = nav_history::arrow_step(key) {
+            self.step(step, cx);
+        } else if nav_history::is_back_key(key, self.navigation.back_key)
+            && !self.covered(window, cx)
+        {
+            self.step(Step::Back, cx);
+        }
+    }
+
+    /// The mouse's side buttons and the right-button drag. Listened to ahead
+    /// of the elements and wherever the pointer is: a menu opened by the
+    /// press covers the place where the drag ends.
+    fn navigation_mouse(&self, cx: &Context<Self>) -> impl IntoElement {
+        let shell = cx.weak_entity();
+        canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let down = shell.clone();
+                window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Capture {
+                        return;
+                    }
+                    down.update(cx, |this, _| {
+                        this.gesture_start = (event.button == MouseButton::Right
+                            && this.navigation.mouse_gestures)
+                            .then_some(event.position);
+                    })
+                    .ok();
+                });
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Capture {
+                        return;
+                    }
+                    let step = shell.update(cx, |this, cx| {
+                        let step = match event.button {
+                            MouseButton::Navigate(direction) if this.navigation.mouse_buttons => {
+                                Some(match direction {
+                                    NavigationDirection::Back => Step::Back,
+                                    NavigationDirection::Forward => Step::Forward,
+                                })
+                            }
+                            MouseButton::Right => this
+                                .gesture_start
+                                .take()
+                                .and_then(|start| nav_history::gesture(start, event.position)),
+                            _ => None,
+                        }?;
+                        this.step(step, cx);
+                        Some(())
+                    });
+                    if step.ok().flatten().is_some() {
+                        // The menu the press opened gives way to the gesture.
+                        if event.button == MouseButton::Right {
+                            window.dispatch_action(Box::new(Cancel), cx);
+                        }
+                        cx.stop_propagation();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_0()
     }
 
     fn hover_tab(&mut self, tab: Tab, entered: bool, cx: &mut Context<Self>) {
@@ -1652,6 +1800,7 @@ impl Render for Shell {
                 self.render_command_error(&tokens, cx)
             })
             .child(main_row)
+            .when(self.signed_in, |root| root.child(self.navigation_mouse(cx)))
             .when_some(notif_toasts, |root, toasts| root.child(toasts))
             .when_some(notif_panel, |root, panel| root.child(panel))
             .when_some(join_overlay, |root, overlay| root.child(overlay))

@@ -247,7 +247,7 @@ fn open_account(
         if first.replace(false) {
             focus.focus(window, cx);
         }
-        dialog
+        crate::controls::dialog_frame(dialog, cx)
             .title(t(label))
             .width(window.viewport_size().width.min(px(540.)) - px(32.))
             .child(picker.clone())
@@ -393,7 +393,7 @@ impl AccountForm {
                             .child(
                                 div()
                                     .flex_1()
-                                    .child(player_chip(account, None, &colors))
+                                    .child(player_chip(account, None, true, &colors))
                                     .child(muted(
                                         t_args(
                                             "tournaments.bans.banning",
@@ -429,7 +429,7 @@ impl Render for AccountForm {
         };
         if let Some(account) = &self.selection {
             return column(&colors)
-                .child(player_chip(account, None, &colors))
+                .child(player_chip(account, None, true, &colors))
                 .child(field(
                     t("tournaments.bans.reason"),
                     Input::new(&self.reason)
@@ -524,7 +524,7 @@ fn open_ban_edit(
         let colors = tokens(cx).clone();
         let (core, expires, scope, ban) =
             (core.clone(), expires.clone(), scope.clone(), ban.clone());
-        dialog
+        crate::controls::dialog_frame(dialog, cx)
             .title(t("tournaments.bans.expires"))
             .width(px(360.))
             .child(

@@ -9,10 +9,11 @@ mod settings;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use crate::controls::Button;
 use faf_domain::state::tourney::{
     Tourney, TourneyAdmin, TourneyState, TourneyStatus, TourneyWrite,
 };
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{Disableable, IconName, Selectable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -130,63 +131,69 @@ pub(in crate::views::tournaments) fn render(
         return stack(colors)
             .child(
                 actions(colors).child(
-                    button(Group::Home.label(), t(Group::Home.label()))
-                        .icon(IconName::ChevronLeft)
+                    // `.tournament-back`
+                    crate::controls::button(Group::Home.label())
+                        .h(px(28.))
+                        .px(px(12.))
+                        .rounded(colors.radius("sm"))
+                        .icon(crate::theme::icon("close").size(px(14.)))
+                        .label(t(Group::Home.label()))
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(colors.muted)
                         .on_click(change_group(Group::Home)),
                 ),
             )
             .child(content);
     }
-    let tiles =
-        tile_grid(colors).children(groups.into_iter().filter(|group| available(*group)).map(
-            |group| {
-                let note = match group {
-                    Group::Entrants => {
-                        Some(("tournaments.manage.playersNote", event.players.len()))
-                    }
-                    Group::Maps => Some(("tournaments.manage.mapsNote", event.map_db.len())),
-                    Group::Bans if !event.bans.is_empty() => {
-                        Some(("tournaments.manage.bansNote", event.bans.len()))
-                    }
-                    Group::Chat => Some(("tournaments.manage.chatNote", event.chat_mutes.len())),
-                    _ => None,
-                };
-                let label = t(group.label());
-                tile_column(
-                    crate::controls::button(group.label())
-                        .accessibility_label(label.clone())
-                        .h(px(48.))
-                        .px(colors.space(4))
-                        .bg(colors.surface_raised)
-                        .border_color(colors.border)
-                        .rounded(colors.radius("md"))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .w_full()
-                                .gap(colors.space(3))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(label.to_uppercase()),
-                                )
-                                .children(note.map(|(key, count)| {
-                                    muted(t_args(key, &[("count", &count.to_string())]), colors)
-                                        .text_size(px(12.))
-                                }))
-                                .child(
-                                    crate::theme::icon("chevronRight")
-                                        .size(px(16.))
-                                        .text_color(colors.muted),
-                                ),
-                        )
-                        .on_click(change_group(group)),
-                )
-            },
-        ));
+    let shown: Vec<Group> = groups
+        .into_iter()
+        .filter(|group| available(*group))
+        .collect();
+    let odd = shown.len() % 2 == 1;
+    let tiles = tile_grid(colors)
+        .children(shown.into_iter().map(|group| {
+            let note = match group {
+                Group::Entrants => Some(("tournaments.manage.playersNote", event.players.len())),
+                Group::Maps => Some(("tournaments.manage.mapsNote", event.map_db.len())),
+                Group::Bans if !event.bans.is_empty() => {
+                    Some(("tournaments.manage.bansNote", event.bans.len()))
+                }
+                Group::Chat => Some(("tournaments.manage.chatNote", event.chat_mutes.len())),
+                _ => None,
+            };
+            let label = t(group.label());
+            tile_column(
+                crate::controls::button(group.label())
+                    .accessibility_label(label.clone())
+                    .h(px(48.))
+                    .px(colors.space(4))
+                    .bg(colors.surface_raised)
+                    .border_color(colors.border)
+                    .rounded(colors.radius("md"))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .w_full()
+                            .gap(colors.space(3))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(label.to_uppercase()),
+                            )
+                            .children(note.map(|(key, count)| {
+                                muted(t_args(key, &[("count", &count.to_string())]), colors)
+                            }))
+                            .child(crate::theme::icon("chevronRight").size(px(16.))),
+                    )
+                    .on_click(change_group(group)),
+            )
+        }))
+        // An odd last tile keeps its half of the row.
+        .when(odd, |tiles| tiles.child(tile_column(div())));
     let notes_ui = ui.clone();
     let owner = cx.weak_entity();
     let show_notes = ui.read(cx).manage_notes;
@@ -383,11 +390,10 @@ fn admin(tournament_id: String, change: TourneyAdmin) -> TourneyWrite {
 }
 
 fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    use crate::controls::ControlLabel;
     crate::controls::button(id)
         .h(px(32.))
         .px(px(12.))
-        .body_label(label)
+        .label(label)
 }
 
 fn stack(colors: &Tokens) -> Div {
@@ -433,6 +439,20 @@ fn card(key: &'static str, colors: &Tokens) -> Div {
             .font_weight(FontWeight::SEMIBOLD)
             .child(title.to_uppercase()),
     )
+}
+
+/// A heading inside a card, as the web's plain `h5` and `h6`.
+fn subheading(key: &'static str, colors: &Tokens) -> Stateful<Div> {
+    let title = t(key);
+    div()
+        .id(key)
+        .role(Role::Heading)
+        .aria_level(4)
+        .aria_label(title.clone())
+        .text_size(px(12.))
+        .text_color(colors.text)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(title)
 }
 
 fn surface(colors: &Tokens) -> Div {

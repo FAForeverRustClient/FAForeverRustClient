@@ -1,8 +1,8 @@
 mod pools;
 
-use crate::checkbox::CheckboxText;
 use faf_domain::state::tourney::*;
 use faf_domain::state::{MapListStatus, MapsCommand};
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{Disableable, Selectable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -12,17 +12,32 @@ use crate::theme::tokens;
 
 use super::form::{load_status, Choices, Dialog, Field, Form};
 use super::settings::format;
-use super::{actions, admin, button, card, muted, row, stack, Manage};
+use super::{actions, admin, button, card, muted, row, stack, subheading, Manage};
 
 pub(super) fn render(panel: &Manage<'_>) -> Div {
     let event = panel.event;
     let colors = panel.colors;
-    let mut databases = card("tournaments.maps.heading", colors).child(
-        actions(colors)
-            .child(edit_map(panel, None))
-            .child(import(panel))
-            .when(!event.map_db.is_empty(), |row| {
-                row.child(panel.write(
+    let mut databases = stack(colors).child(
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(colors.space(2))
+            .child(subheading("tournaments.maps.heading", colors))
+            .child(
+                actions(colors)
+                    .child(edit_map(panel, None))
+                    .child(import(panel)),
+            ),
+    );
+    if event.map_db.is_empty() {
+        databases = databases.child(muted(t("tournaments.maps.none"), colors));
+    } else {
+        databases = databases.child(
+            actions(colors)
+                .child(muted(t("tournaments.maps.secretHint"), colors))
+                .child(panel.write(
                     "tournaments.maps.secretAll",
                     panel.admin(TourneyAdmin::MapSecret {
                         map_id: None,
@@ -35,11 +50,8 @@ pub(super) fn render(panel: &Manage<'_>) -> Div {
                         map_id: None,
                         secret: false,
                     }),
-                ))
-            }),
-    );
-    if event.map_db.is_empty() {
-        databases = databases.child(muted(t("tournaments.maps.none"), colors));
+                )),
+        );
     }
     let ids = event.map_db.iter().map(|map| map.id.clone()).collect();
     databases = databases
@@ -171,32 +183,72 @@ pub(super) fn render(panel: &Manage<'_>) -> Div {
                     list.flex().flex_wrap().gap(colors.space(3))
                 }),
         )
-        .child(actions(colors).child(vault(panel)));
+        .child(
+            actions(colors).child(
+                vault(panel)
+                    .primary()
+                    .icon(crate::theme::icon("search").size(px(16.))),
+            ),
+        );
     card("tournaments.manage.maps", colors)
-        .child(flow_step(1, databases, false, colors))
-        .child(flow_step(
-            2,
-            pools::render(panel),
-            event.map_db.is_empty(),
-            colors,
-        ))
-        .child(flow_step(
-            3,
-            pools::assignments(panel),
-            event.map_pools.is_empty(),
-            colors,
-        ))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .child(flow_step(
+                    1,
+                    "tournaments.manage.mapsStepDb",
+                    databases,
+                    false,
+                    colors,
+                ))
+                .child(flow_step(
+                    2,
+                    "tournaments.manage.mapsStepPool",
+                    pools::render(panel),
+                    event.map_db.is_empty(),
+                    colors,
+                ))
+                .child(flow_step(
+                    3,
+                    "tournaments.manage.mapsStepAssign",
+                    pools::assignments(panel),
+                    event.map_pools.is_empty(),
+                    colors,
+                )),
+        )
         .when(event.may_edit_veto(), |node| node.child(map_veto(panel)))
         .when(event.may_configure_faction_veto(), |node| {
             node.child(faction_veto(panel))
         })
 }
 
-fn flow_step(number: usize, content: Div, locked: bool, colors: &crate::theme::Tokens) -> Div {
+/// One of the three steps: its number on a line down to the next, its title
+/// and what it holds. A locked one is dimmed (`.tournament-flow-step`).
+fn flow_step(
+    number: usize,
+    title: &'static str,
+    content: Div,
+    locked: bool,
+    colors: &crate::theme::Tokens,
+) -> Div {
+    let last = number == 3;
     div()
+        .relative()
         .flex()
         .items_start()
         .gap(colors.space(3))
+        .when(!last, |step| {
+            step.pb(colors.space(4)).child(
+                div()
+                    .absolute()
+                    .left(px(11.))
+                    .top(px(24.))
+                    .bottom_0()
+                    .w(px(1.))
+                    .bg(colors.border),
+            )
+        })
         .when(locked, |step| step.opacity(0.45))
         .child(
             div()
@@ -207,13 +259,21 @@ fn flow_step(number: usize, content: Div, locked: bool, colors: &crate::theme::T
                 .justify_center()
                 .rounded(colors.radius("pill"))
                 .border_1()
-                .border_color(colors.border_strong)
+                .border_color(if locked { colors.border } else { colors.accent })
                 .bg(colors.surface)
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::BOLD)
                 .text_size(px(11.))
+                .when(locked, |number| number.text_color(colors.muted))
                 .child(number.to_string()),
         )
-        .child(div().min_w_0().flex_1().child(content))
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .pt(px(2.))
+                .child(subheading(title, colors).mb(colors.space(2)))
+                .child(content),
+        )
 }
 
 const SPAWN_FIELDS: [(&str, &str); 4] = [
@@ -223,7 +283,7 @@ const SPAWN_FIELDS: [(&str, &str); 4] = [
     ("closed-mex", "tournaments.maps.editClosedMex"),
 ];
 
-fn edit_map(panel: &Manage<'_>, map: Option<&TourneyMap>) -> gpui_kit::component::button::Button {
+fn edit_map(panel: &Manage<'_>, map: Option<&TourneyMap>) -> crate::controls::Button {
     let core = panel.core.clone();
     let tournament_id = panel.event.id.clone();
     let held = map.cloned();
@@ -352,7 +412,7 @@ fn slots(values: &[String]) -> Vec<i32> {
     slots
 }
 
-fn vault(panel: &Manage<'_>) -> gpui_kit::component::button::Button {
+fn vault(panel: &Manage<'_>) -> crate::controls::Button {
     let core = panel.core.clone();
     let id = panel.event.id.clone();
     let existing: Vec<_> = panel
@@ -498,7 +558,7 @@ fn vault_choices(form: &Form, existing: &[String], cx: &mut Context<Form>) -> Di
     }))
 }
 
-fn import(panel: &Manage<'_>) -> gpui_kit::component::button::Button {
+fn import(panel: &Manage<'_>) -> crate::controls::Button {
     let core = panel.core.clone();
     let current_id = panel.event.id.clone();
     let existing: Vec<_> = panel
@@ -707,14 +767,13 @@ fn import_item(
     } else {
         name
     };
-    let item =
-        gpui_kit::component::checkbox::Checkbox::new(SharedString::from(format!("{field}-{id}")))
-            .text_label(cx, label)
-            .checked(checked)
-            .disabled(disabled)
-            .on_click(cx.listener(move |form, checked: &bool, _, cx| {
-                form.select(field, &id, *checked, cx)
-            }));
+    let item = crate::checkbox::Checkbox::new(SharedString::from(format!("{field}-{id}")))
+        .text_label(cx, label)
+        .checked(checked)
+        .disabled(disabled)
+        .on_click(
+            cx.listener(move |form, checked: &bool, _, cx| form.select(field, &id, *checked, cx)),
+        );
     let colors = tokens(cx);
     actions(colors).child(item).when(already, |row| {
         row.child(muted(t("tournaments.maps.importHaveTitle"), colors))

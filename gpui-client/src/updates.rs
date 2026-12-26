@@ -682,7 +682,7 @@ impl Render for GateBody {
                     .rounded(colors.radius("md"))
                     .border_1()
                     .border_color(if failed {
-                        colors.border.blend(mark.opacity(0.35))
+                        crate::theme::color_mix(mark, 0.35, colors.border)
                     } else {
                         mark
                     })
@@ -751,7 +751,7 @@ impl Render for GateBody {
                     .py(px(10.))
                     .rounded(colors.radius("md"))
                     .border_1()
-                    .border_color(colors.border.blend(colors.error.opacity(0.3)))
+                    .border_color(crate::theme::color_mix(colors.error, 0.3, colors.border))
                     .bg(colors.surface_raised.blend(colors.error.opacity(0.08)))
                     .child(
                         div()

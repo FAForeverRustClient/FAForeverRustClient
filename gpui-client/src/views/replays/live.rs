@@ -2,8 +2,7 @@ use crate::menu::AccessibleMenu;
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
-use crate::checkbox::CheckboxText;
-use gpui_kit::component::checkbox::Checkbox;
+use crate::checkbox::Checkbox;
 use gpui_kit::component::menu::PopupMenuItem;
 
 use super::rows::live_target;

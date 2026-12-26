@@ -11,10 +11,9 @@ mod filters;
 
 use gpui_kit::component::scroll::ScrollableElement;
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use faf_domain::state::{PlayerCardProfile, PlayerCardStatus, PlayerGameResult};
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Icon, IconName, Selectable, Sizable};
 use gpui_kit::prelude::*;

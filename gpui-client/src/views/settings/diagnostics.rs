@@ -344,7 +344,6 @@ pub fn render_diagnostics_panels(
                         NoticeTone::Error,
                         plain_error(reason),
                         Some((t("common.retry"), retry_cb)),
-                        colors,
                     ))
                     .into_any_element(),
             );

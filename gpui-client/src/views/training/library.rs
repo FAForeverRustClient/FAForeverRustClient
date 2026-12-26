@@ -6,9 +6,8 @@
 use crate::menu::AccessibleMenu;
 use std::collections::HashSet;
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use faf_domain::state::training::{filter_resources, TrainingLevel};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{Selectable, Sizable};
@@ -182,7 +181,8 @@ impl TrainingView {
             div()
                 .flex()
                 .flex_col()
-                .gap(colors.space(4))
+                .mt(-colors.space(2))
+                .gap(colors.space(4) + colors.space(2))
                 .children(shelves)
                 .into_any_element()
         };
@@ -210,7 +210,7 @@ impl TrainingView {
                     .when(window.viewport_size().width > px(900.), |row| {
                         row.child(
                             div()
-                                .pb(px(8.))
+                                .pb(px(13.))
                                 .text_size(px(12.))
                                 .text_color(colors.muted)
                                 .child(tally),
@@ -268,7 +268,12 @@ impl TrainingView {
         let sort = self.sort;
         let view = cx.weak_entity();
         let sort_menu = ui::button("training-sort", t(sort.key()))
-            .dropdown_caret(true)
+            .w(px(152.))
+            .h(px(33.))
+            .px(px(10.))
+            .bg(colors.bg)
+            .text_size(px(13.))
+            .select_arrow()
             .font_weight(FontWeight::NORMAL)
             .tooltip(crate::i18n::label("training.library.sort"))
             .accessible_menu(move |menu, _, _| {
@@ -299,13 +304,13 @@ impl TrainingView {
                 .items_center()
                 .gap(colors.space(2))
                 .child(
-                    div().w(px(260.)).child(
+                    div().w(px(280.)).child(
                         Input::new(&self.search)
                             .small()
-                            .min_h(px(34.))
-                            .px(px(10.))
+                            .min_h(px(36.))
+                            .px(px(12.))
                             .gap(px(8.))
-                            .bg(colors.surface)
+                            .bg(colors.surface_raised)
                             .text_size(px(13.))
                             .prefix(ui::icon("search", 15.))
                             .cleanable(true)
@@ -315,6 +320,7 @@ impl TrainingView {
                 .child(sort_menu)
                 .child(
                     ui::button("training-refine", filters_label)
+                        .icon(ui::icon("filter", 14.))
                         .selected(self.refining)
                         .aria_expanded(self.refining)
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -779,7 +785,7 @@ impl TrainingView {
                 .into_any_element()
         } else {
             div()
-                .text_size(px(12.))
+                .text_size(px(11.))
                 .text_color(colors.muted)
                 .child(total)
                 .into_any_element()
@@ -856,13 +862,14 @@ fn shelf_head(name: String, end: AnyElement, colors: &Tokens) -> Div {
         .items_center()
         .justify_between()
         .gap(colors.space(3))
-        .pb(px(4.))
+        .mb(colors.space(1))
+        .py(colors.space(2))
         .border_b_1()
         .border_color(colors.border)
         .child(
             div()
-                .text_size(px(13.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(14.))
+                .font_weight(FontWeight(650.))
                 .child(name),
         )
         .child(end)

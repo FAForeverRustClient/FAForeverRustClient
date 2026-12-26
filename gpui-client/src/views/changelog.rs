@@ -232,12 +232,11 @@ impl Render for ChangelogView {
                     .gap(colors.space(2))
                     .child(self.section_tabs(cx))
                     .child({
-                        use crate::controls::ControlLabel;
                         crate::controls::button("changelog-archive")
                             .h(px(32.))
                             .px(px(12.))
                             .icon(icon("search").size(px(16.)))
-                            .body_label(t("changelog.archive.open"))
+                            .label(t("changelog.archive.open"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 search::open(this.core.clone(), cx.weak_entity(), window, cx)
                             }))

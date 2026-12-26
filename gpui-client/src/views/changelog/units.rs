@@ -10,6 +10,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
+use crate::checkbox::Checkbox;
 use faf_domain::protocol::unit_history::{
     UnitChange, UnitHistory, UnitSource, UnitSummary, UnitValueKey,
 };
@@ -17,7 +18,6 @@ use faf_domain::state::{
     ChangelogCommand, ChangelogSection, NavCommand, UnitHistoryCommand, UnitHistoryStatus,
     UnitListStatus, MAX_SELECTED,
 };
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::tooltip::Tooltip;
@@ -784,7 +784,6 @@ impl UnitsPanel {
                                     })
                                 }),
                         ),
-                        &colors,
                     ));
                 }
                 _ => {}

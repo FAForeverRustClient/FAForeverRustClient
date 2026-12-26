@@ -619,7 +619,6 @@ impl ChatView {
                 .cursor_pointer()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(nick_color.unwrap_or(theme.text))
-                .hover(|sender| sender.underline())
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(open_tip.clone()).build(window, cx)
                 })
@@ -630,7 +629,13 @@ impl ChatView {
                     // Let the sender's player menu win over the row's reply gesture.
                     cx.stop_propagation();
                 })
-                .child(div().min_w_0().truncate().child(format!("{name}:")))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .hover(|sender| sender.underline())
+                        .child(format!("{name}:")),
+                )
                 .context_menu(move |menu, _, cx| player_menu(menu, &view, &menu_name, cx))
                 .into_any_element()
         } else if message.kind == ChatMessageKind::Action && !continued {

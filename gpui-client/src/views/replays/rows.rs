@@ -2,9 +2,10 @@ use std::rc::Rc;
 
 use crate::menu::AccessibleMenu;
 use faf_domain::state::replays::{OnlineLookup, ReplayDownloadStatus};
-use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 
 use super::*;
+use crate::views::player_menu::PlayerMenu;
 
 #[derive(Clone)]
 pub(super) enum ReplayItem {
@@ -562,13 +563,6 @@ impl ReplaysView {
             item.title().to_owned()
         };
         let empty = || t("common.notAvailable");
-        let text = |value: &str| {
-            if value.is_empty() {
-                empty()
-            } else {
-                value.to_owned()
-            }
-        };
         let map = preview.image(&mut self.art, &self.core, &self.maps, false, cx);
         let map = div()
             .size(px(44.))
@@ -612,7 +606,7 @@ impl ReplaysView {
                 name,
                 players,
                 rating,
-                replay_cell(text(&game.host), None, &colors),
+                host_cell(game, &self.core, &colors, cx),
                 replay_cell(mods, None, &colors),
                 watch,
             ]
@@ -1339,6 +1333,7 @@ impl ReplaysView {
         )
         .icon(crate::theme::icon("eye").size(px(14.)))
         .tooltip(crate::i18n::label("replays.local.watchedOnlyHint"))
+        .disabled(!self.local_watched_only && self.local_watched_count == 0)
         .selected(self.local_watched_only)
         .on_click(cx.listener(|view, _, _, cx| {
             view.local_watched_only = !view.local_watched_only;
@@ -1741,6 +1736,8 @@ impl ReplaysView {
             },
         )
         .icon(crate::theme::icon("eye").size(px(13.)))
+        .min_w(px(132.))
+        .text_size(px(12.))
         .selected(shown)
         .on_click(cx.listener(|this, _, _, cx| {
             this.show_results = !this.show_results;
@@ -1753,6 +1750,9 @@ impl ReplaysView {
         let weak = cx.weak_entity();
         crate::controls::button("replays-page-size")
             .h(px(34.))
+            .w(px(64.))
+            .px(px(8.))
+            .text_size(px(13.))
             .dropdown_caret(true)
             .font_weight(FontWeight::NORMAL)
             .label(size.to_string())
@@ -1950,6 +1950,41 @@ impl ReplaysView {
         }
         detail::open(self.core.clone(), self.watched.clone(), item, window, cx);
     }
+}
+
+/// A live game's host with the player menu on either button, as the web's
+/// `LivePlayerName`: a name in a table cell does not say it has one.
+fn host_cell(
+    game: &Game,
+    core: &Entity<Core>,
+    colors: &crate::theme::Tokens,
+    cx: &App,
+) -> AnyElement {
+    if game.host.is_empty() {
+        return replay_cell(t("common.notAvailable"), None, colors);
+    }
+    let color = core
+        .read(cx)
+        .read(|state| roster::player_name_color(state, &game.host, colors));
+    let menu = PlayerMenu::new(core, game.host.clone());
+    let right = menu.clone();
+    div()
+        .id(("live-host", game.id as usize))
+        .flex()
+        .min_w_0()
+        .child(
+            crate::controls::button(("live-host-name", game.id as usize))
+                .link()
+                .compact()
+                .h(px(18.))
+                .min_w_0()
+                .text_size(px(12.))
+                .text_color(color)
+                .label(game.host.clone())
+                .accessible_menu(move |popup, _, cx| menu.build(popup, cx)),
+        )
+        .context_menu(move |popup, _, cx| right.build(popup, cx))
+        .into_any_element()
 }
 
 fn replay_cell(

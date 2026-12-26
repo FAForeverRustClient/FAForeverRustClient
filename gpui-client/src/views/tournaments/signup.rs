@@ -46,7 +46,7 @@ pub(super) fn open(core: &Entity<Core>, event_id: &str, window: &mut Window, cx:
         }
         let colors = tokens(cx);
         let available = window.viewport_size().width - colors.space(4) * 2.;
-        dialog
+        crate::controls::dialog_frame(dialog, cx)
             .title(
                 div()
                     .text_size(px(15.))

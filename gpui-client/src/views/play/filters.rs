@@ -2,12 +2,11 @@ use crate::menu::AccessibleMenu;
 use gpui_kit::component::scroll::ScrollableElement;
 use std::rc::Rc;
 
-use crate::checkbox::CheckboxText;
-use gpui_kit::component::checkbox::Checkbox;
+use crate::checkbox::Checkbox;
 use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::WindowExt;
 
 use super::*;
+use gpui_kit::component::WindowExt;
 use CustomGameFilterConstraint as Constraint;
 use CustomGameFilterField as Field;
 use CustomGameFilterRule as Rule;
@@ -305,7 +304,9 @@ impl FilterEditor {
                 button("add-game-rule", "lobby.filters.addRule")
                     .primary()
                     .w(px(88.))
-                    .icon(crate::theme::icon("plus").size(px(14.)))
+                    .px(px(10.))
+                    .text_size(px(12.))
+                    .icon(crate::theme::icon("plus").size(px(12.)))
                     .on_click(save)
                     .into_any_element()
             })
@@ -582,7 +583,8 @@ pub(super) fn choice_menu<T: Eq + Copy + 'static>(
     let value = choice_label(choices, selected);
     let accessible_name = label_key.map(|key| format!("{}: {value}", t(key)));
     crate::controls::button(id)
-        .h(px(32.))
+        .h(px(34.))
+        .px(px(10.))
         .w_full()
         .justify_between()
         .label(value)

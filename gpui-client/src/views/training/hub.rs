@@ -40,6 +40,7 @@ impl TrainingView {
             vec![
                 ui::button("training-request-review", t("training.hero.requestReview"))
                     .h(px(40.))
+                    .px(px(18.))
                     .primary()
                     .icon(ui::glyph("replays"))
                     .on_click(cx.listener(|this, _, _, cx| {

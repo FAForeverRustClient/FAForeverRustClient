@@ -26,8 +26,8 @@ use crate::i18n::{t, t_args, t_plural};
 use crate::theme::{icon, tokens, Tokens};
 
 use super::controls::{
-    choice_menu, file_name_of, format_clock, format_short_datetime, open_folder_in_file_manager,
-    plain_error, setting_block, setting_row, setting_switch, settings_group, status_notice,
+    file_name_of, format_clock, format_short_datetime, open_folder_in_file_manager, plain_error,
+    setting_block, setting_row, setting_switch, settings_group, settings_select, status_notice,
     NoticeAction, NoticeTone,
 };
 
@@ -518,7 +518,7 @@ fn render_adapter_group(
                 Some(t("settings.connectivity.connectivityAdapterHint")),
                 None,
                 None,
-                choice_menu(
+                settings_select(
                     "settings-connectivity-join",
                     adapter_pref_label(prefs.adapter),
                     t("settings.connectivity.connectivityAdapter"),
@@ -528,7 +528,7 @@ fn render_adapter_group(
                         .collect(),
                     prefs.adapter,
                     false,
-                    220.,
+                    318.,
                     move |adapter, _, cx| {
                         dispatch_connectivity(
                             &core_join,
@@ -548,7 +548,7 @@ fn render_adapter_group(
                 Some(t("settings.connectivity.hostAdapterHint")),
                 None,
                 None,
-                choice_menu(
+                settings_select(
                     "settings-connectivity-host",
                     adapter_pref_label(host_adapter),
                     t("settings.connectivity.hostAdapter"),
@@ -558,7 +558,7 @@ fn render_adapter_group(
                         .collect(),
                     host_adapter,
                     false,
-                    220.,
+                    318.,
                     move |host_adapter, _, cx| {
                         dispatch_connectivity(
                             &core_host,
@@ -1298,7 +1298,6 @@ fn render_check_line<V: 'static>(
                 NoticeTone::Error,
                 plain_error(reason),
                 Some((t("common.retry"), retry_cb)),
-                colors,
             )));
         }
     }

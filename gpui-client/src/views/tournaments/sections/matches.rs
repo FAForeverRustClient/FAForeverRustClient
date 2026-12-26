@@ -1,11 +1,10 @@
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use faf_domain::state::tourney::{
     BracketSide, MatchReport, MatchStatus, MatchVeto, PoolAction, TourneyAdmin, TourneyFaction,
     TourneyMatch, TourneyStatus, VetoChoice,
 };
 use faf_domain::state::{HostGameConfig, LobbyCommand, NavCommand, PlayMode, ReplayCommand, Tab};
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{Selectable, Sizable, WindowExt};
@@ -992,8 +991,8 @@ pub(super) fn open_match_dialog(
             _display_updates: display_updates,
         }
     });
-    window.open_dialog(cx, move |dialog, window, _| {
-        dialog
+    window.open_dialog(cx, move |dialog, window, cx| {
+        crate::controls::dialog_frame(dialog, cx)
             .title(title.clone())
             .width(px(680.).min(window.viewport_size().width - px(32.)))
             .child(view.clone())
@@ -2215,8 +2214,8 @@ pub(super) fn open_report(
     } else {
         "tournaments.submit.title"
     });
-    window.open_dialog(cx, move |dialog, window, _| {
-        dialog
+    window.open_dialog(cx, move |dialog, window, cx| {
+        crate::controls::dialog_frame(dialog, cx)
             .title(title.clone())
             .width(
                 px(if by_games { 640. } else { 480. }).min(window.viewport_size().width - px(32.)),

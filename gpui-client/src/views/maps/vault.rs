@@ -6,7 +6,8 @@ pub(in crate::views) mod uploads;
 
 use std::ops::Range;
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use crate::controls::Button;
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{Disableable, Selectable, Sizable};
 use gpui_kit::prelude::*;
@@ -212,7 +213,7 @@ pub(in crate::views) fn source_row(
     div()
         .flex()
         .flex_wrap()
-        .items_end()
+        .items_center()
         .gap(px(4.))
         .border_b_1()
         .border_color(theme.border)
@@ -230,26 +231,50 @@ pub(in crate::views) fn source_button(
     let color = if selected { text } else { colors.muted };
     let label = t(key);
     // A tab of the web's SectionTabs: 42 px, 14 px sides, 13 px at weight
-    // 550, muted until chosen, the text colour's underline under the chosen
-    // one. The label is a child so the kit's button text size does not apply.
+    // 550, muted until chosen, the text colour's underline (`source_tab`)
+    // under the chosen one. The label is a child so the kit's button text size does not apply.
     crate::controls::button(id)
         .accessibility_label(label.clone())
         .child(
             div()
                 .text_size(px(13.))
                 .font_weight(FontWeight(550.))
-                .text_color(color)
                 .child(label),
         )
         .text_color(color)
-        .ghost()
+        // The web's tab answers the pointer with its text alone, no box.
+        .text()
         .toggled(selected)
         .h(px(42.))
         .px(px(14.))
-        .mb(px(-1.))
         .rounded(px(0.))
-        .border_b_2()
-        .border_color(if selected { text } else { text.opacity(0.) })
+}
+
+/// A [`source_button`] with the line under the chosen one. Drawn over it: the
+/// kit's button drops its border colour under the pointer, and the chosen tab
+/// lost its line.
+pub(in crate::views) fn source_tab(
+    button: impl IntoElement,
+    selected: bool,
+    cx: &App,
+) -> AnyElement {
+    div()
+        .relative()
+        .flex_none()
+        .mb(px(-1.))
+        .child(button)
+        .when(selected, |tab| {
+            tab.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .h(px(2.))
+                    .bg(tokens(cx).text),
+            )
+        })
+        .into_any_element()
 }
 
 pub(in crate::views) fn search_panel(
@@ -265,7 +290,11 @@ pub(in crate::views) fn search_panel(
             .flex()
             .flex_wrap()
             .items_end()
-            .gap(theme.space(2))
+            .gap_y(theme.space(2))
+            // Half a pixel under the web's 8: text is measured a little wider
+            // here, and at the usual window width that wrapped the last
+            // button of a row that fits there.
+            .gap_x(px(7.5))
             .children(children)
     };
     div()
@@ -282,11 +311,45 @@ pub(in crate::views) fn search_panel(
         .child(controls(primary))
         .children((!secondary.is_empty()).then(|| controls(secondary)))
         .children((!advanced.is_empty()).then(|| {
-            controls(advanced)
+            div()
                 .border_t_1()
                 .border_color(theme.border)
                 .pt(theme.space(3))
+                .flex()
+                .flex_col()
+                .gap(theme.space(3))
+                .children(advanced)
         }))
+}
+
+/// The fields behind "More filters", in four equal columns, two on a narrow
+/// window (`.maps-advanced-grid`, `.mods-advanced-grid`).
+pub(in crate::views) fn advanced_grid(fields: Vec<AnyElement>, cx: &App) -> AnyElement {
+    let narrow = cx
+        .try_global::<crate::theme::MainWindowWidth>()
+        .is_some_and(|width| width.0 <= 900.);
+    div()
+        .grid()
+        .grid_cols(if narrow { 2 } else { 4 })
+        .items_end()
+        .gap(tokens(cx).space(3))
+        .children(fields)
+        .into_any_element()
+}
+
+/// The order of the results, over them at the right (`.maps-summary-sort`):
+/// the label beside the select, which is at least 150 px wide.
+pub(in crate::views) fn summary_sort(key: &str, control: impl IntoElement, cx: &App) -> Div {
+    let theme = tokens(cx);
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(theme.space(2))
+        .text_size(px(12.))
+        .text_color(theme.muted)
+        .child(t(key))
+        .child(div().min_w(px(150.)).child(control))
 }
 
 pub(in crate::views) fn input(
@@ -297,7 +360,11 @@ pub(in crate::views) fn input(
 ) -> Entity<InputState> {
     cx.new(|cx| {
         InputState::new(window, cx)
-            .placeholder(t(placeholder_key))
+            .placeholder(if placeholder_key.is_empty() {
+                String::new()
+            } else {
+                t(placeholder_key)
+            })
             .default_value(value)
     })
 }
@@ -309,6 +376,24 @@ pub(in crate::views) fn field(key: &str, control: impl IntoElement, cx: &App) ->
         .flex_col()
         .gap(px(3.))
         .child(label(key, cx))
+        .child(control)
+}
+
+/// [`field`] under a plain label, as the web's advanced searches set theirs
+/// (`.vault-field-label` on its own).
+pub(in crate::views) fn plain_field(key: &str, control: impl IntoElement, cx: &App) -> Div {
+    let colors = tokens(cx);
+    div()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .child(
+            div()
+                .text_color(colors.text)
+                .text_size(colors.font_size)
+                .child(t(key)),
+        )
         .child(control)
 }
 
@@ -362,38 +447,13 @@ pub(in crate::views) fn notice(
             .children(action.map(|action| div().pt(theme.space(1)).child(action)))
             .into_any_element();
     }
-    div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap_x(theme.space(3))
-        .gap_y(theme.space(2))
-        .min_h(px(40.))
-        .pl(theme.space(3))
-        .pr(theme.space(2))
-        .py(theme.space(2))
-        .text_size(px(13.))
-        .text_color(theme.text)
-        .bg(theme.surface.blend(theme.error.opacity(0.08)))
-        .border_1()
-        .border_color(theme.border.blend(theme.error.opacity(0.4)))
-        .rounded(theme.radius("md"))
-        .child(
-            crate::theme::icon("alert")
-                .size(px(16.))
-                .flex_none()
-                .text_color(theme.color("error-text")),
-        )
-        .child(div().flex_1().min_w_0().child(message))
-        .children(action.map(|action| {
-            div()
-                .flex_none()
-                .ml_auto()
-                // `.status-notice-actions > button`: 28 px, 12 px text (the kit's
-                // extra-small button text).
-                .child(action.xsmall().h(px(28.)).px(px(10.)))
-        }))
-        .into_any_element()
+    crate::notice::StatusNotice::new(
+        SharedString::from(format!("notice-{message}")),
+        crate::notice::Tone::Error,
+        message,
+    )
+    .actions(action)
+    .into_any_element()
 }
 
 /// "Could not load map vault: Map vault is unavailable in offline mode.",
@@ -438,11 +498,10 @@ pub(in crate::views) fn button_text(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
 ) -> Button {
-    use crate::controls::ControlLabel;
     crate::controls::button(id)
         .h(CONTROL_HEIGHT)
         .px(px(12.))
-        .body_label(label)
+        .label(label)
 }
 
 /// A search panel's select (`.search-panel-control`): as tall as the inputs
@@ -454,6 +513,17 @@ pub(in crate::views) fn field_select(
     value: impl Into<SharedString>,
     cx: &App,
 ) -> Button {
+    sized_field_select(id, value, px(13.), cx)
+}
+
+/// [`field_select`] with its value at another size: the replay search's
+/// selects are 14 px.
+pub(in crate::views) fn sized_field_select(
+    id: impl Into<ElementId>,
+    value: impl Into<SharedString>,
+    size: Pixels,
+    cx: &App,
+) -> Button {
     let value = value.into();
     let colors = tokens(cx);
     crate::controls::button(id)
@@ -463,7 +533,7 @@ pub(in crate::views) fn field_select(
         .border_color(colors.border)
         .font_weight(FontWeight::NORMAL)
         .accessibility_label(value.clone())
-        .child(div().min_w_0().truncate().text_size(px(13.)).child(value))
+        .child(div().min_w_0().truncate().text_size(size).child(value))
         .dropdown_caret(true)
 }
 
@@ -827,9 +897,14 @@ pub(in crate::views) fn tag_badge(label: impl Into<String>, tone: TagTone, cx: &
 }
 
 /// Top-right "Featured" badge over vault card art (`.vault-featured-badge`).
-pub(in crate::views) fn featured_badge(label: String, cx: &App) -> Div {
+pub(in crate::views) fn featured_badge(label: String, cx: &App) -> Stateful<Div> {
     let colors = tokens(cx);
     div()
+        .id("vault-featured-badge")
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(t("designSystem.featured.title"))
+                .build(window, cx)
+        })
         .absolute()
         .top(px(8.))
         .right(px(8.))
@@ -1119,6 +1194,56 @@ pub(in crate::views) fn detail_action_content(
         )
 }
 
+/// Copies a description, and says for two seconds that it did.
+#[derive(IntoElement)]
+struct DescriptionCopy {
+    id: SharedString,
+    text: String,
+}
+
+impl RenderOnce for DescriptionCopy {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let copied = window.use_keyed_state(self.id.clone(), cx, |_, _| None::<Task<()>>);
+        let done = copied.read(cx).is_some();
+        let colors = tokens(cx);
+        let label = t(if done {
+            "vault.descriptionCopied"
+        } else {
+            "vault.copyDescription"
+        });
+        let glyph = crate::theme::icon(if done { "check" } else { "copy" }).size(px(13.));
+        let text = self.text;
+        crate::controls::button(self.id)
+            .ghost()
+            .size(px(22.))
+            .flex_none()
+            .rounded(colors.radius("sm"))
+            .text_color(if done {
+                colors.color("ok-text")
+            } else {
+                colors.muted
+            })
+            .icon(glyph)
+            .accessibility_label(label.clone())
+            .tooltip(label)
+            .on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                copied.update(cx, |state, cx| {
+                    *state = Some(cx.spawn(async move |state, cx| {
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_secs(2))
+                            .await;
+                        let _ = state.update(cx, |state, cx| {
+                            *state = None;
+                            cx.notify();
+                        });
+                    }));
+                    cx.notify();
+                });
+            })
+    }
+}
+
 /// The whole description with its lines and links: the panel around it
 /// scrolls.
 pub(in crate::views) fn detail_description(
@@ -1133,22 +1258,9 @@ pub(in crate::views) fn detail_description(
         .map(|text| text.replace("\r\n", "\n").replace('\r', "\n"))
         .filter(|text| !text.trim().is_empty());
     // `.vault-description-copy`: a 22 px icon button, muted until hovered.
-    let copy = description.clone().map(|text| {
-        let label = t("vault.copyDescription");
-        crate::controls::button(SharedString::from(format!("{id}-copy")))
-            .ghost()
-            .w(px(22.))
-            .h(px(22.))
-            .px_0()
-            .flex_none()
-            .rounded(colors.radius("sm"))
-            .text_color(colors.muted)
-            .icon(crate::theme::icon("copy").size(px(13.)))
-            .accessibility_label(label.clone())
-            .tooltip(label)
-            .on_click(move |_, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-            })
+    let copy = description.clone().map(|text| DescriptionCopy {
+        id: SharedString::from(format!("{id}-copy")),
+        text,
     });
     let text = description.unwrap_or(empty);
     div()

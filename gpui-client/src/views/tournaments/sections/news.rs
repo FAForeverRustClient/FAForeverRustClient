@@ -1,10 +1,9 @@
 use gpui_kit::component::scroll::ScrollableElement;
 use std::rc::Rc;
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use faf_domain::state::tourney::NewsPost;
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::WindowExt;
 
@@ -249,8 +248,8 @@ pub(super) fn open_editor(
     let title = options.title.clone();
     let editor =
         cx.new(|cx| Editor::new(options, core, event_id, Rc::new(build), false, window, cx));
-    window.open_dialog(cx, move |dialog, window, _| {
-        dialog
+    window.open_dialog(cx, move |dialog, window, cx| {
+        crate::controls::dialog_frame(dialog, cx)
             .title(title.clone())
             .width(px(560.).min(window.viewport_size().width - px(32.)))
             .child(editor.clone())
@@ -305,6 +304,30 @@ impl Editor {
     }
 }
 
+/// "Mark as important" on the composer: a small outlined button that stays
+/// pressed in the warning colour (`.tournament-news-flag-toggle`).
+fn flag_toggle(index: usize, label: &str, on: bool, colors: &Tokens) -> Button {
+    crate::controls::button(("tourney-editor-toggle", index))
+        .h(px(28.))
+        .px(px(10.))
+        .rounded(colors.radius("sm"))
+        .border_color(if on {
+            colors.warn.opacity(0.6)
+        } else {
+            colors.border_strong
+        })
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(if on {
+            colors.color("warn-text")
+        } else {
+            colors.muted
+        })
+        .icon(crate::theme::icon("alert").size(px(14.)))
+        .label(label.to_owned())
+        .toggled(on)
+}
+
 impl Render for Editor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx);
@@ -316,6 +339,9 @@ impl Render for Editor {
             && len <= self.options.limit;
         let submit = button("tourney-editor-submit", self.options.submit.clone())
             .primary()
+            .when(self.inline, |submit| {
+                submit.icon(crate::theme::icon("check").size(px(14.)))
+            })
             .disabled(!enabled)
             .on_click(cx.listener(|this, _, window, cx| {
                 if !this.allowed(cx) {
@@ -367,7 +393,12 @@ impl Render for Editor {
                     Textarea::new(&self.input)
                         .aria_label(self.options.placeholder.clone())
                         .when(self.inline, |input| {
-                            input.bordered(false).min_h(px(112.)).bg(colors.surface)
+                            input
+                                .bordered(false)
+                                .py(px(12.))
+                                .px(px(5.))
+                                .min_h(px(112.))
+                                .bg(colors.surface)
                         }),
                 )
                 .child(
@@ -376,10 +407,21 @@ impl Render for Editor {
                             toolbar
                                 .border_t_1()
                                 .border_color(colors.border)
-                                .p(colors.space(2))
+                                .bg(colors.surface_raised)
+                                .gap_x(px(12.))
+                                .py(px(8.))
+                                .px(px(10.))
                         })
                         .children(self.options.flags.iter().enumerate().map(
                             |(i, (label, checked))| {
+                                if self.inline {
+                                    return flag_toggle(i, label, *checked, colors)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.options.flags[i].1 ^= true;
+                                            cx.notify();
+                                        }))
+                                        .into_any_element();
+                                }
                                 Checkbox::new(("tourney-editor-flag", i))
                                     .text_label(cx, label.clone())
                                     .checked(*checked)
@@ -387,6 +429,7 @@ impl Render for Editor {
                                         this.options.flags[i].1 = *checked;
                                         cx.notify();
                                     }))
+                                    .into_any_element()
                             },
                         ))
                         .child(

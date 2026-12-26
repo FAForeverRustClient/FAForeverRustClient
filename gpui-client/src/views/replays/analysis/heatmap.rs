@@ -7,11 +7,10 @@
 use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, OnceLock, Weak};
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use faf_domain::protocol::map_generator::{is_generated_map, parse_generated_map_name};
 use faf_domain::state::{GeneratorStatus, MapGeneratorCommand, ReplayAnalysis, ReplayPoint};
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::component::Disableable;
 use gpui_kit::prelude::*;

@@ -945,7 +945,7 @@ pub fn vault_link(
     id: impl Into<ElementId>,
     name: String,
     in_dialog: bool,
-) -> gpui_kit::component::button::Button {
+) -> crate::controls::Button {
     use gpui_kit::component::button::ButtonVariants;
     use gpui_kit::component::{Sizable, WindowExt};
     let core = core.clone();

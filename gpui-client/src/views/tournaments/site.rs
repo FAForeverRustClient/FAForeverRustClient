@@ -4,11 +4,12 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::controls::Button;
 use faf_domain::state::tourney::{
     SiteRead, SiteWrite, TourneyLoadStatus, TourneyRead, TourneyStatus, TourneyWrite,
 };
 use faf_domain::state::{FilterMemory, SettingsCommand};
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState, TextareaState};
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::WindowExt;
@@ -235,23 +236,14 @@ impl SitePages {
         let TourneyLoadStatus::Failed { reason, .. } = status else {
             return muted(t("tournaments.loading"), &colors).into_any_element();
         };
-        actions(&colors)
-            .id("tournament-site-load-error")
-            .role(Role::Alert)
-            .p(colors.space(3))
-            .rounded(colors.radius("md"))
-            .border_1()
-            .border_color(colors.error.opacity(0.35))
-            .bg(colors.error.opacity(0.09))
+        div()
+            .py(colors.space(3))
             .child(
-                crate::theme::icon("alert")
-                    .size(px(16.))
-                    .text_color(colors.color("error-text")),
-            )
-            .child(div().flex_1().min_w_0().child(reason.clone()))
-            .child(
-                button("tournament-site-retry", t("common.retry"))
-                    .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
+                super::chrome::error_notice("tournament-site-load-error", reason.clone()).action(
+                    crate::controls::button("tournament-site-retry")
+                        .label(t("common.retry"))
+                        .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
+                ),
             )
             .into_any_element()
     }
@@ -305,11 +297,10 @@ fn busy(core: &Entity<Core>, cx: &App) -> bool {
 }
 
 fn button(id: impl Into<ElementId>, label: String) -> Button {
-    use crate::controls::ControlLabel;
     crate::controls::button(id)
         .h(px(32.))
         .px(px(12.))
-        .body_label(label)
+        .label(label)
 }
 
 fn scoped_id(scope: &str, id: &str) -> SharedString {
@@ -341,6 +332,7 @@ fn area(value: &str, rows: usize, window: &mut Window, cx: &mut App) -> Entity<T
 
 fn panel(colors: &Tokens) -> Div {
     column(colors)
+        .gap(colors.space(2))
         .p(colors.space(3))
         .bg(colors.surface)
         .border_1()
@@ -359,13 +351,15 @@ fn actions(colors: &Tokens) -> Div {
 fn title(value: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(20.))
+        .line_height(px(24.))
         .font_weight(FontWeight::SEMIBOLD)
         .child(value.into())
 }
 
 fn heading(value: impl Into<SharedString>) -> Div {
     div()
-        .text_size(px(15.))
+        .text_size(px(16.))
+        .line_height(px(21.))
         .font_weight(FontWeight::SEMIBOLD)
         .child(value.into())
 }
@@ -379,7 +373,11 @@ fn field(label: String, control: impl IntoElement, colors: &Tokens) -> Div {
         .flex()
         .flex_col()
         .gap(colors.space(1))
-        .child(muted(label, colors))
+        .child(
+            muted(label.to_uppercase(), colors)
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
         .child(control)
 }
 

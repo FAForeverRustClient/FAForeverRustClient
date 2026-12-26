@@ -5,9 +5,8 @@
 use gpui_kit::component::scroll::ScrollableElement;
 use std::rc::Rc;
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::Disableable;
 use gpui_kit::prelude::*;
@@ -55,7 +54,8 @@ pub(in crate::views) fn multi_select(
         .ghost()
         .w_full()
         .h(CONTROL_HEIGHT)
-        .px(px(10.))
+        .px(px(8.))
+        .font_weight(FontWeight::NORMAL)
         .bg(colors.bg)
         .border_1()
         .border_color(active_border)

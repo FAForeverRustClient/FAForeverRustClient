@@ -2,8 +2,23 @@ use super::*;
 use gpui_kit::component::tooltip::Tooltip;
 
 pub(super) const COUNT: usize = 6;
-const DEFAULTS: [u32; COUNT] = [254, 96, 150, 80, 116, 68];
-const FLOORS: [u32; COUNT] = [160, 68, 96, 78, 108, 64];
+const DEFAULTS: [u32; COUNT] = [254, 96, 150, 74, 80, 80];
+const FLOORS: [u32; COUNT] = [160, 40, 96, 36, 36, 36];
+/// The game column, which takes the odd room, and the tags column.
+const GAME: usize = 0;
+const TAGS: usize = 1;
+/// How wide the tags are at least once the list has room to spare.
+const TAGS_COMFORT: u32 = 150;
+/// How far spare room widens a column beyond its own width.
+const MAX_GROWTH: f64 = 2.5;
+/// The gap between two columns, and the padding either side of the header
+/// and of every row.
+pub(super) const GAP: f32 = 16.;
+pub(super) const PADDING: f32 = 12.;
+/// The list panel's border and the room its scrollbar takes.
+const FRAME: f32 = 14.;
+/// What a row spends on anything but its columns.
+const CHROME: f32 = GAP * (COUNT as f32 - 1.) + 2. * PADDING + FRAME;
 const ORDER: [usize; COUNT] = [0, 1, 2, 3, 4, 5];
 const HEADINGS: [(&str, Option<CustomGameSort>); COUNT] = [
     ("lobby.browser.column.game", Some(CustomGameSort::Title)),
@@ -48,24 +63,99 @@ fn stored_widths(saved: &[u32]) -> [u32; COUNT] {
     })
 }
 
-fn fit_widths(widths: [u32; COUNT], space: f32) -> [u32; COUNT] {
-    let requested = widths.iter().map(|&width| f64::from(width)).sum::<f64>();
-    let minimum = f64::from(FLOORS.iter().sum::<u32>());
-    let space = f64::from(space).max(minimum);
-    if requested <= space {
-        let mut drawn = widths;
-        drawn[0] += (space - requested) as u32;
-        return drawn;
-    }
-    let scale = ((space - minimum) / (requested - minimum)).max(0.);
-    std::array::from_fn(|i| FLOORS[i] + (f64::from(widths[i] - FLOORS[i]) * scale) as u32)
+/// Where a set of columns lands in the space it has, as the web
+/// `fitColumns` and `withSpareRoom`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fit {
+    /// Each column's width on screen.
+    drawn: [u32; COUNT],
+    /// What a divider drag starts from: the drawn widths where the columns
+    /// have their room, the stored ones where they are drawn narrower.
+    origin: [u32; COUNT],
+    /// The share of its stored width a column above its floor is drawn at.
+    scale: f64,
 }
 
-fn trade(mut widths: [u32; COUNT], left: usize, right: usize, delta: i32) -> [u32; COUNT] {
-    let delta = delta.clamp(
-        -((widths[left] - FLOORS[left]) as i32),
-        (widths[right] - FLOORS[right]) as i32,
-    );
+/// The columns fitted into `space`. Spare room first widens the tags to a
+/// comfortable width, then every column in proportion, and what is left goes
+/// to the game column. Too little narrows them in proportion, each down to
+/// its floor.
+fn fit_widths(widths: [u32; COUNT], space: f32) -> Fit {
+    let widths: [u32; COUNT] = std::array::from_fn(|i| widths[i].max(FLOORS[i]));
+    let total = |set: &[u32; COUNT]| f64::from(set.iter().sum::<u32>());
+    let space = f64::from(space.floor());
+    let mut drawn = widths;
+    if space <= 0. {
+        return Fit {
+            drawn,
+            origin: widths,
+            scale: 1.,
+        };
+    }
+    let scale = if total(&FLOORS) >= space {
+        drawn = FLOORS;
+        (0..COUNT).fold(1_f64, |scale, i| {
+            scale.min(f64::from(FLOORS[i]) / f64::from(widths[i]))
+        })
+    } else if total(&widths) <= space {
+        let spare = (space - total(&drawn)) as u32;
+        drawn[TAGS] += TAGS_COMFORT.saturating_sub(drawn[TAGS]).min(spare);
+        let factor = (space / total(&drawn)).min(MAX_GROWTH);
+        for width in &mut drawn[1..] {
+            *width = (f64::from(*width) * factor) as u32;
+        }
+        1.
+    } else {
+        // A column the scale would take below its floor is held there, and
+        // the others share what is left, until nothing new reaches a floor.
+        let mut held = [false; COUNT];
+        loop {
+            let sum = |of: bool, set: &[u32; COUNT]| -> f64 {
+                (0..COUNT)
+                    .filter(|&i| held[i] == of)
+                    .map(|i| f64::from(set[i]))
+                    .sum()
+            };
+            let scale = (space - sum(true, &FLOORS)) / sum(false, &widths);
+            let below: [bool; COUNT] = std::array::from_fn(|i| {
+                held[i] || f64::from(widths[i]) * scale < f64::from(FLOORS[i])
+            });
+            if below == held {
+                drawn = std::array::from_fn(|i| {
+                    FLOORS[i].max(if held[i] {
+                        0
+                    } else {
+                        (f64::from(widths[i]) * scale) as u32
+                    })
+                });
+                break scale;
+            }
+            held = below;
+        }
+    };
+    drawn[GAME] += (space - total(&drawn)).max(0.) as u32;
+    Fit {
+        drawn,
+        origin: if scale < 1. { widths } else { drawn },
+        scale,
+    }
+}
+
+/// `widths` with the divider between two columns moved by `delta` pixels on
+/// screen, which are more of a stored width while the list is drawn at a
+/// `scale` below one.
+fn trade(
+    mut widths: [u32; COUNT],
+    left: usize,
+    right: usize,
+    delta: i32,
+    scale: f64,
+) -> [u32; COUNT] {
+    let room = |column: usize| {
+        let floor = (f64::from(FLOORS[column]) / scale).ceil() as u32;
+        widths[column].saturating_sub(floor) as i32
+    };
+    let delta = ((f64::from(delta) / scale).round() as i32).clamp(-room(left), room(right));
     widths[left] = widths[left].saturating_add_signed(delta);
     widths[right] = widths[right].saturating_add_signed(-delta);
     widths
@@ -76,7 +166,8 @@ struct MoveColumn(usize);
 
 #[derive(Clone, Copy)]
 struct ResizeColumn {
-    widths: [u32; COUNT],
+    origin: [u32; COUNT],
+    scale: f64,
     left: usize,
     right: usize,
 }
@@ -105,17 +196,24 @@ impl PlayView {
         }
     }
 
-    pub(super) fn column_widths(&self, cx: &App) -> [u32; COUNT] {
-        let chrome = f32::from(tokens(cx).space(2)) * 2. + 2.;
-        self.column_resizing
+    /// Whether the list would have to draw its columns narrower than they are
+    /// in `space`, as the web `emptyDetailGivesWay`.
+    pub(super) fn columns_squeezed(&self, space: f32) -> bool {
+        let wanted: u32 = stored_widths(&self.preferences.column_widths).iter().sum();
+        space < wanted as f32 + CHROME
+    }
+
+    fn column_fit(&self, cx: &App) -> Fit {
+        let widths = self
+            .column_resizing
             .filter(|_| cx.has_active_drag())
             .or(self.column_drag)
-            .unwrap_or_else(|| {
-                fit_widths(
-                    stored_widths(&self.preferences.column_widths),
-                    self.list_width - chrome,
-                )
-            })
+            .unwrap_or_else(|| stored_widths(&self.preferences.column_widths));
+        fit_widths(widths, self.list_width - CHROME)
+    }
+
+    pub(super) fn column_widths(&self, cx: &App) -> [u32; COUNT] {
+        self.column_fit(cx).drawn
     }
 
     fn move_column(&self, from: usize, to: usize, cx: &App) {
@@ -145,9 +243,7 @@ impl PlayView {
     }
 
     pub(super) fn column_table(&self, contents: Div, cx: &Context<Self>) -> impl IntoElement {
-        let width = self.column_widths(cx).iter().sum::<u32>() as f32
-            + f32::from(tokens(cx).space(2)) * 2.
-            + 2.;
+        let width = self.column_widths(cx).iter().sum::<u32>() as f32 + CHROME - 2.;
         div()
             .id("custom-game-column-scroll")
             .flex_1()
@@ -159,7 +255,8 @@ impl PlayView {
                     let drag = event.drag(cx);
                     let delta =
                         f32::from(event.event.position.x - this.column_origin).round() as i32;
-                    this.column_resizing = Some(trade(drag.widths, drag.left, drag.right, delta));
+                    this.column_resizing =
+                        Some(trade(drag.origin, drag.left, drag.right, delta, drag.scale));
                     cx.notify();
                 }),
             )
@@ -179,13 +276,18 @@ impl PlayView {
     pub(super) fn list_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
         let order = self.column_order();
-        let widths = self.column_widths(cx);
+        let Fit {
+            drawn: widths,
+            origin,
+            scale,
+        } = self.column_fit(cx);
         div()
             .id("custom-game-column-header")
             .flex()
             .flex_none()
-            .pl(colors.space(2) + px(1.))
-            .pr(colors.space(2) + px(1.))
+            .px(px(PADDING))
+            .gap(px(GAP))
+            .bg(colors.sidebar)
             .border_b_1()
             .border_color(colors.border)
             .children(order.into_iter().enumerate().map(|(position, column)| {
@@ -218,6 +320,7 @@ impl PlayView {
                 };
                 let move_hint = t("lobby.browser.moveColumn");
                 let ghost = title.clone();
+                let label_ghost = title.clone();
                 let previous = position.checked_sub(1).map(|i| order[i]);
                 let next = order.get(position + 1).copied();
                 let handle = div()
@@ -225,17 +328,12 @@ impl PlayView {
                     .role(Role::Button)
                     .aria_label(format!("{move_hint}: {title}"))
                     .tab_index(0)
-                    .flex_none()
-                    .w(px(13.))
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(colors.muted)
+                    // The whole cell under its label, without a mark of its
+                    // own, as the web header drags anywhere.
+                    .absolute()
+                    .inset_0()
                     .cursor_grab()
-                    .hover(|s| s.bg(colors.surface_hover))
-                    .focus_visible(|s| s.bg(colors.surface_hover).text_color(colors.text))
-                    .child("⠿")
+                    .focus_visible(|s| s.bg(colors.surface_hover))
                     .tooltip(move |window, cx| Tooltip::new(move_hint.clone()).build(window, cx))
                     .on_drag(MoveColumn(column), move |_, _, _, cx| {
                         cx.new(|_| ColumnGhost(ghost.clone()))
@@ -260,8 +358,7 @@ impl PlayView {
                     .flex()
                     .items_center()
                     .w(px(widths[column] as f32))
-                    .h(px(36.))
-                    .when(previous.is_some(), |cell| cell.pl(px(8.)))
+                    .h(px(35.))
                     .drag_over::<MoveColumn>(move |s, _, _, _| s.bg(colors.surface_hover))
                     .on_drop(cx.listener(move |this, drag: &MoveColumn, _, cx| {
                         if drag.0 != column {
@@ -272,7 +369,8 @@ impl PlayView {
                         let resize_label =
                             t_args("lobby.browser.resizeColumn", &[("column", &title)]);
                         let drag = ResizeColumn {
-                            widths,
+                            origin,
+                            scale,
                             left,
                             right: column,
                         };
@@ -285,15 +383,23 @@ impl PlayView {
                             .absolute()
                             .top_0()
                             .bottom_0()
-                            .left_0()
-                            .w(px(8.))
+                            .left(px(-14.))
+                            .w(px(12.))
+                            .group("game-column-divider")
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(div().w(px(1.)).h(px(18.)).bg(colors.border))
+                            .child(
+                                div()
+                                    .w(px(1.))
+                                    .h(px(14.))
+                                    .bg(colors.border)
+                                    .group_hover("game-column-divider", |line| {
+                                        line.h(px(19.)).bg(colors.muted)
+                                    }),
+                            )
                             .occlude()
                             .cursor_col_resize()
-                            .hover(|s| s.bg(colors.surface_hover))
                             .focus_visible(|s| s.bg(colors.accent))
                             .tooltip(move |window, cx| {
                                 Tooltip::new(resize_label.clone()).build(window, cx)
@@ -328,7 +434,7 @@ impl PlayView {
                                     "right" => 8,
                                     _ => return,
                                 };
-                                this.save_widths(trade(widths, left, column, delta), cx);
+                                this.save_widths(trade(origin, left, column, delta, scale), cx);
                                 cx.stop_propagation();
                             }))
                     }))
@@ -344,8 +450,6 @@ impl PlayView {
                             .tab_index(0)
                             .min_w_0()
                             .h(px(32.))
-                            .pl(px(2.))
-                            .pr(px(3.))
                             .flex()
                             .items_center()
                             .gap(px(5.))
@@ -357,6 +461,9 @@ impl PlayView {
                             .focus_visible(|s| s.text_color(colors.text).bg(colors.surface_hover))
                             .tooltip(move |window, cx| {
                                 Tooltip::new(description.clone()).build(window, cx)
+                            })
+                            .on_drag(MoveColumn(column), move |_, _, _, cx| {
+                                cx.new(|_| ColumnGhost(label_ghost.clone()))
                             })
                             .on_click(cx.listener(move |this, _, _, cx| this.sort_by(sort, cx)))
                             .on_a11y_action(AccessibleAction::Click, {
@@ -381,7 +488,6 @@ impl PlayView {
                             .into_any_element(),
                         None => div()
                             .truncate()
-                            .pl(px(2.))
                             .text_size(px(11.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(colors.subtle)
@@ -401,10 +507,32 @@ mod tests {
     fn custom_game_columns_keep_legacy_widths_and_trade_only_across_the_boundary() {
         let widths = stored_widths(&[270, 180, 90, 114, 65]);
         assert_eq!(widths, [270, 96, 180, 90, 114, 65]);
-        assert_eq!(fit_widths(widths, 100.), FLOORS);
-        let resized = trade(widths, 4, 2, 100);
+        assert_eq!(fit_widths(widths, 100.).drawn, FLOORS);
+        let resized = trade(widths, 4, 2, 100, 1.);
         assert_eq!(resized, [270, 96, 96, 90, 198, 65]);
         assert_eq!(widths.iter().sum::<u32>(), resized.iter().sum::<u32>());
-        assert_eq!(fit_widths(widths, 950.).iter().sum::<u32>(), 950);
+    }
+
+    #[test]
+    fn spare_room_widens_every_column_before_the_game_column_takes_the_rest() {
+        let fit = fit_widths(DEFAULTS, 1100.);
+        assert_eq!(fit.drawn.iter().sum::<u32>(), 1100);
+        assert_eq!(fit.drawn[TAGS], 209);
+        assert_eq!(fit.drawn[2], 209);
+        assert_eq!((fit.origin, fit.scale), (fit.drawn, 1.));
+        let vast = fit_widths(DEFAULTS, 5000.);
+        assert_eq!(vast.drawn[1..], [375, 375, 185, 200, 200]);
+        assert_eq!(vast.drawn.iter().sum::<u32>(), 5000);
+    }
+
+    #[test]
+    fn a_narrow_list_scales_its_columns_down_to_their_floors() {
+        let fit = fit_widths([160, 958, 959, 185, 200, 200], 822.);
+        assert_eq!(fit.drawn.iter().sum::<u32>(), 822);
+        assert!(fit.drawn[GAME] >= FLOORS[GAME] && fit.scale < 1.);
+        assert_eq!(fit.drawn[4], fit.drawn[5]);
+        // At half scale a stored width moves twice as far as the pointer.
+        let resized = trade([400, 200, 300, 148, 160, 160], 1, 2, 10, 0.5);
+        assert_eq!((resized[1], resized[2]), (220, 280));
     }
 }

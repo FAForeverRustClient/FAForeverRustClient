@@ -1012,7 +1012,7 @@ fn relation_table(
             .child(
                 Input::new(input)
                     .small()
-                    .h(px(30.))
+                    .min_h(px(30.))
                     .gap(px(8.))
                     .bg(colors.surface)
                     .border_color(colors.border)

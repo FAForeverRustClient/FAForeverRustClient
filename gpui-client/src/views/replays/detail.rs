@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use crate::controls::PrimaryDisabled;
 use crate::views::map_zoom::{self, ZoomState};
 use crate::views::play::maps::large_preview_copy;
 
@@ -1000,7 +999,7 @@ impl ReplayDetail {
     fn watch_button(&self, key: &'static str, disabled: bool, cx: &mut Context<Self>) -> Button {
         crate::controls::button("replay-watch")
             .primary()
-            .primary_disabled(disabled, cx)
+            .disabled(disabled)
             .min_w(px(200.))
             .h(px(52.))
             .px(px(20.))

@@ -421,8 +421,8 @@ pub(in crate::views::tournaments) fn take_dialog(
                 .placeholder(t("tournaments.proposal.takeNotePlaceholder"))
         }),
     });
-    window.open_dialog(cx, move |dialog, window, _| {
-        dialog
+    window.open_dialog(cx, move |dialog, window, cx| {
+        crate::controls::dialog_frame(dialog, cx)
             .title(t("tournaments.proposal.takeConfirm"))
             .width(window.viewport_size().width.min(px(560.)) - px(32.))
             .child(form.clone())

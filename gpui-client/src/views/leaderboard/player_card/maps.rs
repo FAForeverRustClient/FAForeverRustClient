@@ -284,7 +284,7 @@ pub(super) fn render(
         .child(
             Input::new(&search)
                 .small()
-                .h(px(30.))
+                .min_h(px(30.))
                 .gap(px(8.))
                 .bg(colors.surface)
                 .border_color(colors.border)

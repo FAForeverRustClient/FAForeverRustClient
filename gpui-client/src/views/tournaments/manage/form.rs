@@ -2,10 +2,10 @@ use crate::menu::AccessibleMenu;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
+use crate::controls::Button;
 use faf_domain::state::tourney::{PendingImage, TourneyLoadStatus, TourneyWrite};
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{Disableable, IconName, Selectable, Sizable, WindowExt};
@@ -156,6 +156,14 @@ pub(super) struct Field {
 }
 
 impl Field {
+    /// A control one line high, which shares a row with its neighbours.
+    fn is_short(&self) -> bool {
+        matches!(
+            self.control,
+            Control::Text(_, false) | Control::Date(_, _) | Control::Select(_, _)
+        )
+    }
+
     fn new(id: impl Into<String>, label: impl Into<String>, control: Control) -> Self {
         Self {
             id: id.into(),
@@ -236,6 +244,14 @@ impl Field {
     }
     pub fn choices_with(mut self, choices: impl Fn(&Values) -> Choices + 'static) -> Self {
         self.value_choices = Some(Box::new(choices));
+        self
+    }
+    pub fn is(&self, id: &str) -> bool {
+        self.id == id
+    }
+    /// A placeholder that is an example in every language.
+    pub fn sample(mut self, text: &str) -> Self {
+        self.placeholder = Some(text.into());
         self
     }
     pub fn placeholder(mut self, key: &str) -> Self {
@@ -410,18 +426,29 @@ impl Dialog {
         self
     }
 
+    fn is_grouped(&self) -> bool {
+        self.fields
+            .iter()
+            .any(|field| matches!(field.control, Control::Heading))
+    }
+
     pub fn open(self, window: &mut Window, cx: &mut App) {
         let title = self.title.clone();
+        // The web's wide form is the one with grouped questions.
+        let grouped = self.is_grouped();
         let form = cx.new(|cx| Form::new(self, window, cx));
         window.open_dialog(cx, move |dialog, window, cx| {
             let form_is_busy = {
                 let form = form.read(cx);
                 form.saving || !form.pastes.is_empty() || form.file_loading
             };
-            dialog
+            crate::controls::dialog_frame(dialog, cx)
                 .title(title.clone())
                 .centered()
-                .width(px(660.).min(window.viewport_size().width - px(32.)))
+                .width(
+                    px(if grouped { 900. } else { 560. })
+                        .min(window.viewport_size().width - px(32.)),
+                )
                 .overlay_closable(false)
                 .close_button(!form_is_busy)
                 .keyboard(!form_is_busy)
@@ -473,6 +500,12 @@ impl Form {
                                 7
                             } else if dialog.inline {
                                 5
+                            } else if field.id == "description" {
+                                6
+                            } else if field.id == "mods" {
+                                2
+                            } else if matches!(field.id.as_str(), "rewards" | "sponsors") {
+                                3
                             } else {
                                 4
                             });
@@ -894,6 +927,7 @@ impl Form {
             Control::Note => {
                 return div().child(
                     muted(label.clone(), colors)
+                        .text_size(px(12.))
                         .id(("organiser-form-note", index))
                         .role(Role::Label)
                         .aria_value(label),
@@ -904,20 +938,24 @@ impl Form {
                     div()
                         .id(SharedString::from(field.id.clone()))
                         .role(Role::Heading)
-                        .when(!self.dialog.inline, |heading| {
-                            heading
-                                .pt(colors.space(2))
-                                .border_t_1()
-                                .border_color(colors.border)
-                        })
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(label),
+                        .map(|heading| {
+                            if self.dialog.inline {
+                                heading.child(label)
+                            } else {
+                                heading
+                                    .text_size(px(11.))
+                                    .text_color(colors.muted)
+                                    .child(label.to_uppercase())
+                            }
+                        }),
                 );
             }
             Control::Days(_) => return self.event_days(label, busy, cx),
             Control::Text(_, true) => {
                 let area = Textarea::new(&self.areas[id])
                     .bg(colors.surface_raised)
+                    .border_color(colors.border_strong)
                     .aria_label(label.clone())
                     .disabled(self.saving);
                 if self.dialog.rich_text.is_some() {
@@ -949,8 +987,9 @@ impl Form {
             Control::Text(_, false) | Control::Date(_, _) => {
                 let input = Input::new(&self.inputs[id])
                     .small()
-                    .min_h(px(34.))
+                    .min_h(px(38.))
                     .bg(colors.surface_raised)
+                    .border_color(colors.border_strong)
                     .text_size(crate::text_scale::body())
                     .aria_label(label.clone())
                     .disabled(busy);
@@ -1012,9 +1051,9 @@ impl Form {
                 let owner = cx.weak_entity();
                 let id = id.to_string();
                 button(SharedString::from(id.clone()), choice_label.clone())
-                    .h(px(34.))
+                    .h(px(38.))
                     .w_full()
-                    .bg(colors.bg)
+                    .field()
                     .dropdown_caret(true)
                     .font_weight(FontWeight::NORMAL)
                     .accessibility_label(format!("{} ({})", label, choice_label))
@@ -1180,11 +1219,11 @@ impl Form {
             .flex()
             .flex_col()
             .gap(colors.space(1))
-            .child(if self.dialog.inline {
-                muted(label.to_uppercase(), colors).text_size(px(11.))
-            } else {
-                div().child(label)
-            })
+            .child(
+                muted(label.to_uppercase(), colors)
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
             .child(control)
     }
 
@@ -1464,11 +1503,59 @@ impl Render for Form {
             }
             fields = fields.children(section);
         } else {
+            // `fieldset.tournament-field`: a heading opens a bordered group, and
+            // the short controls that follow each other in it share a row.
+            fields = fields.gap(colors.space(4));
+            let mut section: Option<Div> = None;
+            let mut row: Option<Div> = None;
             for (index, field) in visible {
-                fields = fields.child(self.control(index, field, busy, cx));
-                if extra_below == Some(field.id.as_str()) {
-                    fields = fields.children(extra.take());
+                let control = self.control(index, field, busy, cx);
+                if matches!(field.control, Control::Heading) {
+                    if let Some(group) = section.take() {
+                        fields = fields.child(group.children(row.take()));
+                    }
+                    section = Some(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(colors.space(3))
+                            .p(colors.space(3))
+                            .border_1()
+                            .border_color(colors.border)
+                            .rounded(colors.radius("md"))
+                            .child(control),
+                    );
+                } else if let Some(group) = section.take() {
+                    if field.is_short() {
+                        row = Some(
+                            row.unwrap_or_else(|| {
+                                div().flex().flex_wrap().items_start().gap(colors.space(3))
+                            })
+                            .child(
+                                control
+                                    .flex_grow(1.)
+                                    .flex_shrink(1.)
+                                    .flex_basis(px(140.))
+                                    .min_w_0(),
+                            ),
+                        );
+                        section = Some(group);
+                    } else {
+                        section = Some(group.children(row.take()).child(control));
+                    }
+                } else {
+                    fields = fields.child(control);
                 }
+                if extra_below == Some(field.id.as_str()) {
+                    if let Some(group) = section.take() {
+                        section = Some(group.children(row.take()).children(extra.take()));
+                    } else {
+                        fields = fields.children(extra.take());
+                    }
+                }
+            }
+            if let Some(group) = section {
+                fields = fields.child(group.children(row));
             }
         }
         let fields = fields.children(extra);
@@ -1484,7 +1571,7 @@ impl Render for Form {
                             .track_scroll(&self.scroll)
                             .max_h((window.viewport_size().height - px(195.)).max(px(110.)))
                             .overflow_y_scroll()
-                            .pr(colors.space(2))
+                            .pr(px(12.))
                     })
                     .child(fields),
                 Some(&self.scroll),
@@ -1525,6 +1612,7 @@ impl Render for Form {
                                     })
                                 }),
                             )
+                            .raised()
                             .disabled(self.saving || !self.pastes.is_empty() || self.file_loading)
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                         )

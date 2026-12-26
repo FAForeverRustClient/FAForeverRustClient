@@ -213,11 +213,19 @@ pub(super) fn structure_fields(
                     ),
                 ],
             ),
-            Field::text(
-                "team-size",
-                key("tournaments.form.teamSize", "tournaments.format.teamSize"),
-                held.team_size,
-            ),
+            // Chosen when creating, typed when editing, as on the web.
+            if create {
+                Field::select(
+                    "team-size",
+                    t("tournaments.form.teamSize"),
+                    held.team_size,
+                    (1..=6.max(held.team_size))
+                        .map(|size| (size.to_string(), format!("{size}v{size}")))
+                        .collect(),
+                )
+            } else {
+                Field::text("team-size", "tournaments.format.teamSize", held.team_size)
+            },
             Field::options(
                 "formation",
                 key("tournaments.form.formation", "tournaments.format.formation"),

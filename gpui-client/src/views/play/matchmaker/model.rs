@@ -262,7 +262,7 @@ pub(super) fn rating_for_queue(
     live: &[PlayerLobbyRating],
 ) -> Option<PlayerRatingSummary> {
     let key = queue_key_of(queue_name);
-    let from_profile = ratings
+    let on_profile = ratings
         .iter()
         .find(|rating| rating_key(&rating.technical_name) == key);
     let from_lobby = live
@@ -270,15 +270,15 @@ pub(super) fn rating_for_queue(
         .find(|rating| rating_key(&rating.leaderboard) == key);
 
     let Some(live_rating) = from_lobby else {
-        return from_profile.cloned();
+        return on_profile.cloned();
     };
     Some(PlayerRatingSummary {
-        leaderboard_id: from_profile.map_or(0, |r| r.leaderboard_id),
-        technical_name: from_profile
+        leaderboard_id: on_profile.map_or(0, |r| r.leaderboard_id),
+        technical_name: on_profile
             .map(|r| r.technical_name.clone())
             .unwrap_or_else(|| live_rating.leaderboard.clone()),
-        won_games: from_profile.map_or(0, |r| r.won_games),
-        update_time: from_profile
+        won_games: on_profile.map_or(0, |r| r.won_games),
+        update_time: on_profile
             .map(|r| r.update_time.clone())
             .unwrap_or_default(),
         rating: live_rating.rating,
@@ -287,7 +287,7 @@ pub(super) fn rating_for_queue(
         games_played: if live_rating.games_played > 0 {
             live_rating.games_played
         } else {
-            from_profile.map_or(0, |r| r.games_played)
+            on_profile.map_or(0, |r| r.games_played)
         },
     })
 }

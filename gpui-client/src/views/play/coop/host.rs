@@ -4,11 +4,10 @@
 use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::HashSet;
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use faf_domain::state::settings::{BrowsingPreferencesPatch, HostGamePreferencesPatch};
 use faf_domain::state::*;
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Disableable, WindowExt};
 use gpui_kit::prelude::*;

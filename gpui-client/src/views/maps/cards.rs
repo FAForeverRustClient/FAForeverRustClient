@@ -1,5 +1,6 @@
+use crate::controls::Button;
 use faf_domain::state::{ReviewKind, ReviewTarget, UploadKind};
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
 
@@ -12,7 +13,7 @@ impl Render for MapsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let source = vault::source_row(
             SECTIONS.into_iter().map(|(section, label)| {
-                vault::source_button(
+                let tab = vault::source_button(
                     SharedString::from(format!("map-section-{label}")),
                     label,
                     self.section == section,
@@ -26,8 +27,8 @@ impl Render for MapsView {
                     })
                     .size(px(15.)),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| this.pick_section(section, cx)))
-                .into_any_element()
+                .on_click(cx.listener(move |this, _, _, cx| this.pick_section(section, cx)));
+                vault::source_tab(tab, self.section == section, cx)
             }),
             cx,
         )
@@ -273,7 +274,7 @@ impl MapsView {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .gap(colors.space(2))
+            .gap(colors.space(3))
             .children(notices)
             .child(
                 div()
@@ -388,10 +389,10 @@ impl MapsView {
                         )
                     }),
             )
+            .child(div().flex_1())
+            .child(self.sort_control(cx))
+            .children(cleanup)
             .children(refresh)
-            .when_some(cleanup, |row, action| {
-                row.child(div().flex_1()).child(action)
-            })
     }
 
     fn empty_results(&self, cx: &App) -> Div {
@@ -505,7 +506,6 @@ impl MapsView {
                 reason,
                 retry,
                 Some(dismiss),
-                cx,
             ));
         }
         None
@@ -566,7 +566,7 @@ impl MapsView {
                 (fill, edge, fill, edge)
             }
             (true, false) => {
-                let edge = colors.border_strong.blend(colors.text.opacity(0.45));
+                let edge = crate::theme::color_mix(colors.text, 0.45, colors.border_strong);
                 (colors.surface_raised, edge, colors.surface_raised, edge)
             }
             (false, true) => (

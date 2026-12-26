@@ -16,16 +16,16 @@ mod submission;
 mod submit;
 
 use crate::menu::AccessibleMenu;
-use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::controls::Button;
 use faf_domain::state::{
     CalendarEvent, CalendarView, ChangelogStatus, EventCategory, EventOrigin, EventsCommand,
     EventsSource, EventsStatus, Tab, TourneyCategory, TourneyLoadStatus, WeekStart,
 };
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{Disableable, IconName, Sizable};
@@ -476,10 +476,6 @@ impl EventsView {
             .flex()
             .items_center()
             .justify_between()
-            // As tall as the suggest button, which appears only once a
-            // network catalogue has answered: the rows under the title stay
-            // where they are when it does.
-            .min_h(px(32.))
             .gap(colors.space(3))
             .child(
                 div()
@@ -592,7 +588,11 @@ impl EventsView {
                     .child(
                         crate::controls::button("events-previous")
                             .size(px(32.))
-                            .icon(crate::theme::icon("arrowLeft").size(px(15.)))
+                            .icon(
+                                crate::theme::icon("arrowLeft")
+                                    .size(px(15.))
+                                    .text_color(colors.muted),
+                            )
                             .accessibility_label(previous.clone())
                             .tooltip(previous)
                             .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))),
@@ -600,7 +600,11 @@ impl EventsView {
                     .child(
                         crate::controls::button("events-next")
                             .size(px(32.))
-                            .icon(crate::theme::icon("arrowRight").size(px(15.)))
+                            .icon(
+                                crate::theme::icon("arrowRight")
+                                    .size(px(15.))
+                                    .text_color(colors.muted),
+                            )
                             .accessibility_label(next.clone())
                             .tooltip(next)
                             .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
@@ -707,36 +711,15 @@ impl EventsView {
             return None;
         };
         let retrying = self.status == EventsStatus::Loading;
-        let colors = tokens(cx).clone();
         let message = t_args(
             "events.failed",
             &[("reason", &crate::errors::plain_error(reason))],
         );
         Some(
-            div()
-                .id("events-failed")
-                .role(Role::Alert)
-                .aria_label(message.clone())
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(colors.space(3))
-                .px(colors.space(3))
-                .py(colors.space(2))
-                .rounded(colors.radius("md"))
-                .border_1()
-                .border_color(colors.error)
-                .bg(colors.surface)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_color(colors.color("error-text"))
-                        .child(message),
-                )
-                .child(
+            crate::notice::StatusNotice::new("events-failed", crate::notice::Tone::Error, message)
+                .detail(reason.clone())
+                .action(
                     crate::controls::button("events-retry")
-                        .h(px(32.))
                         .label(crate::i18n::label("common.retry"))
                         .disabled(retrying)
                         .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
@@ -808,18 +791,24 @@ impl Render for EventsView {
         // under them, as in the web layout; they scroll only when the
         // workspace is shorter than they are.
         let main = match self.view {
-            CalendarView::Month => div()
-                .id("events-month-scroll")
-                .min_h_0()
-                .overflow_y_scrollbar()
-                .child(self.month(cx))
-                .into_any_element(),
-            CalendarView::Week => div()
-                .id("events-week-scroll")
-                .min_h_0()
-                .overflow_y_scrollbar()
-                .child(self.week(cx))
-                .into_any_element(),
+            CalendarView::Month => crate::scrollbars::panel(
+                div()
+                    .id("events-month-scroll")
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(self.month(cx)),
+                None,
+            )
+            .into_any_element(),
+            CalendarView::Week => crate::scrollbars::panel(
+                div()
+                    .id("events-week-scroll")
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(self.week(cx)),
+                None,
+            )
+            .into_any_element(),
             CalendarView::Upcoming => self.upcoming(window, cx).into_any_element(),
         };
         // Only after an answer: before one, `source` is the slice's default
@@ -892,9 +881,8 @@ impl Render for EventsView {
                             })
                             .min_w_0()
                             .gap(colors.space(3))
-                            // A late answer must never insert a row above the calendar.
-                            .child(main)
                             .children(self.empty_line(cx))
+                            .child(main)
                             .children(bundled),
                     )
                     .child(crate::scrollbars::panel(

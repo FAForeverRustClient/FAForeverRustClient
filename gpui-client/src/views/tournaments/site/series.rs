@@ -1,6 +1,5 @@
 //! Tournament series, their editions, winners and management.
 
-use crate::checkbox::CheckboxText;
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -39,6 +38,30 @@ impl SeriesFields {
             category: self.category,
         }
     }
+}
+
+/// "OFFICIAL" / "COMMUNITY" beside a series, green for the official ones
+/// (`.tournament-tag`).
+fn category_tag(category: TourneyCategory, colors: &Tokens) -> Div {
+    let ink = if category == TourneyCategory::Official {
+        colors.ok
+    } else {
+        colors.muted
+    };
+    div()
+        .flex_none()
+        .px(px(6.))
+        .py(px(1.))
+        .rounded(colors.radius("sm"))
+        .bg(if category == TourneyCategory::Official {
+            ink.opacity(0.14)
+        } else {
+            colors.surface_raised
+        })
+        .text_size(px(11.))
+        .font_weight(FontWeight(650.))
+        .text_color(ink)
+        .child(t(category_key(Some(category))).to_uppercase())
 }
 
 impl SitePages {
@@ -180,23 +203,28 @@ impl SitePages {
         panel(colors)
             .child(
                 actions(colors)
+                    .gap(px(5.))
                     .child(heading(t("tournaments.seriesPage.heading")))
-                    .child(badge(count, colors))
-                    .child(div().flex_1())
-                    .child(
-                        gpui_kit::component::checkbox::Checkbox::new("tournament-series-official")
-                            .text_label(cx, t("tournaments.seriesPage.officialOnly"))
-                            .checked(self.series_official)
-                            .on_click(cx.listener(|this, value: &bool, _, cx| {
-                                this.series_official = *value;
-                                this.remember(
-                                    "tournaments.series.official",
-                                    serde_json::json!(value),
-                                    cx,
-                                );
-                                cx.notify();
-                            })),
-                    ),
+                    .child(heading(format!("({count})")).text_color(colors.muted)),
+            )
+            .child(
+                actions(colors).min_h(px(22.)).child(
+                    crate::checkbox::Checkbox::new("tournament-series-official")
+                        .accessibility_label(t("tournaments.seriesPage.officialOnly"))
+                        .gap(px(11.))
+                        .pl(px(4.))
+                        .child(t("tournaments.seriesPage.officialOnly"))
+                        .checked(self.series_official)
+                        .on_click(cx.listener(|this, value: &bool, _, cx| {
+                            this.series_official = *value;
+                            this.remember(
+                                "tournaments.series.official",
+                                serde_json::json!(value),
+                                cx,
+                            );
+                            cx.notify();
+                        })),
+                ),
             )
             .when(shown.is_empty(), |page| {
                 page.child(muted(
@@ -217,7 +245,7 @@ impl SitePages {
                 Some(
                     column(colors)
                         .gap(colors.space(2))
-                        .child(heading(t(key)))
+                        .child(heading(t(key)).text_size(px(14.)).line_height(px(18.)))
                         .children(rows.map(|series| self.series_row(series, colors))),
                 )
             }))
@@ -253,23 +281,27 @@ impl SitePages {
             column(colors)
                 .gap(colors.space(1))
                 .w_full()
+                .items_start()
                 .text_size(colors.font_size)
+                .line_height(relative(1.45))
+                .font_weight(FontWeight::NORMAL)
                 .child(
-                    actions(colors)
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(series_color(series.colour, colors))
-                                .child(series.name.clone()),
-                        )
-                        .children(
-                            series
-                                .category
-                                .map(|category| badge(t(category_key(Some(category))), colors)),
-                        ),
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(series_color(series.colour, colors))
+                        .child(series.name.clone()),
+                )
+                .children(
+                    series
+                        .category
+                        .map(|category| category_tag(category, colors)),
                 )
                 .when(!series.description.trim().is_empty(), |line| {
-                    line.child(muted(series.description.clone(), colors).truncate())
+                    line.child(
+                        muted(series.description.clone(), colors)
+                            .max_w_full()
+                            .truncate(),
+                    )
                 })
                 .when(!series.latest_name.is_empty(), |line| {
                     line.child(muted(
@@ -332,7 +364,7 @@ impl SitePages {
                     .children(
                         series
                             .category
-                            .map(|category| badge(t(category_key(Some(category))), &colors)),
+                            .map(|category| category_tag(category, &colors)),
                     ),
             )
             .child(rich_document(

@@ -1,9 +1,8 @@
-use crate::checkbox::CheckboxText;
-use crate::controls::PrimaryDisabled;
+use crate::checkbox::Checkbox;
 use faf_domain::state::{ChatStatus, SocialCommand};
 use gpui_kit::base::Disableable;
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::{button::ButtonVariants, checkbox::Checkbox, input::Input, Sizable};
+use gpui_kit::component::{button::ButtonVariants, input::Input, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -202,7 +201,11 @@ impl ChatView {
                 let toggle = crate::controls::button("chat-join-toggle")
                     .size(px(30.0))
                     .ml(px(4.0))
-                    .icon(icon(if self.join_open { "close" } else { "plus" }).size(px(16.0)))
+                    .icon(
+                        icon(if self.join_open { "close" } else { "plus" })
+                            .size(px(16.0))
+                            .text_color(tokens(cx).muted),
+                    )
                     .accessibility_label(t(label))
                     .tooltip(t(tooltip))
                     .disabled(self.model.status != ChatStatus::Connected);
@@ -349,50 +352,79 @@ impl ChatView {
                 ],
             )
         };
+        let none = self.matches.is_empty();
+        let tool = |id: &'static str, glyph: &'static str, size: f32| {
+            crate::controls::button(id)
+                .ghost()
+                .size(px(28.))
+                .icon(icon(glyph).size(px(size)))
+                .text_color(theme.muted)
+                .accessibility_label(t(id))
+                .tooltip(t(id))
+        };
+        // A browser's find bar: a small box over the log's top right corner,
+        // with the match count inside the field (`.chat-find`).
         div()
+            .id("chat-search")
+            .role(Role::Search)
+            .absolute()
+            .top(theme.space(2))
+            .right(px(18.))
+            .w(px(380.))
+            .max_w(relative(0.94))
+            .occlude()
             .flex()
-            .flex_none()
             .items_center()
-            .gap(theme.space(2))
-            .px(theme.space(3))
-            .py(theme.space(1))
-            .border_b_1()
+            .gap(px(2.))
+            .p(px(5.))
+            .bg(theme.surface_raised)
+            .border_1()
             .border_color(theme.border)
+            .rounded(theme.radius("md"))
+            .shadow(theme.shadow_medium())
             .child(
-                div().flex_1().min_w_0().child(
+                div().flex_1().min_w_0().mr(px(2.)).child(
                     Input::new(&self.search)
                         .small()
-                        .gap(px(8.))
+                        .min_h(px(30.))
+                        .px(px(8.))
+                        .gap(px(6.))
                         .bg(theme.bg)
-                        .prefix(icon("search").size(px(14.0)).text_color(theme.muted))
+                        .prefix(icon("search").size(px(14.0)).text_color(theme.subtle))
+                        .suffix(
+                            div()
+                                .id("chat-search-count")
+                                .role(Role::Status)
+                                .aria_label(counter.clone())
+                                .flex_none()
+                                .text_size(px(12.))
+                                .text_color(theme.subtle)
+                                .child(counter),
+                        )
                         .aria_label(crate::i18n::label("chat.search.placeholder")),
                 ),
             )
+            // Up for the older match, down for the newer one, as the log runs.
+            .child(
+                tool("chat.search.previous", "chevronUp", 16.)
+                    .disabled(none)
+                    .on_click(cx.listener(|this, _, _, cx| this.step_match(true, cx))),
+            )
+            .child(
+                tool("chat.search.next", "chevronDown", 16.)
+                    .disabled(none)
+                    .on_click(cx.listener(|this, _, _, cx| this.step_match(false, cx))),
+            )
             .child(
                 div()
-                    .id("chat-search-count")
-                    .role(Role::Status)
-                    .aria_label(counter.clone())
-                    .text_color(theme.muted)
-                    .child(counter),
-            )
-            .children(
-                [("chat.search.previous", true), ("chat.search.next", false)]
-                    .into_iter()
-                    .map(|(key, back)| {
-                        crate::controls::button(key)
-                            .ghost()
-                            .small()
-                            .label(t(key))
-                            .disabled(self.matches.is_empty())
-                            .on_click(cx.listener(move |this, _, _, cx| this.step_match(back, cx)))
-                    }),
+                    .flex_none()
+                    .w(px(1.))
+                    .h(px(18.))
+                    .mx(px(3.))
+                    .bg(theme.border),
             )
             .child(
-                crate::controls::button("chat-search-close")
-                    .ghost()
-                    .small()
-                    .label(crate::i18n::label("chat.search.close"))
+                tool("chat.search.close", "close", 14.)
                     .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx))),
             )
     }
@@ -418,7 +450,7 @@ impl ChatView {
         };
         let emoji_btn = crate::controls::button("chat-emoji")
             .size(px(38.0))
-            .icon(icon("smile").size(px(16.0)))
+            .icon(icon("smile").size(px(16.0)).text_color(tokens(cx).muted))
             .accessibility_label(crate::i18n::label("chat.emoji.open"))
             .tooltip(crate::i18n::label("chat.emoji.open"))
             .disabled(!self.model.can_send())
@@ -503,10 +535,9 @@ impl ChatView {
                             .primary()
                             .h(px(38.0))
                             .label(crate::i18n::label("chat.send"))
-                            .primary_disabled(
+                            .disabled(
                                 !self.model.can_send()
                                     || self.composer.read(cx).value().trim().is_empty(),
-                                cx,
                             )
                             .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
                     ),
@@ -768,7 +799,10 @@ impl ChatView {
             .relative()
             .flex()
             .flex_col()
-            .py(px(14.0))
+            // Room under the find box, so it never lies over the first lines
+            // (`.chat-messages.is-finding`).
+            .pt(px(if self.search_open { 56.0 } else { 14.0 }))
+            .pb(px(14.0))
             .px(px(12.0))
             .bg(theme.surface)
             .border_1()
@@ -807,6 +841,7 @@ impl ChatView {
             // The web log shows the browser's scrollbar; GPUI's list has none
             // of its own, and sizes one from the rows it has laid out only.
             .vertical_scrollbar(&self.log_scrollbar)
+            .when(self.search_open, |log| log.child(self.render_search(cx)))
             .when(
                 !self.log.is_following_tail() && !self.rows.is_empty(),
                 |log| {
@@ -934,7 +969,6 @@ impl Render for ChatView {
                             .flex_col()
                             .child(self.render_channels(cx))
                             .child(self.render_header(hide_roster, cx))
-                            .when(self.search_open, |chat| chat.child(self.render_search(cx)))
                             .when(self.password_game.is_some(), |chat| {
                                 chat.child(self.render_password(cx))
                             })
@@ -972,7 +1006,7 @@ fn older_pill(id: &'static str, label: String, theme: &Tokens) -> Stateful<Div> 
         .role(Role::Button)
         .aria_label(label.clone())
         .px(px(12.0))
-        .py(px(3.0))
+        .py(px(4.0))
         .rounded(theme.radius("pill"))
         .border_1()
         .border_color(theme.border)

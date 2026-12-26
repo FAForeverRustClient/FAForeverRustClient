@@ -2,21 +2,16 @@
 //! for the comparison what the cards show and how values are set against
 //! costs.
 
+use crate::checkbox::Checkbox;
 use faf_domain::protocol::unit_database::catalogue::SearchField;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::popover::Popover;
 
 use super::card::{cost_choices, SectionKind};
 use super::preferences::{Cost, Toggle};
 use super::*;
-use crate::checkbox::CheckboxText;
 use crate::views::settings::segmented_control;
 
-fn trigger(
-    id: &'static str,
-    mark: &'static str,
-    label: &str,
-) -> gpui_kit::component::button::Button {
+fn trigger(id: &'static str, mark: &'static str, label: &str) -> crate::controls::Button {
     crate::controls::button(id)
         .size(px(34.))
         .icon(icon(mark).size(px(16.)))

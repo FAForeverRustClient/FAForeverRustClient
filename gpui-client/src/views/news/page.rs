@@ -77,8 +77,13 @@ const MENUS: [(&str, [(&str, &str); 3]); 3] = [
 /// The space between two story cards.
 const CARD_GAP: f32 = 25.;
 /// An arrow beside the row of stories, and the space between them.
-const ARROW: f32 = 38.;
-const ARROW_GAP: f32 = 7.;
+const ARROW: f32 = 31.;
+const ARROW_GAP: f32 = 14.;
+
+/// The featured story's height beside the links, whatever the width.
+const FEATURE: f32 = 295.;
+/// The line height of the site's fonts, as a share of their size.
+const LINE: f32 = 1.22;
 
 /// The page's lengths at one width, by the site's own breakpoints.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -125,21 +130,21 @@ impl Measures {
             margin,
             inner: width - 2. * margin,
             beside: width > 875.,
-            feature: share(step(15., 25., 25., 35.)),
-            feature_title: step(share(1.1), 20., 18., 14.),
-            feature_text: step(share(0.9), 16., 14., 12.),
-            logo: step(share(2.), 28., 24., 24.),
-            support: step(share(2.), 22., 18., 18.),
-            patreon: share(step(12.3, 11.7, 11.7, 25.)),
-            report: step(share(1.4), 16., 14., 14.),
+            feature: if width > 875. { FEATURE } else { share(35.) },
+            feature_title: step(width * 0.011, 20., 18., 14.),
+            feature_text: step(width * 0.009, 16., 14., 12.),
+            logo: 24.,
+            support: (width * 0.02).max(18.),
+            patreon: share(step(12.3, 12.3, 12.3, 13.8)),
+            report: 16.5,
             card: share(step(16., 23., 30., 40.)),
             picture: share(step(10., 14., 20., 24.)),
             card_title: step(16., 14., 14., 14.),
             card_text: step(14., 12., 12., 12.),
-            submit: step(share(1.8), 22., 20., 18.),
+            submit: width * step(0.018, 0.0225, 0.0225, 0.03),
             menu_gap: step(32., 32., 16., 16.),
-            menu_title: step(19., 14., 12., 14.),
-            menu_text: step(16., 14., 12., 12.),
+            menu_title: step(19., 14., 12., 12.),
+            menu_text: 12.,
         }
     }
 
@@ -174,7 +179,7 @@ pub(super) fn page(feed: &Feed, measures: Measures, stories: &ScrollHandle) -> A
     div()
         .flex()
         .flex_col()
-        .gap(px(29.))
+        .gap(px(24.))
         .child(
             div()
                 .flex()
@@ -234,7 +239,7 @@ fn linked(
 fn title(text: &str, size: f32) -> Div {
     div()
         .text_size(px(size))
-        .line_height(relative(1.25))
+        .line_height(relative(LINE))
         .font_weight(FontWeight::BOLD)
         .text_color(rgb(TEXT))
         .child(text.to_owned())
@@ -296,8 +301,11 @@ fn featured_story(post: &Post, measures: Measures) -> Stateful<Div> {
                 .flex_1()
                 .min_w_0()
                 .p(px(16.))
-                .child(title(&post.title.to_uppercase(), measures.feature_title).p(px(4.)))
-                .child(copy(&post.text, measures.feature_text).p(px(10.))),
+                .child(
+                    title(&post.title.to_uppercase(), measures.feature_title)
+                        .px(px(measures.feature_title * 0.25)),
+                )
+                .child(copy(&post.text, measures.feature_text).p(px(measures.feature_text * 0.8))),
         );
     linked(story, &post.title, post.link.as_deref(), BLACK, None)
 }
@@ -362,11 +370,17 @@ fn follow(measures: Measures) -> Div {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(measures.support * 0.4))
-                .p(px(measures.support * 0.5))
+                .gap(px(measures.support * 0.25))
+                .px(px(measures.support * 0.5))
+                .pt(px(measures.support * 0.5))
+                .pb(px(measures.support * 0.75))
                 .bg(rgb(PANEL))
                 .child(title(&support.to_uppercase(), measures.support).text_center())
-                .child(logo(PATREON_LOGO, measures.patreon, measures.patreon * 0.2)),
+                .child(logo(
+                    PATREON_LOGO,
+                    measures.patreon,
+                    measures.patreon * 0.204,
+                )),
             &format!("{support}: Patreon"),
             Some(PATREON),
             BLACK,
@@ -376,10 +390,10 @@ fn follow(measures: Measures) -> Div {
             div()
                 .id("news-report-bug")
                 .flex_none()
-                .p(px((measures.report * 0.45).round()))
+                .p(px(measures.report * 0.5))
                 .text_center()
                 .text_size(px(measures.report))
-                .line_height(relative(1.25))
+                .line_height(relative(LINE))
                 .bg(rgb(ROW))
                 .text_color(rgb(TEXT))
                 .child(report.clone()),
@@ -499,14 +513,14 @@ fn story_card(index: usize, post: &Post, measures: Measures) -> Stateful<Div> {
         ))
         .child(
             div()
-                .p(px(8.))
+                .p(px(if measures.card_title > 14. { 8. } else { 4. }))
                 .child(
                     title(&post.title, measures.card_title)
-                        .px(px(4.))
-                        .pt(px(4.)),
+                        .px(px(measures.card_title * 0.25))
+                        .pt(px(measures.card_title * 0.25)),
                 )
                 .when(!post.text.is_empty(), |body| {
-                    body.child(copy(&post.text, measures.card_text).p(px(7.)))
+                    body.child(copy(&post.text, measures.card_text).p(px(measures.card_text * 0.5)))
                 }),
         );
     linked(card, &post.title, post.link.as_deref(), BLACK, None)
@@ -520,7 +534,7 @@ fn heading(id: SharedString, text: &str, size: f32) -> Stateful<Div> {
         .aria_label(text.to_owned())
         // Narrow at the sides, so a long word fits its column.
         .px(px(4.))
-        .py(px((size * 0.8).round()))
+        .py(px(size * 0.8))
         .text_center()
         .bg(rgb(PANEL))
 }
@@ -547,11 +561,11 @@ fn menus(invitations: &[Invitation], measures: Measures) -> Div {
                 linked(
                     div()
                         .id(key)
-                        .px(px(8.))
-                        .py(px((measures.menu_text * 0.8).round()))
+                        .px(px(6.))
+                        .py(px(measures.menu_text * 0.8))
                         .text_center()
                         .text_size(px(measures.menu_text))
-                        .line_height(relative(1.25))
+                        .line_height(px(14.))
                         .text_color(rgb(COPY))
                         .child(name.clone()),
                     &name,
@@ -574,11 +588,14 @@ fn menus(invitations: &[Invitation], measures: Measures) -> Div {
                     .flex()
                     .flex_col()
                     .bg(rgb(ROW))
-                    .child(heading(
-                        "news-upcoming".into(),
-                        &t("news.upcoming"),
-                        measures.menu_title,
-                    ))
+                    .child(
+                        heading(
+                            "news-upcoming".into(),
+                            &t("news.upcoming"),
+                            measures.menu_title,
+                        )
+                        .py(px(measures.menu_title)),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -594,7 +611,7 @@ fn invitation((index, invitation): (usize, &Invitation)) -> Stateful<Div> {
         div()
             .p(px(7.))
             .text_size(px(14.))
-            .line_height(relative(1.4))
+            .line_height(relative(1.5))
             .child(text.to_owned())
     };
     linked(
@@ -620,9 +637,9 @@ mod tests {
     #[test]
     fn lengths_follow_the_sites_breakpoints() {
         let wide = Measures::at(1500.);
-        assert_eq!((wide.feature, wide.card, wide.picture), (225., 240., 150.));
+        assert_eq!((wide.feature, wide.card, wide.picture), (295., 240., 150.));
         let middle = Measures::at(1200.);
-        assert_eq!((middle.feature, middle.card), (300., 276.));
+        assert_eq!((middle.feature, middle.card), (295., 276.));
         assert!(Measures::at(900.).beside);
         assert!(!Measures::at(800.).beside);
     }

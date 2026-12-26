@@ -451,64 +451,67 @@ pub fn render_appearance_panels(
 
     // Group 1: Theme + Background
     let mut group1: Vec<AnyElement> = Vec::new();
-    let theme_cards = div()
-        .flex()
-        .flex_wrap()
-        .gap(px(10.))
-        .mt(colors.space(2))
-        .children(THEMES.into_iter().map(|(value, label_key, hint_key)| {
-            let active = value == theme;
-            let core_click = core.clone();
-            let core_key = core.clone();
-            div()
-                .id(SharedString::from(format!("settings-theme-{label_key}")))
-                .role(Role::Button)
-                .aria_label(t(label_key))
-                .tab_index(0)
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w(px(180.))
-                .min_h(px(76.))
-                .gap(colors.space(1))
-                .p(px(14.))
-                .bg(colors.surface_raised)
-                .border_1()
-                .border_color(if active { colors.text } else { colors.border })
-                .when(active, |d| d.border_2().border_color(colors.text))
-                .rounded(colors.radius("md"))
-                .cursor_pointer()
-                .hover(|s| {
-                    s.bg(colors.surface_hover)
-                        .border_color(colors.border_strong)
-                })
-                .on_click(move |_, _, cx| {
-                    core_click
-                        .read(cx)
-                        .dispatch(SettingsCommand::SetTheme { theme: value });
-                })
-                .on_key_down(move |event: &KeyDownEvent, _, cx| {
-                    if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                        core_key
+    let theme_cards =
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(px(10.))
+            .mt(px(12.))
+            .children(THEMES.into_iter().map(|(value, label_key, hint_key)| {
+                let active = value == theme;
+                let core_click = core.clone();
+                let core_key = core.clone();
+                div()
+                    .id(SharedString::from(format!("settings-theme-{label_key}")))
+                    .role(Role::Button)
+                    .aria_label(t(label_key))
+                    .tab_index(0)
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(180.))
+                    .min_h(px(76.))
+                    .gap(colors.space(1))
+                    .p(px(14.))
+                    .bg(colors.surface_raised)
+                    .border_1()
+                    .border_color(if active { colors.text } else { colors.border })
+                    .when(active, |d| d.border_2().border_color(colors.text))
+                    .rounded(colors.radius("md"))
+                    .cursor_pointer()
+                    .hover(|s| {
+                        s.bg(colors.surface_hover)
+                            .border_color(colors.border_strong)
+                    })
+                    .on_click(move |_, _, cx| {
+                        core_click
                             .read(cx)
                             .dispatch(SettingsCommand::SetTheme { theme: value });
-                        cx.stop_propagation();
-                    }
-                })
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors.text)
-                        .child(t(label_key)),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(colors.muted)
-                        .child(t(hint_key)),
-                )
-        }));
+                    })
+                    .on_key_down(move |event: &KeyDownEvent, _, cx| {
+                        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                            core_key
+                                .read(cx)
+                                .dispatch(SettingsCommand::SetTheme { theme: value });
+                            cx.stop_propagation();
+                        }
+                    })
+                    .child(
+                        div()
+                            .text_size(crate::text_scale::body())
+                            .line_height(px(20.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.text)
+                            .child(t(label_key)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .line_height(px(20.))
+                            .text_color(colors.muted)
+                            .child(t(hint_key)),
+                    )
+            }));
     group1.push(
         setting_block(colors)
             .child(
@@ -595,7 +598,6 @@ pub fn render_appearance_panels(
                     NoticeTone::Error,
                     plain_error(reason),
                     Some((t("common.retry"), retry_cb)),
-                    colors,
                 ))
                 .into_any_element(),
         );

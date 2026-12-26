@@ -29,8 +29,9 @@ use crate::core::Core;
 use crate::i18n::t;
 use crate::theme::{icon, tokens, Tokens};
 
-/// The reading measure of the note's text.
-pub const NOTE_MEASURE: f32 = 760.;
+/// The reading measure of the note's text, without its side padding: the
+/// web's `86ch` at 14 px.
+pub const NOTE_MEASURE: f32 = 649.;
 /// The contents column's width.
 pub const CONTENTS_WIDTH: f32 = 220.;
 /// The note surface's width from which the contents column fits beside it.
@@ -591,7 +592,7 @@ fn render_row<V: ReaderHost>(
     if ix == 0 {
         return div()
             .w_full()
-            .max_w(px(NOTE_MEASURE))
+            .max_w(px(NOTE_MEASURE + 2. * pad_x))
             .px(px(pad_x))
             .pt(px(pad_top))
             .child(this.render_lead(window, cx))
@@ -632,7 +633,7 @@ fn render_row<V: ReaderHost>(
     let last = ix + 1 == this.reader().rows.len();
     div()
         .w_full()
-        .max_w(px(NOTE_MEASURE))
+        .max_w(px(NOTE_MEASURE + 2. * pad_x))
         .px(px(pad_x))
         .when(last, |row| row.pb(px(pad_bottom)))
         .child(body)

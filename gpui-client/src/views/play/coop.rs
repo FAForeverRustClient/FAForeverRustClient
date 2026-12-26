@@ -10,7 +10,8 @@ use gpui_kit::component::scroll::ScrollableElement;
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
+use crate::controls::Button;
 use faf_domain::state::lobby::{title_marks_exp_java_adapter, title_marks_go_adapter};
 use faf_domain::state::settings::{BrowsingPreferencesPatch, CustomGameBrowserPreferencesPatch};
 use faf_domain::state::{
@@ -18,8 +19,7 @@ use faf_domain::state::{
     CustomGameBrowserPreferences, CustomGameSort, CustomGameView, Game, JoinState, LobbyCommand,
     LobbyStatus, ReplayCommand, SettingsCommand, PLAYER_COUNT_OPTIONS,
 };
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{Disableable, Selectable};
@@ -44,8 +44,8 @@ const TILE_HEIGHT: f32 = 120.;
 const AUTO_TILE_WIDTH: f32 = 340.;
 const MIN_TILE_WIDTH: f32 = 244.;
 const STACK_AT: f32 = 900.;
-const DETAIL_MIN_WIDTH: f32 = 540.;
-const DETAIL_MAX_WIDTH: f32 = 640.;
+const DETAIL_MIN_WIDTH: f32 = 560.;
+const DETAIL_MAX_WIDTH: f32 = 660.;
 
 const SORTS: [(CustomGameSort, &str); 6] = [
     (CustomGameSort::Players, "lobby.toolbar.sort.players"),
@@ -423,15 +423,16 @@ impl CoopView {
         let gap = tokens(cx).space(2);
         let surface = tokens(cx).surface;
         let current_sort = self.preferences.sort;
-        use crate::controls::ControlLabel;
         let sort_menu = crate::controls::button("coop-game-sort")
             .h(px(34.))
             .bg(surface)
-            .body_label(t(SORTS
+            .label(t(SORTS
                 .iter()
                 .find(|(sort, _)| *sort == current_sort)
                 .unwrap()
                 .1))
+            .widest(SORTS.iter().map(|(_, key)| t(key)))
+            .px(px(10.))
             .dropdown_caret(true)
             .font_weight(FontWeight::NORMAL)
             .accessible_menu({
@@ -563,7 +564,7 @@ impl CoopView {
                     .h(px(34.))
                     .px(px(12.))
                     .icon(icon("plus").size(px(16.)))
-                    .body_label(crate::i18n::label("lobby.toolbar.hostGame"))
+                    .label(crate::i18n::label("lobby.toolbar.hostGame"))
                     .disabled(self.status != LobbyStatus::Connected)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_host(selected_mission, None, window, cx)
@@ -585,7 +586,7 @@ impl CoopView {
                     .h(px(34.))
                     .px(px(12.))
                     .icon(icon("filter").size(px(15.)))
-                    .body_label(filter_label)
+                    .label(filter_label)
                     .on_click(cx.listener(|this, _, window, cx| {
                         let _ = this
                             .play
@@ -832,17 +833,24 @@ impl CoopView {
             .flex_col()
             .items_center()
             .justify_center()
-            .gap(colors.space(2))
+            .gap(px(3.))
             .p(colors.space(4))
-            .child(icon(icon_name).size(px(28.)).text_color(colors.muted))
+            .text_center()
+            .child(icon(icon_name).size(px(24.)).text_color(colors.subtle))
             .child(
                 div()
-                    .text_size(px(15.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .mt(px(7.))
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::BOLD)
                     .child(t(title)),
             )
-            .children(hint.map(|key| div().text_color(colors.muted).child(t(key))))
-            .children(action)
+            .children(hint.map(|key| {
+                div()
+                    .text_size(px(12.))
+                    .text_color(colors.subtle)
+                    .child(t(key))
+            }))
+            .children(action.map(|action| div().mt(colors.space(2)).child(action)))
     }
 
     fn list_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1088,8 +1096,11 @@ impl CoopView {
 
         let weak_scenario = cx.weak_entity();
         let scenario_picker = crate::controls::button("coop-scenario-select")
+            .bg(tokens(cx).bg)
+            .px(px(8.))
+            .text_size(px(13.))
             .w_full()
-            .h(px(32.))
+            .h(px(34.))
             .label(active_scenario_label)
             .dropdown_caret(true)
             .font_weight(FontWeight::NORMAL)
@@ -1115,8 +1126,11 @@ impl CoopView {
         let selected_id = selected_mission.map(|mission| mission.id);
         let weak_mission = cx.weak_entity();
         let mission_picker = crate::controls::button("coop-mission-select")
+            .bg(tokens(cx).bg)
+            .px(px(8.))
+            .text_size(px(13.))
             .w_full()
-            .h(px(32.))
+            .h(px(34.))
             .label(selected_mission_label)
             .dropdown_caret(true)
             .font_weight(FontWeight::NORMAL)
@@ -1144,12 +1158,12 @@ impl CoopView {
             .min_h(px(260.))
             .min_w_0()
             .overflow_hidden()
-            .p(colors.space(3))
+            .p(px(14.))
             .gap(colors.space(3))
             .bg(colors.surface)
             .border_1()
             .border_color(colors.border)
-            .rounded(colors.radius("md"));
+            .rounded(colors.radius("lg"));
 
         if let Some(fixed) = width {
             pane = pane.w(px(fixed)).flex_none();
@@ -1202,15 +1216,18 @@ impl CoopView {
             .min_h_0()
             .gap(colors.space(2))
             .when(!description.is_empty(), |node| {
-                node.child(
+                node.child(crate::scrollbars::panel(
                     div()
                         .id("coop-mission-brief")
-                        .max_h(px(96.))
-                        .overflow_y_scrollbar()
+                        .max_h(px(160.))
+                        .overflow_y_scroll()
+                        .mt(px(10.))
+                        .mb(px(12.))
                         .text_size(px(13.))
-                        .line_height(relative(1.45))
+                        .line_height(relative(1.5))
                         .child(description),
-                )
+                    None,
+                ))
             })
             .child(
                 div()
@@ -1392,9 +1409,10 @@ impl CoopView {
             .items_center()
             .gap(colors.space(2))
             .p(colors.space(3))
-            .bg(colors.error.opacity(0.1))
+            .bg(colors.surface)
             .border_1()
-            .border_color(colors.error.opacity(0.45))
+            .border_color(colors.error)
+            .text_color(colors.color("error-text"))
             .rounded(colors.radius("md"))
             .child(icon("activity").size(px(18.)).text_color(colors.error))
             .child(
@@ -1405,12 +1423,7 @@ impl CoopView {
                     .flex_col()
                     .gap(px(2.))
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(colors.muted)
-                            .child(summary),
-                    ),
+                    .child(div().text_size(px(12.)).child(summary)),
             )
             .when(action == CoopFailureAction::SignOut, |node| {
                 node.child(
@@ -1438,7 +1451,9 @@ impl Render for CoopView {
         let detail_width = if stacked {
             None
         } else {
-            Some(((viewport_width - rail) * 0.44).clamp(DETAIL_MIN_WIDTH, DETAIL_MAX_WIDTH))
+            // `minmax(0, 1fr) minmax(560px, 660px)`: the record board takes
+            // its full width first, the games what is left.
+            Some((viewport_width - rail - 68.).clamp(DETAIL_MIN_WIDTH, DETAIL_MAX_WIDTH))
         };
         let games_width = if let Some(detail) = detail_width {
             (viewport_width - rail - detail - 48.).max(240.)
@@ -1579,9 +1594,7 @@ fn board_header(cx: &App) -> impl IntoElement {
         .w_full()
         .flex()
         .items_center()
-        .gap(px(6.))
-        .px(px(6.))
-        .py(px(6.))
+        .py(px(5.))
         .border_b_1()
         .border_color(colors.border)
         .children(columns.into_iter().map(|(label, share)| {
@@ -1589,6 +1602,7 @@ fn board_header(cx: &App) -> impl IntoElement {
                 .min_w_0()
                 .flex_basis(px(0.))
                 .flex_grow(share)
+                .px(px(8.))
                 .truncate()
                 .text_size(px(11.))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -1661,11 +1675,9 @@ fn board_row(result: &CoopResult, core: &Entity<Core>, cx: &App) -> impl IntoEle
             team_text
         ))
         .w_full()
-        .h(px(34.))
-        .px(px(6.))
+        .h(px(32.))
         .flex()
         .items_center()
-        .gap(px(6.))
         .text_size(px(12.))
         .border_b_1()
         .border_color(colors.border)
@@ -1683,6 +1695,7 @@ fn board_row(result: &CoopResult, core: &Entity<Core>, cx: &App) -> impl IntoEle
                 .min_w_0()
                 .flex_basis(px(0.))
                 .flex_grow(12.0)
+                .px(px(8.))
                 .flex()
                 .items_center()
                 .child(replay_cell),
@@ -1694,6 +1707,7 @@ fn board_cell(value: String, share: f32) -> Div {
         .min_w_0()
         .flex_basis(px(0.))
         .flex_grow(share)
+        .px(px(8.))
         .truncate()
         .child(value)
 }

@@ -16,10 +16,11 @@ pub(crate) mod preview;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use crate::controls::Button;
 use faf_domain::state::lobby::rating_for_game;
 use faf_domain::state::settings::{BrowsingPreferencesPatch, CustomGameBrowserPreferencesPatch};
 use faf_domain::state::*;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Selectable, Sizable};
 use gpui_kit::prelude::*;
@@ -76,6 +77,16 @@ pub struct PlayView {
     list_width: f32,
     detail_drag: Option<(Pixels, f32)>,
     detail_drag_width: Option<u32>,
+    /// The empty panel was asked for from the toolbar, so it stays where it
+    /// would otherwise step aside for the list.
+    empty_detail_kept: bool,
+    /// Whether the panel is off screen, folded or stepped aside.
+    detail_away: bool,
+    /// Holds a stepped-aside panel back for the double-click interval after a
+    /// pick, so the second click still lands on the row.
+    /// Open while a game's own menu is, so its lineup does not cover it.
+    game_menu: Option<Subscription>,
+    detail_reveal: Option<Task<()>>,
     column_drag: Option<[u32; columns::COUNT]>,
     column_resizing: Option<[u32; columns::COUNT]>,
     column_origin: Pixels,
@@ -160,6 +171,10 @@ impl PlayView {
             list_width: 0.,
             detail_drag: None,
             detail_drag_width: None,
+            empty_detail_kept: false,
+            detail_away: false,
+            game_menu: None,
+            detail_reveal: None,
             column_drag: None,
             column_resizing: None,
             column_origin: px(0.),
@@ -746,12 +761,11 @@ fn split_handle(id: &'static str, key: &str, width: f32, cx: &App) -> Stateful<D
         .flex()
         .items_center()
         .justify_center()
-        .hover(|style| style.bg(colors.surface_hover))
-        .focus_visible(|style| style.bg(colors.accent.opacity(0.25)))
+        .hover(|style| style.bg(colors.accent.opacity(0.55)))
+        .focus_visible(|style| style.bg(colors.accent.opacity(0.55)))
         .tooltip(move |window, cx| {
             gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(window, cx)
         })
-        .child(div().w(px(1.)).h_full().bg(colors.border))
 }
 
 fn split_nudge(key: &str) -> Option<f32> {
@@ -763,11 +777,10 @@ fn split_nudge(key: &str) -> Option<f32> {
 }
 
 fn button(id: impl Into<ElementId>, key: &'static str) -> Button {
-    use crate::controls::ControlLabel;
     crate::controls::button(id)
         .h(px(32.))
         .px(px(12.))
-        .body_label(crate::i18n::label(key))
+        .label(crate::i18n::label(key))
 }
 
 fn new_input(window: &mut Window, cx: &mut App, key: &str, value: String) -> Entity<InputState> {

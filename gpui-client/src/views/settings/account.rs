@@ -3,6 +3,7 @@
 //! Ports `AccountSupportSettingsSection.tsx`, `DiscordSettingsSection.tsx`,
 //! `WebLinkSettingsSection.tsx`, and `SteamSettingsSection.tsx`.
 
+use crate::controls::Button;
 use faf_domain::state::settings::{
     DiscordPreferencesPatch, GamePreferencesPatch, WebLinkPreferencesPatch,
 };
@@ -10,7 +11,7 @@ use faf_domain::state::{
     AuthCommand, AuthMode, AuthState, DiscordPreferences, GamePreferences, SettingsCommand,
     WebLinkPreferences,
 };
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -32,7 +33,9 @@ const LINK_RULES: &str = "https://faforever.com/rules";
 fn external_link_button(id: &'static str, label: String, href: &'static str) -> Button {
     // The external-link mark follows the label, as the web Account buttons.
     crate::controls::button(id)
-        .h(px(32.))
+        .h(px(34.))
+        .px(px(10.))
+        .raised()
         .accessibility_label(label.clone())
         .child(
             div()

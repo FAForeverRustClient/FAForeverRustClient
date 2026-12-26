@@ -608,8 +608,8 @@ pub(super) fn round_one_button(
                             _updates: updates,
                         }
                     });
-                    window.open_dialog(cx, move |dialog, window, _| {
-                        dialog
+                    window.open_dialog(cx, move |dialog, window, cx| {
+                        crate::controls::dialog_frame(dialog, cx)
                             .title(t("tournaments.roundOne.title"))
                             .width(px(560.).min(window.viewport_size().width - px(32.)))
                             .child(form.clone())
