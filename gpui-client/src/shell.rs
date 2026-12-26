@@ -389,7 +389,7 @@ pub struct Shell {
     /// across renders and the shell can draw its focus ring.
     rail_focus: Vec<FocusHandle>,
     hover_load: Option<(Tab, Task<()>)>,
-    switch_started: Option<(Tab, std::time::Instant)>,
+    switch_started: Option<Switch>,
     /// Deferred pointer focus transfer to the workspace so clicking a rail
     /// entry does not schedule a redundant frame on the old tab before
     /// `NavEvent::TabSelected` arrives.
@@ -798,9 +798,13 @@ impl Shell {
         if view_changed {
             self.hover_load = None;
             if self.active != active && signed_in && self.signed_in {
-                if self.switch_started.is_none_or(|(tab, _)| tab != active) {
-                    self.switch_started = Some((active, std::time::Instant::now()));
-                }
+                let mut switch = self
+                    .switch_started
+                    .take()
+                    .filter(|s| s.tab == active)
+                    .unwrap_or_else(|| Switch::new(active));
+                switch.activated = switch.start.elapsed();
+                self.switch_started = Some(switch);
             } else {
                 self.switch_started = None;
             }
@@ -1018,7 +1022,7 @@ impl Shell {
             let ring = keyboard && focus.is_focused(window);
             let select = cx.listener(move |shell, event: &ClickEvent, window, cx| {
                 if shell.active != tab {
-                    shell.switch_started = Some((tab, std::time::Instant::now()));
+                    shell.switch_started = Some(Switch::new(tab));
                     shell.pending_pointer_focus = matches!(event, ClickEvent::Mouse(_));
                     shell.core.read(cx).dispatch(NavCommand::Select { tab });
                 } else if matches!(event, ClickEvent::Mouse(_)) {
@@ -1641,6 +1645,25 @@ impl Render for TabFrame {
     }
 }
 
+#[cfg(all(test, windows))]
+mod tab_tour;
+
+struct Switch {
+    tab: Tab,
+    start: std::time::Instant,
+    activated: std::time::Duration,
+}
+
+impl Switch {
+    fn new(tab: Tab) -> Self {
+        Self {
+            tab,
+            start: std::time::Instant::now(),
+            activated: std::time::Duration::ZERO,
+        }
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::http::pictures::begin_frame(window, cx);
@@ -1674,13 +1697,20 @@ impl Render for Shell {
                 }
             }
         }
-        if self
-            .switch_started
-            .is_some_and(|(tab, _)| tab == self.active)
-        {
-            if let Some((_, start)) = self.switch_started.take() {
-                cx.defer(move |cx| crate::http::pictures::tab_drawn(start.elapsed(), cx));
-            }
+        if let Some(switch) = self.switch_started.take_if(|s| s.tab == self.active) {
+            let render = switch.start.elapsed();
+            let revisit = self.views.contains_key(tab_key(self.active));
+            cx.defer(move |cx| {
+                let elapsed = switch.start.elapsed();
+                crate::http::pictures::tab_drawn(elapsed, cx);
+                tracing::debug!(target: "faf_gpui::tabs", tab = tab_key(switch.tab), revisit,
+                    activation_us = switch.activated.as_micros(), render_start_us = render.as_micros(),
+                    drawn_us = elapsed.as_micros(), "navigation to first draw");
+                #[cfg(all(test, windows))]
+                if cx.try_global::<tab_tour::Samples>().is_some() {
+                    cx.global_mut::<tab_tour::Samples>().0.push((switch.tab, switch.activated, render, elapsed));
+                }
+            });
         }
         let tokens = tokens(cx).clone();
         // Set before any tab renders, so their page padding follows the

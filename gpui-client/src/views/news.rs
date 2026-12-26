@@ -44,6 +44,28 @@ struct NewsLoader {
 struct PreloadedNews(Entity<NewsLoader>);
 impl Global for PreloadedNews {}
 
+#[cfg(all(test, windows))]
+pub(crate) fn seed_tour(cx: &mut App) {
+    let feed = Feed {
+        updated: std::time::SystemTime::now(),
+        cached: false,
+        posts: (1..=12)
+            .map(|i| feed::Post {
+                title: format!("Tournament results from round {i}"),
+                text: "Results, highlights and upcoming matches from the latest round.".repeat(3),
+                link: None,
+                picture: None,
+            })
+            .collect(),
+        invitations: Vec::new(),
+    };
+    let loader = cx.new(|_| NewsLoader {
+        state: State::Ready(feed),
+        _load: None,
+    });
+    cx.set_global(PreloadedNews(loader));
+}
+
 impl NewsLoader {
     fn new() -> Self {
         Self {

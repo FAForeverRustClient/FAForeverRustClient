@@ -277,10 +277,7 @@ mod tests {
         // difference between a playable lesson and a dead button.
         let doc = document();
         let index = document_index(&doc);
-        let resource = index
-            .get(&("tutorial".into(), "10".into()))
-            .copied()
-            .unwrap();
+        let resource = index.get(&("tutorial", "10")).copied().unwrap();
 
         let parsed = parse_tutorial(resource, &index).unwrap();
         assert_eq!(parsed.map_folder_name, "scmp_tut_move");
@@ -295,10 +292,7 @@ mod tests {
     fn a_tutorial_without_a_map_is_listed_but_not_playable() {
         let doc = document();
         let index = document_index(&doc);
-        let resource = index
-            .get(&("tutorial".into(), "11".into()))
-            .copied()
-            .unwrap();
+        let resource = index.get(&("tutorial", "11")).copied().unwrap();
 
         let parsed = parse_tutorial(resource, &index).unwrap();
         assert_eq!(parsed.title, "Building");
@@ -329,10 +323,7 @@ mod tests {
         }))
         .unwrap();
         let index = document_index(&doc);
-        let resource = index
-            .get(&("tutorial".into(), "10".into()))
-            .copied()
-            .unwrap();
+        let resource = index.get(&("tutorial", "10")).copied().unwrap();
         assert_eq!(
             parse_tutorial(resource, &index).unwrap().map_folder_name,
             "scmp_tut_alt"

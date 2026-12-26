@@ -1972,7 +1972,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   "settings.game.experimentalBadge": "Experimental",
   "cache.stored": "Datos en caché · Última actualización {date}",
   "settings.responses.title": "Caché de datos públicos",
-  "settings.responses.hint": "Guarda clasificaciones, listas de tutoriales y descripciones de logros. Al vaciarla se conservan los archivos del juego y los ajustes personales.",
+  "settings.responses.hint": "Guarda páginas de mapas públicos, clasificaciones, listas de tutoriales y descripciones de logros. Al vaciarla se conservan los archivos del juego y los ajustes personales.",
   "settings.responses.clear": "Vaciar caché de datos públicos",
   "settings.newsCache.title": "Caché de noticias",
   "settings.newsCache.hint": "Guarda las últimas noticias y enlaces de la comunidad entre sesiones. Las imágenes se guardan en la caché de imágenes.",

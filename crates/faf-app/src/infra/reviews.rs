@@ -445,10 +445,7 @@ mod tests {
     fn a_review_resolves_its_author_and_keeps_its_text_verbatim() {
         let doc = versions_document();
         let index = document_index(&doc);
-        let resource = index
-            .get(&("mapVersionReview".into(), "1".into()))
-            .copied()
-            .unwrap();
+        let resource = index.get(&("mapVersionReview", "1")).copied().unwrap();
 
         let parsed = parse_review(resource, &index, "3").unwrap();
         assert_eq!(parsed.score, 5);
@@ -463,10 +460,7 @@ mod tests {
         // UI renders as text. Stripping would eat "<3" and "rating < 1500".
         let doc = versions_document();
         let index = document_index(&doc);
-        let resource = index
-            .get(&("mapVersionReview".into(), "2".into()))
-            .copied()
-            .unwrap();
+        let resource = index.get(&("mapVersionReview", "2")).copied().unwrap();
 
         let parsed = parse_review(resource, &index, "2").unwrap();
         assert_eq!(parsed.text, "Reclaim is <3 mass");

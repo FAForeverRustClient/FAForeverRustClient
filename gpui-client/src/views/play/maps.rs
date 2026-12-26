@@ -81,6 +81,10 @@ impl MapIndex {
         true
     }
 
+    pub fn records(&self) -> &[CatalogueMap] {
+        &self.0.records
+    }
+
     pub fn find(&self, map: &str) -> Option<&VaultMap> {
         let name = normalized_folder(map);
         self.0

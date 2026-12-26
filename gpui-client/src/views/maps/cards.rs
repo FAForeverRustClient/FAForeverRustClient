@@ -415,7 +415,7 @@ impl MapsView {
             ("", "")
         } else if self.filters[0].preset == Preset::Mine {
             ("maps.view.emptyMine", "maps.view.emptyMineHint")
-        } else if self.catalogue_status == MapListStatus::Ready && self.catalogue.is_empty() {
+        } else if self.catalogue_status == MapListStatus::Ready && self.index.records().is_empty() {
             ("maps.view.emptyVault", "maps.view.emptyVaultHint")
         } else {
             ("maps.view.noMatch", "maps.view.noMatchHint")

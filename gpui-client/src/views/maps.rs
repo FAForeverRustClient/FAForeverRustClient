@@ -61,6 +61,14 @@ impl MapItem {
     }
 }
 
+/// Only displayed while the matching live request is outstanding. Dropping
+/// this also cancels delivery when the player changes filters or leaves.
+struct PagePreview {
+    query: MapVaultQuery,
+    rows: Vec<CatalogueMap>,
+    _read: Task<()>,
+}
+
 pub struct MapsView {
     core: Entity<Core>,
     section: MapsSection,
@@ -71,9 +79,9 @@ pub struct MapsView {
     forms: [FilterForm; 2],
     filters: [Filters; 2],
     advanced: bool,
-    catalogue: Vec<CatalogueMap>,
     catalogue_status: MapListStatus,
-    browse: Vec<VaultMap>,
+    browse: Vec<CatalogueMap>,
+    preview: Option<PagePreview>,
     browse_status: MapListStatus,
     browse_query: MapVaultQuery,
     browse_total: Option<i32>,
@@ -196,9 +204,9 @@ impl MapsView {
             forms,
             filters,
             advanced: false,
-            catalogue: Vec::new(),
             catalogue_status: MapListStatus::Idle,
             browse: Vec::new(),
+            preview: None,
             browse_status: MapListStatus::Idle,
             browse_query: MapVaultQuery::default(),
             browse_total: None,
@@ -332,6 +340,7 @@ impl MapsView {
             self.held.hold(event);
             if was_active {
                 self.active = false;
+                self.results_dirty |= self.preview.take().is_some();
                 if self.filter_memory == FilterMemory::Never {
                     self.reset_unremembered_filters(window, cx);
                     self.back_to_start();
@@ -389,12 +398,14 @@ impl MapsView {
             if maps {
                 let maps = &state.maps;
                 let catalogue_changed = self.index.refresh(&maps.vault);
-                if catalogue_changed {
-                    self.catalogue.clone_from(&maps.vault);
-                }
                 let browse_changed = self.browse != maps.browse;
                 if browse_changed {
-                    self.browse.clone_from(&maps.browse);
+                    self.browse = maps
+                        .browse
+                        .iter()
+                        .cloned()
+                        .map(CatalogueMap::from)
+                        .collect();
                 }
                 let installed_changed = self.installed != maps.installed;
                 if installed_changed {
@@ -452,6 +463,7 @@ impl MapsView {
             }
         }
         changed |= section_changed || was_reset || query_changed;
+        changed |= self.sync_preview(cx);
         if changed || self.results_dirty {
             self.refresh_results();
             self.results_dirty = false;
@@ -460,6 +472,51 @@ impl MapsView {
         if ui_changed {
             cx.notify();
         }
+    }
+
+    // Keep the live page authoritative, including empty results and failures.
+    // Repeated catalogue and installed-file updates must not restart the read.
+    fn sync_preview(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.local_results()
+            || self.browse_status != MapListStatus::Loading
+            || self.core.read(cx).read(|s| s.session.offline_auth)
+        {
+            return self.preview.take().is_some();
+        }
+        let query = self.query();
+        if self.browse_query == query && !self.browse.is_empty() {
+            return self.preview.take().is_some();
+        }
+        if self.preview.as_ref().is_some_and(|p| p.query == query) {
+            return false;
+        }
+        let requested = query.clone();
+        let read = cx.background_spawn(async move {
+            let maps = faf_app::infra::maps::cached_public_page(&requested)?;
+            Some((
+                requested,
+                maps.into_iter().map(CatalogueMap::from).collect::<Vec<_>>(),
+            ))
+        });
+        let task = cx.spawn(async move |owner, cx| {
+            let Some((requested, rows)) = read.await else {
+                return;
+            };
+            let _ = owner.update(cx, |view, cx| {
+                if let Some(preview) = view.preview.as_mut().filter(|p| p.query == requested) {
+                    preview.rows = rows;
+                    view.refresh_results();
+                    cx.notify();
+                }
+            });
+        });
+        self.preview
+            .replace(PagePreview {
+                query,
+                rows: Vec::new(),
+                _read: task,
+            })
+            .is_some()
     }
 
     fn back_to_start(&mut self) {
@@ -486,7 +543,7 @@ impl MapsView {
             let catalogue;
             let source: &[CatalogueMap] = if local {
                 catalogue = current.catalogue_results(
-                    &self.catalogue,
+                    self.index.records(),
                     &self.index,
                     &self.installed,
                     &self.favorites,
@@ -494,13 +551,10 @@ impl MapsView {
                 );
                 &catalogue
             } else {
-                catalogue = self
-                    .browse
-                    .iter()
-                    .cloned()
-                    .map(CatalogueMap::from)
-                    .collect();
-                &catalogue
+                self.preview
+                    .as_ref()
+                    .filter(|preview| preview.query == query && !preview.rows.is_empty())
+                    .map_or(&self.browse, |preview| &preview.rows)
             };
             let shown = source
                 .iter()
@@ -548,6 +602,7 @@ impl MapsView {
         self.selected = None;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.search(cx);
+        self.sync_preview(cx);
         self.refresh_results();
         cx.notify();
     }

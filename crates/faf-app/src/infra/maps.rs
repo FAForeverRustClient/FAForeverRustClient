@@ -80,6 +80,33 @@ impl MapsConfig {
     }
 }
 
+// Keep only public browsing pages. Never persist search text, hidden uploads
+// or a player's own maps. The full query distinguishes sorts, filters and pages.
+fn public_page_key(query: &MapVaultQuery) -> Option<String> {
+    if !query.search.is_empty()
+        || !query.author.is_empty()
+        || query.author_id.is_some()
+        || query.include_hidden
+        || !query.after.is_empty()
+        || !query.before.is_empty()
+    {
+        return None;
+    }
+    serde_json::to_string(query).ok()
+}
+
+/// A placeholder for the native grid only. Read on a background worker.
+/// Never use a disk hit to satisfy a live search or its freshness check.
+pub fn cached_public_page(query: &MapVaultQuery) -> Option<Vec<VaultMap>> {
+    let key = public_page_key(query)?;
+    let saved = super::response_cache::read_blocking::<Vec<VaultMap>>(
+        "map-pages",
+        &key,
+        &MapsConfig::faf().api_base,
+    )?;
+    (!saved.value.is_empty() && saved.value.iter().all(|map| !map.hidden)).then_some(saved.value)
+}
+
 pub struct MapsClient {
     config: MapsConfig,
     tokens: crate::infra::session::TokenStore,
@@ -258,6 +285,17 @@ impl MapsPort for MapsClient {
         let doc = fetch_document(&self.http, url, &token).await?;
         let mut maps = parse_vault_maps(&doc);
         self.raise_ratings(&token, &mut maps).await;
+        if let Some(key) = public_page_key(&query) {
+            if maps.iter().all(|map| !map.hidden) {
+                super::response_cache::write(
+                    "map-pages",
+                    key,
+                    &self.config.api_base,
+                    maps.clone(),
+                    8,
+                );
+            }
+        }
         Ok(MapSearchPage {
             maps,
             total_pages: total_pages(&doc.meta, query.page_size),
@@ -1771,6 +1809,60 @@ mod tests {
         assert!(previews["not_installed"].is_empty());
 
         let _ = tokio::fs::remove_dir_all(&dir).await;
+    }
+
+    #[test]
+    fn public_page_cache_separates_pages_and_skips_private_queries() {
+        let q = MapVaultQuery::default();
+        let key = public_page_key(&q).unwrap();
+        for other in [
+            MapVaultQuery {
+                page: 2,
+                ..q.clone()
+            },
+            MapVaultQuery {
+                recommended: true,
+                ..q.clone()
+            },
+            MapVaultQuery {
+                sort_descending: false,
+                ..q.clone()
+            },
+            MapVaultQuery {
+                page_size: 12,
+                ..q.clone()
+            },
+        ] {
+            assert_ne!(key, public_page_key(&other).unwrap());
+        }
+        for private in [
+            MapVaultQuery {
+                search: "name".into(),
+                ..q.clone()
+            },
+            MapVaultQuery {
+                author: "author".into(),
+                ..q.clone()
+            },
+            MapVaultQuery {
+                author_id: Some(5),
+                ..q.clone()
+            },
+            MapVaultQuery {
+                include_hidden: true,
+                ..q.clone()
+            },
+            MapVaultQuery {
+                after: "input".into(),
+                ..q.clone()
+            },
+            MapVaultQuery {
+                before: "input".into(),
+                ..q.clone()
+            },
+        ] {
+            assert!(public_page_key(&private).is_none());
+        }
     }
 
     #[test]
