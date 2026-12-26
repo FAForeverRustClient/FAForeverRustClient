@@ -1,0 +1,1 @@
+- Filtering maps in the native client's host game dialog does less repeated work on each redraw.

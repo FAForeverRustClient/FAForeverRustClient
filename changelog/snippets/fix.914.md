@@ -1,0 +1,2 @@
+- Hover highlights in the native client's host map and mod lists now follow the pointer without lagging.
+- Hover highlights on checkboxes, resizers, preview hints, player names, changelog rows, statistics tables, and unit database views now update immediately.
