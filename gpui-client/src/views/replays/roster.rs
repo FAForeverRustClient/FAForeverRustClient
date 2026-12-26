@@ -606,6 +606,7 @@ impl RenderOnce for PlayerMenuTrigger {
             })
             .trigger_with(move |menu_open, _, _| {
                 let mut name_el = div()
+                    .id("text")
                     .min_w_0()
                     .truncate()
                     .text_color(name_color)

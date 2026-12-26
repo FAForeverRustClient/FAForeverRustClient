@@ -62,6 +62,7 @@ pub(in crate::views) fn player_name(
         // the line over.
         .child(
             div()
+                .id("text")
                 .truncate()
                 .hover(|style| style.underline())
                 .child(name.to_owned()),
