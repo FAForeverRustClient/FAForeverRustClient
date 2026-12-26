@@ -171,6 +171,14 @@ fn webp_size(body: &[u8]) -> Option<u64> {
         bytes.take(6)?;
         Some((bytes.number(2)? & 0x3fff, bytes.number(2)? & 0x3fff))
     }
+    /// The size a lossless picture states in its own first bytes.
+    fn lossless(content: &[u8]) -> Option<(u32, u32)> {
+        if content.first() != Some(&0x2f) {
+            return None;
+        }
+        let size = Bytes(content.get(1..)?).number(4)?;
+        Some(((size & 0x3fff) + 1, (size >> 14 & 0x3fff) + 1))
+    }
 
     let mut bytes = Bytes(body);
     bytes.take(12)?;
@@ -181,8 +189,8 @@ fn webp_size(body: &[u8]) -> Option<u64> {
             return Some(unpacked(width, height));
         }
         b"VP8L" => {
-            let size = Bytes(content.get(1..)?).number(4)?;
-            return Some(unpacked((size & 0x3fff) + 1, (size >> 14 & 0x3fff) + 1));
+            let (width, height) = lossless(content)?;
+            return Some(unpacked(width, height));
         }
         b"VP8X" => {
             let mut header = Bytes(content.get(4..)?);
@@ -190,7 +198,10 @@ fn webp_size(body: &[u8]) -> Option<u64> {
         }
         _ => return None,
     };
-    let fits = |content: &[u8]| lossy(content).is_some_and(|(w, h)| w <= width && h <= height);
+    let fits_lossy =
+        |content: &[u8]| lossy(content).is_some_and(|(w, h)| w <= width && h <= height);
+    let fits_lossless =
+        |content: &[u8]| lossless(content).is_some_and(|(w, h)| w <= width && h <= height);
 
     let mut frames = 0u64;
     while !bytes.0.is_empty() {
@@ -202,12 +213,15 @@ fn webp_size(body: &[u8]) -> Option<u64> {
                 let mut parts = Bytes(content.get(16..)?);
                 while !parts.0.is_empty() {
                     let (name, content) = chunk(&mut parts)?;
-                    if name == b"VP8 " && !fits(content) {
+                    if (name == b"VP8 " && !fits_lossy(content))
+                        || (name == b"VP8L" && !fits_lossless(content))
+                    {
                         return None;
                     }
                 }
             }
-            b"VP8 " if !fits(content) => return None,
+            b"VP8 " if !fits_lossy(content) => return None,
+            b"VP8L" if !fits_lossless(content) => return None,
             _ => {}
         }
     }
@@ -327,9 +341,24 @@ pub(super) mod tests {
         check(&animated(4)).unwrap();
         assert!(check(&animated(5)).is_err());
         assert!(check(&webp(&[canvas(1 << 24), lossy(8)])).is_err());
-        // A picture larger than the canvas around it.
+        // A picture larger than the canvas around it (lossy or lossless).
+        let lossless = |side: u32| {
+            let bits = (side - 1) | ((side - 1) << 14);
+            let mut content = vec![0x2f];
+            content.extend_from_slice(&bits.to_le_bytes());
+            chunk(b"VP8L", &content)
+        };
+        let lossless_frame = |side: u32| {
+            let mut content = vec![0; 16];
+            content.extend(lossless(side));
+            chunk(b"ANMF", &content)
+        };
         assert!(check(&webp(&[canvas(8), lossy(9)])).is_err());
         assert!(check(&webp(&[canvas(8), frame(9)])).is_err());
+        assert!(check(&webp(&[canvas(8), lossless(9)])).is_err());
+        assert!(check(&webp(&[canvas(8), lossless_frame(9)])).is_err());
+        check(&webp(&[canvas(8), lossless(8)])).unwrap();
+        check(&webp(&[canvas(8), lossless_frame(8)])).unwrap();
         // A chunk that claims more than the file holds.
         let whole = animated(1);
         assert!(check(&whole[..whole.len() - 4]).is_err());

@@ -468,18 +468,34 @@ pub(crate) async fn bounded_document_body(
         ));
     }
 
-    let is_gzip = response
+    let encodings: Vec<&str> = response
         .headers()
         .get_all(reqwest::header::CONTENT_ENCODING)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(','))
-        .any(|token| token.trim().eq_ignore_ascii_case("gzip"));
+        .map(str::trim)
+        .filter(|token| !token.is_empty() && !token.eq_ignore_ascii_case("identity"))
+        .collect();
+    let is_gzip = match encodings.as_slice() {
+        [] => false,
+        [single]
+            if single.eq_ignore_ascii_case("gzip") || single.eq_ignore_ascii_case("x-gzip") =>
+        {
+            true
+        }
+        _ => {
+            return Err(RequestError::unexpected(
+                "FAF returned a response with an unsupported compression format.",
+            ));
+        }
+    };
 
+    const MAX_INITIAL_CAPACITY: u64 = 256 * 1024;
     let capacity = response
         .content_length()
         .unwrap_or(0)
-        .min(MAX_DOCUMENT_BYTES) as usize;
+        .min(MAX_INITIAL_CAPACITY) as usize;
     let mut bytes = Vec::with_capacity(capacity);
     let mut received = 0_u64;
     let mut stream = response.bytes_stream();
@@ -496,7 +512,7 @@ pub(crate) async fn bounded_document_body(
         bytes.extend_from_slice(&chunk);
     }
 
-    let body_bytes = if is_gzip {
+    let body_bytes = if is_gzip && !bytes.is_empty() {
         decompress_gzip_bounded(&bytes)?
     } else {
         bytes
@@ -508,7 +524,7 @@ pub(crate) async fn bounded_document_body(
 
 fn decompress_gzip_bounded(compressed: &[u8]) -> Result<Vec<u8>, RequestError> {
     use std::io::Read as _;
-    let mut decoder = flate2::read::GzDecoder::new(compressed).take(MAX_DOCUMENT_BYTES + 1);
+    let mut decoder = flate2::read::MultiGzDecoder::new(compressed).take(MAX_DOCUMENT_BYTES + 1);
     let mut out = Vec::with_capacity(compressed.len().saturating_mul(4).min(1024 * 1024));
     decoder.read_to_end(&mut out).map_err(|_| {
         RequestError::unexpected("FAF returned a compressed response that could not be read.")
@@ -1167,6 +1183,37 @@ mod tests {
         assert_eq!(doc.data.len(), 1);
         assert_eq!(doc.data[0].id, "42");
         server.await.expect("test server task");
+
+        // Multi-member gzip streams (RFC 1952) decompress completely.
+        let mut part1 = GzEncoder::new(Vec::new(), Compression::default());
+        part1.write_all(b"{\"data\":[").unwrap();
+        let mut multi = part1.finish().unwrap();
+        let mut part2 = GzEncoder::new(Vec::new(), Compression::default());
+        part2.write_all(b"]}").unwrap();
+        multi.extend_from_slice(&part2.finish().unwrap());
+        assert_eq!(decompress_gzip_bounded(&multi).unwrap(), b"{\"data\":[]}");
+
+        // Empty 204 response with Content-Encoding: gzip does not fail.
+        let listener2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr2 = listener2.local_addr().unwrap();
+        let server2 = tokio::spawn(async move {
+            let (mut socket, _) = listener2.accept().await.unwrap();
+            let mut req = [0_u8; 1024];
+            let _ = socket.read(&mut req).await;
+            socket
+                .write_all(
+                    b"HTTP/1.1 204 No Content\r\nContent-Encoding: x-gzip\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await
+                .unwrap();
+        });
+        let resp = reqwest::Client::new()
+            .delete(format!("http://{addr2}/data/review/1"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bounded_document_body(resp).await.unwrap(), "");
+        server2.await.unwrap();
 
         // Decompression still enforces MAX_DOCUMENT_BYTES.
         let mut bomb = GzEncoder::new(Vec::new(), Compression::fast());

@@ -58,15 +58,32 @@ pub enum Entry {
     PassedOn,
 }
 
+/// Why the classic launcher is asking the user to retry instead of opening a
+/// second core.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetryReason {
+    /// The native client's process is still running, but its startup marker
+    /// expired before its window opened.
+    Stalled,
+    /// The native client is already running, but launching it to hand over
+    /// arguments failed transiently.
+    PassOnFailed,
+}
+
 /// The classic client's start. Call it before anything else that makes this
-/// process a client.
-pub fn enter_classic(arguments: &[String], retry: impl Fn() -> bool) -> Entry {
+/// process a client. Only checks handoff; the primary process acquires the
+/// running lock via [`claim_running`] after single-instance ownership is won.
+pub fn enter_classic(arguments: &[String], retry: impl Fn(RetryReason) -> bool) -> Entry {
     let Some(place) = Place::find(ClientKind::Classic) else {
         return Entry::Run;
     };
     loop {
-        match place.classic_start(SystemTime::now()) {
+        let reason = match place.classic_start(SystemTime::now()) {
             ClassicStart::Run => break,
+            ClassicStart::ClearStaleAndRun => {
+                place.clear_starting();
+                break;
+            }
             ClassicStart::NativeFailed => {
                 place.native_failed();
                 break;
@@ -84,35 +101,51 @@ pub fn enter_classic(arguments: &[String], retry: impl Fn() -> bool) -> Entry {
                 if place.start(ClientKind::Native, arguments) {
                     return Entry::PassedOn;
                 }
+                RetryReason::PassOnFailed
             }
-            ClassicStart::Stalled => {}
-        }
+            ClassicStart::Stalled => RetryReason::Stalled,
+        };
         // Never start two cores or force a running game to close. On retry
         // recheck both the marker and the lock, retaining the original argv.
-        if !retry() {
+        if !retry(reason) {
             return Entry::PassedOn;
         }
     }
-    place.hold(ClientKind::Classic);
     Entry::Run
 }
 
-/// The native client's start, as [`enter_classic`].
+/// The native client's start, as [`enter_classic`]. Only checks handoff; the
+/// primary process acquires the running lock and marks startup via
+/// [`claim_running`] after single-instance ownership is won.
 pub fn enter_native(arguments: &[String]) -> Entry {
     let Some(place) = Place::find(ClientKind::Native) else {
         return Entry::Run;
     };
-    let classic = place.is_running(ClientKind::Classic)
-        || place.choice() == Some(ClientKind::Classic)
-        || place.start_expired(SystemTime::now());
-    if classic && place.start(ClientKind::Classic, arguments) {
-        return Entry::PassedOn;
+    match place.native_start(SystemTime::now()) {
+        NativeStart::Run => Entry::Run,
+        NativeStart::HandOffClassic => {
+            let _ = place.start(ClientKind::Classic, arguments);
+            Entry::PassedOn
+        }
+        NativeStart::PreferClassic => {
+            if place.start(ClientKind::Classic, arguments) {
+                Entry::PassedOn
+            } else {
+                Entry::Run
+            }
+        }
     }
-    // A pinned native executable can be opened without the classic launcher.
-    if place.hold(ClientKind::Native) {
-        place.mark_starting();
+}
+
+/// Acquire `current`'s running lock once this process has won single-instance
+/// ownership. Also writes the native startup marker so a pinned native start
+/// that stalls before opening a window can still be recovered.
+pub fn claim_running(current: ClientKind) {
+    if let Some(place) = Place::find(current) {
+        if place.hold(current) && current == ClientKind::Native {
+            place.mark_starting();
+        }
     }
-    Entry::Run
 }
 
 /// Only the primary native process can confirm that its window opened.
@@ -153,10 +186,21 @@ pub fn choose(current: ClientKind, choice: ClientKind) -> Result<(), String> {
 #[derive(Debug, PartialEq, Eq)]
 enum ClassicStart {
     Run,
+    ClearStaleAndRun,
     Launch,
     PassOn,
     Stalled,
     NativeFailed,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum NativeStart {
+    Run,
+    /// Hand off to the classic client and exit even if spawning fails, so a
+    /// second core never starts alongside a running classic or stalled native.
+    HandOffClassic,
+    /// Player prefers the classic client and neither is running yet.
+    PreferClassic,
 }
 
 /// The folder with both executables and the one with the files above.
@@ -204,6 +248,9 @@ impl Place {
             if running {
                 return ClassicStart::Stalled;
             }
+            if self.choice() == Some(ClientKind::Classic) {
+                return ClassicStart::ClearStaleAndRun;
+            }
             return ClassicStart::NativeFailed;
         }
         if running {
@@ -213,6 +260,24 @@ impl Place {
         } else {
             ClassicStart::Run
         }
+    }
+
+    fn native_start(&self, now: SystemTime) -> NativeStart {
+        if self.start_expired(now) {
+            return NativeStart::HandOffClassic;
+        }
+        // A running native client always receives the start, whatever choice
+        // is saved on disk, preventing a launch ping-pong with `classic_start`.
+        if self.is_running(ClientKind::Native) {
+            return NativeStart::Run;
+        }
+        if self.is_running(ClientKind::Classic) {
+            return NativeStart::HandOffClassic;
+        }
+        if self.choice() == Some(ClientKind::Classic) {
+            return NativeStart::PreferClassic;
+        }
+        NativeStart::Run
     }
 
     /// Ask again: a choice that cannot be carried out is not one to keep.
@@ -394,6 +459,38 @@ mod tests {
         place.clear_starting();
         assert_eq!(place.classic_start(later), ClassicStart::PassOn);
         assert!(!place.state.join(STARTING_FILE).exists());
+    }
+
+    #[test]
+    fn native_start_prefers_running_native_over_classic_choice_and_never_splits_cores() {
+        let (_root, place) = place();
+        let now = SystemTime::now();
+        place.save(ClientKind::Classic).expect("saved");
+        // Neither running: honor the Classic preference.
+        assert_eq!(place.native_start(now), NativeStart::PreferClassic);
+
+        // Native is already running while choice says Classic: must keep the
+        // start in Native so `classic_start` and `native_start` never ping-pong.
+        let native = place.try_hold(ClientKind::Native).expect("free");
+        assert_eq!(place.classic_start(now), ClassicStart::PassOn);
+        assert_eq!(place.native_start(now), NativeStart::Run);
+        drop(native);
+
+        // Classic is already running: hand off unconditionally without fallback.
+        place.save(ClientKind::Native).expect("saved");
+        let _classic = place.try_hold(ClientKind::Classic).expect("free");
+        assert_eq!(place.native_start(now), NativeStart::HandOffClassic);
+    }
+
+    #[test]
+    fn stale_starting_marker_does_not_erase_explicit_classic_choice() {
+        let (_root, place) = place();
+        place.save(ClientKind::Classic).expect("saved");
+        place.mark_starting();
+        let later = SystemTime::now() + STILL_STARTING + Duration::from_secs(1);
+        assert_eq!(place.classic_start(later), ClassicStart::ClearStaleAndRun);
+        place.clear_starting();
+        assert_eq!(place.choice(), Some(ClientKind::Classic));
     }
 
     #[test]

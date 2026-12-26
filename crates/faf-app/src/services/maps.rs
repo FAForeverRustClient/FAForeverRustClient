@@ -30,9 +30,12 @@ pub struct MapsContext {
 }
 
 impl MapsContext {
-    /// The vault changed through this client: the next visit searches again.
+    /// The vault changed through this client: the next visit searches again,
+    /// and any saved public map pages are cleared so hidden or edited maps do
+    /// not flash back on screen while the live search runs.
     pub(crate) fn vault_changed(&self) {
         self.held.forget();
+        crate::infra::maps::clear_cached_public_pages();
     }
 }
 
@@ -73,7 +76,10 @@ pub async fn handle(cmd: MapsCommand, ctx: &ServiceCtx, out: &EventSink) {
     match cmd {
         MapsCommand::CancelVaultLoad => ctx.maps.catalogue.cancel(),
         MapsCommand::LoadVault => catalogue::load(ctx, out).await,
-        MapsCommand::SearchVault { query } => search_vault(query, ctx, out).await,
+        MapsCommand::SearchVault { query } => {
+            ctx.maps.held.forget();
+            search_vault(query, ctx, out).await;
+        }
         MapsCommand::VisitVault { query } => {
             let answered = out.with_state(|state| {
                 state.maps.browse_status == MapListStatus::Ready && state.maps.browse_query == query

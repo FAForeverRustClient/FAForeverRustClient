@@ -142,6 +142,10 @@ struct PendingSession {
     /// Kept in memory for renewal, regardless of the persistence preference.
     refresh_token: Option<StoredRefresh>,
     persist_refresh: bool,
+    /// Whether `commit_session` still needs to persist `refresh_token` to the
+    /// OS keyring (`false` after `restore`, which already persisted any rotated
+    /// token on the blocking pool).
+    write_refresh_on_commit: bool,
     expires_in: Option<u64>,
 }
 
@@ -268,6 +272,10 @@ impl OAuthAuth {
     ) -> AuthResult<Player> {
         let mut player = profile.await?;
         player.roles = session_roles(&tokens);
+        // `restore` supplies `previous_refresh = Some(stored)` and already
+        // persists any rotated refresh token on `spawn_blocking`, so
+        // `commit_session` only needs to write the keyring for fresh logins.
+        let write_refresh_on_commit = persist_refresh && previous_refresh.is_none();
         let refresh_token = tokens
             .refresh_token
             .map(|refresh_token| StoredRefresh {
@@ -283,6 +291,7 @@ impl OAuthAuth {
             id_token: tokens.id_token,
             refresh_token,
             persist_refresh,
+            write_refresh_on_commit,
             expires_in: tokens.expires_in,
         });
         Ok(player)
@@ -514,6 +523,13 @@ impl AuthPort for OAuthAuth {
         staged
     }
 
+    async fn refresh_profile(&self) -> AuthResult<Option<Player>> {
+        let Some(access_token) = self.tokens.get() else {
+            return Ok(None);
+        };
+        self.fetch_me(&access_token).await.map(Some)
+    }
+
     fn commit_session(&self) -> bool {
         let Some(session) = self.pending_slot().take() else {
             return false;
@@ -523,7 +539,7 @@ impl AuthPort for OAuthAuth {
         self.tokens.start_id_token(session.id_token.as_deref());
         // Keyring failures must not block an otherwise successful login.
         if let Some(refresh) = session.refresh_token {
-            if session.persist_refresh {
+            if session.write_refresh_on_commit {
                 self.store_refresh_token(&refresh);
             }
             self.schedule_refresh(refresh, session.persist_refresh, session.expires_in);

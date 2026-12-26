@@ -200,7 +200,7 @@ impl ClientUpdateConfig {
 
     /// The configuration from its variables: `any` reads one that counts in
     /// every build, `dev` one that a release build ignores.
-    fn read(any: impl Fn(&str, String) -> String, dev: impl Fn(&str, String) -> String) -> Self {
+    fn read(_any: impl Fn(&str, String) -> String, dev: impl Fn(&str, String) -> String) -> Self {
         // Where the client's own installer comes from is not an
         // environment variable in a shipped build: see `dev_env_or`. The
         // download prefix follows from the repository, so both are.
@@ -210,7 +210,7 @@ impl ClientUpdateConfig {
             format!("https://github.com/{repo}/releases/download/"),
         );
         Self {
-            api_base: any(
+            api_base: dev(
                 "FAF_CLIENT_UPDATE_API_BASE",
                 "https://api.github.com".into(),
             ),
@@ -259,15 +259,26 @@ impl GitHubUpdates {
         Self::new(ClientUpdateConfig::faf())
     }
 
+    /// Parse and validate a download URL against the configured HTTPS release
+    /// prefix after WHATWG URL normalization, preventing encoded traversal
+    /// (`%2e%2e`, backslashes) or embedded credentials from escaping the repo.
+    fn trusted_download_url(&self, raw: &str) -> Option<url::Url> {
+        let prefix = url::Url::parse(&self.config.download_prefix).ok()?;
+        let parsed = url::Url::parse(raw).ok()?;
+        (prefix.scheme() == "https"
+            && parsed.scheme() == "https"
+            && parsed.username().is_empty()
+            && parsed.password().is_none()
+            && parsed.as_str().starts_with(prefix.as_str()))
+        .then_some(parsed)
+    }
+
     /// Reject a download URL that does not come from the configured repository
     /// over TLS. See the module doc: this is one of the two things standing
     /// between the API response and code execution.
+    #[cfg(test)]
     fn is_trusted(&self, url: &str) -> bool {
-        url.starts_with("https://")
-            && url.starts_with(&self.config.download_prefix)
-            // `..` would be normalised away by the URL parser, escaping the
-            // prefix this check just verified.
-            && !url.contains("..")
+        self.trusted_download_url(url).is_some()
     }
 
     /// Where an installer for `release` is written.
@@ -384,14 +395,14 @@ impl GitHubUpdates {
         progress: &mpsc::Sender<DownloadProgress>,
         called_off: &CancellationToken,
     ) -> Result<String, String> {
-        if !self.is_trusted(&release.download_url) {
+        let Some(trusted_url) = self.trusted_download_url(&release.download_url) else {
             // Not a "download failed": this is the check refusing to run
             // something that did not come from the configured repository.
             return Err(format!(
                 "refusing to download {}: it is not a release asset of {}",
                 release.download_url, self.config.repo
             ));
-        }
+        };
 
         let target = self.installer_path(release)?;
         let expected = self.published_digest(&release.download_url);
@@ -401,7 +412,9 @@ impl GitHubUpdates {
                 "the release asset has no published checksum, so the installer is not verified"
             );
         }
-        self.run_download_to(release, expected, progress, called_off, &target)
+        let mut normalized = release.clone();
+        normalized.download_url = trusted_url.into();
+        self.run_download_to(&normalized, expected, progress, called_off, &target)
             .await
     }
 
@@ -1853,6 +1866,43 @@ mod tests {
             .expect("a match is kept");
         assert_eq!(tokio::fs::read(&path).await.unwrap(), body.as_bytes());
         tokio::fs::remove_dir_all(directory).await.unwrap();
+    }
+
+    #[test]
+    fn encoded_dot_segments_and_release_api_override_are_rejected() {
+        let client = GitHubUpdates::new(ClientUpdateConfig {
+            api_base: "https://api.github.com".into(),
+            repo: DEFAULT_REPO.into(),
+            download_prefix: format!("https://github.com/{DEFAULT_REPO}/releases/download/"),
+            installers: InstallerFlavor::Web,
+        });
+        assert!(client.is_trusted(&format!(
+            "https://github.com/{DEFAULT_REPO}/releases/download/v1.2.0/setup.exe"
+        )));
+        for bypassed in [
+            format!(
+                "https://github.com/{DEFAULT_REPO}/releases/download/%2e%2e/%2e%2e/%2e%2e/%2e%2e/EvilOrg/Repo/releases/download/v1/setup.exe"
+            ),
+            format!(
+                "https://github.com/{DEFAULT_REPO}/releases/download/.%2e/%2e./EvilOrg/Repo/setup.exe"
+            ),
+            format!(
+                "https://github.com/{DEFAULT_REPO}/releases/download/..\\..\\EvilOrg\\Repo\\setup.exe"
+            ),
+            format!(
+                "https://user:pass@github.com/{DEFAULT_REPO}/releases/download/v1.2.0/setup.exe"
+            ),
+        ] {
+            assert!(!client.is_trusted(&bypassed), "must refuse {bypassed}");
+        }
+
+        // Release builds ignore FAF_CLIENT_UPDATE_API_BASE via the `dev` reader.
+        let release_cfg = ClientUpdateConfig::read(
+            |_name, _default| "https://evil.invalid".into(),
+            |_name, default| default,
+        );
+        assert_eq!(release_cfg.api_base, "https://api.github.com");
+        assert_eq!(release_cfg.repo, DEFAULT_REPO);
     }
 
     #[tokio::test]

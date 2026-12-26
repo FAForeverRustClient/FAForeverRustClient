@@ -94,6 +94,7 @@ pub(crate) fn spawn(ctx: Arc<ServiceCtx>, sink: EventSink) {
     let mut events = sink.subscribe_shared();
     tokio::spawn(async move {
         let mut account: Option<CancellationToken> = None;
+        let mut active_username: Option<String> = None;
         let mut joined: Option<String> = None;
         let mut epoch = 0;
         loop {
@@ -103,6 +104,7 @@ pub(crate) fn spawn(ctx: Arc<ServiceCtx>, sink: EventSink) {
                 if !session.is_cancelled() {
                     if account.as_ref().is_none_or(CancellationToken::is_cancelled) {
                         account = Some(session.clone());
+                        active_username = Some(view.username.clone());
                         joined = None;
                         // The launcher names a first `game.prefs` profile after
                         // this account, and keeps the name after signing out.
@@ -111,6 +113,18 @@ pub(crate) fn spawn(ctx: Arc<ServiceCtx>, sink: EventSink) {
                         tokio::spawn(async move {
                             services::lobby::reconnect(&lobby_ctx, &lobby_out).await;
                         });
+                        let (chat_ctx, chat_out) = (ctx.clone(), scoped.clone());
+                        let username = view.username;
+                        tokio::spawn(async move {
+                            services::chat::start_account(username, &chat_ctx, &chat_out).await;
+                        });
+                    } else if active_username.as_deref() != Some(view.username.as_str()) {
+                        // Background `/me` reconciliation detected an account
+                        // rename after an `id_token`-based restore: update the
+                        // game profile name and reconnect IRC under the new login.
+                        active_username = Some(view.username.clone());
+                        joined = None;
+                        ctx.ports.process.set_player_login(view.username.clone());
                         let (chat_ctx, chat_out) = (ctx.clone(), scoped.clone());
                         let username = view.username;
                         tokio::spawn(async move {

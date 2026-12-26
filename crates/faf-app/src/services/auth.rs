@@ -220,7 +220,32 @@ pub async fn handle(cmd: AuthCommand, ctx: &ServiceCtx, out: &EventSink) {
             // the authenticated state. A restore cannot be cancelled, so one
             // that was superseded while it ran must still not go live.
             match ctx.ports.auth.restore().await {
-                Ok(Some(player)) => commit_if_current(ctx, out, generation, None, player),
+                Ok(Some(player)) => {
+                    if commit_if_current(ctx, out, generation, None, player.clone()) {
+                        // `restore` may resolve the initial identity from
+                        // Hydra's OIDC `id_token` to avoid blocking startup on
+                        // `/me`. Reconcile against `/me` in the background so
+                        // an account rename updates the live username and IRC.
+                        let auth = ctx.ports.auth.clone();
+                        let scoped = out.scoped_to_account();
+                        let account = scoped.account_token();
+                        tokio::spawn(async move {
+                            let Ok(Some(live)) = auth.refresh_profile().await else {
+                                return;
+                            };
+                            if account.is_cancelled()
+                                || live.id != player.id
+                                || live.name.trim().is_empty()
+                                || live.name == player.name
+                            {
+                                return;
+                            }
+                            let mut updated = player;
+                            updated.name = live.name;
+                            scoped.emit(AuthEvent::LoggedIn { player: updated });
+                        });
+                    }
+                }
                 _ => ctx.ports.auth.discard_pending_session(),
             }
         }
@@ -343,17 +368,19 @@ fn commit_if_current(
     generation: u64,
     token: Option<&CancellationToken>,
     player: Player,
-) {
+) -> bool {
     let _slot = cancellation_slot(ctx);
     let called_off =
         !is_current(ctx, generation) || token.is_some_and(CancellationToken::is_cancelled);
     if called_off {
         ctx.ports.auth.discard_pending_session();
-        return;
+        return false;
     }
     if ctx.ports.auth.commit_session() {
         out.emit(AuthEvent::LoggedIn { player });
+        return true;
     }
+    false
 }
 
 fn next_generation(ctx: &ServiceCtx) -> u64 {

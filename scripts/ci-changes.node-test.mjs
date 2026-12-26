@@ -47,10 +47,13 @@ test("Rust inputs and unknown paths run every check, including Markdown fixtures
 });
 
 test("the native client's changes build it alone", () => {
-  assert.deepEqual(selectChecks(["gpui-client/src/shell.rs", "gpui-client/Cargo.lock"]), { ...docs, gpui: true });
+  assert.deepEqual(selectChecks(["gpui-client/src/shell.rs"]), { ...docs, gpui: true });
+  assert.deepEqual(selectChecks(["gpui-client/packaging/windows/installer.nsi"]), { ...docs, gpui: true });
   assert.deepEqual(selectChecks(["gpui-client/src/main.rs"]), { ...docs, gpui: true, installer: true });
   assert.deepEqual(selectChecks(["gpui-client/src/instance.rs"]), { ...docs, gpui: true, installer: true });
-  assert.deepEqual(selectChecks(["gpui-client/packaging/windows/installer.nsi"]), { ...docs, gpui: true, installer: true });
+  assert.deepEqual(selectChecks(["gpui-client/Cargo.lock"]), { ...docs, gpui: true, installer: true });
+  assert.deepEqual(selectChecks(["gpui-client/src/diagnostics.rs"]), { ...docs, gpui: true, installer: true });
+  assert.deepEqual(selectChecks(["gpui-client/vendor/gpui-pre-windows/build.rs"]), { ...docs, gpui: true, installer: true });
   assert.deepEqual(selectChecks(["gpui-client/src/shell.rs", "crates/faf-app/src/lib.rs"]), all);
 });
 

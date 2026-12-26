@@ -339,18 +339,26 @@ impl Store {
             return false;
         }
         let path = self.dir.join(key);
-        let Ok(mut file) = File::open(&path) else {
+        let Ok(meta) = fs::symlink_metadata(&path) else {
             return false;
         };
-        let Ok(meta) = file.metadata() else {
+        if !meta.is_file() {
             return false;
-        };
+        }
         let size = meta.len();
         if size <= HEADER as u64 || size > (MAX_BYTES + HEADER) as u64 {
             return false;
         }
+        let Ok(mut file) = File::open(&path) else {
+            return false;
+        };
         let mut expiry = [0u8; 8];
-        file.read_exact(&mut expiry).is_ok() && u64::from_le_bytes(expiry) > now()
+        if file.read_exact(&mut expiry).is_err() {
+            return false;
+        }
+        let expires = u64::from_le_bytes(expiry);
+        let time = now();
+        expires > time && (expires == UNTIL_EVICTED || expires <= time + MAX_AGE)
     }
 
     fn lookup(&mut self, key: String) -> Lookup {

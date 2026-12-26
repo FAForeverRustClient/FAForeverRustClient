@@ -825,13 +825,14 @@ impl Shell {
         // an entity-retained focus handle in the old view stays focused even
         // though it is no longer in the dispatch tree, stranding Tab. Hand
         // focus to the mounted workspace container unless the rail owns focus.
-        let pointer_focus = std::mem::take(&mut self.pending_pointer_focus);
-        if view_changed
-            && (pointer_focus
+        if view_changed {
+            let pointer_focus = std::mem::take(&mut self.pending_pointer_focus);
+            if pointer_focus
                 || (window.focused(cx).is_some()
-                    && !self.rail_focus.iter().any(|h| h.is_focused(window))))
-        {
-            self.workspace_focus.focus(window, cx);
+                    && !self.rail_focus.iter().any(|h| h.is_focused(window)))
+            {
+                self.workspace_focus.focus(window, cx);
+            }
         }
         if view_changed || appearance_changed || wallpaper_changed {
             cx.notify();

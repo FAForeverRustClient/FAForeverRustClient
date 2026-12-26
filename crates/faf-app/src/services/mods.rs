@@ -89,7 +89,10 @@ pub async fn handle(cmd: ModsCommand, ctx: &ServiceCtx, out: &EventSink) {
         ModsCommand::CancelVaultLoad => ctx.mods.catalogue.cancel(),
         ModsCommand::LoadVault => catalogue::load(ctx, out, false).await,
         ModsCommand::ReloadVault => catalogue::load(ctx, out, true).await,
-        ModsCommand::SearchVault { query } => search_vault(query, ctx, out).await,
+        ModsCommand::SearchVault { query } => {
+            ctx.mods.held.forget();
+            search_vault(query, ctx, out).await;
+        }
         ModsCommand::VisitVault { query } => {
             let answered = out.with_state(|state| {
                 state.mods.browse_status == ModListStatus::Ready && state.mods.browse_query == query

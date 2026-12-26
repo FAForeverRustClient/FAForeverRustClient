@@ -11,11 +11,12 @@ const ALL_CHECKS = {
 };
 
 // Native client files that participate in shared-installer startup, handoff,
-// or Windows packaging. Other `gpui-client/` edits run the native test job
-// without building the full dual-client NSIS release package.
+// or release Windows builds. Other `gpui-client/` edits run the native test
+// job without building the full dual-client NSIS release package.
 const GPUI_INSTALLER_INPUTS = [
-  /^gpui-client\/src\/(?:main|instance)\.rs$/,
-  /^gpui-client\/packaging\//,
+  /^gpui-client\/(?:Cargo\.(?:toml|lock)|build\.rs)$/,
+  /^gpui-client\/src\/(?:main|instance|diagnostics|exit|core|register)\.rs$/,
+  /^gpui-client\/vendor\/gpui-pre-windows\/build\.rs$/,
 ];
 
 // The web client's files that the native client (`gpui-client/`) embeds or

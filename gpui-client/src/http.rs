@@ -23,7 +23,7 @@ use disk::{DiskCache, Lookup};
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::http_client::http::HeaderValue;
@@ -46,10 +46,11 @@ pub struct Unqueued;
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 pub struct ImageClient {
-    /// Built lazily on the background image runtime on the first actual
-    /// network download, so startup never blocks on TLS/root-certificate setup
-    /// before the main window opens, and disk-cached pictures never need it.
-    client: Arc<OnceLock<Result<reqwest::Client, String>>>,
+    /// Built lazily off the async worker on the first actual network download,
+    /// so startup never blocks on TLS/root-certificate setup before the main
+    /// window opens, concurrent disk-cache lookups never stall behind it, and
+    /// transient init errors are not cached forever.
+    client: Arc<tokio::sync::OnceCell<reqwest::Client>>,
     cache: Option<DiskCache>,
     pub(crate) scheduler: Scheduler,
     runtime: tokio::runtime::Runtime,
@@ -64,7 +65,7 @@ impl ImageClient {
             .enable_all()
             .build()?;
         Ok(Self {
-            client: Arc::new(OnceLock::new()),
+            client: Arc::new(tokio::sync::OnceCell::new()),
             cache,
             scheduler: Scheduler::new(Arc::new(tokio::sync::Semaphore::new(PICTURE_SLOTS))),
             runtime,
@@ -173,7 +174,13 @@ impl HttpClient for ImageClient {
                         Some(Lookup::Hit(body, mime)) => {
                             queue.disk_result(true);
                             // It may have been saved before this was checked.
-                            let body = guard::checked(body).await?;
+                            let body = match guard::checked(body).await {
+                                Ok(body) => body,
+                                Err(error) => {
+                                    cache.invalidate(&url);
+                                    return Err(error);
+                                }
+                            };
                             return picture_response(200, Some(mime), body);
                         }
                         Some(Lookup::Miss(miss)) => {
@@ -191,10 +198,15 @@ impl HttpClient for ImageClient {
                     Some(queue) => Some(queue.acquire(&url).await?),
                     None => None,
                 };
-                let client = match client.get_or_init(build_http_client) {
-                    Ok(client) => client.clone(),
-                    Err(error) => anyhow::bail!("{error}"),
-                };
+                let client = client
+                    .get_or_try_init(|| async {
+                        tokio::task::spawn_blocking(build_http_client)
+                            .await
+                            .map_err(|error| anyhow::anyhow!("{error}"))?
+                            .map_err(|error| anyhow::anyhow!("{error}"))
+                    })
+                    .await?
+                    .clone();
                 let response = client.get(&url).send().await?;
                 let status = response.status().as_u16();
                 let content_type = response
