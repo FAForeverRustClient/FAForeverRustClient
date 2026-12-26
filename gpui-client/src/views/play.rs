@@ -49,6 +49,14 @@ fn sync_game(games: &mut Vec<Game>, index: usize, game: &Game) -> bool {
     true
 }
 
+/// Whether the custom games have to be filtered now. A change that arrives in
+/// another mode is remembered: the mode can also switch while the tab is
+/// hidden, so the switch itself is not always seen when the list returns.
+fn filter_due(stale: &mut bool, changed: bool, custom_mode: bool) -> bool {
+    *stale |= changed;
+    custom_mode && std::mem::take(stale)
+}
+
 pub struct PlayView {
     core: Entity<Core>,
     mode: PlayMode,
@@ -59,7 +67,10 @@ pub struct PlayView {
     attempts: join::Attempts,
     games: Vec<Game>,
     coop_games: Vec<Game>,
+    /// Indices into `games`, only valid while `displayed_stale` is off.
     displayed: Vec<usize>,
+    /// Something the list is filtered from changed since `displayed` was built.
+    displayed_stale: bool,
     selected: Option<i32>,
     search: Entity<InputState>,
     save_search: Option<Task<()>>,
@@ -152,6 +163,7 @@ impl PlayView {
             games: Vec::new(),
             coop_games: Vec::new(),
             displayed: Vec::new(),
+            displayed_stale: true,
             selected: None,
             search,
             save_search: None,
@@ -300,7 +312,6 @@ impl PlayView {
             return;
         }
 
-        let was_custom = self.mode == PlayMode::Custom;
         let mut custom_changed = false;
         let mut maps_changed = false;
         let mut mods_changed = false;
@@ -505,15 +516,17 @@ impl PlayView {
                 });
             }
         }
-        if self.mode == PlayMode::Custom
-            && (!was_custom
-                || custom_changed
-                || maps_changed
-                || mods_changed
-                || settings_changed
-                || social_changed
-                || auth)
-        {
+        let list_changed = custom_changed
+            || maps_changed
+            || mods_changed
+            || settings_changed
+            || social_changed
+            || auth;
+        if filter_due(
+            &mut self.displayed_stale,
+            list_changed,
+            self.mode == PlayMode::Custom,
+        ) {
             self.filter(cx);
             ui_changed = true;
         }
@@ -863,4 +876,22 @@ fn input(state: &Entity<InputState>, key: &str) -> Input {
         .min_h(px(32.))
         .text_size(crate::text_scale::body())
         .aria_label(t(key))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::filter_due;
+    use std::prelude::rust_2021::test;
+
+    #[test]
+    fn a_change_missed_in_another_mode_is_filtered_on_return() {
+        let mut stale = false;
+        // The games change while Co-op is on screen.
+        assert!(!filter_due(&mut stale, true, false));
+        // The mode became Custom while the tab was hidden: nothing else is new.
+        assert!(filter_due(&mut stale, false, true));
+        // Coming back again without a change filters nothing.
+        assert!(!filter_due(&mut stale, false, true));
+        assert!(filter_due(&mut stale, true, true));
+    }
 }
