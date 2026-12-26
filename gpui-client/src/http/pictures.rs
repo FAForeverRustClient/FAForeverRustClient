@@ -249,6 +249,16 @@ pub(crate) fn bundled_icon(bytes: &'static [u8], size: f32) -> Img {
     .object_fit(ObjectFit::Contain)
 }
 
+/// Keep the original PNG across monitors and enlarge its pixels to fit
+/// the 16 logical pixels shared by country flags and game status swords.
+pub(crate) fn pixel_icon(bytes: &'static [u8]) -> ImageSource {
+    let source = (Bundle(bytes), ImageFormat::Png, u32::MAX, u32::MAX);
+    ImageSource::from(move |window: &mut Window, cx: &mut App| {
+        let image = window.use_asset::<Bundled>(&source, cx)?;
+        Some(image.map(|base| crate::avatar::sharpen(base, 16., 16., window, cx)))
+    })
+}
+
 /// Bundled bytes by address: they never change, and hashing the address
 /// spares hashing the whole picture on every frame.
 #[derive(Clone, Copy)]
