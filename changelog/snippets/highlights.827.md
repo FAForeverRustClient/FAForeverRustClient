@@ -1,6 +1,6 @@
 - Try the new client: faster and lighter on memory. On Windows it comes with this update, on Linux from the release page. This is the last Windows version that includes the classic client.
-- Replays show the slot each player started in, and both replay searches can filter by it.
-- Settings, Game, "Allow multiple instances" opens several replays at once and plays offline beside a running game.
-- Swiss rounds open match replays directly and line up their scores and record groups.
-- A game that loads before the ICE adapter is up no longer stays on "Connecting…".
-- Busy chat channels use less CPU: each new message is drawn once instead of three times.
+- The client tells you when somebody near your rating is waiting in a matchmaker queue, with a button to join.
+- Installed maps can be viewed in 3D from every enlarged map preview.
+- Tournaments that ask for each game's map, winner and replay let you report and confirm a series game by game.
+- On Windows, a borderless game can spread over all screens (Settings, Game).
+- On Android, signing in works more reliably and "Stay signed in" keeps you signed in after the app is closed.
