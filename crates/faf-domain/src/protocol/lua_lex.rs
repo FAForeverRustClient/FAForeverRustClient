@@ -185,6 +185,10 @@ pub fn balanced_delim(text: &str, start: usize, open: u8, close: u8) -> Option<(
 
 /// Find the next `keyword = { ... }` table assignment at or after `start`,
 /// skipping Lua comments and string literals, returning `(inner, index_after_close)`.
+///
+/// A table that is never closed ends the search: the file is broken from there
+/// on, and looking for another one inside it would read the rest of the file
+/// again for every assignment in it.
 pub fn find_table_assignment<'a>(
     text: &'a str,
     start: usize,
@@ -200,10 +204,26 @@ pub fn find_table_assignment<'a>(
         }
         let j = skip_ws_and_comments(bytes, j + 1);
         if bytes.get(j) == Some(&b'{') {
-            if let Some(found) = balanced_delim(text, j, b'{', b'}') {
-                return Some(found);
-            }
+            return balanced_delim(text, j, b'{', b'}');
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unclosed_table_ends_the_search() {
+        // Looking on inside the unclosed table is what read the rest of the
+        // file once per assignment.
+        assert_eq!(
+            find_table_assignment("size = { size = { 1, 2 }", 0, b"size"),
+            None
+        );
+        let decoys = "size = 5 -- size = {\nsize = { 1, 2 } x";
+        let (inner, end) = find_table_assignment(decoys, 0, b"size").unwrap();
+        assert_eq!((inner, &decoys[end..]), (" 1, 2 ", " x"));
+    }
 }

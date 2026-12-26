@@ -1193,11 +1193,17 @@ pub(crate) fn parse_scenario_lua(content: &str) -> ScenarioInfo {
     info
 }
 
+/// The most army names read from one scenario. The game seats sixteen.
+const MAX_TEAM_ARMIES: usize = 64;
+
 /// Every army named in an `armies = { ... }` list of the scenario's teams.
 ///
 /// A set, because a scenario with more than one configuration lists the same
 /// armies once per configuration. `ExtraArmies` does not match: the key is
 /// case-sensitive and has to stand on its own, not end another word.
+///
+/// The file comes from whoever made the map, so each list is read once, up to
+/// its closing brace, and both the names and their length are bounded.
 fn team_army_names(content: &str) -> std::collections::BTreeSet<String> {
     let mut names = std::collections::BTreeSet::new();
     let mut rest = content;
@@ -1217,16 +1223,22 @@ fn team_army_names(content: &str) -> std::collections::BTreeSet<String> {
         let Some(list) = list.trim_start().strip_prefix('{') else {
             continue;
         };
+        // Without a closing brace here there is none further on either.
         let Some(end) = list.find('}') else {
-            continue;
+            break;
         };
+        rest = &list[end + 1..];
         for entry in list[..end].split(',') {
             let name = entry
                 .trim()
                 .trim_matches(|c: char| c == '\'' || c == '"')
                 .trim();
-            if !name.is_empty() {
-                names.insert(name.to_string());
+            if name.is_empty() || name.len() > super::metadata_file::MAX_IDENTIFIER_BYTES {
+                continue;
+            }
+            names.insert(name.to_string());
+            if names.len() >= MAX_TEAM_ARMIES {
+                return names;
             }
         }
     }
@@ -2180,6 +2192,25 @@ ScenarioInfo = {
     }
 "#;
         assert_eq!(parse_scenario_lua(content).max_players, 8);
+    }
+
+    #[test]
+    fn a_scenario_repeating_its_army_lists_is_read_once() {
+        // Openers without a brace of their own: each used to be read up to
+        // the one brace at the end, so the names together grew with the
+        // square of the file. Kept small here, 24 KB.
+        let nested = format!("{}'ARMY_1'}}", "armies={".repeat(3_000));
+        let names = team_army_names(&nested);
+        let bytes: usize = names.iter().map(String::len).sum();
+        assert!(bytes <= nested.len(), "{bytes} bytes of names");
+
+        let many: String = (0..500).map(|n| format!("'A{n}',")).collect();
+        let names = team_army_names(&format!("armies = {{ {many} }}"));
+        assert_eq!(names.len(), MAX_TEAM_ARMIES);
+
+        // Two teams with a list each still count together.
+        let teams = "{ armies = {'ARMY_1','ARMY_2'} }, { armies = {'ARMY_3'} }";
+        assert_eq!(team_army_names(teams).len(), 3);
     }
 
     #[test]

@@ -494,17 +494,6 @@ pub(crate) fn parse_replay_lua(cursor: &mut Cursor<&[u8]>, depth: u8) -> Option<
         return None;
     }
     match replay_u8(cursor)? {
-        0 => {
-            let mut bytes = [0; 4];
-            Read::read_exact(cursor, &mut bytes).ok()?;
-            serde_json::Number::from_f64(f32::from_le_bytes(bytes) as f64).map(Value::Number)
-        }
-        1 => Some(Value::String(replay_string(cursor)?)),
-        2 => {
-            replay_u8(cursor)?;
-            Some(Value::Null)
-        }
-        3 => Some(Value::Bool(replay_u8(cursor)? != 0)),
         4 => {
             let mut object = serde_json::Map::new();
             loop {
@@ -513,7 +502,10 @@ pub(crate) fn parse_replay_lua(cursor: &mut Cursor<&[u8]>, depth: u8) -> Option<
                     cursor.set_position(cursor.position() + 1);
                     break;
                 }
-                let key = parse_replay_lua_with_type(cursor, depth + 1, next)?;
+                cursor.set_position(cursor.position() + 1);
+                // A table is no key. Written out as text, one inside another
+                // was escaped again at every level and doubled each time.
+                let key = replay_lua_scalar(cursor, next)?;
                 let value = parse_replay_lua(cursor, depth + 1)?;
                 let key = key
                     .as_str()
@@ -523,12 +515,12 @@ pub(crate) fn parse_replay_lua(cursor: &mut Cursor<&[u8]>, depth: u8) -> Option<
             }
             Some(Value::Object(object))
         }
-        _ => None,
+        kind => replay_lua_scalar(cursor, kind),
     }
 }
 
-fn parse_replay_lua_with_type(cursor: &mut Cursor<&[u8]>, depth: u8, kind: u8) -> Option<Value> {
-    cursor.set_position(cursor.position() + 1);
+/// A value that holds no others, after its type byte.
+fn replay_lua_scalar(cursor: &mut Cursor<&[u8]>, kind: u8) -> Option<Value> {
     match kind {
         0 => {
             let mut bytes = [0; 4];
@@ -541,10 +533,6 @@ fn parse_replay_lua_with_type(cursor: &mut Cursor<&[u8]>, depth: u8, kind: u8) -
             Some(Value::Null)
         }
         3 => Some(Value::Bool(replay_u8(cursor)? != 0)),
-        4 => {
-            cursor.set_position(cursor.position() - 1);
-            parse_replay_lua(cursor, depth)
-        }
         _ => None,
     }
 }
@@ -618,6 +606,31 @@ mod tests {
         lua_string(out, "ui_only");
         out.extend_from_slice(&[3, u8::from(ui_only)]);
         out.push(5);
+    }
+
+    #[test]
+    fn a_table_is_refused_as_a_table_key() {
+        // Ten levels, each a table with the next one as its key: a few
+        // hundred bytes at most, where the real depth limit would allow far
+        // more.
+        let levels = 10;
+        let mut bytes = vec![4; levels];
+        bytes.push(5);
+        for _ in 1..levels {
+            bytes.extend_from_slice(&[3, 1, 5]);
+        }
+        assert_eq!(parse_replay_lua(&mut Cursor::new(&bytes), 0), None);
+
+        // The keys the engine writes read as before, tables as values too.
+        let mut table = vec![4, 0];
+        table.extend_from_slice(&1.0f32.to_le_bytes());
+        table.extend_from_slice(&[4, 5, 3, 1]);
+        lua_string(&mut table, "yes");
+        table.push(5);
+        assert_eq!(
+            parse_replay_lua(&mut Cursor::new(&table), 0),
+            Some(serde_json::json!({ "1.0": {}, "true": "yes" }))
+        );
     }
 
     #[test]
