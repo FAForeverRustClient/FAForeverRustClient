@@ -1013,6 +1013,10 @@ impl Render for StatusBar {
         } else {
             self.model.version.clone()
         };
+        // Tells the two clients apart in screenshots and bug reports. Only shown:
+        // as part of the version itself, `-gpui` would rank below the release
+        // and the update check would offer that release forever.
+        let version = format!("v{version} GPUI");
         div()
             .id("status-bar")
             .role(Role::ContentInfo)
@@ -1032,9 +1036,9 @@ impl Render for StatusBar {
                 div()
                     .id("status-version")
                     .role(Role::Label)
-                    .aria_label(format!("v{version}"))
+                    .aria_label(version.clone())
                     .flex_none()
-                    .child(format!("v{version}")),
+                    .child(version),
             )
             .child(
                 div()
