@@ -208,6 +208,9 @@ async function sourceFiles(directory) {
     // a stand-in IPC client that only test files import. Their messages are
     // read in a failing test's output, never in the client, the same reason
     // `*.test.*` files are passed over below.
+    // The development tools (`ui/src/dev`) are in no build and speak English to
+    // whoever works on the client.
+    if (directory === resolve(root, "ui/src") && entry.name === "dev") continue;
     if (["node_modules", "dist", "i18n", "testing", "__mocks__"].includes(entry.name)) continue;
     const path = resolve(directory, entry.name);
     if (entry.isDirectory()) found.push(...(await sourceFiles(path)));

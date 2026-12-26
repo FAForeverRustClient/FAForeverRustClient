@@ -12,6 +12,17 @@ type CommandErrorHandler = (message: string) => void;
 
 let commandErrorHandler: CommandErrorHandler | null = null;
 let pendingCommandError: string | null = null;
+let commandObserver: ((command: AppCommand) => void) | null = null;
+
+/** Show every command to `observer` on its way out. For the development inspector (`dev/install`). */
+export function observeCommands(observer: (command: AppCommand) => void): void {
+  commandObserver = observer;
+}
+
+function invokeCommand(entry: "dispatch" | "dispatch_and_wait", command: AppCommand): Promise<void> {
+  commandObserver?.(command);
+  return invoke(entry, { command });
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -29,17 +40,17 @@ function reportCommandError(error: unknown): void {
 export const ipc = {
   /** UI → backend; resolves once the bounded runtime queue accepts the command. */
   dispatch(command: AppCommand): Promise<void> {
-    return invoke("dispatch", { command });
+    return invokeCommand("dispatch", command);
   },
 
   /** Resolve only after the command's service effect has finished. */
   settle(command: AppCommand): Promise<void> {
-    return invoke("dispatch_and_wait", { command });
+    return invokeCommand("dispatch_and_wait", command);
   },
 
   /** UI → backend for event handlers. Bridge failures are reported centrally. */
   send(command: AppCommand): void {
-    void invoke("dispatch", { command }).catch(reportCommandError);
+    void invokeCommand("dispatch", command).catch(reportCommandError);
   },
 
   /** Run another bridge-backed operation without creating a floating promise. */

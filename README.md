@@ -59,7 +59,7 @@ typecheck, build, a bindings-drift check (fails if `ui/src/ipc/bindings.ts` or `
 is stale), and a tokens-only guardrail (fails if any component CSS hardcodes a
 hex color instead of a token).
 
-Env toggles for local dev:
+Env toggles for local dev, set in the terminal or in `.env.local` (copy `.env.example`):
 - `FAF_FAKE_AUTH=1`: skip the browser login (offline fake auth)
 - `FAF_FAKE_LOBBY=1` / `FAF_FAKE_CHAT=1`: keep either live service local while testing
 - `FAF_FAKE_ROLES=TOURNAMENT_DIRECTOR`: comma-separated permission roles for the session,
@@ -117,7 +117,7 @@ docs/           ARCHITECTURE.md (the contract), PROJECT_GUIDE.md (the map),
 
 ## Develop
 
-Prerequisites: Rust (stable), Node 20+, pnpm (via `corepack enable pnpm`), and the
+Prerequisites: Rust (stable), Node 24 (what CI uses), pnpm (via `corepack enable pnpm`), and the
 Tauri prerequisites for your OS (on Windows: WebView2, already present on Win 10/11).
 Dependency installation with npm or Yarn is intentionally rejected; use the pnpm
 version pinned by `package.json`.
@@ -126,7 +126,12 @@ version pinned by `package.json`.
 pnpm install                # frontend deps
 pnpm run bindings           # regenerate ui/src/ipc/bindings.ts and initialState.ts from Rust
 pnpm run tauri dev          # run the app (Vite + Tauri)
+pnpm dev                    # the interface alone, in a browser, with made-up data
+pnpm check                  # what CI would check for your changes
 ```
+
+[`docs/dev-tools.md`](docs/dev-tools.md) covers the browser mode, the inspector (F9) and session
+recordings; [`CONTRIBUTING.md`](CONTRIBUTING.md) how a change gets in.
 
 The Tauri command prepares the platform-specific helpers in the ignored `natives/`
 directory, each pinned to a version and checked against a SHA-256 digest before it

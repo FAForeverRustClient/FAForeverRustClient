@@ -18,7 +18,7 @@ document.
 | [`training-catalogue.md`](training-catalogue.md) | The contract for the training library's published manifest: repository layout, the manifest format, and why it is a Git document rather than a service. |
 | [`web-link.md`](web-link.md) | The web client steering this client: how the two are paired, what crosses the link, what a browser may ask for, and the deployment it runs through. [`web-link-protocol.json`](web-link-protocol.json) is the generated contract the web client tests against. |
 | [`events-catalogue.md`](events-catalogue.md) | The same, for the community calendar the Events tab reads. Says which parts of that calendar the client already knows without being told. |
-| [`env.example.txt`](env.example.txt) | Template for a local dev launch. Copy it to `docs/env.txt`, which is gitignored, and put your own paths in that copy. |
+| [`dev-tools.md`](dev-tools.md) | The interface in a browser, the inspector, session recordings, local settings and `pnpm check`. |
 
 ## Notes
 

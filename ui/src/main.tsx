@@ -28,9 +28,17 @@ window.addEventListener("scroll", () => {
   }
 });
 
+// The inspector, and the stand-in backend when no shell is there. A build
+// drops the branch and everything it would load.
+async function loadDevTools(): Promise<void> {
+  if (!import.meta.env.DEV) return;
+  const { installDevTools } = await import("./dev/install");
+  installDevTools();
+}
+
 // Before the first render, so no date is drawn in one order and then redrawn
 // in the other. It is one synchronous call in the shell and never rejects.
-void Promise.all([loadSystemDatePattern(), initializeLocale()]).then(() => {
+void loadDevTools().then(() => Promise.all([loadSystemDatePattern(), initializeLocale()])).then(() => {
   createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <AppErrorBoundary>

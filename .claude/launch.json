@@ -14,7 +14,7 @@
       "runtimeExecutable": "bash",
       "runtimeArgs": [
         "-c",
-        "FAF_FAKE_AUTH=1 FAF_REAL_LOBBY= FAF_REAL_LAUNCH= pnpm tauri dev"
+        "FAF_FAKE_AUTH=1 FAF_REAL_LOBBY= pnpm tauri dev"
       ],
       "port": 5173
     },

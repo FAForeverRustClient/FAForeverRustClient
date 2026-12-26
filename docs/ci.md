@@ -35,6 +35,8 @@ Run the selector's focused regression checks without installing dependencies:
 node --test scripts/ci-changes.node-test.mjs
 ```
 
+`pnpm check` uses the same selector for the changes in a working tree.
+
 Rust caches stay separate for the workspace test, bindings and reducer jobs.
 They retain the existing dependency cache configuration. Compare successful
 GitHub job/step timings on equivalent code changes before expanding the cache:
