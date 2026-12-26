@@ -69,8 +69,8 @@ pub(super) fn open_host_coop(
             editor.read(cx).title.focus_handle(cx).focus(window, cx);
         }
         let on_close = editor.clone();
-        dialog::surface(dialog, dialog::host_width(window), 24., cx)
-            .title(dialog::title(t("lobby.host.titleCoop"), 20.))
+        let dialog = dialog::surface(dialog, dialog::host_width(window), 24., cx);
+        dialog::titled(dialog, t("lobby.host.titleCoop"), 20., cx)
             .overlay_closable(false)
             .on_close(move |_, _, cx| on_close.update(cx, |editor, cx| editor.remember(cx)))
             .child(editor.clone())
