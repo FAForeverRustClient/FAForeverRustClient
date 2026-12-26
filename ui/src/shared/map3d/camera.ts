@@ -45,13 +45,14 @@ export interface CameraView {
 export class OrbitCamera {
   readonly state: CameraState;
 
-  constructor(private readonly width: number, private readonly height: number, private readonly ground: number) {
+  /** `sides` are the west, north, east and south end of what it moves over. */
+  constructor(private readonly sides: readonly [number, number, number, number], private readonly ground: number) {
     this.state = this.start();
   }
 
   private start(): CameraState {
-    const { width, height, ground } = this;
-    return { target: [width / 2, ground, height / 2], zoom: Math.max(width, height) * 1.15, heading: 0, pitch: 0.9, lift: 0 };
+    const { sides: [x0, z0, x1, z1], ground } = this;
+    return { target: [(x0 + x1) / 2, ground, (z0 + z1) / 2], zoom: this.longest * 1.15, heading: 0, pitch: 0.9, lift: 0 };
   }
 
   /** Back to the whole map, seen from the south. */
@@ -59,8 +60,13 @@ export class OrbitCamera {
     Object.assign(this.state, this.start());
   }
 
+  private get longest(): number {
+    const [x0, z0, x1, z1] = this.sides;
+    return Math.max(x1 - x0, z1 - z0);
+  }
+
   get maxZoom(): number {
-    return Math.max(this.width, this.height) * 2;
+    return this.longest * 2;
   }
 
   /**
@@ -78,17 +84,16 @@ export class OrbitCamera {
 
   /** Move over the ground, by a share of the screen's width. */
   move(dx: number, dy: number) {
-    const { heading, zoom, target } = this.state;
+    const { heading, zoom } = this.state;
     const [sin, cos] = [Math.sin(heading), Math.cos(heading)];
-    target[0] = clamp(target[0] + (-dx * cos + dy * sin) * zoom, 0, this.width);
-    target[2] = clamp(target[2] + (-dx * sin - dy * cos) * zoom, 0, this.height);
+    this.shift((-dx * cos + dy * sin) * zoom, (-dx * sin - dy * cos) * zoom);
   }
 
   /** Move over the ground, in ogrids. */
   shift(x: number, z: number) {
-    const { target } = this.state;
-    target[0] = clamp(target[0] + x, 0, this.width);
-    target[2] = clamp(target[2] + z, 0, this.height);
+    const { state: { target }, sides: [x0, z0, x1, z1] } = this;
+    target[0] = clamp(target[0] + x, x0, x1);
+    target[2] = clamp(target[2] + z, z0, z1);
   }
 
   /** The point looked at sinks and climbs with the ground it is moved over. */

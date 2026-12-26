@@ -7,7 +7,7 @@ import type { Assets } from "./assets";
 import { widthAt, type CameraView } from "./camera";
 import { plainTexture, Program, type Gl, type Texture, type UniformValue } from "./gl";
 import { boxVisible, type Plane, type Vec3 } from "./math";
-import { PROP_WORDS, type MapScene, type PropLod, type PropModel, type SceneData } from "./scene";
+import { PROP_WORDS, playableSides, type MapScene, type PropLod, type PropModel, type SceneData } from "./scene";
 import { parseScm, uploadScm, type ScmMesh } from "./scm";
 import {
   MESH_FRAGMENT, MESH_SHADOW_FRAGMENT, MESH_SHADOW_VERTEX, MESH_VERTEX, meshTechniqueFor, type MeshTechnique,
@@ -100,7 +100,9 @@ export class Props {
     this.models[i] = data.props.getUint32(i * PROP_WORDS * 4, true);
     const scale = models[this.models[i]]?.scale ?? 0;
     const sizes = [0, 1, 2].map((axis) => word(13 + axis) * scale);
-    this.sizes[i] = Math.max(...sizes.map(Math.abs));
+    const [x0, z0, x1, z1] = playableSides(this.scene);
+    const [x, z] = [word(1), word(3)];
+    this.sizes[i] = x < x0 || z < z0 || x > x1 || z > z1 ? 0 : Math.max(...sizes.map(Math.abs));
     for (let row = 0; row < 3; row++) {
       for (let axis = 0; axis < 3; axis++) this.matrices[i * 12 + row * 4 + axis] = word(4 + axis * 3 + row) * sizes[axis];
       this.matrices[i * 12 + row * 4 + 3] = word(1 + row);

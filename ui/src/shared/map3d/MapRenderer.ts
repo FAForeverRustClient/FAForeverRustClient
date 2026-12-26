@@ -91,7 +91,8 @@ export class MapRenderer {
     if (this.stopped) return;
     ground.takeLayers(assets);
     this.substitute = techniqueFor(scene.shader).substitute;
-    const camera = new OrbitCamera(scene.width, scene.height, ground.heightAt(scene.width / 2, scene.height / 2));
+    const [x0, z0, x1, z1] = ground.playable;
+    const camera = new OrbitCamera(ground.playable, ground.heightAt((x0 + x1) / 2, (z0 + z1) / 2));
     this.world = new World(gl, scene, ground, assets, camera, new Sky(gl, sky), new Decals(gl, scene, ground), new Props(gl, scene, data),
       new Border(gl, scene, ground.low, ground.high));
     this.request = requestAnimationFrame(this.frame);
@@ -294,8 +295,9 @@ class World {
     if (now === this.seen && !stale) return;
     this.seen = now;
     const { ground, scene } = this;
+    const [x0, z0, x1, z1] = ground.playable;
     this.light = shown.shadows
-      ? lightView(camera, scene.light.sunDirection, [0, ground.low, 0], [scene.width, ground.high + 8, scene.height])
+      ? lightView(camera, scene.light.sunDirection, [x0, ground.low, z0], [x1, ground.high + 8, z1])
       : null;
     ground.chooseStep(camera.zoom, width);
     ground.look(camera.planes);
@@ -369,6 +371,7 @@ class World {
       ...shared,
       WaterElevation: water.elevation,
       TerrainScale: [1 / width, 1 / height],
+      Playable: ground.playable,
       ViewPosition: camera.eye,
       normalRepeatRate: water.waves.map((wave) => wave.repeat),
       ...Object.fromEntries(water.waves.map((wave, i) => [`normal${i + 1}Movement`, wave.movement])),
