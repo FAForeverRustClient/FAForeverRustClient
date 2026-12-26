@@ -117,10 +117,6 @@ pub struct ReplaysView {
     art: PreviewCache,
     layout: CustomGameView,
     asked_maps: HashSet<i32>,
-    /// Whether the lobby player directory had entries the last time we rendered
-    /// Online replays (for `replay_flags`), so routine lobby social chatter does
-    /// not invalidate the cached Online replays frame on every tab revisit.
-    social_ready: bool,
     _subscriptions: [Subscription; 4],
 }
 
@@ -213,7 +209,6 @@ impl ReplaysView {
             art: PreviewCache::default(),
             layout: CustomGameView::Tiles,
             asked_maps: HashSet::new(),
-            social_ready: false,
             _subscriptions: [
                 live_subscription,
                 state_subscription,
@@ -289,13 +284,12 @@ impl ReplaysView {
 
         let local_lobby = lobby && next_active && self.source == ReplaysSection::Local;
         let live = self.source == ReplaysSection::Live && (lobby || social || mods);
+        // Players can join or change country without the directory becoming empty.
         let roster_flags_changed = social
-            && self.core.read(cx).read(|state| {
-                let has_players = !state.social.players.is_empty();
-                let newly_ready = has_players != self.social_ready;
-                self.social_ready = has_players;
-                state.settings.appearance.replay_flags && newly_ready
-            });
+            && self
+                .core
+                .read(cx)
+                .read(|state| state.settings.appearance.replay_flags);
         if !(nav
             || became_active
             || replays
@@ -386,18 +380,9 @@ impl ReplaysView {
                 }
                 ReplaysSection::Online if nav && !self.online_started => {
                     self.online_started = true;
-                    // Start the initial vault search right away when no
-                    // external replay request is pending, instead of waiting a
-                    // full frame via `cx.defer_in`.
-                    let has_request = cx
-                        .try_global::<ReplayRequest>()
-                        .and_then(|request| request.0)
-                        .is_some();
-                    if has_request {
-                        cx.defer_in(window, |this, window, cx| this.start_online(window, cx));
-                    } else {
-                        self.start_online(window, cx);
-                    }
+                    // Player and map searches can arrive with navigation without
+                    // setting ReplayRequest, which only tracks opening a detail.
+                    cx.defer_in(window, |this, window, cx| this.start_online(window, cx));
                 }
                 ReplaysSection::Online if replays => self.resolve_online_maps(cx),
                 _ => {}

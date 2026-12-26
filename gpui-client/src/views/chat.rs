@@ -396,16 +396,19 @@ impl ChatView {
                     if let Some(held) = self.held.take() {
                         slices.extend(held.0);
                     }
-                    // Returning to Chat when nothing else changed while away:
-                    // keep the cached model and TabFrame untouched.
-                    let only_nav = slices.iter().all(|&slice| slice == Slice::Nav);
-                    if only_nav && !self.model.active.name.is_empty() && !self.maps_dirty {
-                        self.model.showing = true;
-                        self.mark_read(window, cx);
-                        self.schedule_expiry(window, cx);
-                        return;
+                    // Keep Nav for a full rebuild if day labels or maps are stale.
+                    if !self.model.active.name.is_empty()
+                        && !self.maps_dirty
+                        && self.today == today_key()
+                    {
+                        slices.remove(&Slice::Nav);
+                        if slices.is_empty() {
+                            self.model.showing = true;
+                            self.mark_read(window, cx);
+                            self.schedule_expiry(window, cx);
+                            return;
+                        }
                     }
-                    slices.remove(&Slice::Nav);
                     self.model.showing = true;
                     combined_event = Some(StateChanged(slices));
                 }
@@ -436,12 +439,14 @@ impl ChatView {
                 self.model.sync_presences(state, &core.directory)
             });
             if let Some(changed) = synced {
-                if changed {
-                    self.schedule_expiry(window, cx);
-                    cx.notify();
-                } else {
+                if combined_event.is_some() {
                     self.mark_read(window, cx);
+                }
+                if changed || combined_event.is_some() {
                     self.schedule_expiry(window, cx);
+                }
+                if changed {
+                    cx.notify();
                 }
                 return;
             }

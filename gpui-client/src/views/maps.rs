@@ -66,8 +66,6 @@ pub struct MapsView {
     section: MapsSection,
     active: bool,
     held: HeldChanges,
-    vault_loaded: bool,
-    installed_loaded: bool,
     reset_on_leave: bool,
     filter_memory: FilterMemory,
     forms: [FilterForm; 2],
@@ -111,42 +109,40 @@ pub struct MapsView {
 
 impl MapsView {
     pub fn new(core: Entity<Core>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (section, active, filters, player_id, page_size, filter_memory) =
-            core.read(cx).read(|state| {
-                let browsing = &state.settings.browsing;
-                let filter_memory = state.settings.general.filter_memory;
-                let remember = filter_memory != FilterMemory::Never;
-                let mut online = Filters::vault(Preset::parse(&browsing.map_vault_preset));
-                online.sort = Sort::parse(&browsing.map_vault_sort).unwrap_or(online.sort);
-                let mut local = Filters::installed();
-                let player_id = state.auth.player.as_ref().map(|player| player.id);
-                let page_size = if browsing.vault_page_size == 0 {
-                    DEFAULT_PAGE_SIZE
-                } else {
-                    browsing.vault_page_size
-                };
-                if remember {
-                    if let Some(raw) = browsing.remembered_filters.get(FILTER_KEYS[0]) {
-                        online.restore(raw, true);
-                    }
-                    if let Some(raw) = browsing.remembered_filters.get(FILTER_KEYS[1]) {
-                        local.restore(raw, false);
-                    }
+        let (section, filters, player_id, page_size, filter_memory) = core.read(cx).read(|state| {
+            let browsing = &state.settings.browsing;
+            let filter_memory = state.settings.general.filter_memory;
+            let remember = filter_memory != FilterMemory::Never;
+            let mut online = Filters::vault(Preset::parse(&browsing.map_vault_preset));
+            online.sort = Sort::parse(&browsing.map_vault_sort).unwrap_or(online.sort);
+            let mut local = Filters::installed();
+            let player_id = state.auth.player.as_ref().map(|player| player.id);
+            let page_size = if browsing.vault_page_size == 0 {
+                DEFAULT_PAGE_SIZE
+            } else {
+                browsing.vault_page_size
+            };
+            if remember {
+                if let Some(raw) = browsing.remembered_filters.get(FILTER_KEYS[0]) {
+                    online.restore(raw, true);
                 }
-                if !remember || online.preset == Preset::Mine && player_id.is_none() {
-                    let sort = online.sort;
-                    online = Filters::vault(Preset::Featured);
-                    online.sort = sort;
+                if let Some(raw) = browsing.remembered_filters.get(FILTER_KEYS[1]) {
+                    local.restore(raw, false);
                 }
-                (
-                    state.nav.maps_section,
-                    state.nav.active_tab == Tab::Maps,
-                    [online, local],
-                    player_id,
-                    page_size,
-                    filter_memory,
-                )
-            });
+            }
+            if !remember || online.preset == Preset::Mine && player_id.is_none() {
+                let sort = online.sort;
+                online = Filters::vault(Preset::Featured);
+                online.sort = sort;
+            }
+            (
+                state.nav.maps_section,
+                [online, local],
+                player_id,
+                page_size,
+                filter_memory,
+            )
+        });
         let mut form_index = 0;
         let forms = filters.each_ref().map(|value| {
             // The vault searches by name; the installed list filters itself.
@@ -193,10 +189,8 @@ impl MapsView {
         let mut view = Self {
             core,
             section,
-            active,
+            active: false,
             held: HeldChanges::default(),
-            vault_loaded: false,
-            installed_loaded: false,
             reset_on_leave: false,
             filter_memory,
             forms,
@@ -236,14 +230,9 @@ impl MapsView {
             filter_save: None,
             _subscriptions: subscriptions,
         };
-        view.refresh(&StateChanged([Slice::All].into()), window, cx);
         view.send(MapsCommand::LoadVault, cx);
-        view.rescan(cx);
-        view.installed_loaded = true;
-        if view.online() {
-            view.visit(cx);
-            view.vault_loaded = true;
-        }
+        // Treat construction as the first visit so we only request the page once.
+        view.refresh(&StateChanged([Slice::All].into()), window, cx);
         view
     }
 
@@ -330,8 +319,11 @@ impl MapsView {
         let old_section = self.section;
         let next_active = if nav {
             self.core.read(cx).read(|state| {
+                if state.nav.active_tab != Tab::Maps {
+                    return false;
+                }
                 self.section = state.nav.maps_section;
-                state.nav.active_tab == Tab::Maps
+                true
             })
         } else {
             was_active
@@ -439,43 +431,27 @@ impl MapsView {
             }
         });
         let was_reset = std::mem::take(&mut self.reset_on_leave);
-        let need_reload = section_changed
-            || was_reset
-            || (self.online() && !self.vault_loaded)
-            || (!self.online() && !self.installed_loaded);
-        if need_reload {
-            if section_changed {
-                self.back_to_start();
-            }
-            if !self.installed_loaded || (!self.online() && section_changed) {
-                self.rescan(cx);
-                self.installed_loaded = true;
-            }
-            if self.online() && (!self.vault_loaded || section_changed || was_reset) {
-                self.visit(cx);
-                self.vault_loaded = true;
-            }
-            changed = true;
-            ui_changed = true;
-        } else if old_page_size != self.page_size || old_player != self.player_id {
-            self.page = 1;
-            self.search(cx);
-            self.vault_loaded = true;
-            changed = true;
-            ui_changed = true;
-        } else if became_active && self.online() {
-            // Let the backend keep the recent page when fresh, or refresh once
-            // its five-minute window expires or an upload/review invalidated it,
-            // without forcing a local redraw on a cache hit.
-            self.visit(cx);
+        if section_changed {
+            self.back_to_start();
         }
-        if self.section == MapsSection::Vault {
+        // External changes to the game folders don't emit a state event.
+        if became_active || section_changed {
+            self.rescan(cx);
+        }
+        let query_changed = old_page_size != self.page_size || old_player != self.player_id;
+        if query_changed {
+            self.page = 1;
+        }
+        if self.online() {
             if let Some(name) = self.vault_request.take() {
                 self.search_vault_for(name, window, cx);
-                self.vault_loaded = true;
-                ui_changed = true;
+            } else if query_changed {
+                self.search(cx);
+            } else if became_active || section_changed {
+                self.visit(cx);
             }
         }
+        changed |= section_changed || was_reset || query_changed;
         if changed || self.results_dirty {
             self.refresh_results();
             self.results_dirty = false;

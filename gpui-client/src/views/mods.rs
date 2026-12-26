@@ -41,8 +41,6 @@ pub struct ModsView {
     section: ModsSection,
     active: bool,
     held: HeldChanges,
-    vault_loaded: bool,
-    installed_loaded: bool,
     reset_on_leave: bool,
     offline: bool,
     player: Option<i32>,
@@ -243,8 +241,6 @@ impl ModsView {
             section,
             active,
             held: HeldChanges::default(),
-            vault_loaded: false,
-            installed_loaded: false,
             reset_on_leave: false,
             offline: false,
             player,
@@ -301,10 +297,6 @@ impl ModsView {
         view.refresh_status(cx);
         view.refresh_rows(cx);
         view.load_section(cx);
-        view.installed_loaded = true;
-        if view.section == ModsSection::Vault {
-            view.vault_loaded = true;
-        }
         view
     }
 
@@ -419,40 +411,22 @@ impl ModsView {
             self.query.page = 1;
             ui_changed = true;
         }
+        // Recheck local files on return, even if the cached vault page is fresh.
+        if became_active || section_changed {
+            self.send(ModsCommand::LoadInstalled, cx);
+        }
+        ui_changed |= std::mem::take(&mut self.reset_on_leave);
         if self.section == ModsSection::Vault {
+            if section_changed {
+                self.send(ModsCommand::LoadVault, cx);
+            }
             if let Some(search) = self.open_vault_search.take() {
                 self.focus_vault(search, window, cx);
-                self.vault_loaded = true;
-                ui_changed = true;
-            }
-        }
-        let was_reset = std::mem::take(&mut self.reset_on_leave);
-        let need_reload = section_changed
-            || was_reset
-            || (self.section == ModsSection::Vault && !self.vault_loaded)
-            || (self.section == ModsSection::Installed && !self.installed_loaded);
-        if need_reload {
-            if !self.installed_loaded || (self.section == ModsSection::Installed && section_changed)
-            {
-                self.send(ModsCommand::LoadInstalled, cx);
-                self.installed_loaded = true;
-            }
-            if self.section == ModsSection::Vault
-                && (!self.vault_loaded || section_changed || was_reset)
-            {
-                self.send(ModsCommand::LoadVault, cx);
+            } else if page_size_changed || mine_changed {
+                self.request_page(cx);
+            } else if became_active || section_changed {
                 self.visit_page(cx);
-                self.vault_loaded = true;
             }
-            ui_changed = true;
-        } else if self.section == ModsSection::Vault && (page_size_changed || mine_changed) {
-            self.request_page(cx);
-            self.vault_loaded = true;
-            ui_changed = true;
-        } else if became_active && self.section == ModsSection::Vault {
-            // Keep the recent page on revisit while respecting backend TTL and
-            // upload/review invalidation, without forcing a redraw on cache hit.
-            self.visit_page(cx);
         }
         if ui_changed || settings || auth || session {
             self.refresh_rows(cx);
