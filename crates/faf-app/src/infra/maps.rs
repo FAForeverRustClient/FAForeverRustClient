@@ -116,7 +116,7 @@ pub fn cached_public_page(query: &MapVaultQuery) -> Option<Vec<VaultMap>> {
 
 /// Remove saved public map pages after a local vault mutation (hide, upload,
 /// review) so stale entries do not flash on screen while the live search runs.
-pub(crate) fn clear_cached_public_pages() {
+fn clear_cached_public_pages() {
     super::response_cache::clear_kind("map-pages");
 }
 
@@ -484,6 +484,10 @@ impl MapsPort for MapsClient {
         )
         .await
         .map_err(|error| explain_visibility_refusal(&error, hidden))
+    }
+
+    fn clear_cached_public_pages(&self) {
+        clear_cached_public_pages();
     }
 }
 

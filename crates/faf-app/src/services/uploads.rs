@@ -157,7 +157,7 @@ async fn start(ctx: &ServiceCtx, out: &EventSink) {
     };
     if outcome == UploadStatus::Succeeded {
         match kind {
-            UploadKind::Map => ctx.maps.vault_changed(),
+            UploadKind::Map => ctx.maps.vault_changed(ctx.ports.maps.as_ref()),
             UploadKind::Mod => ctx.mods.vault_changed(),
         }
     }

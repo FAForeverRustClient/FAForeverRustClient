@@ -184,7 +184,7 @@ async fn refresh(
 /// The vault's cards show the rating, and can be sorted by it.
 fn rating_changed(ctx: &ServiceCtx, target: &faf_domain::state::ReviewTarget) {
     match target.kind {
-        ReviewKind::Map => ctx.maps.vault_changed(),
+        ReviewKind::Map => ctx.maps.vault_changed(ctx.ports.maps.as_ref()),
         ReviewKind::Mod => ctx.mods.vault_changed(),
         ReviewKind::Game => {}
     }

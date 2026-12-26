@@ -7,6 +7,7 @@
 use faf_domain::protocol::vault_query::MapVaultQuery;
 use faf_domain::state::{MapListStatus, MapsCommand, MapsEvent};
 
+use crate::ports::MapsPort;
 use crate::runtime::{
     Cancellable, CancellationSlot, EventSink, HeldAnswer, LatestRequest, ServiceCtx,
 };
@@ -33,9 +34,9 @@ impl MapsContext {
     /// The vault changed through this client: the next visit searches again,
     /// and any saved public map pages are cleared so hidden or edited maps do
     /// not flash back on screen while the live search runs.
-    pub(crate) fn vault_changed(&self) {
+    pub(crate) fn vault_changed(&self, maps: &dyn MapsPort) {
         self.held.forget();
-        crate::infra::maps::clear_cached_public_pages();
+        maps.clear_cached_public_pages();
     }
 }
 
@@ -316,7 +317,7 @@ pub async fn handle(cmd: MapsCommand, ctx: &ServiceCtx, out: &EventSink) {
                 .await
             {
                 Ok(()) => {
-                    ctx.maps.vault_changed();
+                    ctx.maps.vault_changed(ctx.ports.maps.as_ref());
                     out.emit(MapsEvent::MapVisibilityChanged { version_id, hidden });
                 }
                 Err(reason) => out.emit(MapsEvent::MapVisibilityFailed { reason }),
