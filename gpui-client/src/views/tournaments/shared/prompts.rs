@@ -20,10 +20,16 @@ pub fn ask_confirm(
 ) {
     let question = question.into();
     let on_confirm = Rc::new(on_confirm);
-    window.open_alert_dialog(cx, move |dialog, window, _| {
+    let enter = cx.focus_handle();
+    let first = Cell::new(true);
+    window.open_alert_dialog(cx, move |dialog, window, cx| {
+        if first.replace(false) {
+            enter.focus(window, cx);
+        }
         let on_confirm = on_confirm.clone();
         dialog
             .confirm()
+            .child(crate::dialog_keys::confirms_on_enter(&enter))
             .title(t("tournaments.dialog.confirmTitle"))
             .description(question.clone())
             .cancel_text(t("common.cancel"))

@@ -33,6 +33,8 @@ use crate::theme::{icon, tokens, Tokens};
 use crate::views::leaderboard::player_card;
 use crate::views::login::LoginView;
 
+/// How many dialogs and panels a step back or forward closes at most.
+const MAX_LAYERS: usize = 8;
 /// Below this window width the rail drops to icons whatever the saved width,
 /// as the web client's `@media (max-width: 900px)` rules.
 const NARROW_WINDOW: f32 = 900.0;
@@ -409,6 +411,8 @@ pub struct Shell {
     _contacts_observation: Subscription,
     _replay_start_observation: Subscription,
     _language_task: Task<()>,
+    /// Closing the dialogs and panels in the way of a step back or forward.
+    uncovering: Option<Task<()>>,
     /// Back and forward through the places shown (`nav_history.rs`).
     /// The window the shell is in; keystrokes arrive from every window.
     window: WindowId,
@@ -560,6 +564,7 @@ impl Shell {
             _replay_start_observation: replay_start_observation,
             _language_task: language_task,
             window: window.window_handle().window_id(),
+            uncovering: None,
             history,
             navigation: NavigationPreferences::default(),
             gesture_start: None,
@@ -839,6 +844,39 @@ impl Shell {
         }
     }
 
+    /// Go one step, closing whatever covers the tab first (#911), as Escape
+    /// would: a dialog that Escape must not close stays, and so does the tab
+    /// below it. One layer at a time, since the next gets the key only once
+    /// it has been drawn on top.
+    fn uncover_and_step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.signed_in || !self.covered(window, cx) {
+            return self.step(step, cx);
+        }
+        self.uncovering = Some(cx.spawn_in(window, async move |shell, cx| {
+            for _ in 0..MAX_LAYERS {
+                let pressed = cx.update(|window, cx| {
+                    window.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx);
+                });
+                if pressed.is_err() {
+                    return;
+                }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(50))
+                    .await;
+                let clear = shell.update_in(cx, |shell, window, cx| {
+                    let clear = !shell.covered(window, cx);
+                    if clear {
+                        shell.step(step, cx);
+                    }
+                    clear
+                });
+                if clear.unwrap_or(true) {
+                    return;
+                }
+            }
+        }));
+    }
+
     /// Goes one place back or forward, if there is one.
     fn step(&mut self, step: Step, cx: &App) {
         let Some(place) = self.history.step(step).filter(|_| self.signed_in) else {
@@ -890,7 +928,7 @@ impl Shell {
             return;
         }
         if let Some(step) = nav_history::arrow_step(key) {
-            self.step(step, cx);
+            self.uncover_and_step(step, window, cx);
         } else if nav_history::is_back_key(key, self.navigation.back_key)
             && !self.covered(window, cx)
         {
@@ -936,7 +974,7 @@ impl Shell {
                                 .and_then(|start| nav_history::gesture(start, event.position)),
                             _ => None,
                         }?;
-                        this.step(step, cx);
+                        this.uncover_and_step(step, window, cx);
                         Some(())
                     });
                     if step.ok().flatten().is_some() {

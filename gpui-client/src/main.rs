@@ -17,6 +17,7 @@ mod datetime;
 #[cfg(debug_assertions)]
 mod dev;
 mod diagnostics;
+mod dialog_keys;
 mod directory;
 mod errors;
 mod exit;
@@ -120,6 +121,7 @@ fn main() {
     };
     application.run(move |cx| {
         gpui_kit::init(cx);
+        dialog_keys::install(cx);
         // The identity the installer gives the client's shortcuts, set before
         // the first window: the taskbar then shows this client on the pinned
         // icon instead of beside it. A development build stays apart.

@@ -4,3 +4,7 @@
 - Changing the interface scale in the native client takes effect at once.
 - In the native client's Replays, Maps and Mods tabs, only the results list scrolls, not the whole page with it.
 - Ticking UI or Sim mods in the native client's Mods tab no longer leaves an empty list while "Featured" is selected.
+- Enter in the native client's player profile search shows that player instead of closing the profile.
+- Enter in a text field no longer closes the native client's dialogs.
+- Going back or forward with the mouse or Alt+arrows closes open popups in the native client.
+- The scrollbar no longer covers the "Entered" column in the native client's tournament Hall of Fame.

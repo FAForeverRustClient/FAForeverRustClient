@@ -1259,3 +1259,170 @@ impl Render for PlayerCard {
             ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// Enter in the profile search keeps the card open (#910), the mouse's
+    /// back button closes it (#911), and a question still takes Enter as OK.
+    /// Run manually with
+    /// `cargo test -- --ignored live_card_search_and_mouse_back`.
+    #[test]
+    #[ignore = "opens a desktop window to use the player card"]
+    fn live_card_search_and_mouse_back() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+        use std::time::Duration;
+
+        use faf_domain::state::{AuthCommand, AuthStatus, NavCommand, Tab};
+        use gpui_kit::component::WindowExt;
+        use gpui_kit::*;
+
+        std::env::set_var("FAF_FAKE_AUTH", "1");
+        gpui_kit::application()
+            .with_assets(gpui_kit::assets::Assets)
+            .run(|cx| {
+                gpui_kit::init(cx);
+                if std::env::var_os("KIT_ENTER").is_none() {
+                    crate::dialog_keys::install(cx);
+                }
+                crate::theme::Tokens::load("forgeDark").install(cx);
+                let (core, runtime) = crate::core::start(cx);
+                let bounds = Bounds::centered(None, size(px(1100.0), px(700.0)), cx);
+                let (window, _shell) = gpui_kit::open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(bounds)),
+                        ..Default::default()
+                    },
+                    cx,
+                    |window, cx| cx.new(|cx| crate::shell::Shell::new(core.clone(), window, cx)),
+                )
+                .expect("open the window");
+                cx.spawn(async move |cx| {
+                    let _keep_runtime = runtime;
+                    let pause = |cx: &mut AsyncApp, ms| {
+                        cx.background_executor().timer(Duration::from_millis(ms))
+                    };
+                    let check = |passed: bool, what: &str| {
+                        println!("{} {what}", if passed { "ok  " } else { "FAIL" });
+                        if !passed {
+                            std::process::exit(1);
+                        }
+                    };
+                    let tab = |cx: &mut AsyncApp| {
+                        cx.update(|cx| core.read(cx).read(|state| state.nav.active_tab))
+                    };
+                    let covered = |cx: &mut AsyncApp| {
+                        cx.update(|cx| {
+                            window
+                                .update(cx, |_, window, cx| window.has_active_dialog(cx))
+                                .unwrap()
+                        })
+                    };
+                    let press = |key: &'static str, cx: &mut AsyncApp| {
+                        cx.update(|cx| {
+                            window
+                                .update(cx, |_, window, cx| {
+                                    window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx)
+                                })
+                                .unwrap()
+                        });
+                    };
+                    pause(cx, 1500).await;
+                    cx.update(|cx| {
+                        core.read(cx)
+                            .dispatch(AuthCommand::Login { remember: false })
+                    });
+                    for _ in 0..200 {
+                        if cx.update(|cx| {
+                            core.read(cx)
+                                .read(|state| matches!(state.auth.status, AuthStatus::LoggedIn))
+                        }) {
+                            break;
+                        }
+                        pause(cx, 20).await;
+                    }
+                    for tab in [Tab::Chat, Tab::Leaderboard] {
+                        cx.update(|cx| core.read(cx).dispatch(NavCommand::Select { tab }));
+                        pause(cx, 700).await;
+                    }
+
+                    // #910
+                    cx.update(|cx| {
+                        window
+                            .update(cx, |_, window, cx| {
+                                super::open(&core, None, "Somebody", None, window, cx)
+                            })
+                            .unwrap()
+                    });
+                    pause(cx, 700).await;
+                    check(covered(cx), "the card opens");
+                    let card = cx.update(|cx| cx.global::<super::OpenCard>().0.upgrade().unwrap());
+                    cx.update(|cx| {
+                        window
+                            .update(cx, |_, window, cx| {
+                                let lookup = card.read(cx).lookup.clone();
+                                lookup.update(cx, |input, cx| {
+                                    input.set_value("Nobody", window, cx);
+                                    input.focus(window, cx);
+                                })
+                            })
+                            .unwrap()
+                    });
+                    pause(cx, 400).await;
+                    press("enter", cx);
+                    pause(cx, 1000).await;
+                    let (login, closed) = cx.update(|cx| {
+                        let login = core
+                            .read(cx)
+                            .read(|state| format!("{:?}", state.player_card.requested_login));
+                        (login, card.read(cx).closed)
+                    });
+                    println!("card login: {login}");
+                    check(covered(cx) && !closed, "Enter in the search keeps the card");
+
+                    // #911
+                    cx.update(|cx| {
+                        window
+                            .update(cx, |_, window, cx| {
+                                window.dispatch_event(
+                                    PlatformInput::MouseUp(MouseUpEvent {
+                                        button: MouseButton::Navigate(NavigationDirection::Back),
+                                        position: point(px(550.), px(350.)),
+                                        modifiers: Default::default(),
+                                        click_count: 1,
+                                    }),
+                                    cx,
+                                )
+                            })
+                            .unwrap()
+                    });
+                    pause(cx, 1000).await;
+                    check(!covered(cx), "mouse back closes the card");
+                    check(tab(cx) == Tab::Chat, "and goes to the tab before");
+
+                    // A question without fields.
+                    let confirmed = Rc::new(Cell::new(false));
+                    let set = confirmed.clone();
+                    cx.update(|cx| {
+                        window
+                            .update(cx, |_, window, cx| {
+                                crate::views::tournaments::shared::ask_confirm(
+                                    "Sure?",
+                                    false,
+                                    window,
+                                    cx,
+                                    move |_, _| set.set(true),
+                                )
+                            })
+                            .unwrap()
+                    });
+                    pause(cx, 500).await;
+                    press("enter", cx);
+                    pause(cx, 500).await;
+                    check(confirmed.get() && !covered(cx), "Enter confirms a question");
+                    std::process::exit(0);
+                })
+                .detach();
+            });
+    }
+}
