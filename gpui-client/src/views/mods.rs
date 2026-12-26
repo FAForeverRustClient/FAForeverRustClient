@@ -417,7 +417,9 @@ impl ModsView {
         }
         ui_changed |= std::mem::take(&mut self.reset_on_leave);
         if self.section == ModsSection::Vault {
-            if section_changed {
+            // Coming back asks again only for a catalogue that failed to load.
+            let failed = matches!(self.catalogue_status, ModListStatus::Failed { .. });
+            if section_changed || (became_active && failed) {
                 self.send(ModsCommand::LoadVault, cx);
             }
             if let Some(search) = self.open_vault_search.take() {
