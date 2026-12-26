@@ -318,6 +318,9 @@ jobs:
   publish-native:
     name: Build native beta ${{ matrix.platform }}
     needs: prepare
+    # As for Android: a hung build must not hold the release. A timed-out job
+    # is a failure, which `publish` lets through.
+    timeout-minutes: 60
     permissions:
       contents: write
     strategy:
@@ -408,6 +411,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
         run: |
+          # A rerun reuses the draft, which may already hold this archive, and
+          # GitHub refuses a second asset of the same name: the old one goes
+          # first, as in the Android job.
+          OLD=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
+            --jq ".[] | select(.name == \"$ASSET_NAME\") | .id")
+          if [ -n "$OLD" ]; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$OLD"
+          fi
           gh api -X POST \
             -H "Content-Type: application/octet-stream" \
             --input "$ASSET" \
@@ -538,9 +549,10 @@ jobs:
     # The Android job only has to have finished, so that its APK is in the
     # draft before it is published: when it fails, or builds nothing for want
     # of the release key, the desktop installers go out without an APK, and
-    # the failed run says so.
+    # the failed run says so. The native Linux beta is treated the same way: a
+    # broken beta build never holds back the regular client.
     needs: [prepare, publish-tauri, publish-native, publish-android]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.publish-tauri.result == 'success' && needs.publish-native.result == 'success' }}
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.publish-tauri.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
