@@ -198,6 +198,28 @@ mod tests {
         );
     }
 
+    /// The region works on what the environment chose, so FAF's test cluster
+    /// is reached through its own second set of names.
+    #[test]
+    fn the_region_applies_to_the_environments_address() {
+        use crate::infra::region::Region;
+        let reached = |environment| {
+            let address = address_in(environment, "https://api.faforever.com/data".into());
+            Region::Russia.localize(&address).into_owned()
+        };
+        for (environment, address) in [
+            (
+                FafEnvironment::Production,
+                "https://api.ru.faforever.com/data",
+            ),
+            (FafEnvironment::Test, "https://api.ru.faforever.xyz/data"),
+            // A stack on this computer needs no way around.
+            (FafEnvironment::Local, "http://api.faforever.localhost/data"),
+        ] {
+            assert_eq!(reached(environment), address);
+        }
+    }
+
     /// `endpoints` in the Java client's `dfc-config.json`, as of December 2026.
     #[test]
     fn the_environments_are_the_java_clients() {

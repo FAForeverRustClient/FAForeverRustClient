@@ -186,6 +186,12 @@ export const pl: Partial<Record<MessageKey, Message>> = {
   "auth.environment.local": "Ten komputer",
   "auth.environmentHint": "Zmiana uruchamia klienta ponownie. Każdy ma własne konta.",
   "auth.environmentFailed": "Nie udało się przełączyć: {reason}",
+  "region.label": "Połącz przez",
+  "region.default": "Bezpośrednio do FAF",
+  "region.russia": "Przekaźnik FAF w Rosji",
+  "region.hint": "Ten sam serwer FAF, to samo konto i te same gry, przez przekaźnik w Rosji. Użyj go, jeśli logowanie, czat lub pobieranie tam się zawiesza.",
+  "region.restart": "Uruchom ponownie, aby zastosować",
+  "region.restartBusy": "Klient nie uruchomił się ponownie, bo trwała gra, wyszukiwanie gry lub wysyłanie powtórki. Spróbuj ponownie później.",
 
   "status.bar.aria": "Stan klienta",
   "status.service.chat": "Czat",

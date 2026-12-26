@@ -16,6 +16,7 @@ pub async fn handle(cmd: SessionCommand, ctx: &ServiceCtx, out: &EventSink) {
                 version: ctx.backend_version.clone(),
                 offline_auth: ctx.ports.offline_auth,
                 environment: ctx.ports.environment,
+                region: ctx.ports.region,
             });
         }
     }

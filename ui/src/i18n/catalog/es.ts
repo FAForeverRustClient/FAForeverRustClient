@@ -184,6 +184,12 @@ export const es: Partial<Record<MessageKey, Message>> = {
   "auth.environment.local": "Este equipo",
   "auth.environmentHint": "Al cambiar se reinicia el cliente. Cada uno tiene sus propias cuentas.",
   "auth.environmentFailed": "No se pudo cambiar: {reason}",
+  "region.label": "Conectar a través de",
+  "region.default": "FAF directamente",
+  "region.russia": "Repetidor de FAF en Rusia",
+  "region.hint": "El mismo servidor de FAF, la misma cuenta y las mismas partidas, a través de un repetidor en Rusia. Úsalo si allí se quedan colgados el inicio de sesión, el chat o las descargas.",
+  "region.restart": "Reiniciar para aplicar",
+  "region.restartBusy": "El cliente no se reinició porque había una partida, una búsqueda de partida o la subida de una repetición en curso. Inténtalo de nuevo cuando termine.",
 
   "status.bar.aria": "Estado del cliente",
   "status.service.chat": "Chat",

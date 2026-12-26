@@ -1403,6 +1403,7 @@ mod tests {
             "exit_app",
             "switch_environment",
             "choose_client",
+            "restart_app",
             "show_notification_popup",
             "game_notification_attention",
             "report_notification_skip",

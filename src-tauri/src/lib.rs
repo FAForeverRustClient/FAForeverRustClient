@@ -302,6 +302,7 @@ pub fn run() {
                 commands::switch_environment,
                 commands::client_choice,
                 commands::choose_client,
+                commands::restart_app,
                 commands::page_ready,
                 commands::page_gone,
                 picked_paths::pick_path,
@@ -526,7 +527,15 @@ mod tests {
         assert_eq!(csp["frame-ancestors"], "'none'");
 
         let frames = csp["frame-src"].as_str().expect("frame-src string");
-        assert!(frames.contains("https://www.faforever.com"));
+        for frame in [
+            "https://www.faforever.com",
+            "https://unitdb.faforever.com",
+            // The same two pages in the Russia region.
+            "https://www.ru.faforever.com",
+            "https://unitdb.ru.faforever.com",
+        ] {
+            assert!(frames.split(' ').any(|allowed| allowed == frame), "{frame}");
+        }
         assert!(frames.contains("https://faforever.github.io"));
         assert!(!frames.contains('*'));
 
@@ -574,6 +583,10 @@ mod tests {
             // as well as the window's, so with the root missing here the
             // frame's own page went to the browser (PR 463).
             "https://unitdb.faforever.com/#/",
+            // The same pages in the Russia region.
+            "https://www.ru.faforever.com/newshub",
+            "https://www.ru.faforever.com/dist/main.js",
+            "https://unitdb.ru.faforever.com/#/",
             // A training video frame, for the same reason.
             "https://www.youtube-nocookie.com/embed/abc?rel=0",
         ] {
@@ -587,6 +600,8 @@ mod tests {
             // Only the player frame, not the rest of that host.
             "https://www.youtube-nocookie.com/watch?v=abc",
             "https://forum.faforever.com/topic/1",
+            "https://forum.ru.faforever.com/topic/1",
+            "https://www.ru.faforever.com.example.com/newshub",
             // A host that merely starts with an origin we trust is not that origin.
             "http://localhost.example.com/",
             "https://tauri.localhost.example.com/",
@@ -613,6 +628,19 @@ mod tests {
             ))
             .as_deref(),
             Some("https://youtu.be/abc")
+        );
+        assert_eq!(
+            crate::navigation::external_target(&url(
+                "https://www.ru.faforever.com/newshub/youtu.be/abc"
+            ))
+            .as_deref(),
+            Some("https://youtu.be/abc")
+        );
+        // Any other regional link keeps the name the player's network reaches.
+        assert_eq!(
+            crate::navigation::external_target(&url("https://forum.ru.faforever.com/topic/1"))
+                .as_deref(),
+            Some("https://forum.ru.faforever.com/topic/1")
         );
         assert_eq!(
             crate::navigation::external_target(&url("https://forum.faforever.com/topic/1"))

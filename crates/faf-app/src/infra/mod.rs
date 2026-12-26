@@ -144,6 +144,7 @@ pub mod player_card;
 pub mod png;
 #[cfg(windows)]
 pub(crate) mod process_list;
+pub mod region;
 pub(crate) mod registry;
 #[cfg(not(target_os = "android"))]
 pub mod relay;
@@ -407,13 +408,26 @@ pub fn migrate_legacy_directories() {
 /// lobby and replay clients for their `*_from_env`/`faf()` constructors.
 ///
 /// A fallback that is one of FAF's addresses is the active environment's
-/// address for it (see [`environment`]); a value from a variable is used as
-/// written.
+/// address for it (see [`environment`]), as the active region reaches it (see
+/// [`region`]); a value from a variable is used as written.
 pub(crate) fn env_or(key: &str, fallback: impl Into<String>) -> String {
-    std::env::var(key)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| environment::address(fallback.into()))
+    match std::env::var(key).ok().filter(|v| !v.is_empty()) {
+        Some(value) => {
+            region::keep_as_written(&value);
+            value
+        }
+        None => regional_default(fallback),
+    }
+}
+
+/// A compiled-in default: the active environment's address, as the active
+/// region reaches it.
+fn regional_default(fallback: impl Into<String>) -> String {
+    let fallback = environment::address(fallback.into());
+    match region::regional(&fallback) {
+        std::borrow::Cow::Owned(regional) => regional,
+        std::borrow::Cow::Borrowed(_) => fallback,
+    }
 }
 
 /// [`env_or`] for a variable whose empty value means "off".
@@ -423,7 +437,11 @@ pub(crate) fn env_or(key: &str, fallback: impl Into<String>) -> String {
 /// returned as written. [`env_or`] cannot express this, because it treats an
 /// empty value the same as an absent one.
 pub(crate) fn env_or_disabled(key: &str, fallback: impl Into<String>) -> String {
-    or_disabled(std::env::var(key).ok(), fallback)
+    let value = std::env::var(key).ok();
+    if let Some(value) = &value {
+        region::keep_as_written(value);
+    }
+    or_disabled(value, regional_default(fallback))
 }
 
 /// The rule [`env_or_disabled`] applies, apart from the environment so it can
@@ -458,7 +476,7 @@ pub(crate) fn dev_env_or(key: &str, fallback: impl Into<String>) -> String {
                 "ignoring a download override in a release build"
             );
         }
-        fallback.into()
+        regional_default(fallback)
     }
 }
 
@@ -672,16 +690,18 @@ pub(crate) async fn fetch_access_url(
     }
 
     let value: Value = serde_json::from_str(&body).map_err(|e| format!("invalid JSON: {e}"))?;
-    extract_access_url(&value).ok_or_else(|| "response had no accessUrl".to_string())
+    extract_access_url(&value, region::active())
+        .ok_or_else(|| "response had no accessUrl".to_string())
 }
 
-/// Pull `accessUrl` out of an `/…/access` response (top-level or JSON:API).
-pub(crate) fn extract_access_url(value: &Value) -> Option<String> {
+/// Pull `accessUrl` out of an `/…/access` response (top-level or JSON:API), as
+/// `region` reaches it, whichever of FAF's names the answer uses.
+pub(crate) fn extract_access_url(value: &Value, region: region::Region) -> Option<String> {
     value
         .get("accessUrl")
         .or_else(|| value.get("data").and_then(|d| d.get("accessUrl")))
         .and_then(Value::as_str)
-        .map(str::to_string)
+        .map(|url| region.localize(url).into_owned())
 }
 
 /// Ensure there is a `/` path between the authority and the query, so a URL like
@@ -785,6 +805,7 @@ pub fn fake_ports() -> Ports {
         game_logs: Arc::new(game_logs::NoGameLogs),
         offline_auth: true,
         environment: environment::FafEnvironment::Production,
+        region: region::Region::Default,
         // Deliberately not read from the environment: a test must not depend on
         // the locale of the machine running it. The same applies to the roles
         // below, which would otherwise make role-gated assertions pass or fail
@@ -1002,6 +1023,7 @@ pub fn real_ports() -> Ports {
         game_logs: Arc::new(game_logs::DiskGameLogs),
         offline_auth: false,
         environment: environment::active(),
+        region: region::active(),
         os_language: os_language(),
         test_login_roles: oauth::roles_from_env(),
     }

@@ -33,6 +33,7 @@ import { StatusNotice } from "../../design-system/StatusNotice";
 import { LoadStatusNotice } from "../../shared/components/LoadNotices";
 import { formatDateTime } from "../../shared/format/dates";
 import { plainError } from "../../shared/plainError";
+import { regional } from "../../shared/region";
 import { useAppStore } from "../../store/store";
 import "./tutorials.css";
 import { useTranslation } from "../../i18n/useTranslation";
@@ -140,7 +141,7 @@ export function TutorialsView() {
                     onClick={() => void select(tutorial.id)}
                   >
                     {tutorial.imageUrl ? (
-                      <img className="tutorial-row-thumb" src={tutorial.imageUrl} alt="" loading="lazy" />
+                      <img className="tutorial-row-thumb" src={regional(tutorial.imageUrl)} alt="" loading="lazy" />
                     ) : (
                       <TutorialRowMark />
                     )}
@@ -256,7 +257,7 @@ function TutorialDetail({ tutorial, categoryName }: { tutorial: Tutorial; catego
 
         <aside className="tutorial-detail-side">
           {tutorial.imageUrl ? (
-            <img className="tutorial-art" src={tutorial.imageUrl} alt="" loading="lazy" />
+            <img className="tutorial-art" src={regional(tutorial.imageUrl)} alt="" loading="lazy" />
           ) : (
             <div className="tutorial-art tutorial-art-empty" aria-hidden>
               <Icon name="maps" size={28} />

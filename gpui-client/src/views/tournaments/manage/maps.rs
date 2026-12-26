@@ -1,5 +1,6 @@
 mod pools;
 
+use faf_domain::protocol::region::canonical;
 use faf_domain::state::tourney::*;
 use faf_domain::state::{MapListStatus, MapsCommand};
 use gpui_kit::component::button::ButtonVariants;
@@ -516,7 +517,7 @@ fn vault_choices(form: &Form, existing: &[String], cx: &mut Context<Form>) -> Di
         let already = existing.contains(&map_key(&name));
         let picture = [&map.thumbnail_url_large, &map.thumbnail_url]
             .into_iter()
-            .find(|url| url.starts_with("https://content.faforever.com/"))
+            .find(|url| canonical(url).starts_with("https://content.faforever.com/"))
             .cloned()
             .unwrap_or_default();
         let query = query.clone();
