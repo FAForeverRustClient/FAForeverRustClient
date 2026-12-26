@@ -8,6 +8,7 @@
 import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useAppStore } from "../../store/store";
+import { PlayableBoundsImage } from "./PlayableBoundsImage";
 import { RecoverableImage } from "./RecoverableImage";
 
 const image = (container: HTMLElement) => container.querySelector("img")!;
@@ -44,6 +45,8 @@ describe("RecoverableImage", () => {
     try {
       const { container } = render(<RecoverableImage src="https://content.faforever.com/divisions/a.png" alt="" />);
       expect(image(container).getAttribute("src")).toBe("https://content.ru.faforever.com/divisions/a.png");
+      const map = render(<PlayableBoundsImage src="https://content.faforever.com/maps/previews/small/a.png" clip={{}} alt="" />);
+      expect(image(map.container).getAttribute("src")).toBe("https://content.ru.faforever.com/maps/previews/small/a.png");
     } finally {
       useAppStore.setState({ state: before });
     }

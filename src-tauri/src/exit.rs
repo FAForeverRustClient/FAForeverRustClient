@@ -156,7 +156,7 @@ fn game_activity(online: bool, process_running: bool, lesson_result_pending: boo
 /// for to see a choice work, so the page says why it did not happen instead.
 pub(crate) fn restart_would_interrupt(app: &tauri::AppHandle) -> bool {
     app.try_state::<Core>()
-        .is_some_and(|core| in_game(&core.0) || core.0.closing_would_interrupt())
+        .is_some_and(|core| core.0.closing_would_interrupt())
 }
 
 fn page_is_ready(app: &tauri::AppHandle) -> bool {

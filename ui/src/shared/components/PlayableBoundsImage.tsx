@@ -8,6 +8,7 @@
 
 import type { ImgHTMLAttributes } from "react";
 import type { PlayableBoundsImgProps } from "../playableBounds";
+import { regional } from "../region";
 import { RecoverableImage } from "./RecoverableImage";
 import "./playable-bounds-image.css";
 
@@ -21,7 +22,9 @@ type Props = Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "hidden"> & {
 
 export function PlayableBoundsImage({ clip, className, whenBroken, ...img }: Props) {
   const picture = (props: Omit<Props, "clip">) =>
-    whenBroken ? <RecoverableImage {...props} whenBroken={whenBroken} /> : <img {...props} />;
+    whenBroken
+      ? <RecoverableImage {...props} whenBroken={whenBroken} />
+      : <img {...props} src={regional(props.src)} />;
   if (!clip.style) return picture({ ...img, className });
   return (
     <span className={className ? `${className} playable-bounds-frame` : "playable-bounds-frame"}>

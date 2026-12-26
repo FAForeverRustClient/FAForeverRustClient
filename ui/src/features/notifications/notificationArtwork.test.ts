@@ -42,8 +42,8 @@ describe("notificationArtwork", () => {
       const sender = { login: "Ann", avatarUrl: "https://content.faforever.com/faf/avatars/a.png" } as
         AppState["social"]["players"][number];
       const state = { ...INITIAL_STATE, social: { ...INITIAL_STATE.social, players: [sender] } };
-      expect(notificationArtwork(message, state)).toBe("https://content.ru.faforever.com/faf/avatars/a.png");
-      expect(notificationArtwork(OPEN_GAME, stateWithGameOn("setons_clutch.v0002"))).toBe(
+      expect(notificationArtwork(message, state).url).toBe("https://content.ru.faforever.com/faf/avatars/a.png");
+      expect(notificationArtwork(OPEN_GAME, stateWithGameOn("setons_clutch.v0002")).url).toBe(
         "https://content.ru.faforever.com/maps/previews/small/setons_clutch.v0002.png",
       );
     } finally {
