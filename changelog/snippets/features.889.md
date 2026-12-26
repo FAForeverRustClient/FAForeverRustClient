@@ -1,0 +1,1 @@
+- Installed mods can be sorted by "Recently updated".
