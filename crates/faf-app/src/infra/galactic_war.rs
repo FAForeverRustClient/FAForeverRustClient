@@ -706,16 +706,21 @@ mod tests {
         assert!(GalacticWarGateway::may_carry_token(
             "https://galactic-war.faforever.xyz/player/1/faction"
         ));
-        assert!(GalacticWarGateway::may_carry_token(
-            "http://localhost:8080/player/1/faction"
-        ));
+        assert_eq!(
+            GalacticWarGateway::may_carry_token("http://localhost:8080/player/1/faction"),
+            cfg!(debug_assertions)
+        );
         assert!(!GalacticWarGateway::may_carry_token(
             "http://galactic-war.faforever.com/player/1/faction"
         ));
-        assert!(GalacticWarGateway::may_carry_token(
-            "http://127.0.0.1:8080/x"
-        ));
-        assert!(GalacticWarGateway::may_carry_token("http://[::1]:8080/x"));
+        assert_eq!(
+            GalacticWarGateway::may_carry_token("http://127.0.0.1:8080/x"),
+            cfg!(debug_assertions)
+        );
+        assert_eq!(
+            GalacticWarGateway::may_carry_token("http://[::1]:8080/x"),
+            cfg!(debug_assertions)
+        );
         // Hosts that only start like this machine's name.
         for remote in [
             "http://localhost.example.invalid/player/1/faction",

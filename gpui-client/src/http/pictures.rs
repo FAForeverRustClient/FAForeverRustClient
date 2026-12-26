@@ -692,20 +692,22 @@ pub(crate) fn warm_disk(urls: impl IntoIterator<Item = String>, cx: &mut App) {
     let client = cx.http_client();
     let disk = cx.try_global::<super::DiskCache>().cloned();
     for url in urls {
+        let Ok(request) = gpui_kit::http_client::Request::get(&url)
+            .body(gpui_kit::http_client::AsyncBody::empty())
+        else {
+            continue;
+        };
+        let cache_key = request.uri().to_string();
         let client = client.clone();
         let disk = disk.clone();
         cx.background_executor()
             .spawn(async move {
                 if let Some(disk) = &disk {
-                    if disk.has_fresh(&url).await {
+                    if disk.has_fresh(&cache_key).await {
                         return;
                     }
                 }
-                if let Ok(request) = gpui_kit::http_client::Request::get(&url)
-                    .body(gpui_kit::http_client::AsyncBody::empty())
-                {
-                    let _ = client.send(request).await;
-                }
+                let _ = client.send(request).await;
             })
             .detach();
     }
@@ -844,6 +846,9 @@ fn schedule_trim(cx: &mut App) {
 /// releasing both RAM and GPU atlas tiles (e.g. when the main window is
 /// minimized).
 pub(crate) fn trim_cold(cx: &mut App) {
+    if !cx.has_global::<Pictures>() {
+        return;
+    }
     let released = cx.update_global::<Pictures, _>(|cache, cx| {
         let mut released = Vec::new();
         let cold: Vec<Resource> = cache
@@ -865,7 +870,11 @@ pub(crate) fn trim_cold(cx: &mut App) {
             }
             cx.remove_asset::<Picture>(&key);
         }
-        cache.over_budget = false;
+        let remaining = Budget {
+            count: cache.entries.len(),
+            bytes: cache.entries.values().filter_map(|e| e.bytes).sum(),
+        };
+        cache.over_budget = remaining.exceeded();
         released
     });
     for image in released {

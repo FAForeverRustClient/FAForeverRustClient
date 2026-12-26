@@ -94,7 +94,16 @@ impl WindowsWindowInner {
             // whichever window was active before the click. If that handler consumes the
             // press, `DefWindowProc` never sees it, so the window is never activated at all.
             // So, let's eagerly activate the window.
-            WM_MOUSEACTIVATE => Some(MA_ACTIVATE as isize),
+            // Respect WS_EX_NOACTIVATE (used by desktop notification popups) so
+            // clicking to dismiss never steals focus from a running game.
+            WM_MOUSEACTIVATE => {
+                let ex = unsafe { get_window_long(handle, GWL_EXSTYLE) };
+                if (ex & (WS_EX_NOACTIVATE.0 as isize)) != 0 {
+                    Some(MA_NOACTIVATE as isize)
+                } else {
+                    Some(MA_ACTIVATE as isize)
+                }
+            }
             WM_ACTIVATE => self.handle_activate_msg(wparam),
             WM_CREATE => self.handle_create_msg(handle),
             WM_MOVE => self.handle_move_msg(handle, lparam),
@@ -112,7 +121,7 @@ impl WindowsWindowInner {
             WM_CLOSE => self.handle_close_msg(),
             WM_DESTROY => self.handle_destroy_msg(handle),
             WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam),
-            WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(),
+            WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(handle),
             WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam),
             // Treat double click as a second single click, since we track the double clicks ourselves.
             // If you don't interact with any elements, this will fall through to the windows default
@@ -273,6 +282,7 @@ impl WindowsWindowInner {
             self.state
                 .invalidate_devices
                 .store(true, std::sync::atomic::Ordering::Release);
+            crate::frame_demand::wake_vsync();
         }
         if let Some(mut callback) = self.state.callbacks.resize.take() {
             callback(new_logical_size, scale_factor);
@@ -398,7 +408,7 @@ impl WindowsWindowInner {
         if handled { Some(0) } else { Some(1) }
     }
 
-    fn handle_mouse_leave_msg(&self) -> Option<isize> {
+    fn handle_mouse_leave_msg(&self, handle: HWND) -> Option<isize> {
         self.state.hovered.set(false);
         // The next window's `WM_SETCURSOR` picks its own cursor, so we just clear
         // the flag for tight `is_cursor_visible()` semantics.
@@ -409,6 +419,29 @@ impl WindowsWindowInner {
                 .callbacks
                 .hovered_status_change
                 .set(Some(callback));
+        }
+
+        // Move GPUI's cached mouse position off-window and dispatch MouseExited
+        // so hovered styles and `on_hover(false)` listeners clear immediately
+        // when the cursor leaves directly from an edge-adjacent element (such as
+        // a notification popup card). Skip while this window holds mouse capture.
+        if unsafe { GetCapture() != handle } {
+            let off_window = point(px(-1.0), px(-1.0));
+            self.state.mouse_position.set(off_window);
+            if let Some(mut func) = self.state.callbacks.input.take() {
+                let modifiers = current_modifiers();
+                func(PlatformInput::MouseMove(MouseMoveEvent {
+                    position: off_window,
+                    pressed_button: None,
+                    modifiers,
+                }));
+                func(PlatformInput::MouseExited(MouseExitEvent {
+                    position: off_window,
+                    pressed_button: None,
+                    modifiers,
+                }));
+                self.state.callbacks.input.set(Some(func));
+            }
         }
 
         Some(0)

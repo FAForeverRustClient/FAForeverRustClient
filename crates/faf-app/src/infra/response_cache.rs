@@ -258,6 +258,27 @@ pub(crate) fn write<T: Serialize + Send + 'static>(
     }
 }
 
+/// Remove every stored file for one cache `kind` on the ordered response-cache
+/// worker so invalidation runs after any earlier queued writes.
+pub(crate) fn clear_kind(kind: &'static str) {
+    let Ok(dir) = kind_dir(kind) else {
+        return;
+    };
+    if let Some(tx) = worker() {
+        let _ = tx.try_send(Box::new(move || {
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    if owned(&entry.file_name().to_string_lossy())
+                        && entry.file_type().is_ok_and(|kind| kind.is_file())
+                    {
+                        discard(&entry.path());
+                    }
+                }
+            }
+        }));
+    }
+}
+
 fn owned(name: &str) -> bool {
     name.strip_suffix(".json.zst")
         .is_some_and(|key| key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()))

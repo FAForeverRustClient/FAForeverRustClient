@@ -95,6 +95,9 @@ fn public_page_key(query: &MapVaultQuery) -> Option<String> {
     serde_json::to_string(query).ok()
 }
 
+/// How long a saved public map page may stand in while the live search runs.
+const MAP_PAGE_MAX_AGE_SECS: i64 = 24 * 60 * 60;
+
 /// A placeholder for the native grid only. Read on a background worker.
 /// Never use a disk hit to satisfy a live search or its freshness check.
 pub fn cached_public_page(query: &MapVaultQuery) -> Option<Vec<VaultMap>> {
@@ -104,7 +107,17 @@ pub fn cached_public_page(query: &MapVaultQuery) -> Option<Vec<VaultMap>> {
         &key,
         &MapsConfig::faf().api_base,
     )?;
-    (!saved.value.is_empty() && saved.value.iter().all(|map| !map.hidden)).then_some(saved.value)
+    let age = saved.age_seconds();
+    ((0..=MAP_PAGE_MAX_AGE_SECS).contains(&age)
+        && !saved.value.is_empty()
+        && saved.value.iter().all(|map| !map.hidden))
+    .then_some(saved.value)
+}
+
+/// Remove saved public map pages after a local vault mutation (hide, upload,
+/// review) so stale entries do not flash on screen while the live search runs.
+fn clear_cached_public_pages() {
+    super::response_cache::clear_kind("map-pages");
 }
 
 pub struct MapsClient {
@@ -471,6 +484,10 @@ impl MapsPort for MapsClient {
         )
         .await
         .map_err(|error| explain_visibility_refusal(&error, hidden))
+    }
+
+    fn clear_cached_public_pages(&self) {
+        clear_cached_public_pages();
     }
 }
 
@@ -1244,29 +1261,12 @@ const MAX_TEAM_ARMIES: usize = 64;
 /// its closing brace, and both the names and their length are bounded.
 fn team_army_names(content: &str) -> std::collections::BTreeSet<String> {
     let mut names = std::collections::BTreeSet::new();
-    let mut rest = content;
-    while let Some(index) = rest.find("armies") {
-        let starts_word = rest[..index]
-            .chars()
-            .next_back()
-            .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
-        let after = &rest[index + "armies".len()..];
-        rest = after;
-        if !starts_word {
-            continue;
-        }
-        let Some(list) = after.trim_start().strip_prefix('=') else {
-            continue;
-        };
-        let Some(list) = list.trim_start().strip_prefix('{') else {
-            continue;
-        };
-        // Without a closing brace here there is none further on either.
-        let Some(end) = list.find('}') else {
-            break;
-        };
-        rest = &list[end + 1..];
-        for entry in list[..end].split(',') {
+    let mut pos = 0;
+    while let Some((inner, next_pos)) =
+        faf_domain::protocol::lua_lex::find_table_assignment(content, pos, b"armies")
+    {
+        pos = next_pos;
+        for entry in inner.split(',') {
             let name = entry
                 .trim()
                 .trim_matches(|c: char| c == '\'' || c == '"')
@@ -2303,6 +2303,10 @@ ScenarioInfo = {
         // Two teams with a list each still count together.
         let teams = "{ armies = {'ARMY_1','ARMY_2'} }, { armies = {'ARMY_3'} }";
         assert_eq!(team_army_names(teams).len(), 3);
+
+        // An unclosed `armies = {` inside a Lua comment must not swallow the real list.
+        let commented = "-- armies = {\n{ armies = {'ARMY_1','ARMY_2'} }";
+        assert_eq!(team_army_names(commented).len(), 2);
     }
 
     #[test]

@@ -71,6 +71,9 @@ pub struct LeaderboardView {
     /// The signed-in player, for "your placement" and the details actions.
     me: Option<(i32, String)>,
     friends: Vec<String>,
+    foes: Vec<String>,
+    colored_names: bool,
+    name_colors: faf_domain::state::settings::ChatNameColors,
     mode_focus: Vec<FocusHandle>,
     ratings: ratings_panel::Ratings,
     league: league_panel::League,
@@ -102,6 +105,9 @@ impl LeaderboardView {
             filter_memory: FilterMemory::default(),
             me: None,
             friends: Vec::new(),
+            foes: Vec::new(),
+            colored_names: false,
+            name_colors: Default::default(),
             mode_focus: MODES.iter().map(|_| cx.focus_handle()).collect(),
             ratings,
             league,
@@ -185,6 +191,7 @@ impl LeaderboardView {
         }
         let mut columns_changed = false;
         let mut former_names_changed = false;
+        let mut colors_changed = false;
         let old_memory = self.filter_memory;
         let mut friends_changed = false;
         let mut avatars_changed = false;
@@ -211,10 +218,23 @@ impl LeaderboardView {
                     former_names_changed = true;
                 }
                 self.filter_memory = state.settings.general.filter_memory;
+                if self.colored_names != state.settings.chat.colored_names
+                    || self.name_colors != state.settings.chat.name_colors
+                {
+                    self.colored_names = state.settings.chat.colored_names;
+                    self.name_colors = state.settings.chat.name_colors.clone();
+                    colors_changed = true;
+                }
             }
-            if social && self.friends != state.social.friends {
-                self.friends = state.social.friends.clone();
-                friends_changed = true;
+            if social {
+                if self.friends != state.social.friends {
+                    self.friends = state.social.friends.clone();
+                    friends_changed = true;
+                }
+                if self.foes != state.social.foes {
+                    self.foes = state.social.foes.clone();
+                    colors_changed = true;
+                }
             }
             if leaderboard || social {
                 avatars_changed =
@@ -244,6 +264,7 @@ impl LeaderboardView {
         if leaderboard
             || columns_changed
             || former_names_changed
+            || colors_changed
             || auth
             || friends_changed
             || avatars_changed

@@ -45,7 +45,7 @@ struct Core(Arc<App>);
 /// The webview and its dialog plugin do not exist yet. Leave the other
 /// process alone and let the player retry once it opens or closes.
 #[cfg(windows)]
-fn retry_native_start() -> bool {
+fn retry_native_start(reason: faf_app::infra::client_choice::RetryReason) -> bool {
     #[link(name = "user32")]
     unsafe extern "system" {
         fn MessageBoxW(
@@ -59,7 +59,15 @@ fn retry_native_start() -> bool {
     const MB_ICONWARNING: u32 = 0x30;
     const IDRETRY: i32 = 4;
     let title: Vec<_> = "FAForever Client\0".encode_utf16().collect();
-    let message: Vec<_> = "The native FAForever Client is still running. Wait for its window to open, or close it if it has stopped responding. Then choose Retry.\n\nIf it closed before opening a window, the classic client will open instead.\0".encode_utf16().collect();
+    let text = match reason {
+        faf_app::infra::client_choice::RetryReason::Stalled => {
+            "The native FAForever Client is still running. Wait for its window to open, or close it if it has stopped responding. Then choose Retry.\n\nIf it closed before opening a window, the classic client will open instead.\0"
+        }
+        faf_app::infra::client_choice::RetryReason::PassOnFailed => {
+            "The native FAForever Client is already running, but it could not be reached right now. Choose Retry to try again, or Cancel to stop.\0"
+        }
+    };
+    let message: Vec<_> = text.encode_utf16().collect();
     // SAFETY: Both UTF-16 strings are NUL-terminated and live through the call.
     let answer = unsafe {
         MessageBoxW(
@@ -193,6 +201,10 @@ pub fn run() {
             commands::official_map_request,
         )
         .setup(|app| {
+            // Only the primary classic instance acquires `classic-client.running`
+            // (after `tauri_plugin_single_instance` has passed).
+            #[cfg(windows)]
+            faf_app::infra::client_choice::claim_running(faf_domain::native::ClientKind::Classic);
             let log_dir = app.path().app_log_dir()?;
             app.manage(diagnostics::init(&log_dir)?);
             // Before anything resolves a path.

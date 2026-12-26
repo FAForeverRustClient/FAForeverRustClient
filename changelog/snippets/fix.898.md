@@ -1,0 +1,7 @@
+- Native desktop notifications now auto-dismiss after hovering and close reliably on click or right-click.
+- Clicking a native desktop notification no longer steals focus from a running game.
+- Native desktop notifications no longer show a clipped rectangular shadow around the card.
+- Native Play, Replays, and Leaderboard windows now update immediately after background changes, offline toggles, or player color and note edits.
+- Restoring a saved session now updates your displayed username automatically after an account rename.
+- Switching between the native and classic client now recovers reliably from interrupted launches with accurate retry messages.
+- Updated the Settings, Updates description so it no longer mentions a final classic-client version.

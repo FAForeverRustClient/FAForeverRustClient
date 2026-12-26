@@ -398,10 +398,19 @@ impl NotificationCenter {
                 .dispatch(NotificationCommand::MarkRead { id });
         }
 
-        if let Some(batch) = reconcile_batch {
-            let _ = self
-                .popup_host
-                .sync(batch, desktop_monitor.as_deref(), desktop_position, cx);
+        if reconcile_batch.is_some() {
+            let monitor = desktop_monitor.clone();
+            let weak = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                let _ = weak.update(cx, |this, cx| {
+                    let _ = this.popup_host.sync(
+                        this.popup_queue.visible.clone(),
+                        monitor.as_deref(),
+                        desktop_position,
+                        cx,
+                    );
+                });
+            });
         }
 
         if !announcing.is_empty() {
@@ -482,36 +491,75 @@ impl NotificationCenter {
             }
 
             if let (Some(cards), Some(admitted)) = (popup_cards_to_show, popup_admit) {
-                let sync_res = match admitted {
-                    Ok(true) => self.popup_host.sync(
-                        self.popup_queue.visible.clone(),
-                        desktop_monitor.as_deref(),
-                        desktop_position,
-                        cx,
-                    ),
-                    Ok(false) => Ok(()),
-                    Err(e) => Err(e),
-                };
-                if let Err(reason) = sync_res {
-                    tracing::warn!(%reason, "desktop popup failed; falling back to system/in-client");
-                    let fallback_items: Vec<ClientNotification> = cards
-                        .iter()
-                        .filter_map(|card| {
-                            notifications
-                                .items
-                                .iter()
-                                .find(|i| i.id == card.id && !i.read)
-                                .filter(|item| delivery_for(item.kind, &prefs).popup)
-                                .cloned()
-                        })
-                        .collect();
-                    for card in &cards {
-                        self.popup_queue.remove(&card.id);
-                        if !window_focused || notify_when_focused {
-                            let _ = platform::send_system_notification(&card.title, &card.body);
-                        }
+                match admitted {
+                    Ok(true) => {
+                        // Defer `PopupWindowHost::sync` past `main_window`'s
+                        // subscription callback so creating/updating the popup
+                        // HWND cannot synchronously re-enter a borrowed `App`.
+                        let monitor = desktop_monitor.clone();
+                        let weak = cx.entity().downgrade();
+                        cx.defer(move |cx| {
+                            let _ = weak.update(cx, |this, cx| {
+                                if let Err(reason) = this.popup_host.sync(
+                                    this.popup_queue.visible.clone(),
+                                    monitor.as_deref(),
+                                    desktop_position,
+                                    cx,
+                                ) {
+                                    tracing::warn!(%reason, "desktop popup failed; falling back to system/in-client");
+                                    let fallback_items: Vec<ClientNotification> = cards
+                                        .iter()
+                                        .filter_map(|card| {
+                                            notifications
+                                                .items
+                                                .iter()
+                                                .find(|i| i.id == card.id && !i.read)
+                                                .filter(|item| {
+                                                    delivery_for(item.kind, &prefs).popup
+                                                })
+                                                .cloned()
+                                        })
+                                        .collect();
+                                    for card in &cards {
+                                        this.popup_queue.remove(&card.id);
+                                        if !window_focused || notify_when_focused {
+                                            let _ = platform::send_system_notification(
+                                                &card.title,
+                                                &card.body,
+                                            );
+                                        }
+                                    }
+                                    if !fallback_items.is_empty() {
+                                        this.push_in_client_toasts(fallback_items);
+                                        this.sync_toast_timers(toast_duration_seconds, cx);
+                                        cx.notify();
+                                    }
+                                }
+                            });
+                        });
                     }
-                    inside_to_add.extend(fallback_items);
+                    Ok(false) => {}
+                    Err(reason) => {
+                        tracing::warn!(%reason, "desktop popup failed; falling back to system/in-client");
+                        let fallback_items: Vec<ClientNotification> = cards
+                            .iter()
+                            .filter_map(|card| {
+                                notifications
+                                    .items
+                                    .iter()
+                                    .find(|i| i.id == card.id && !i.read)
+                                    .filter(|item| delivery_for(item.kind, &prefs).popup)
+                                    .cloned()
+                            })
+                            .collect();
+                        for card in &cards {
+                            self.popup_queue.remove(&card.id);
+                            if !window_focused || notify_when_focused {
+                                let _ = platform::send_system_notification(&card.title, &card.body);
+                            }
+                        }
+                        inside_to_add.extend(fallback_items);
+                    }
                 }
             }
 
@@ -1131,15 +1179,16 @@ impl NotificationCenter {
             _ => unreachable!("toasts use window corners"),
         };
 
-        for (ix, (item, artwork)) in entries.into_iter().enumerate() {
+        for (item, artwork) in entries {
             let item_act = item.clone();
             let id_dis = item.id.clone();
             let id_hov = item.id.clone();
             let weak_a = cx.entity().downgrade();
             let weak_d = cx.entity().downgrade();
             let weak_h = cx.entity().downgrade();
+            let toast_el_id = SharedString::from(format!("notif-toast-{}", item.id));
             container = container.child(render_notification_card(
-                ("notif-toast", ix),
+                toast_el_id,
                 &item,
                 artwork.as_ref(),
                 &CardRenderOptions {

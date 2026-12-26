@@ -359,12 +359,14 @@ pub fn popup_bounds(
 }
 
 /// Estimate the logical height of a desktop popup stack so the window fits its
-/// cards tightly with padding (`16 px` top/bottom, `8 px` gap between cards).
+/// cards tightly with padding (`16 px` top, `22 px` bottom so the drop shadow's
+/// full `3 * blur_radius` tail fades out before the window edge, `8 px` gap
+/// between cards).
 pub fn estimate_stack_height(cards: &[PopupCard]) -> f64 {
     if cards.is_empty() {
         return 80.0;
     }
-    let mut total = 32.0; // top + bottom 16 px padding
+    let mut total = 44.0; // top + bottom padding with room for drop shadow fade
     for (ix, card) in cards.iter().enumerate() {
         if ix > 0 {
             total += 8.0;
@@ -379,8 +381,9 @@ pub fn estimate_stack_height(cards: &[PopupCard]) -> f64 {
             .sum::<usize>()
             .max(explicit_lines)
             .min(6);
-        // 24 px padding + 20 px title + 4 px gap + lines * 19 px, min 74 px.
-        let card_height = (28.0 + 20.0 + (wrapped_lines as f64) * 19.5).max(76.0);
+        let mute_extra = if card.mute_label.is_some() { 24.0 } else { 0.0 };
+        // 28 px padding + 20 px title + lines * 19.5 px + optional mute link, min 76 px.
+        let card_height = (28.0 + 20.0 + (wrapped_lines as f64) * 19.5).max(76.0) + mute_extra;
         total += card_height;
     }
     total.clamp(88.0, 720.0)
@@ -466,6 +469,22 @@ impl PopupWindowHost {
                 place_later(native, placement, cx);
                 return Ok(());
             }
+            if cx.windows().contains(&handle) {
+                // The popup window is still alive and currently mid-update;
+                // defer the batch update rather than leaking it and opening a
+                // second window on top of it.
+                cx.defer(move |cx| {
+                    if let Ok(native) = handle.update(cx, |_, window, cx| {
+                        view.update(cx, |this, cx| {
+                            this.set_batch(batch, window, cx);
+                        });
+                        platform::native_handle(window)
+                    }) {
+                        place_later(native, placement, cx);
+                    }
+                });
+                return Ok(());
+            }
             // The window was closed externally; drop stale handles and recreate.
             self.window = None;
             self.view = None;
@@ -536,12 +555,24 @@ impl PopupWindowHost {
     }
 
     pub fn close(&mut self, cx: &mut App) {
-        if let Some(handle) = self.window.take() {
-            let _ = handle.update(cx, |_, window, _| {
-                window.remove_window();
-            });
-        }
         self.view = None;
+        if let Some(handle) = self.window.take() {
+            if handle
+                .update(cx, |_, window, _| {
+                    window.remove_window();
+                })
+                .is_err()
+            {
+                // If the popup window is currently mid-update (for example,
+                // during an input callback), defer removal so the window is
+                // never orphaned on screen.
+                cx.defer(move |cx| {
+                    let _ = handle.update(cx, |_, window, _| {
+                        window.remove_window();
+                    });
+                });
+            }
+        }
     }
 }
 
@@ -646,16 +677,31 @@ impl DesktopPopupView {
         let remaining = timer.remaining;
         timer.started = Some(Instant::now());
         let card_id = id.to_string();
+        let on_interact = self.on_interact.clone();
         timer.task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(remaining).await;
-            let _ = this.update(cx, |view, cx| {
-                if let Some(t) = view.timers.get_mut(&card_id) {
+            // Release `DesktopPopupView` before invoking `on_interact` so
+            // `PopupWindowHost::sync` / `close` never re-enters an already
+            // borrowed view or window.
+            let expired = this
+                .update(cx, |view, _| {
+                    let Some(t) = view.timers.get_mut(&card_id) else {
+                        return false;
+                    };
+                    if t.hovered || t.held {
+                        return false;
+                    }
                     t.task = None;
                     t.started = None;
                     t.remaining = Duration::ZERO;
-                }
-                (view.on_interact)(card_id, PopupInteraction::Expire, cx);
-            });
+                    true
+                })
+                .unwrap_or(false);
+            if expired {
+                cx.update(|cx| {
+                    on_interact(card_id, PopupInteraction::Expire, cx);
+                });
+            }
         }));
     }
 
@@ -677,6 +723,17 @@ impl DesktopPopupView {
 impl Render for DesktopPopupView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::http::pictures::begin_frame(window, cx);
+        if !window.is_window_hovered() {
+            let stuck: Vec<String> = self
+                .timers
+                .iter()
+                .filter(|(_, timer)| timer.hovered)
+                .map(|(id, _)| id.clone())
+                .collect();
+            for id in stuck {
+                self.set_hovered(&id, false, cx);
+            }
+        }
         let colors = tokens(cx).clone();
         let dismiss_label = if self.batch.dismiss_label.is_empty() {
             t("notifications.popup.dismiss")
@@ -692,9 +749,11 @@ impl Render for DesktopPopupView {
             .flex()
             .flex_col()
             .gap(colors.space(2))
-            .p(colors.space(4))
+            .pt(px(16.))
+            .px(px(18.))
+            .pb(px(22.))
             .bg(hsla(0.0, 0.0, 0.0, 0.0))
-            .children(self.batch.cards.iter().enumerate().map(|(ix, card)| {
+            .children(self.batch.cards.iter().map(|card| {
                 let id_for_hover = card.id.clone();
                 let id_for_click = card.id.clone();
                 let interact_cb = on_interact.clone();
@@ -703,8 +762,9 @@ impl Render for DesktopPopupView {
                     .filter(|(fid, _)| fid == &card.id)
                     .map(|(_, msg)| msg.as_str());
                 let entity = cx.entity().downgrade();
+                let card_el_id = SharedString::from(format!("desktop-popup-card-{}", card.id));
                 render_desktop_card(
-                    ("desktop-popup-card", ix),
+                    card_el_id,
                     card,
                     &dismiss_label,
                     card_failure,
@@ -715,7 +775,14 @@ impl Render for DesktopPopupView {
                         });
                     },
                     move |interaction, cx| {
-                        interact_cb(id_for_click.clone(), interaction, cx);
+                        // Defer past the popup window's input dispatch so
+                        // `PopupWindowHost::sync` / `close` never re-enters an
+                        // already borrowed `Window` or `App`.
+                        let interact_cb = interact_cb.clone();
+                        let id = id_for_click.clone();
+                        cx.defer(move |cx| {
+                            interact_cb(id, interaction, cx);
+                        });
                     },
                 )
             }))
@@ -747,6 +814,7 @@ pub fn render_desktop_card(
     };
     let on_interact = Rc::new(on_interact);
     let main_interact = on_interact.clone();
+    let right_click_dismiss = on_interact.clone();
     let action_interact = on_interact.clone();
     let mute_interact = on_interact;
 
@@ -833,6 +901,9 @@ pub fn render_desktop_card(
         .when(has_action, |d| d.pr(colors.space(2)))
         .cursor_pointer()
         .on_click(move |_, _, cx| main_interact(main_interaction, cx))
+        .on_mouse_down(MouseButton::Right, move |_, _, cx| {
+            right_click_dismiss(PopupInteraction::Dismiss, cx);
+        })
         .when_some(art_source, |row, source| {
             row.child(
                 crate::http::pictures::img(source)
@@ -851,11 +922,23 @@ pub fn render_desktop_card(
         .items_center()
         .w_full()
         .min_w_0()
+        .overflow_hidden()
         .bg(colors.surface)
         .border_1()
         .border_color(colors.border_strong)
         .rounded(colors.radius("lg"))
-        .shadow(colors.popover_shadow())
+        // GPUI's shadow shader uses `blur_radius` as Gaussian sigma and dilates
+        // by `3 * blur_radius` (twice CSS's blur-radius convention). Keep sigma
+        // at 6 px (matching CSS `--shadow-md` ~12-16 px blur) so the 18 px tail
+        // fades to zero inside the transparent window's padding without ever
+        // clipping into a rectangular halo.
+        .shadow(vec![BoxShadow {
+            color: hsla(0., 0., 0., 0.36),
+            offset: point(px(0.), px(3.)),
+            blur_radius: px(6.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
         .hover(|d| d.bg(colors.surface_hover))
         .on_hover(move |hovered, _, cx| on_hover(*hovered, cx))
         .child(main_area)
@@ -984,6 +1067,14 @@ mod tests {
         );
         let (x, y, w, h) = popup_bounds((0, 0), (320, 240), 2.0, ToastPosition::BottomRight, 900.0);
         assert!(x >= 0 && y >= 0 && x as u32 + w <= 320 && y as u32 + h <= 240);
+
+        let plain = card("plain");
+        let with_mute = PopupCard {
+            action_label: Some("Join the search".into()),
+            mute_label: Some("Don't tell me again".into()),
+            ..plain.clone()
+        };
+        assert!(estimate_stack_height(&[with_mute]) > estimate_stack_height(&[plain]));
     }
 
     #[test]

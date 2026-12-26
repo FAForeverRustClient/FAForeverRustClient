@@ -183,4 +183,9 @@ pub trait MapsPort: Send + Sync {
     /// The server authorises this, and it does not authorise the two directions
     /// alike: an author may hide, and only a map administrator may unhide.
     async fn set_map_version_hidden(&self, version_id: i32, hidden: bool) -> Result<(), String>;
+
+    /// Discard any locally cached public browse pages after a vault mutation
+    /// (hide, upload, review) so stale entries do not flash back on screen
+    /// while the live search runs. Defaults to a no-op for stubs and fakes.
+    fn clear_cached_public_pages(&self) {}
 }

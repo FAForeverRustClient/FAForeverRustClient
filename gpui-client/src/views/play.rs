@@ -111,6 +111,10 @@ pub struct PlayView {
     host_filters: Option<host::HostFilters>,
     pending_host_map: Option<String>,
     tab_visible: bool,
+    /// Off-tab updates mutated `mode`, `status`, or `join` without redrawing;
+    /// force a repaint once the tab becomes visible again.
+    dirty_while_hidden: bool,
+    detail_fingerprint: u64,
     held: HeldChanges,
     matchmaker: Option<Entity<matchmaker::MatchmakerView>>,
     coop: Option<Entity<coop::CoopView>>,
@@ -198,6 +202,8 @@ impl PlayView {
             host_filters: None,
             pending_host_map: None,
             tab_visible: true,
+            dirty_while_hidden: false,
+            detail_fingerprint: 0,
             held: HeldChanges::default(),
             matchmaker: None,
             coop: None,
@@ -272,12 +278,19 @@ impl PlayView {
             // Keep lightweight join-state transitions working even when off-tab.
             if lobby {
                 let join_changed = self.core.read(cx).read(|state| {
-                    self.mode = state.lobby.play_mode;
-                    self.status = state.lobby.status;
+                    if self.mode != state.lobby.play_mode {
+                        self.mode = state.lobby.play_mode;
+                        self.dirty_while_hidden = true;
+                    }
+                    if self.status != state.lobby.status {
+                        self.status = state.lobby.status;
+                        self.dirty_while_hidden = true;
+                    }
                     (self.join != state.lobby.join).then(|| state.lobby.join.clone())
                 });
                 if let Some(next_join) = join_changed {
                     let previous_join = std::mem::replace(&mut self.join, next_join);
+                    self.dirty_while_hidden = true;
                     if let JoinState::Failed { id, .. } = self.join {
                         self.selected = Some(id);
                     }
@@ -317,7 +330,7 @@ impl PlayView {
         let mut mods_changed = false;
         let mut social_changed = false;
         let mut settings_changed = false;
-        let mut ui_changed = preview;
+        let mut ui_changed = preview || std::mem::take(&mut self.dirty_while_hidden);
         let previous_join = self.join.clone();
         let old_prefill = self.host_prefill.clone();
         self.core.read(cx).read(|state| {
@@ -481,6 +494,43 @@ impl PlayView {
                 if self.counts[3] != next_galactic {
                     self.counts[3] = next_galactic;
                     ui_changed = true;
+                }
+            }
+            // The detail panel reads live player profiles (ratings/flags) and
+            // player notes for the selected game's roster directly from state.
+            if (social || settings) && self.mode == PlayMode::Custom {
+                if let Some(game) = self
+                    .selected
+                    .and_then(|id| self.games.iter().find(|game| game.id == id))
+                {
+                    use std::hash::{DefaultHasher, Hash, Hasher};
+                    let mut hasher = DefaultHasher::new();
+                    game.id.hash(&mut hasher);
+                    for name in std::iter::once(&game.host).chain(game.teams.values().flatten()) {
+                        if let Some(profile) = state.social.player(name) {
+                            profile.id.hash(&mut hasher);
+                            profile.country.hash(&mut hasher);
+                            profile.clan.hash(&mut hasher);
+                            profile.avatar_url.hash(&mut hasher);
+                            profile.global_rating.hash(&mut hasher);
+                            for rating in &profile.ratings {
+                                rating.leaderboard.hash(&mut hasher);
+                                rating.rating.hash(&mut hasher);
+                                rating.games_played.hash(&mut hasher);
+                            }
+                            state
+                                .settings
+                                .social
+                                .note_for(profile.id)
+                                .map(|entry| entry.note.as_str())
+                                .hash(&mut hasher);
+                        }
+                    }
+                    let next_fp = hasher.finish();
+                    if self.detail_fingerprint != next_fp {
+                        self.detail_fingerprint = next_fp;
+                        ui_changed = true;
+                    }
                 }
             }
         });

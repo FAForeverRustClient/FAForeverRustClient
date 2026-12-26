@@ -304,6 +304,7 @@ impl ReplaysView {
             return;
         }
         let previous = self.source;
+        let was_offline = self.offline;
         let mut maps_changed = false;
         let (active, executed, game_running) = self.core.read(cx).read(|state| {
             if nav {
@@ -430,6 +431,7 @@ impl ReplaysView {
             self.open_requested(window, cx);
         }
         let ui_changed = previous != self.source
+            || was_offline != self.offline
             || results_changed
             || replays
             || maps_changed

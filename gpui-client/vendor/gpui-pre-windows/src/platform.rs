@@ -808,6 +808,7 @@ impl Platform for WindowsPlatform {
             frame_signal: window.state.frame_signal.clone(),
             frame_demand: window.state.frame_demand.clone(),
         });
+        crate::frame_demand::wake_vsync();
 
         Ok(Box::new(window))
     }

@@ -92,6 +92,10 @@ fn main() {
         instance::Start::First(instance) => instance,
         instance::Start::Handed => return,
     };
+    // Only the primary instance holds `native-client.running` and marks
+    // startup so concurrent launches cannot invert the two locks or sleep on
+    // every replay/link handoff.
+    faf_app::infra::client_choice::claim_running(faf_domain::native::ClientKind::Native);
 
     let application = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
     // Remote pictures need a client; without one GPUI shows every `img(url)`

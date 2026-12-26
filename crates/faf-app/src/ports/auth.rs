@@ -60,6 +60,13 @@ pub trait AuthPort: Send + Sync {
         Ok(None)
     }
 
+    /// Re-read the live player profile from `/me` for the committed session so
+    /// an account rename is picked up even when `restore` resolved the initial
+    /// identity from an OIDC `id_token`.
+    async fn refresh_profile(&self) -> AuthResult<Option<Player>> {
+        Ok(None)
+    }
+
     /// Publish the session the last successful login or restore staged: make
     /// its access token current, persist its refresh token when the user asked
     /// to be remembered, and start renewing it. Returns `false` when nothing
