@@ -2413,9 +2413,6 @@ button.player-avatar-tile:disabled {
   overflow: hidden;
   box-shadow: 0 0 0 1px var(--color-border);
   object-fit: cover;
-}
-
-img.player-results-map-thumb {
   image-rendering: -webkit-optimize-contrast;
   image-rendering: crisp-edges;
   image-rendering: pixelated;

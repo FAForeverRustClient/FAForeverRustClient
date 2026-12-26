@@ -407,7 +407,10 @@
   background: var(--color-surface);
 }
 
-.map-pool-card-art img,
+/* By the picture's own class, not `img`: a clipped preview sits in a
+   `.playable-bounds-frame` carrying this class, and that frame must fill the
+   tile rather than shrink-wrapping to the small thumbnail's intrinsic size. */
+.map-pool-card-image,
 .map-pool-card-art > .map-preview-placeholder {
   display: block;
   width: 100%;
@@ -436,7 +439,7 @@
 
 /* Vetoed: the colour goes, and a band says why. Dimming alone read as a tile
    still loading rather than as one the player had struck off. */
-.map-pool-card.vetoed .map-pool-card-art img,
+.map-pool-card.vetoed .map-pool-card-image,
 .map-pool-card.vetoed .map-pool-card-art > .map-preview-placeholder {
   filter: grayscale(1) brightness(0.72);
 }

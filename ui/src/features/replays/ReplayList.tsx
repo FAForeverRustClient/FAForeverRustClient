@@ -1,19 +1,13 @@
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useRef, type CSSProperties, type ReactNode } from "react";
 import { Icon, type IconName } from "../../design-system/Icon";
-import {
-  isGeneratedMap,
-  mapThumbnailCandidates,
-} from "../../shared/mapPresentation";
 import { hourCycleOptions } from "../../shared/format/clock";
 import { clientIntlTag, formatAgeOrDate } from "../../shared/format/dates";
-import { useAppStore } from "../../store/store";
 import { t, type MessageKey } from "../../i18n";
 import { useTranslation } from "../../i18n/useTranslation";
 import { ResizeHandle } from "../../design-system/ResizeHandle";
-import { useGeneratedMapPreview } from "../../shared/hooks/useGeneratedMapPreview";
-import { useGeneratedMapArt } from "../../shared/markedMapPreview";
 import { useListColumns } from "../../shared/hooks/useListColumns";
 import { columnTemplate } from "../../shared/tableColumns";
+import { ReplayMapThumb } from "./ReplayCard";
 
 export type ReplayListCell = {
   primary: string;
@@ -153,42 +147,6 @@ function ReplayListStatus({
   );
 }
 
-function ReplayListThumbnail({ url, mapName }: { url: string; mapName: string }) {
-  const { t } = useTranslation();
-  const vault = useAppStore((state) => state.state.maps.vault);
-  const isGenerated = isGeneratedMap(mapName);
-  const generatedPreview = useGeneratedMapArt(isGenerated ? mapName : null);
-  useGeneratedMapPreview(mapName, isGenerated, Boolean(generatedPreview));
-  const candidates = useMemo(
-    () => mapThumbnailCandidates(vault, mapName, false, undefined, generatedPreview, url || undefined),
-    [generatedPreview, mapName, url, vault],
-  );
-  const [candidateIndex, setCandidateIndex] = useState(0);
-
-  useEffect(() => setCandidateIndex(0), [candidates]);
-
-  const currentUrl = candidates[candidateIndex];
-
-  if (!currentUrl) {
-    return (
-      <span className="replay-list-thumb replay-list-thumb-empty" aria-label={t("common.mapPreviewUnavailable", { name: mapName })}>
-        <Icon name="maps" size={17} />
-      </span>
-    );
-  }
-
-  return (
-    <img
-      className="replay-list-thumb"
-      src={currentUrl}
-      alt={t("common.mapPreview", { name: mapName })}
-      loading="lazy"
-      decoding="async"
-      onError={() => setCandidateIndex((index) => index + 1)}
-    />
-  );
-}
-
 /**
  * Memoised, because dragging a column divider re-renders the list.
  *
@@ -230,7 +188,13 @@ const ReplayListRowView = memo(function ReplayListRowView({ row }: { row: Replay
       }}
     >
       <div className="replay-list-cell replay-list-map-cell" role="cell">
-        <ReplayListThumbnail url={row.mapThumbnailUrl} mapName={row.mapName} />
+        <ReplayMapThumb
+          url={row.mapThumbnailUrl}
+          mapName={row.mapName}
+          className="replay-list-thumb"
+          emptyClassName="replay-list-thumb-empty"
+          iconSize={17}
+        />
       </div>
       <ReplayListCellView cell={row.game} className="replay-list-game-cell" />
       <ReplayListCellView cell={row.mod} className="replay-list-mod-cell" />

@@ -465,6 +465,14 @@ pub(crate) async fn show_notification_popup(
         tracing::warn!("desktop popup refused: invalid artwork");
         return Err("Invalid notification artwork".into());
     }
+    if cards.iter().any(|card| {
+        card.image_playable_bounds.is_some_and(|bounds| {
+            !faf_domain::protocol::map_bounds::is_valid_normalized_bounds(bounds)
+        })
+    }) {
+        tracing::warn!("desktop popup refused: invalid artwork bounds");
+        return Err("Invalid notification artwork bounds".into());
+    }
     if cards.is_empty() {
         return Ok(());
     }
@@ -971,6 +979,7 @@ mod tests {
             mute_label: None,
             tone: String::new(),
             image_url: None,
+            image_playable_bounds: None,
         }
     }
     fn ids(queue: &PopupQueue) -> Vec<&str> {

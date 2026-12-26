@@ -4,10 +4,13 @@ import type { MapSummary } from "../../ipc/bindings";
 import { useAppStore } from "../../store/store";
 import { useTranslation } from "../../i18n/useTranslation";
 import { FactionIcon } from "./FactionIcon";
+import { PlayableBoundsImage } from "./PlayableBoundsImage";
 import {
   isGeneratedMap,
   mapPresentation,
   mapThumbnailCandidates,
+  playableBoundsImgProps,
+  usePlayableBounds,
 } from "../mapPresentation";
 import { useGeneratedMapArt } from "../markedMapPreview";
 import { firstLiveCandidate, markThumbnailMissing } from "../thumbnailCache";
@@ -40,6 +43,11 @@ interface Props {
   url?: string | null;
   /** The placeholder icon's size, when the default for the frame is wrong. */
   iconSize?: number;
+  /**
+   * Off for a decorative backdrop whose frame is not square: the clip's inset
+   * is a share of the element, not of the picture `object-fit` crops into it.
+   */
+  clipPlayableBounds?: boolean;
 }
 
 /** Map art with ordered fallbacks for stale, missing, and not-yet-loaded vault data. */
@@ -52,12 +60,14 @@ export function MapThumbnail({
   preferCanonicalPreview = false,
   url: ownUrl,
   iconSize,
+  clipPlayableBounds = true,
 }: Props) {
   const { t } = useTranslation();
   // Subscribed rather than read through the shared fallback: the mission
   // catalogue loads after a tile renders, and a mission's own folder is the
   // only place a campaign map's art exists.
   const missions = useAppStore((state) => state.state.coop.missions);
+  const playableBounds = usePlayableBounds(clipPlayableBounds ? mapName : "");
   const presentation = mapPresentation(vault, mapName, missions);
   const isGenerated = isGeneratedMap(mapName);
   // A generated map's picture: FAF's icons on its terrain once drawn, the
@@ -87,10 +97,11 @@ export function MapThumbnail({
   if (!url) {
     if (localPreview) {
       return (
-        <img
+        <PlayableBoundsImage
           className={className}
           src={localPreview}
           alt={t("common.mapPreview", { name: presentation.displayName })}
+          clip={playableBoundsImgProps(localPreview, playableBounds)}
           loading="lazy"
           decoding="async"
         />
@@ -124,7 +135,7 @@ export function MapThumbnail({
   }
 
   return (
-    <img
+    <PlayableBoundsImage
       // One element per picture: with a changed `src` the browser keeps the
       // previous map on screen until the next one has loaded, which is the
       // preview showing one map under another's name (#642).
@@ -132,6 +143,7 @@ export function MapThumbnail({
       className={className}
       src={url}
       alt={t("common.mapPreview", { name: presentation.displayName })}
+      clip={playableBoundsImgProps(url, playableBounds)}
       loading="lazy"
       decoding="async"
       onError={() => {

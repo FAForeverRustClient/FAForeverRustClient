@@ -111,17 +111,6 @@ pub fn compression_threshold(map_size: u32) -> u32 {
     }
 }
 
-/// The playable area the game generates the mesh for: the first area of the
-/// save file when it is larger than 32 by 32 ogrids, which is the area the
-/// map editor's script makes playable. Only skirmish maps use it.
-pub fn playable_area(scenario_type: &str, first_area: Option<Area>) -> Option<Area> {
-    let area = first_area?;
-    (scenario_type.eq_ignore_ascii_case("skirmish")
-        && area.x1 - area.x0 > 32.0
-        && area.z1 - area.z0 > 32.0)
-        .then_some(area)
-}
-
 /// Generate every layer of a map.
 pub fn generate(
     terrain: &ScmapTerrain,
@@ -467,9 +456,7 @@ mod tests {
             x1: 33.0,
             z1: 33.0,
         });
-        assert_eq!(playable_area("skirmish", area), area);
-        assert_eq!(playable_area("campaign", area), None);
-        let fenced = generate(&map, &[], playable_area("skirmish", area));
+        let fenced = generate(&map, &[], area);
         assert_ne!(fenced.land.cells[31 * 40 + 31], 0);
         assert_eq!(fenced.land.cells[33 * 40 + 33], 0);
     }

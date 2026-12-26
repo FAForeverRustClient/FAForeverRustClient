@@ -53998,6 +53998,7 @@
                     "installedAt": null,
                     "mapType": null,
                     "maxPlayers": 6,
+                    "playableBounds": null,
                     "version": "1.0",
                     "width": 512
                   }
@@ -54049,6 +54050,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 6,
+                "playableBounds": null,
                 "version": "1.0",
                 "width": 512
               }
@@ -80289,6 +80291,7 @@
                     "installedAt": null,
                     "mapType": null,
                     "maxPlayers": 8,
+                    "playableBounds": null,
                     "version": null,
                     "width": 512
                   }
@@ -80337,6 +80340,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -80419,6 +80423,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -80508,6 +80513,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -80596,6 +80602,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -80685,6 +80692,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -80734,6 +80742,7 @@
                     "installedAt": null,
                     "mapType": null,
                     "maxPlayers": 8,
+                    "playableBounds": null,
                     "version": null,
                     "width": 512
                   },
@@ -80745,6 +80754,7 @@
                     "installedAt": null,
                     "mapType": null,
                     "maxPlayers": 8,
+                    "playableBounds": null,
                     "version": null,
                     "width": 512
                   }
@@ -80793,6 +80803,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               },
@@ -80804,6 +80815,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -80882,6 +80894,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               },
@@ -80893,6 +80906,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -80976,6 +80990,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               },
@@ -80987,6 +81002,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -81031,6 +81047,7 @@
                     "installedAt": null,
                     "mapType": null,
                     "maxPlayers": 8,
+                    "playableBounds": null,
                     "version": null,
                     "width": 512
                   }
@@ -81079,6 +81096,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -81149,6 +81167,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -81222,6 +81241,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }

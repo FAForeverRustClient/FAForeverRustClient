@@ -590,7 +590,10 @@
   outline-offset: -2px;
 }
 
-.game-map-preview img {
+/* By the picture's own class, not `img`: a picture clipped to the map's
+   playable bounds sits in a frame that takes this class (`PlayableBoundsImage`),
+   and that frame is what has to fill the button. */
+.game-detail-map-image {
   width: 100%;
   height: 100%;
   object-fit: cover;

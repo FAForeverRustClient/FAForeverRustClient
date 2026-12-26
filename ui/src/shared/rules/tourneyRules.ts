@@ -418,6 +418,21 @@ function vaultIndex(vault: MapSummary[]): VaultIndex {
 }
 
 /**
+ * The organiser's own uploaded picture for a tournament map, or "" when none is
+ * stored on the event (never falling back to FAF's vault).
+ */
+export function tourneyCustomMapImage(tourneyMap: TourneyMap, assetBase: string): string {
+  const own = tourneyMap.imageUrl.trim();
+  if (own.startsWith("https://") && !/[<>"'\s]/.test(own)) return own;
+  const file = own.replace(/^\/?map-images\//, "");
+  const base = assetBase.trim().replace(/\/+$/, "");
+  if (file !== "" && base !== "" && /^[A-Za-z0-9_.-]+$/.test(file)) {
+    return `${base}/map-images/${encodeURIComponent(file)}`;
+  }
+  return "";
+}
+
+/**
  * The picture for one of the event's maps, or "" for none.
  *
  * The organiser's own upload first, which is the only picture the website
@@ -435,13 +450,8 @@ export function tourneyMapImage(
   assetBase: string,
   vault: MapSummary[],
 ): string {
-  const own = tourneyMap.imageUrl.trim();
-  if (own.startsWith("https://") && !/[<>"'\s]/.test(own)) return own;
-  const file = own.replace(/^\/?map-images\//, "");
-  const base = assetBase.trim().replace(/\/+$/, "");
-  if (file !== "" && base !== "" && /^[A-Za-z0-9_.-]+$/.test(file)) {
-    return `${base}/map-images/${encodeURIComponent(file)}`;
-  }
+  const own = tourneyCustomMapImage(tourneyMap, assetBase);
+  if (own !== "") return own;
   const map = vault.length === 0 ? undefined : matchVaultMap(tourneyMap, vault);
   return map ? mapThumbnailUrl(map) : "";
 }
