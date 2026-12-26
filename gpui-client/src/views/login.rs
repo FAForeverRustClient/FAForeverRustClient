@@ -70,8 +70,9 @@ pub struct LoginView {
     /// The developers' section, once it was opened or closed by hand: folded
     /// away by default, and open while the client is not on the live servers.
     developers: Option<bool>,
-    /// The sign-in link was just copied; reset after two seconds.
-    link_copied: bool,
+    show_link: bool,
+    copy_result: Option<bool>,
+    copy_reset: Option<Task<()>>,
     /// Shared by Sign in and Cancel sign-in, which take each other's place:
     /// a keyboard user who starts signing in stays on the button that can
     /// stop it, instead of losing focus with the button that went away.
@@ -107,7 +108,9 @@ impl LoginView {
             environment: FafEnvironment::default(),
             environment_error: None,
             developers: None,
-            link_copied: false,
+            show_link: false,
+            copy_result: None,
+            copy_reset: None,
             action_focus: cx.focus_handle(),
             _subscription: subscription,
         };
@@ -132,7 +135,12 @@ impl LoginView {
             });
         self.status = status;
         self.error = error;
-        self.link = link;
+        if self.link != link {
+            self.show_link = false;
+            self.copy_result = None;
+            self.copy_reset = None;
+            self.link = link;
+        }
         self.offline_auth = offline_auth;
         self.environment = environment;
         self.game_missing = game_missing;
@@ -177,18 +185,22 @@ impl LoginView {
         core.dispatch(AuthCommand::PlayOffline);
     }
 
-    fn copy_link(&mut self, link: String, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(link));
-        self.link_copied = true;
+    fn copy_link(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self.link.as_ref() else {
+            return;
+        };
+        let item = ClipboardItem::new_string(link.clone());
+        cx.write_to_clipboard(item.clone());
+        // Windows can silently reject a write when another app holds the clipboard.
+        self.copy_result = Some(cx.read_from_clipboard().as_ref() == Some(&item));
         cx.notify();
-        cx.spawn(async move |this, cx| {
+        self.copy_reset = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(2)).await;
             let _ = this.update(cx, |this, cx| {
-                this.link_copied = false;
+                this.copy_result = None;
                 cx.notify();
             });
-        })
-        .detach();
+        }));
     }
 
     /// Remember another FAF deployment and start again, which is when the
@@ -307,11 +319,10 @@ impl LoginView {
 
     /// The address the browser sign-in waits on, for when no browser appears.
     fn render_link(&self, link: String, tokens: &Tokens, cx: &mut Context<Self>) -> Div {
-        let copied = self.link_copied;
-        let copy_label = t(if copied {
-            "auth.linkCopied"
-        } else {
-            "auth.copyLink"
+        let copy_label = t(match self.copy_result {
+            Some(true) => "auth.linkCopied",
+            Some(false) => "maps.preview.copyFailed",
+            None => "auth.copyLink",
         });
         div()
             .w_full()
@@ -334,34 +345,22 @@ impl LoginView {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .gap(px(6.0))
-                    .child(
-                        // Selectable, so the link can still be copied by hand
-                        // (Ctrl+C), as from the web client's read-only field.
-                        div()
-                            .id("login-link")
-                            .role(Role::Label)
-                            .aria_value(link.clone())
-                            .aria_description(t("auth.linkLabel"))
-                            .flex_1()
-                            .min_w_0()
-                            .h(px(32.0))
-                            .px(px(8.0))
-                            .flex()
-                            .items_center()
-                            .overflow_hidden()
-                            .bg(tokens.bg)
-                            .border_1()
-                            .border_color(tokens.border)
-                            .rounded(tokens.radius("sm"))
-                            .text_size(px(12.0))
-                            .text_color(tokens.muted)
-                            // One line ending in an ellipsis, as the web field
-                            // (`text-overflow: ellipsis`), not cut mid-letter.
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(SelectableText::new("login-link-text", link.clone())),
-                    )
+                    .when_some(crate::urls::https_link(&link), |row, url| {
+                        row.child(
+                            crate::controls::button("login-link-open")
+                                .h(px(32.))
+                                .px(px(10.))
+                                .accessibility_label(t("training.detail.openInBrowser"))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .child(t("training.detail.openInBrowser")),
+                                )
+                                .on_click(move |_, _, cx| cx.open_url(&url)),
+                        )
+                    })
                     .child(
                         // `.login-link-copy`: 32 px, 12 px text, 10 px sides. The
                         // kit sets a label in its own size, so the words are a
@@ -370,14 +369,44 @@ impl LoginView {
                             .flex_none()
                             .h(px(32.0))
                             .px(px(10.0))
-                            .icon(icon(if copied { "check" } else { "copy" }).size(px(14.0)))
+                            .icon(
+                                icon(if self.copy_result == Some(true) {
+                                    "check"
+                                } else {
+                                    "copy"
+                                })
+                                .size(px(14.0)),
+                            )
                             .accessibility_label(copy_label.clone())
                             .child(div().text_size(px(12.0)).child(copy_label))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.copy_link(link.clone(), cx);
+                                this.copy_link(cx);
                             })),
                     ),
             )
+            .child(
+                Self::disclosure("login-link", t("auth.linkLabel"), self.show_link, tokens)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show_link = !this.show_link;
+                        cx.notify();
+                    })),
+            )
+            .when(self.show_link, |column| {
+                column.child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .p(px(8.))
+                        .bg(tokens.bg)
+                        .border_1()
+                        .border_color(tokens.border)
+                        .rounded(tokens.radius("sm"))
+                        .text_size(px(12.))
+                        .text_color(tokens.text)
+                        .whitespace_normal()
+                        .child(SelectableText::new("login-link-text", link)),
+                )
+            })
     }
 
     /// A short notice in the card: the offline setup note or a failure.
