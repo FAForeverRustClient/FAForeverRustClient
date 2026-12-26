@@ -1,0 +1,4 @@
+- Damaged or oversized maps, replays and pictures no longer freeze or crash the client.
+- Pictures and links in guides, submissions and tournament pages are checked more strictly in the native client.
+- Galactic War no longer shows your own faction, until its server is run by FAF.
+- The report for a failed mod upload is safe to share.

@@ -73,11 +73,13 @@ async fn refresh(ctx: &ServiceCtx, out: &EventSink) {
 /// Ask the gateway which faction the signed-in player fights for.
 ///
 /// Only with a FAF account: the gateway answers for the token's owner alone,
-/// and an offline or test session has no token to send. Asked on entering
+/// and an offline or test session has no token to send. And only of a gateway
+/// the token may go to: any other leaves the faction unknown, which both
+/// clients show as no player line at all rather than as an error. Asked on entering
 /// the tab, not on the statistics poll: a faction changes once a cycle.
 async fn refresh_player_faction(ctx: &ServiceCtx, out: &EventSink) {
     let player_id = out.with_state(|state| {
-        (state.auth.mode == AuthMode::Account)
+        (state.auth.mode == AuthMode::Account && ctx.ports.galactic_war.answers_for_players())
             .then(|| state.auth.player.as_ref().map(|player| player.id))
             .flatten()
     });

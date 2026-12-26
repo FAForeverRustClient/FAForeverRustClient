@@ -3,12 +3,9 @@
 //! the way in, its facts, a guide read natively, its series and what to read
 //! next. Videos open on YouTube at their start time rather than embedded.
 
-use std::sync::Arc;
-
 use faf_domain::state::training::{related_resources, TrainingCommand, TrainingDocument};
 use faf_domain::state::ReplayCommand;
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::text::TextView;
 
 use super::model::{self, GuideChunk, GuideSection, GuideSegment, Series};
 use super::*;
@@ -58,10 +55,6 @@ impl Bases {
         }
         model::resolve_address(address, self.page.as_deref())
     }
-}
-
-fn no_image() -> ImageSource {
-    ImageSource::from(Arc::new(Image::from_bytes(ImageFormat::Png, Vec::new())))
 }
 
 impl TrainingView {
@@ -595,17 +588,15 @@ impl TrainingView {
                     GuideSegment::Markdown(text) => {
                         let (links, images) = (bases.clone(), bases.clone());
                         let view = view.clone();
-                        TextView::markdown(("training-guide-text", index), text)
-                            .selectable(true)
+                        crate::rich_text::markdown(("training-guide-text", index), text)
                             .on_link_click(move |href, _, _, cx| {
                                 let href = href.to_string();
                                 let links = links.clone();
                                 let _ =
                                     view.update(cx, |this, cx| this.follow_link(&href, &links, cx));
                             })
-                            .image_source(move |uri| match images.image(uri.as_ref()) {
-                                Some(url) => ImageSource::from(url),
-                                None => no_image(),
+                            .image_source(move |uri| {
+                                crate::rich_text::picture(images.image(uri.as_ref()))
                             })
                             .into_any_element()
                     }

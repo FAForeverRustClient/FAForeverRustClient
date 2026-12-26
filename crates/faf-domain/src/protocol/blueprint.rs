@@ -247,12 +247,18 @@ impl Value {
     }
 }
 
+/// How deep tables, brackets, calls, signs and exponents may nest. The game's
+/// files stay in single figures; without a limit a crafted map could nest
+/// deep enough to overflow the stack.
+const MAX_DEPTH: usize = 64;
+
 struct Parser<'a> {
     source: &'a [u8],
     text: &'a str,
     position: usize,
     line: usize,
     peeked: Option<(Token, usize)>,
+    depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -263,7 +269,23 @@ impl<'a> Parser<'a> {
             position: 0,
             line: 1,
             peeked: None,
+            depth: 0,
         }
+    }
+
+    /// Read something one level further in. Everything that can contain
+    /// itself goes through here.
+    fn nested<T>(
+        &mut self,
+        read: impl FnOnce(&mut Self) -> Result<T, BlueprintError>,
+    ) -> Result<T, BlueprintError> {
+        if self.depth >= MAX_DEPTH {
+            return Err(self.error(format!("nested more than {MAX_DEPTH} levels deep")));
+        }
+        self.depth += 1;
+        let result = read(self);
+        self.depth -= 1;
+        result
     }
 
     fn error(&self, message: String) -> BlueprintError {
@@ -478,6 +500,10 @@ impl<'a> Parser<'a> {
 
     /// The fields of a table constructor whose `{` has been read.
     fn table_body(&mut self) -> Result<LuaTable, BlueprintError> {
+        self.nested(Self::table_fields)
+    }
+
+    fn table_fields(&mut self) -> Result<LuaTable, BlueprintError> {
         let mut table = LuaTable::default();
         let mut next_index = 1;
         loop {
@@ -564,7 +590,7 @@ impl<'a> Parser<'a> {
     fn unary(&mut self) -> Result<Value, BlueprintError> {
         if self.peek()? == &Token::Punct('-') {
             self.next_token()?;
-            let operand = self.unary()?;
+            let operand = self.nested(Self::unary)?;
             return self.arithmetic('-', Value::Lua(LuaValue::Number(0.0)), operand);
         }
         self.power()
@@ -576,7 +602,7 @@ impl<'a> Parser<'a> {
         let base = self.atom()?;
         if self.peek()? == &Token::Punct('^') {
             self.next_token()?;
-            let exponent = self.unary()?;
+            let exponent = self.nested(Self::unary)?;
             return self.arithmetic('^', base, exponent);
         }
         Ok(base)
@@ -605,7 +631,7 @@ impl<'a> Parser<'a> {
             Token::String(text) => Ok(Value::Lua(LuaValue::String(text))),
             Token::Punct('{') => Ok(Value::Table(self.table_body()?)),
             Token::Punct('(') => {
-                let value = self.expression()?;
+                let value = self.nested(Self::expression)?;
                 self.expect(')')?;
                 Ok(value)
             }
@@ -641,7 +667,7 @@ impl<'a> Parser<'a> {
                         self.next_token()?;
                         break;
                     }
-                    let argument = self.expression()?;
+                    let argument = self.nested(Self::expression)?;
                     if position == 0 {
                         first = argument;
                     }
@@ -722,6 +748,40 @@ mod tests {
         assert_eq!(offset, [0.0, -0.25, 10.0]);
         assert!(bp.get("Unused").is_none(), "nil leaves the field unset");
         assert!(bp.flag(&["Merge"]));
+    }
+
+    #[test]
+    fn nesting_is_limited_in_every_form() {
+        // Far past the limit, yet shallow enough that a parser without one
+        // reads it to the end instead of overflowing the test's stack.
+        let deep = MAX_DEPTH + 8;
+        for (open, core, close) in [
+            ("{", "", "}"),
+            ("T{", "", "}"),
+            ("(", "1", ")"),
+            ("f(", "1", ")"),
+            ("- ", "1", ""),
+            ("2^", "1", ""),
+            ("{[1]=", "1", "}"),
+        ] {
+            let nested = |levels: usize| {
+                let source = format!(
+                    "UnitBlueprint {{ A = {}{core}{} }}",
+                    open.repeat(levels),
+                    close.repeat(levels)
+                );
+                // Room for debug builds, whose frames are large.
+                std::thread::Builder::new()
+                    .stack_size(8 * 1024 * 1024)
+                    .spawn(move || parse_blueprint(&source).map(|_| ()))
+                    .unwrap()
+                    .join()
+                    .unwrap()
+            };
+            let error = nested(deep).expect_err(open);
+            assert!(error.message.contains("nested"), "{open}: {error}");
+            assert_eq!(nested(20), Ok(()), "{open}");
+        }
     }
 
     #[test]

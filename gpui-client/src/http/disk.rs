@@ -480,6 +480,21 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_picture_is_checked_again_before_it_is_handed_out() {
+        // A file saved by a client that took any picture it could measure.
+        let dir = tempfile::tempdir().unwrap();
+        let cache = DiskCache::new(dir.path().into()).unwrap();
+        let client = ImageClient::new(Some(cache.clone())).unwrap();
+        runtime().block_on(async {
+            let huge = crate::http::guard::tests::gif(4096, 5);
+            cache.save(miss(&cache, URL).await, now() + DAY, &huge);
+            assert!(matches!(cache.lookup(URL).await, Some(Lookup::Hit(..))));
+            let refused = client.get(URL, ().into(), true).await.err().unwrap();
+            assert!(refused.to_string().contains("unpacked"), "{refused}");
+        });
+    }
+
+    #[test]
     fn clear_keeps_other_files_and_rejects_late_downloads() {
         let dir = tempfile::tempdir().unwrap();
         let other = dir.path().join("unrelated");

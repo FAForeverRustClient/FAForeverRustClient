@@ -6,7 +6,8 @@ use faf_app::infra::fake_ports;
 use faf_app::ports::{GalacticWarPort, InstallProgress};
 use faf_app::Ports;
 use faf_domain::state::{
-    ClientVersions, GalacticWarCommand, GalacticWarStatistics, GalacticWarStatus,
+    AuthCommand, ClientVersions, GalacticWarCommand, GalacticWarPlayerFaction,
+    GalacticWarStatistics, GalacticWarStatus, PlayerFactionStatus,
 };
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -106,5 +107,69 @@ async fn cancelling_galactic_war_never_auto_launches_even_if_install_just_commit
         assert_eq!(installer.launches.load(Ordering::SeqCst), 0);
         assert_eq!(app.snapshot().galactic_war.status, GalacticWarStatus::Idle);
         assert_eq!(app.snapshot().galactic_war.installed_version, outcome.ok());
+    }
+}
+
+/// A gateway that counts how often it is asked for the player's faction.
+struct AskedForFaction {
+    answers: bool,
+    asked: AtomicUsize,
+}
+
+#[async_trait]
+impl GalacticWarPort for AskedForFaction {
+    async fn statistics(&self) -> Result<GalacticWarStatistics, String> {
+        Ok(GalacticWarStatistics::default())
+    }
+    fn answers_for_players(&self) -> bool {
+        self.answers
+    }
+    async fn player_faction(
+        &self,
+        _faf_id: i32,
+    ) -> Result<Option<GalacticWarPlayerFaction>, String> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        Ok(None)
+    }
+    async fn versions(&self) -> Result<ClientVersions, String> {
+        Err("not needed here".into())
+    }
+    fn installed_version(&self) -> Option<String> {
+        None
+    }
+    async fn install(&self, _version: String) -> mpsc::Receiver<InstallProgress> {
+        unreachable!("nothing is installed here")
+    }
+    async fn launch(&self) -> Result<(), String> {
+        unreachable!("nothing is launched here")
+    }
+    fn is_running(&self) -> bool {
+        false
+    }
+}
+
+#[tokio::test]
+async fn the_faction_is_only_asked_of_a_gateway_that_may_have_the_sign_in() {
+    for (answers, asked, status) in [
+        (false, 0, PlayerFactionStatus::Unknown),
+        (true, 1, PlayerFactionStatus::Loaded { faction: None }),
+    ] {
+        let gateway = Arc::new(AskedForFaction {
+            answers,
+            asked: AtomicUsize::new(0),
+        });
+        let app = support::start(Ports {
+            galactic_war: gateway.clone(),
+            ..fake_ports()
+        });
+        app.dispatch_and_wait(AuthCommand::Login { remember: false }.into())
+            .await
+            .unwrap();
+        assert!(app.snapshot().auth.player.is_some());
+        app.dispatch_and_wait(GalacticWarCommand::Refresh.into())
+            .await
+            .unwrap();
+        assert_eq!(gateway.asked.load(Ordering::SeqCst), asked);
+        assert_eq!(app.snapshot().galactic_war.player_faction, status);
     }
 }

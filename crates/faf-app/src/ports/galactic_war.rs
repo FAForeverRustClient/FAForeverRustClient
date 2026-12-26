@@ -45,6 +45,12 @@ pub trait GalacticWarPort: Send + Sync {
     /// decoration and must never be able to fail the install path with them.
     async fn statistics(&self) -> Result<GalacticWarStatistics, String>;
 
+    /// Whether [`Self::player_faction`] can be asked at all. It sends the
+    /// player's FAF access token, so not of a gateway outside FAF.
+    fn answers_for_players(&self) -> bool {
+        false
+    }
+
     /// The faction the player with this FAF id fights for, or `None` when
     /// they have none (never joined, or a galaxy reset since).
     ///

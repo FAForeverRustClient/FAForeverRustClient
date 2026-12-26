@@ -36,6 +36,7 @@ mod notice;
 mod notifications;
 mod register;
 mod reporting;
+mod rich_text;
 mod scrollbars;
 mod shell;
 mod status_bar;

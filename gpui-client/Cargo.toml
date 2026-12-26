@@ -64,8 +64,9 @@ reqwest = "0.12"
 sha2 = "0.10"
 anyhow = "1"
 # Frames for avatars enlarged pixel-sharp (`src/avatar.rs`): the version
-# GPUI decodes pictures with.
-image = { version = "0.25", default-features = false }
+# GPUI decodes pictures with. Downloaded GIFs are tried out with its decoder
+# before GPUI gets them (`src/http/guard.rs`).
+image = { version = "0.25", default-features = false, features = ["gif"] }
 # The single-instance token (`src/instance.rs`).
 getrandom = "0.3"
 # The client log file (`src/diagnostics.rs`), as the Tauri shell writes it.

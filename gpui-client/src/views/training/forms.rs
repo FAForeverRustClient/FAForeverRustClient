@@ -22,7 +22,6 @@ use faf_domain::state::training::{
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::text::TextView;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Selectable, Sizable, WindowExt};
 
@@ -369,11 +368,11 @@ fn post_preview<V: PostHost>(
                 .rounded(colors.radius("sm"))
                 .child(subject)
                 .child(
-                    TextView::markdown(
+                    crate::rich_text::markdown(
                         SharedString::from(format!("{scope}-post-text")),
                         post.body.clone(),
                     )
-                    .selectable(true),
+                    .image_source(|uri| crate::rich_text::picture(Some(uri.to_string()))),
                 ),
             None,
         ))
@@ -2115,25 +2114,15 @@ impl ContributeForm {
                     .text_size(px(15.))
                     .children(segments.into_iter().enumerate().map(|(index, segment)| {
                         match segment {
-                            GuideSegment::Markdown(text) => {
-                                TextView::markdown(("training-contribute-text", index), text)
-                                    .selectable(true)
-                                    .on_link_click(|href, _, _, cx| {
-                                        TrainingView::open_url(href, cx)
-                                    })
-                                    .image_source(|uri| {
-                                        if let Some(local) = editor::local_image(uri.as_ref()) {
-                                            ImageSource::from(local)
-                                        } else if let Some(url) = model::https_url(uri.as_ref()) {
-                                            ImageSource::from(url)
-                                        } else {
-                                            ImageSource::from(std::sync::Arc::new(
-                                                Image::from_bytes(ImageFormat::Png, Vec::new()),
-                                            ))
-                                        }
-                                    })
-                                    .into_any_element()
-                            }
+                            GuideSegment::Markdown(text) => crate::rich_text::markdown(
+                                ("training-contribute-text", index),
+                                text,
+                            )
+                            .image_source(|uri| match editor::local_image(uri.as_ref()) {
+                                Some(local) => ImageSource::from(local),
+                                None => crate::rich_text::picture(Some(uri.to_string())),
+                            })
+                            .into_any_element(),
                             GuideSegment::Video { href, label } => {
                                 detail::video_line(1000 + index, &href, &label, colors)
                                     .into_any_element()

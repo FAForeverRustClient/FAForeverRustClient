@@ -95,6 +95,16 @@ impl GalacticWarConfig {
     }
 }
 
+/// Whether `url` names a host of FAF's own, live or test.
+fn is_faf_host(url: &url::Url) -> bool {
+    url.host_str().is_some_and(|host| {
+        ["faforever.com", "faforever.xyz"].iter().any(|domain| {
+            host.strip_suffix(domain)
+                .is_some_and(|service| service.is_empty() || service.ends_with('.'))
+        })
+    })
+}
+
 pub struct GalacticWarGateway {
     config: GalacticWarConfig,
     http: reqwest::Client,
@@ -132,9 +142,10 @@ impl GalacticWarGateway {
         self
     }
 
-    /// Whether the access token may be sent to `url`: over an encrypted
-    /// connection, or to this machine for a gateway run locally. The token is
-    /// FAF's, and the gateway is not a FAF host.
+    /// Whether the access token may be sent to `url`: to a FAF server over an
+    /// encrypted connection, or in a development build to a gateway run on
+    /// this machine. The token is the player's whole FAF sign-in, so nobody
+    /// else gets it, and the gateway is not on a FAF host today.
     ///
     /// The host is read from the parsed URL. Comparing the text's prefix let
     /// `http://localhost.example.invalid/` and `http://localhost@remote/`
@@ -147,8 +158,8 @@ impl GalacticWarGateway {
             return false;
         }
         match parsed.scheme() {
-            "https" => true,
-            "http" => is_loopback(&parsed),
+            "https" => is_faf_host(&parsed),
+            "http" => cfg!(debug_assertions) && is_loopback(&parsed),
             _ => false,
         }
     }
@@ -522,13 +533,20 @@ impl GalacticWarPort for GalacticWarGateway {
         parse_client_versions(&body)
     }
 
+    fn answers_for_players(&self) -> bool {
+        Self::may_carry_token(&self.config.api_base)
+    }
+
     async fn player_faction(
         &self,
         faf_id: i32,
     ) -> Result<Option<GalacticWarPlayerFaction>, String> {
         let url = self.api_url(&player_faction_path(faf_id));
         if !Self::may_carry_token(&url) {
-            return Err("the Galactic War gateway is not reached over an encrypted connection, so your sign-in is not sent to it".into());
+            return Err(
+                "the Galactic War gateway is not a FAF server, so your sign-in is not sent to it"
+                    .into(),
+            );
         }
         let token = self
             .tokens
@@ -681,15 +699,18 @@ mod tests {
     }
 
     #[test]
-    fn the_token_goes_to_an_encrypted_gateway_only() {
+    fn the_token_goes_to_an_encrypted_faf_gateway_only() {
         assert!(GalacticWarGateway::may_carry_token(
-            "https://gw.example/player/1/faction"
+            "https://galactic-war.faforever.com/player/1/faction"
+        ));
+        assert!(GalacticWarGateway::may_carry_token(
+            "https://galactic-war.faforever.xyz/player/1/faction"
         ));
         assert!(GalacticWarGateway::may_carry_token(
             "http://localhost:8080/player/1/faction"
         ));
         assert!(!GalacticWarGateway::may_carry_token(
-            "http://gw.example/player/1/faction"
+            "http://galactic-war.faforever.com/player/1/faction"
         ));
         assert!(GalacticWarGateway::may_carry_token(
             "http://127.0.0.1:8080/x"
@@ -700,12 +721,30 @@ mod tests {
             "http://localhost.example.invalid/player/1/faction",
             "http://localhost@remote.example.invalid/player/1/faction",
             "http://127.0.0.1.example.invalid/player/1/faction",
-            "https://user:secret@gw.example/player/1/faction",
+            "https://user:secret@galactic-war.faforever.com/player/1/faction",
+            "https://gw.example/player/1/faction",
+            "https://notfaforever.com/player/1/faction",
+            "https://faforever.com.example.invalid/player/1/faction",
             "ftp://localhost/player/1/faction",
             "not a url",
         ] {
             assert!(!GalacticWarGateway::may_carry_token(remote), "{remote}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_gateway_outside_faf_is_never_sent_the_token() {
+        // The address compiled in today.
+        let base = "https://galactic-war-test.spidarna.com";
+        let mut outside = gateway("https://downloads.faforever.com");
+        outside.config.api_base = base.into();
+        assert!(!outside.answers_for_players());
+        // Refused before the token is even looked up: there is none here.
+        let refusal = outside.player_faction(1).await.unwrap_err();
+        assert!(refusal.contains("not a FAF server"), "{refusal}");
+
+        outside.config.api_base = "https://galactic-war.faforever.com/".into();
+        assert!(outside.answers_for_players());
     }
 
     #[test]
