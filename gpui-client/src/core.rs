@@ -331,9 +331,12 @@ async fn settings_read(app: &CoreApp) -> Result<(), String> {
 }
 
 async fn bootstrap(app: &CoreApp) -> Result<(), String> {
-    // Load persisted settings before restoring the session and announcing readiness.
+    // Load persisted settings and restore any saved sign-in before announcing
+    // readiness so the login screen is not shown while a session restores.
     settings_read(app).await?;
-    app.try_dispatch(AuthCommand::Restore.into())?;
+    if let Err(reason) = app.dispatch_and_wait(AuthCommand::Restore.into()).await {
+        tracing::warn!(%reason, "could not restore the startup sign-in");
+    }
     app.dispatch_and_wait(SessionCommand::Hello.into()).await
 }
 
