@@ -40,3 +40,5 @@
 - Resized columns in the native beta's game, replay and recent results lists stay where the divider is released.
 - Square map previews and mod logos in the native beta's Training and Mods tabs are shown whole, and the channel card's logos are larger.
 - Trainer cards in the native beta's Training tab keep the standard client's size on wide windows and show avatars sharp.
+- Every tab and dialog in the native beta now matches the standard client's sizes, spacing and wording more closely.
+- Column headings in the native beta's replay lists stand exactly above their values.
