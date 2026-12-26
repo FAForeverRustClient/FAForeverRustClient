@@ -116,6 +116,11 @@ fn main() {
     };
     application.run(move |cx| {
         gpui_kit::init(cx);
+        // The identity the installer gives the client's shortcuts, set before
+        // the first window: the taskbar then shows this client on the pinned
+        // icon instead of beside it. A development build stays apart.
+        #[cfg(all(windows, not(debug_assertions)))]
+        cx.set_app_identity(diagnostics::APP_IDENTIFIER, "FAForever Client");
         let kit = std::time::Instant::now();
         if let Some(scheduler) = scheduler {
             cx.set_global(scheduler);
@@ -153,9 +158,11 @@ fn main() {
         // shows it.
         interface_scale::init(&core, cx);
         let bounds = window_state::initial_bounds(cx);
+        let display_id = window_state::display_of(bounds, cx);
         let (main_window, shell) = gpui_kit::open_window(
             WindowOptions {
                 window_bounds: Some(bounds),
+                display_id,
                 // The Tauri window's `min_inner_size`: below this the layouts have
                 // nowhere left to fold to.
                 window_min_size: Some(size(px(560.), px(480.))),

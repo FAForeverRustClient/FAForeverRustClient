@@ -5,6 +5,7 @@
     },
     "windows": {
       "nsis": {
+        "template": "./windows/shared-installer-template.nsi",
         "installerHooks": "./windows/shared-installer.nsh"
       }
     }

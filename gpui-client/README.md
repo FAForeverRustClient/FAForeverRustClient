@@ -27,7 +27,7 @@ Debug builds only (`src/dev/`); a release build contains none of it.
 
 ## Releases
 
-- Windows: the regular installer carries this client beside the web one, built by `publish-tauri` in `.github/workflows/release.yml` with `src-tauri/tauri.shared-installer.conf.json`. The player chooses on the first start and can switch in Settings, Updates. The web client's executable is the one shortcuts, `faf://` links, replays and updates start; it passes the start on (`crates/faf-app/src/infra/client_choice.rs`).
+- Windows: the regular installer carries this client beside the web one, built by `publish-tauri` in `.github/workflows/release.yml` with `src-tauri/tauri.shared-installer.conf.json`. The player chooses on the first start and can switch in Settings, Updates. The web client's executable is the one shortcuts, `faf://` links, replays and updates start; it passes the start on (`crates/faf-app/src/infra/client_choice.rs`). Its installer script is Tauri's with one change (`src-tauri/windows/shared-installer-template.nsi`): after an upgrade of `@tauri-apps/cli`, renew it as its first lines say.
 - Linux: `FAForever.Client.Beta_<version>_amd64-native.tar.gz`, built by `publish-native`, an archive to unpack anywhere. It announces a newer release with a link to its page.
 
 The helpers (`natives/`) sit beside the executable either way, and settings are shared with the web client. `packaging/windows/installer.nsi` builds an installer for this client alone; no release uses it.

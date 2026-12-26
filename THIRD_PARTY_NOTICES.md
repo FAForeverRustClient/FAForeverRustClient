@@ -15,6 +15,13 @@ are recorded in `scripts/data/early-changelog-sources.json` and
 `docs/development/early-changelog-sources.md`. Each displayed note links to its
 original source. Archive timestamps are not release dates.
 
+## Tauri installer script
+
+`src-tauri/windows/shared-installer-template.nsi` is the Windows installer
+script of [Tauri](https://github.com/tauri-apps/tauri) with one marked change.
+Tauri is distributed under the MIT License or the Apache License 2.0.
+Copyright (c) 2017 - Present Tauri Apps Contributors.
+
 ## Official FAF Client flag assets
 
 The country flag images in `ui/public/flags/` come from the official

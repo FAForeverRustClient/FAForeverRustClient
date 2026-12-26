@@ -43,3 +43,5 @@
 - Every tab and dialog in the native beta now matches the standard client's sizes, spacing and wording more closely.
 - Column headings in the native beta's replay lists stand exactly above their values.
 - Map previews in the native beta are black outside the playable area, as in the standard client.
+- Windows: installing a new version by hand keeps the client's taskbar icon, and the new client opens on that icon, where the classic client's window was.
+- In the native beta, a window left on a second monitor opens there again.

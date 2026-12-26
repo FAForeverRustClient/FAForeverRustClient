@@ -6,6 +6,10 @@
 //! enough of it to grab the window; otherwise the window opens centred on the
 //! primary display. A display that was unplugged costs the position and
 //! nothing else, rather than opening the window where nobody can see it.
+//!
+//! Beside the classic client (the shared Windows installer) the window opens
+//! where that one was last, if it ran more recently: switching clients does
+//! not move the window.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -125,6 +129,110 @@ fn choose(
     }
 }
 
+/// The classic client's window as `tauri-plugin-window-state` saves it: the
+/// outer position and the inner size, in screen pixels.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ClassicWindow {
+    maximized: bool,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl ClassicWindow {
+    fn decode(text: &str) -> Option<Self> {
+        let state: serde_json::Value = serde_json::from_str(text).ok()?;
+        let window = state.get("main")?;
+        let maximized = window.get("maximized")?.as_bool()?;
+        // Maximising moves `x` and `y` to the display's corner; the place
+        // to go back to is kept beside them.
+        let (x, y) = if maximized {
+            ("prev_x", "prev_y")
+        } else {
+            ("x", "y")
+        };
+        let place = |name: &str| i32::try_from(window.get(name)?.as_i64()?).ok();
+        let length = |name: &str| u32::try_from(window.get(name)?.as_u64()?).ok();
+        let window = Self {
+            maximized,
+            x: place(x)?,
+            y: place(y)?,
+            width: length("width")?,
+            height: length("height")?,
+        };
+        (window.width > 0 && window.height > 0).then_some(window)
+    }
+
+    /// In GPUI's units: the inner size, and a position it puts half the
+    /// frame's width and height outside of, all divided by the display scale.
+    fn to_saved(self, scale: f32, frame: (i32, i32)) -> Saved {
+        Saved {
+            maximized: self.maximized,
+            x: (self.x + frame.0 / 2) as f32 / scale,
+            y: (self.y + frame.1 / 2) as f32 / scale,
+            width: self.width as f32 / scale,
+            height: self.height as f32 / scale,
+        }
+    }
+}
+
+/// The classic client's window, when it is installed beside this one and was
+/// used after `native` was written.
+#[cfg(windows)]
+fn classic_window(native: Option<&std::path::Path>) -> Option<Saved> {
+    use windows::Win32::Foundation::{POINT, RECT};
+    use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST};
+    use windows::Win32::UI::HiDpi::{
+        AdjustWindowRectExForDpi, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW};
+
+    if !faf_app::infra::client_choice::is_shared_install(faf_domain::native::ClientKind::Native) {
+        return None;
+    }
+    let path = dirs::config_dir()?
+        .join(crate::diagnostics::APP_IDENTIFIER)
+        .join(".window-state.json");
+    let written = |path: &std::path::Path| std::fs::metadata(path).and_then(|file| file.modified());
+    let classic = written(&path).ok()?;
+    if native
+        .and_then(|path| written(path).ok())
+        .is_some_and(|native| native >= classic)
+    {
+        return None;
+    }
+    let window = ClassicWindow::decode(&std::fs::read_to_string(&path).ok()?)?;
+    let center = POINT {
+        x: window.x.saturating_add_unsigned(window.width / 2),
+        y: window.y.saturating_add_unsigned(window.height / 2),
+    };
+    let (mut dpi, mut dpi_y) = (0, 0);
+    let mut frame = RECT::default();
+    // SAFETY: plain queries; every pointer is to a local that outlives them.
+    unsafe {
+        let monitor = MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST);
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y).ok()?;
+        AdjustWindowRectExForDpi(
+            &mut frame,
+            WS_OVERLAPPEDWINDOW,
+            false,
+            WINDOW_EX_STYLE::default(),
+            dpi,
+        )
+        .ok()?;
+    }
+    let frame = (frame.right - frame.left, frame.bottom - frame.top);
+    Some(window.to_saved(dpi as f32 / 96., frame))
+}
+
+#[cfg(not(windows))]
+fn classic_window(_native: Option<&std::path::Path>) -> Option<Saved> {
+    None
+}
+
 fn state_path() -> Option<PathBuf> {
     crate::diagnostics::client_dir().map(|dir| dir.join(STATE_FILE))
 }
@@ -132,9 +240,11 @@ fn state_path() -> Option<PathBuf> {
 /// The bounds to open the main window with.
 pub fn initial_bounds(cx: &App) -> WindowBounds {
     let fallback = Bounds::centered(None, size(px(DEFAULT_SIZE.0), px(DEFAULT_SIZE.1)), cx);
-    let saved = state_path()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| Saved::decode(&text));
+    let path = state_path();
+    let saved = classic_window(path.as_deref()).or_else(|| {
+        let text = std::fs::read_to_string(path?).ok()?;
+        Saved::decode(&text)
+    });
     let displays: Vec<Bounds<Pixels>> = cx
         .displays()
         .iter()
@@ -143,6 +253,16 @@ pub fn initial_bounds(cx: &App) -> WindowBounds {
     let chosen = choose(saved, &displays, fallback);
     tracing::debug!(?saved, ?displays, ?chosen, "window bounds at start");
     chosen
+}
+
+/// The display `bounds` are on. GPUI opens a window on the primary display
+/// unless told otherwise, and centres one whose bounds are on another.
+pub fn display_of(bounds: WindowBounds, cx: &App) -> Option<DisplayId> {
+    let center = bounds.get_bounds().center();
+    cx.displays()
+        .iter()
+        .find(|display| display.bounds().contains(&center))
+        .map(|display| display.id())
 }
 
 /// Save the window's bounds whenever it is moved, resized, maximised or
@@ -195,6 +315,38 @@ mod tests {
         assert_eq!(Saved::decode("sideways 1 2 3 4"), None);
         assert_eq!(Saved::decode("windowed 1 2 0 4"), None);
         assert_eq!(Saved::decode(""), None);
+    }
+
+    #[test]
+    fn the_classic_clients_window_is_read() {
+        let text = |maximized: bool| {
+            format!(
+                r#"{{"main":{{"width":1868,"height":1264,"x":178,"y":47,"prev_x":200,
+                "prev_y":60,"maximized":{maximized},"visible":true}}}}"#
+            )
+        };
+        let window = ClassicWindow::decode(&text(false)).expect("a window");
+        // At 150 %, with a frame 22 pixels wide and 56 high.
+        assert_eq!(
+            window.to_saved(1.5, (22, 56)),
+            Saved {
+                maximized: false,
+                x: 126.,
+                y: 50.,
+                width: 1868. / 1.5,
+                height: 1264. / 1.5,
+            }
+        );
+        // Maximised: the place it goes back to, not the display's corner.
+        let window = ClassicWindow::decode(&text(true)).expect("a window");
+        assert_eq!((window.maximized, window.x, window.y), (true, 200, 60));
+
+        assert_eq!(ClassicWindow::decode("{}"), None);
+        assert_eq!(ClassicWindow::decode("not json"), None);
+        assert_eq!(
+            ClassicWindow::decode(&text(false).replace("1868", "0")),
+            None
+        );
     }
 
     #[test]

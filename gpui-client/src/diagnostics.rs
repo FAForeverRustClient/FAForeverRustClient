@@ -21,8 +21,9 @@ const MAX_LOG_FILES: usize = 7;
 const MAX_LOG_FILE_BYTES: u64 = 10 * 1024 * 1024;
 const LOG_FILE_PREFIX: &str = "faforever-client.";
 const LOG_FILE_SUFFIX: &str = ".log";
-/// The Tauri bundle identifier, which names the log folder.
-const APP_IDENTIFIER: &str = "com.faforever.rustclient";
+/// The Tauri bundle identifier, which names the log folder and is what Windows
+/// knows the installed client by.
+pub const APP_IDENTIFIER: &str = "com.faforever.rustclient";
 
 pub struct DiagnosticsGuard {
     _writer: WorkerGuard,
