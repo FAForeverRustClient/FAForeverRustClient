@@ -391,6 +391,7 @@ impl PlayView {
                             .justify_center()
                             .child(
                                 div()
+                                    .id("game-column-divider-line")
                                     .w(px(1.))
                                     .h(px(14.))
                                     .bg(colors.border)

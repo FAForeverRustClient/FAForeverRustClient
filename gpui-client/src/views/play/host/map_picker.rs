@@ -186,14 +186,30 @@ impl MapFilters {
         }).to_string()
     }
 
-    fn matches(&self, map: &HostMap, query: &str) -> bool {
+    fn matches_keys(
+        &self,
+        map: &HostMap,
+        title_lower: &str,
+        folder_lower: &str,
+        query: &str,
+    ) -> bool {
         let (players, width, height) = map.meta.unwrap_or_default();
-        (map.title.to_lowercase().contains(query) || map.folder.to_lowercase().contains(query))
+        (title_lower.contains(query) || folder_lower.contains(query))
             && self.player_count.contains(players)
             && self.width_km.contains(maps::kilometres(width))
             && self.height_km.contains(maps::kilometres(height))
             && (self.ranked_filter == Ranking::All
                 || map.ranked == (self.ranked_filter == Ranking::Ranked))
+    }
+
+    #[cfg(test)]
+    fn matches(&self, map: &HostMap, query: &str) -> bool {
+        self.matches_keys(
+            map,
+            &map.title.to_lowercase(),
+            &map.folder.to_lowercase(),
+            query,
+        )
     }
 
     fn active(&self) -> usize {
@@ -202,6 +218,25 @@ impl MapFilters {
             .filter(|range| *range != MapRange::default())
             .count()
             + usize::from(self.ranked_filter != Ranking::All)
+    }
+}
+
+pub(super) struct MapSelection {
+    filters: MapFilters,
+    available: Vec<usize>,
+    favorites: Vec<usize>,
+    chosen: Option<usize>,
+}
+
+impl MapSelection {
+    pub(super) fn chosen_map<'a>(&self, catalog: &'a [CatalogEntry]) -> Option<&'a HostMap> {
+        self.chosen
+            .and_then(|index| catalog.get(index))
+            .map(|entry| &entry.map)
+    }
+
+    pub(super) fn chosen_folder<'a>(&self, catalog: &'a [CatalogEntry]) -> Option<&'a str> {
+        self.chosen_map(catalog).map(|map| map.folder.as_str())
     }
 }
 
@@ -248,10 +283,6 @@ impl HostEditor {
         Some(filters)
     }
 
-    fn favorite(&self, folder: &str) -> bool {
-        self.favorites.contains(&folder.to_lowercase())
-    }
-
     fn toggle_favorite(&self, folder: &str, cx: &App) {
         let member = self.core.read(cx).read(|state| {
             !state
@@ -268,38 +299,51 @@ impl HostEditor {
         });
     }
 
-    pub(super) fn chosen_map(&self, cx: &App) -> Option<&HostMap> {
+    pub(super) fn map_selection(&self, cx: &App) -> MapSelection {
         let filters = self.read_map_filters(cx);
         let query = filters.map_search.trim().to_lowercase();
-        let available = || {
-            self.catalog
-                .iter()
-                .filter(|map| filters.matches(map, &query))
-        };
-        available()
-            .find(|map| map.folder.eq_ignore_ascii_case(&self.map))
-            .or_else(|| {
-                available().find(|map| filters.map_tab == MapTab::All || self.favorite(&map.folder))
-            })
-            .or_else(|| available().next())
-    }
-
-    pub(super) fn maps(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = tokens(cx).clone();
-        let filters = self.read_map_filters(cx);
-        let query = filters.map_search.trim().to_lowercase();
-        let available: Vec<_> = self
-            .catalog
-            .iter()
-            .enumerate()
-            .filter(|(_, map)| filters.matches(map, &query))
-            .map(|(index, _)| index)
-            .collect();
-        let favorites = available
+        let mut available = Vec::new();
+        let mut favorites = Vec::new();
+        for (index, entry) in self.catalog.iter().enumerate() {
+            if !filters.matches_keys(&entry.map, &entry.title_lower, &entry.folder_lower, &query) {
+                continue;
+            }
+            available.push(index);
+            if self.favorites.contains(&entry.folder_lower) {
+                favorites.push(index);
+            }
+        }
+        let chosen = available
             .iter()
             .copied()
-            .filter(|&index| self.favorite(&self.catalog[index].folder))
-            .collect::<Vec<_>>();
+            .find(|&index| {
+                self.catalog[index]
+                    .map
+                    .folder
+                    .eq_ignore_ascii_case(&self.map)
+            })
+            .or_else(|| {
+                (filters.map_tab == MapTab::Favorites)
+                    .then(|| favorites.first().copied())
+                    .flatten()
+            })
+            .or_else(|| available.first().copied());
+        MapSelection {
+            filters,
+            available,
+            favorites,
+            chosen,
+        }
+    }
+
+    pub(super) fn maps(&self, selection: MapSelection, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = tokens(cx).clone();
+        let MapSelection {
+            filters,
+            available,
+            favorites,
+            chosen,
+        } = selection;
         let total = available.len();
         let stars = favorites.len();
         let entries = if filters.map_tab == MapTab::All {
@@ -308,7 +352,6 @@ impl HostEditor {
             favorites
         };
         let shown = entries.len();
-        let chosen = self.chosen_map(cx).map(|map| map.folder.clone());
         let random_entries = entries.clone();
         let uef = colors.color("faction-uef");
         let view = cx.weak_entity();
@@ -450,11 +493,13 @@ impl HostEditor {
                                         cx.processor(move |this, range: Range<usize>, _, cx| {
                                             range
                                                 .filter_map(|index| {
-                                                    let map =
-                                                        this.catalog.get(*entries.get(index)?)?;
+                                                    let catalog_index = *entries.get(index)?;
+                                                    let entry = this.catalog.get(catalog_index)?;
+                                                    let map = &entry.map;
                                                     let folder = map.folder.clone();
-                                                    let member = this.favorite(&folder);
-                                                    let selected = chosen.as_ref() == Some(&folder);
+                                                    let member =
+                                                        this.favorites.contains(&entry.folder_lower);
+                                                    let selected = chosen == Some(catalog_index);
                                                     let star = t_args(
                                                         if member {
                                                             "lobby.host.unfavorite"
@@ -471,6 +516,7 @@ impl HostEditor {
  );
                                                     Some(
                                                         div()
+                                                            .id(("host-map-row", index))
                                                             .w_full()
                                                             .h(px(34.))
                                                             .bg(if selected {
@@ -601,8 +647,8 @@ impl HostEditor {
                                 ) else {
                                     return;
                                 };
-                                if let Some(map) = this.catalog.get(*index) {
-                                    this.map.clone_from(&map.folder);
+                                if let Some(entry) = this.catalog.get(*index) {
+                                    this.map.clone_from(&entry.map.folder);
                                     cx.notify();
                                 }
                             })),

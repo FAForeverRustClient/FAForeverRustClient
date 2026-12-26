@@ -1590,6 +1590,7 @@ impl Shell {
                 .group("sidebar-resizer")
                 .child(
                     div()
+                        .id("sidebar-resizer-line")
                         .absolute()
                         .top_0()
                         .bottom_0()

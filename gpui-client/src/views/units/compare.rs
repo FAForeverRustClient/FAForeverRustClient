@@ -388,6 +388,7 @@ impl UnitsView {
             )
             .child(
                 div()
+                    .id(("unit-header-actions", index))
                     .absolute()
                     .top(px(4.))
                     .right(px(4.))
