@@ -28,6 +28,7 @@ jobs:
       bindings: ${{ steps.select.outputs.bindings }}
       conformance: ${{ steps.select.outputs.conformance }}
       gpui: ${{ steps.select.outputs.gpui }}
+      installer: ${{ steps.select.outputs.installer }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -230,7 +231,7 @@ jobs:
   shared-installer:
     name: Windows - shared installer upgrade
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.rust != 'false' || needs.changes.outputs.gpui != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.installer != 'false') }}
     runs-on: windows-latest
     timeout-minutes: 90
     permissions:

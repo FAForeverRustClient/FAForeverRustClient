@@ -69,7 +69,7 @@ foreach ($handler in 'faf', '.fafreplay', '.scfareplay') {
         if (!$id) { throw "Missing file association for $handler" }
     }
     $command = (Get-Item -LiteralPath "$classes\$id\shell\open\command").GetValue('')
-    if ($command -ne ('"{0}" "%1"' -f $classic) -and $command -ne ('{0} "%1"' -f $classic)) {
+    if ($command -ne ('"{0}" "%1"' -f $classic)) {
         throw "Unexpected launch command for $handler - $command"
     }
 }

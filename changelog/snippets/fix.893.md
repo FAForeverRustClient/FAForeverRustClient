@@ -1,0 +1,2 @@
+- On Windows, if the new client stalls while opening, launching again offers Retry or Cancel and falls back to the classic client once it closes.
+- The first-run client picker explains that you can switch clients later in Settings, Updates.

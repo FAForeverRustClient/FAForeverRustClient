@@ -1,0 +1,1 @@
+- No visible changes: Windows CI verifies upgrading from 1.1.0 to the shared installer, and reused draft releases clear stale optional packages.
