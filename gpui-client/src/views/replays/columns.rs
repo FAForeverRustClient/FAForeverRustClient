@@ -24,16 +24,86 @@ const LIVE_HEADINGS: [&str; COUNT] = [
     "replays.column.watch",
 ];
 const REPLAY_DEFAULTS: [u32; COUNT] = [48, 260, 110, 90, 70, 82, 126, 190];
-const REPLAY_FLOORS: [u32; COUNT] = [52, 120, 70, 64, 56, 64, 70, 148];
+const REPLAY_FLOORS: [u32; COUNT] = [44, 120, 56, 64, 40, 48, 56, 140];
 const LIVE_DEFAULTS: [u32; COUNT] = [120, 110, 260, 84, 84, 150, 130, 128];
-const LIVE_FLOORS: [u32; COUNT] = [60, 64, 120, 56, 64, 64, 64, 108];
+const LIVE_FLOORS: [u32; COUNT] = [60, 56, 120, 48, 48, 64, 56, 108];
+/// How far spare room widens a column beyond its own width.
+const MAX_GROWTH: f64 = 2.5;
+
+/// What a list's columns stand in: one shape for the header and every row,
+/// so a label and the figures under it start at the same pixel.
+#[derive(Clone, Copy)]
+pub(super) struct Frame {
+    /// Either side of the header and of a row.
+    pub padding: f32,
+    /// Between two columns.
+    pub gap: f32,
+    /// Inside a cell, either side.
+    pub cell: f32,
+}
+
+/// `.replay-list-row`: a grid with 16 px between its columns.
+const REPLAY_FRAME: Frame = Frame {
+    padding: 12.,
+    gap: 16.,
+    cell: 0.,
+};
+/// `.live-replay-table`: cells side by side, each with its own padding.
+const LIVE_FRAME: Frame = Frame {
+    padding: 0.,
+    gap: 0.,
+    cell: 8.,
+};
+
+impl Frame {
+    /// What a row spends on anything but its columns.
+    fn chrome(self) -> f32 {
+        2. * self.padding + self.gap * (COUNT as f32 - 1.) + f32::from(crate::scrollbars::GUTTER)
+    }
+}
+
+/// How one of the lists shares out its width.
+#[derive(Clone, Copy)]
+pub(in crate::views) struct Shape {
+    pub defaults: [u32; COUNT],
+    pub floors: [u32; COUNT],
+    /// The column with the title, which takes what the others leave.
+    pub flex: usize,
+    /// The columns a wide window does not widen.
+    pub fixed: &'static [usize],
+}
+
+const REPLAY_SHAPE: Shape = Shape {
+    defaults: REPLAY_DEFAULTS,
+    floors: REPLAY_FLOORS,
+    flex: 1,
+    fixed: &[0, 7],
+};
+const LIVE_SHAPE: Shape = Shape {
+    defaults: LIVE_DEFAULTS,
+    floors: LIVE_FLOORS,
+    flex: 2,
+    fixed: &[7],
+};
+
+/// Where the columns land in the space they have (`tableColumns.ts`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::views) struct Fit {
+    /// Each column's width on screen.
+    pub drawn: [u32; COUNT],
+    /// What a divider drag starts from: the drawn widths where the columns
+    /// have their room, the stored ones where they are drawn narrower.
+    pub origin: [u32; COUNT],
+    /// The share of its stored width a column above its floor is drawn at.
+    pub scale: f64,
+}
 
 #[derive(Default)]
 pub(super) struct Columns {
     viewport: u32,
     origin: Pixels,
     resizing: Option<[u32; COUNT]>,
-    /// The widths a drag ended on and whether they are the live list's,
+    /// The stored widths a drag ended on and whether they are the live list's,
     /// shown until the saved ones catch up.
     released: Option<(bool, [u32; COUNT])>,
 }
@@ -43,7 +113,8 @@ struct Move(usize);
 
 #[derive(Clone, Copy)]
 pub(in crate::views) struct Resize {
-    pub widths: [u32; COUNT],
+    pub origin: [u32; COUNT],
+    pub scale: f64,
     pub left: usize,
     pub right: usize,
 }
@@ -122,36 +193,80 @@ impl Sort {
     }
 }
 
-pub(in crate::views) fn fit(
-    saved: &[u32],
-    defaults: [u32; COUNT],
-    floors: [u32; COUNT],
-    flex: usize,
-    viewport: u32,
-) -> [u32; COUNT] {
-    let mut widths = std::array::from_fn(|ix| {
+pub(in crate::views) fn stored_widths(saved: &[u32], shape: &Shape) -> [u32; COUNT] {
+    std::array::from_fn(|ix| {
         saved
             .get(ix)
             .copied()
-            .filter(|w| *w > 0)
-            .unwrap_or(defaults[ix])
-            .clamp(floors[ix], 2400)
-    });
-    let total: u32 = widths.iter().sum();
-    if viewport >= total {
-        widths[flex] += viewport - total;
-        return widths;
+            .filter(|width| *width > 0)
+            .unwrap_or(shape.defaults[ix])
+            .clamp(shape.floors[ix], 2400)
+    })
+}
+
+/// The columns fitted into `space`. Spare room widens every column in
+/// proportion, up to a limit and but for the fixed ones, and what is left
+/// goes to the title. Too little narrows them in proportion, each down to
+/// its floor.
+pub(in crate::views) fn fit(widths: [u32; COUNT], shape: &Shape, space: u32) -> Fit {
+    let floors = shape.floors;
+    let widths: [u32; COUNT] = std::array::from_fn(|ix| widths[ix].max(floors[ix]));
+    let total = |set: &[u32; COUNT]| set.iter().sum::<u32>();
+    if space == 0 {
+        return Fit {
+            drawn: widths,
+            origin: widths,
+            scale: 1.,
+        };
     }
-    widths[flex] -= (total - viewport).min(widths[flex] - floors[flex]);
-    let requested: u32 = widths.iter().sum();
-    let minimum: u32 = floors.iter().sum();
-    if viewport < requested && requested > minimum {
-        let scale = f64::from(viewport.saturating_sub(minimum)) / f64::from(requested - minimum);
-        for (width, floor) in widths.iter_mut().zip(floors) {
-            *width = floor + (f64::from(*width - floor) * scale).round() as u32;
+    let mut drawn = widths;
+    let scale = if total(&floors) >= space {
+        drawn = floors;
+        (0..COUNT).fold(1_f64, |scale, ix| {
+            scale.min(f64::from(floors[ix]) / f64::from(widths[ix]))
+        })
+    } else if total(&widths) <= space {
+        let factor = (f64::from(space) / f64::from(total(&widths))).min(MAX_GROWTH);
+        for (ix, width) in drawn.iter_mut().enumerate() {
+            if ix != shape.flex && !shape.fixed.contains(&ix) {
+                *width = (f64::from(*width) * factor) as u32;
+            }
         }
+        1.
+    } else {
+        // A column the scale would take below its floor is held there, and
+        // the others share what is left, until nothing new reaches a floor.
+        let mut held = [false; COUNT];
+        loop {
+            let sum = |of: bool, set: &[u32; COUNT]| -> f64 {
+                (0..COUNT)
+                    .filter(|&ix| held[ix] == of)
+                    .map(|ix| f64::from(set[ix]))
+                    .sum()
+            };
+            let scale = (f64::from(space) - sum(true, &floors)) / sum(false, &widths);
+            let below: [bool; COUNT] = std::array::from_fn(|ix| {
+                held[ix] || f64::from(widths[ix]) * scale < f64::from(floors[ix])
+            });
+            if below == held {
+                drawn = std::array::from_fn(|ix| {
+                    if held[ix] {
+                        floors[ix]
+                    } else {
+                        floors[ix].max((f64::from(widths[ix]) * scale) as u32)
+                    }
+                });
+                break scale;
+            }
+            held = below;
+        }
+    };
+    drawn[shape.flex] += space.saturating_sub(total(&drawn));
+    Fit {
+        drawn,
+        origin: if scale < 1. { widths } else { drawn },
+        scale,
     }
-    widths
 }
 
 pub(in crate::views) fn valid_order(saved: &[u32]) -> [usize; COUNT] {
@@ -162,14 +277,19 @@ pub(in crate::views) fn valid_order(saved: &[u32]) -> [usize; COUNT] {
     }
 }
 
-pub(in crate::views) fn trade(mut drag: Resize, floor: [u32; COUNT], delta: i32) -> [u32; COUNT] {
-    let delta = delta.clamp(
-        -((drag.widths[drag.left] - floor[drag.left]) as i32),
-        (drag.widths[drag.right] - floor[drag.right]) as i32,
-    );
-    drag.widths[drag.left] = drag.widths[drag.left].saturating_add_signed(delta);
-    drag.widths[drag.right] = drag.widths[drag.right].saturating_add_signed(-delta);
-    drag.widths
+/// The stored widths with a divider moved by `delta` pixels on screen, which
+/// are more of a stored width while the list is drawn at a scale below one.
+pub(in crate::views) fn trade(drag: Resize, floors: [u32; COUNT], delta: i32) -> [u32; COUNT] {
+    let mut widths = drag.origin;
+    let room = |column: usize| {
+        let floor = (f64::from(floors[column]) / drag.scale).ceil() as u32;
+        widths[column].saturating_sub(floor) as i32
+    };
+    let delta =
+        ((f64::from(delta) / drag.scale).round() as i32).clamp(-room(drag.left), room(drag.right));
+    widths[drag.left] = widths[drag.left].saturating_add_signed(delta);
+    widths[drag.right] = widths[drag.right].saturating_add_signed(-delta);
+    widths
 }
 
 impl ReplaysView {
@@ -177,32 +297,31 @@ impl ReplaysView {
         self.source == ReplaysSection::Live
     }
 
-    fn width_floor(&self) -> [u32; COUNT] {
+    fn shape(&self) -> &'static Shape {
         if self.is_live() {
-            LIVE_FLOORS
+            &LIVE_SHAPE
         } else {
-            REPLAY_FLOORS
+            &REPLAY_SHAPE
         }
     }
 
-    pub(super) fn column_layout(&self, cx: &App) -> ([usize; COUNT], [u32; COUNT]) {
+    pub(super) fn column_frame(&self) -> Frame {
+        if self.is_live() {
+            LIVE_FRAME
+        } else {
+            REPLAY_FRAME
+        }
+    }
+
+    pub(super) fn column_layout(&self, cx: &App) -> ([usize; COUNT], Fit) {
         self.core.read(cx).read(|state| {
             let prefs = &state.settings.browsing;
-            let (order, saved, defaults, flex) = if self.is_live() {
-                (
-                    &prefs.live_replay_order,
-                    &prefs.live_replay_columns,
-                    LIVE_DEFAULTS,
-                    2,
-                )
+            let (order, saved) = if self.is_live() {
+                (&prefs.live_replay_order, &prefs.live_replay_columns)
             } else {
-                (
-                    &prefs.replay_list_order,
-                    &prefs.replay_list_columns,
-                    REPLAY_DEFAULTS,
-                    1,
-                )
+                (&prefs.replay_list_order, &prefs.replay_list_columns)
             };
+            let shape = self.shape();
             let widths = self
                 .columns
                 .resizing
@@ -211,16 +330,11 @@ impl ReplaysView {
                     let (live, widths) = self.columns.released?;
                     (live == self.is_live() && saved.as_slice() != widths).then_some(widths)
                 })
-                .unwrap_or_else(|| {
-                    fit(
-                        saved,
-                        defaults,
-                        self.width_floor(),
-                        flex,
-                        self.columns.viewport,
-                    )
-                });
-            (valid_order(order), widths)
+                .unwrap_or_else(|| stored_widths(saved, shape));
+            (
+                valid_order(order),
+                fit(widths, shape, self.columns.viewport),
+            )
         })
     }
 
@@ -272,8 +386,8 @@ impl ReplaysView {
         contents: impl IntoElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (_, widths) = self.column_layout(cx);
-        let gutter = tokens(cx).space(2) * 2. + crate::scrollbars::GUTTER;
+        let (_, Fit { drawn, .. }) = self.column_layout(cx);
+        let chrome = px(self.column_frame().chrome());
         let weak = cx.weak_entity();
         div()
             .relative()
@@ -284,7 +398,7 @@ impl ReplaysView {
                 canvas(
                     move |bounds, window, cx| {
                         let width =
-                            f32::from((bounds.size.width - gutter).max(px(0.))).round() as u32;
+                            f32::from((bounds.size.width - chrome).max(px(0.))).floor() as u32;
                         if weak
                             .upgrade()
                             .is_some_and(|view| view.read(cx).columns.viewport != width)
@@ -318,12 +432,12 @@ impl ReplaysView {
                         let delta =
                             f32::from(event.event.position.x - view.columns.origin).round() as i32;
                         view.columns.resizing =
-                            Some(trade(*event.drag(cx), view.width_floor(), delta));
+                            Some(trade(*event.drag(cx), view.shape().floors, delta));
                         cx.notify();
                     }))
                     .child(
                         div()
-                            .w(px(widths.iter().sum::<u32>() as f32) + gutter)
+                            .w(px(drawn.iter().sum::<u32>() as f32) + chrome)
                             .h_full()
                             .child(contents),
                     ),
@@ -333,7 +447,15 @@ impl ReplaysView {
 
     pub(super) fn column_header(&self, cx: &mut Context<Self>) -> Div {
         let colors = tokens(cx).clone();
-        let (order, widths) = self.column_layout(cx);
+        let (
+            order,
+            Fit {
+                drawn: widths,
+                origin,
+                scale,
+            },
+        ) = self.column_layout(cx);
+        let frame = self.column_frame();
         let headings = if self.is_live() {
             LIVE_HEADINGS
         } else {
@@ -356,11 +478,14 @@ impl ReplaysView {
         div()
             .flex()
             .flex_none()
-            .px(colors.space(2))
+            .px(px(frame.padding))
+            .gap(px(frame.gap))
+            .bg(colors.sidebar)
             .border_b_1()
             .border_color(colors.border)
-            .text_size(px(12.))
-            .text_color(colors.muted)
+            .text_size(px(11.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colors.subtle)
             .children(order.into_iter().enumerate().map(|(position, column)| {
                 let title = t(headings[column]);
                 let previous = position.checked_sub(1).map(|index| order[index]);
@@ -368,14 +493,16 @@ impl ReplaysView {
                 let ghost = title.clone();
                 let move_hint = format!("{}: {title}", t("lobby.browser.moveColumn"));
                 let sort = Sort::column(self.source, column);
-                let label = if sort.is_some_and(|(sort, _)| sort == selected) {
-                    format!(
-                        "{title} {}",
-                        if descending { "\u{2193}" } else { "\u{2191}" }
-                    )
-                } else {
-                    title.clone()
+                let sorted = sort.is_some_and(|(sort, _)| sort == selected);
+                // The live table marks every column it can order; the vault's
+                // lists only the one they are ordered by.
+                let arrow = match (sorted, descending) {
+                    (true, true) => Some("\u{2193}"),
+                    (true, false) => Some("\u{2191}"),
+                    _ => (sort.is_some() && self.is_live()).then_some("\u{21C5}"),
                 };
+                let label = title.to_uppercase();
+                let label_ghost = title.clone();
                 div()
                     .id(("replay-column", column))
                     .role(Role::ColumnHeader)
@@ -384,9 +511,9 @@ impl ReplaysView {
                     .flex_none()
                     .flex()
                     .items_center()
-                    .h(px(36.))
+                    .h(px(35.))
                     .w(px(widths[column] as f32))
-                    .when(previous.is_some(), |cell| cell.pl(px(8.)))
+                    .px(px(frame.cell))
                     .drag_over::<Move>(move |style, _, _, _| style.bg(colors.surface_hover))
                     .on_drop(cx.listener(move |view, drag: &Move, _, cx| {
                         if drag.0 != column {
@@ -399,11 +526,11 @@ impl ReplaysView {
                             .role(Role::Button)
                             .aria_label(move_hint.clone())
                             .tab_index(0)
+                            // The whole cell under its label, as the web
+                            // header drags anywhere.
+                            .absolute()
+                            .inset_0()
                             .cursor_grab()
-                            .flex_none()
-                            .w(px(14.))
-                            .text_center()
-                            .child("\u{283f}")
                             .focus_visible(|style| style.bg(colors.surface_hover))
                             .tooltip(move |window, cx| {
                                 Tooltip::new(move_hint.clone()).build(window, cx)
@@ -438,24 +565,56 @@ impl ReplaysView {
                         } else {
                             sort_label.clone()
                         };
-                        crate::controls::button(("sort-replay-column", column))
-                            .ghost()
-                            .small()
+                        let order_by = move |view: &mut Self, cx: &mut Context<Self>| match sort {
+                            Sort::Online(index) => {
+                                view.online_form.set_column_sort(index, default_down);
+                                view.run_search(cx);
+                            }
+                            Sort::Local(index) => {
+                                view.local_form.set_column_sort(index, default_down);
+                                view.apply_local_search(cx);
+                            }
+                            Sort::Live(sort) => view.live_sort(sort, cx),
+                        };
+                        let weak = cx.weak_entity();
+                        div()
+                            .id(("sort-replay-column", column))
+                            .role(Role::Button)
+                            .aria_label(aria)
+                            .tab_index(0)
                             .min_w_0()
-                            .truncate()
-                            .label(label)
-                            .accessibility_label(aria)
-                            .tooltip(sort_label)
-                            .on_click(cx.listener(move |view, _, _, cx| match sort {
-                                Sort::Online(index) => {
-                                    view.online_form.set_column_sort(index, default_down);
-                                    view.run_search(cx);
+                            .h(px(32.))
+                            .flex()
+                            .items_center()
+                            .gap(px(5.))
+                            .when(sorted, |label| label.text_color(colors.text))
+                            .cursor_pointer()
+                            .hover(|style| style.text_color(colors.text))
+                            .focus_visible(|style| {
+                                style.text_color(colors.text).bg(colors.surface_hover)
+                            })
+                            .tooltip(move |window, cx| {
+                                Tooltip::new(sort_label.clone()).build(window, cx)
+                            })
+                            .on_drag(Move(column), move |_, _, _, cx| {
+                                cx.new(|_| Ghost(label_ghost.clone()))
+                            })
+                            .on_click(cx.listener(move |view, _, _, cx| order_by(view, cx)))
+                            .on_a11y_action(AccessibleAction::Click, move |_, _, cx| {
+                                let _ = weak.update(cx, |view, cx| order_by(view, cx));
+                            })
+                            .on_key_down(cx.listener(move |view, event: &KeyDownEvent, _, cx| {
+                                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                                    order_by(view, cx);
+                                    cx.stop_propagation();
                                 }
-                                Sort::Local(index) => {
-                                    view.local_form.set_column_sort(index, default_down);
-                                    view.apply_local_search(cx);
-                                }
-                                Sort::Live(sort) => view.live_sort(sort, cx),
+                            }))
+                            .child(div().min_w_0().truncate().child(label))
+                            .children(arrow.map(|arrow| {
+                                div()
+                                    .flex_none()
+                                    .when(sorted, |arrow| arrow.text_color(colors.accent))
+                                    .child(arrow)
                             }))
                             .into_any_element()
                     } else {
@@ -463,7 +622,8 @@ impl ReplaysView {
                     })
                     .children(previous.map(|left| {
                         let resize = Resize {
-                            widths,
+                            origin,
+                            scale,
                             left,
                             right: column,
                         };
@@ -478,14 +638,24 @@ impl ReplaysView {
                             .absolute()
                             .top_0()
                             .bottom_0()
-                            .left_0()
-                            .w(px(8.))
+                            // Centred on the boundary it moves.
+                            .left(px(-6. - frame.gap / 2.))
+                            .w(px(12.))
+                            .group("replay-column-divider")
                             .flex()
                             .items_center()
                             .justify_center()
                             .occlude()
                             .cursor_col_resize()
-                            .child(div().w(px(1.)).h(px(18.)).bg(colors.border))
+                            .child(
+                                div()
+                                    .w(px(1.))
+                                    .h(px(14.))
+                                    .bg(colors.border)
+                                    .group_hover("replay-column-divider", |line| {
+                                        line.h(px(23.)).bg(colors.muted)
+                                    }),
+                            )
                             .focus_visible(|style| style.bg(colors.accent))
                             .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
                             .on_drag(resize, move |_, _, window, cx| {
@@ -506,7 +676,7 @@ impl ReplaysView {
                                     "right" => 8,
                                     _ => return,
                                 };
-                                let widths = trade(resize, view.width_floor(), delta);
+                                let widths = trade(resize, view.shape().floors, delta);
                                 view.patch_columns(None, Some(widths.to_vec()), cx);
                                 cx.stop_propagation();
                             }))
@@ -521,11 +691,13 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn replay_columns_restore_layout_and_hold_floors_when_fitted_or_resized() {
-        let widths = fit(&[], REPLAY_DEFAULTS, REPLAY_FLOORS, 1, 10);
-        assert_eq!(widths, REPLAY_FLOORS);
+        let stored = stored_widths(&[], &REPLAY_SHAPE);
+        assert_eq!(stored, REPLAY_DEFAULTS);
+        assert_eq!(fit(stored, &REPLAY_SHAPE, 10).drawn, REPLAY_FLOORS);
         let resized = trade(
             Resize {
-                widths: REPLAY_DEFAULTS,
+                origin: REPLAY_DEFAULTS,
+                scale: 1.,
                 left: 1,
                 right: 2,
             },
@@ -539,5 +711,44 @@ mod tests {
         );
         assert_eq!(valid_order(&[7, 0, 1, 2, 3, 4, 5, 6])[0], 7);
         assert_eq!(valid_order(&[0; COUNT]), ORDER);
+    }
+
+    #[::core::prelude::v1::test]
+    fn a_divider_follows_the_pointer_in_a_list_drawn_at_a_scale() {
+        let stored = [52, 1034, 350, 348, 70, 82, 126, 190];
+        let before = fit(stored, &REPLAY_SHAPE, 1600);
+        assert!(before.scale < 1.);
+        let drag = |delta| {
+            trade(
+                Resize {
+                    origin: before.origin,
+                    scale: before.scale,
+                    left: 2,
+                    right: 3,
+                },
+                REPLAY_FLOORS,
+                delta,
+            )
+        };
+        let after = fit(drag(40), &REPLAY_SHAPE, 1600);
+        assert!((after.drawn[2] as i32 - before.drawn[2] as i32 - 40).abs() <= 2);
+        let after = fit(drag(5000), &REPLAY_SHAPE, 1600);
+        assert!((after.drawn[3] as i32 - REPLAY_FLOORS[3] as i32).abs() <= 2);
+    }
+
+    #[::core::prelude::v1::test]
+    fn columns_fill_the_list_and_keep_the_pictures_and_buttons_their_width() {
+        for shape in [&REPLAY_SHAPE, &LIVE_SHAPE] {
+            for space in [700, 1000, 1400, 2200, 5000] {
+                let drawn = fit(shape.defaults, shape, space).drawn;
+                assert_eq!(drawn.iter().sum::<u32>(), space);
+                assert!((0..COUNT).all(|ix| drawn[ix] >= shape.floors[ix]));
+            }
+            let vast = fit(shape.defaults, shape, 5000).drawn;
+            for &column in shape.fixed {
+                assert_eq!(vast[column], shape.defaults[column]);
+            }
+        }
+        assert_eq!(fit(REPLAY_DEFAULTS, &REPLAY_SHAPE, 5000).drawn[2], 275);
     }
 }

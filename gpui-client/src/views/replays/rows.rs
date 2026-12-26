@@ -3,6 +3,7 @@ use std::rc::Rc;
 use crate::menu::AccessibleMenu;
 use faf_domain::state::replays::{OnlineLookup, ReplayDownloadStatus};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
+use gpui_kit::component::tooltip::Tooltip;
 
 use super::*;
 use crate::views::player_menu::PlayerMenu;
@@ -455,31 +456,36 @@ impl ReplaysView {
                     let group = if tiles || self.source == ReplaysSection::Live {
                         None
                     } else {
-                        let group_by_day = match self.source {
-                            ReplaysSection::Online => self.online_query.sort_by
-                                == faf_domain::protocol::replay_query::ReplaySortField::StartTime,
-                            ReplaysSection::Local => self.local_filters.sort().0 == 0,
-                            ReplaysSection::Live => false,
-                        };
+                        let group_by_day = self.groups_by_day();
                         let previous = row
                             .checked_sub(1)
                             .and_then(|row| self.displayed.get(row))
                             .copied();
-                        let date = |time: Option<i64>| time.map(crate::datetime::short_date);
-                        let previous_date = previous.and_then(|previous| match self.source {
-                            ReplaysSection::Online => date(crate::datetime::parse_instant(
-                                &state.replays.vault.get(previous)?.start_time,
-                            )),
-                            ReplaysSection::Local => date(
-                                Some(
-                                    search::local_timestamp(state.replays.local.get(previous)?)
-                                        .into(),
+                        let day = |index: usize| {
+                            let time = match self.source {
+                                ReplaysSection::Online => crate::datetime::parse_instant(
+                                    &state.replays.vault.get(index)?.start_time,
+                                ),
+                                ReplaysSection::Local => Some(
+                                    search::local_timestamp(state.replays.local.get(index)?).into(),
                                 )
                                 .filter(|timestamp| *timestamp > 0),
-                            ),
-                            ReplaysSection::Live => None,
-                        });
-                        result_group(row, group_by_day, date(item.timestamp()), previous_date)
+                                ReplaysSection::Live => None,
+                            };
+                            time.map(crate::datetime::short_date)
+                        };
+                        let date = day(index);
+                        result_group(row, group_by_day, date.clone(), previous.and_then(day)).map(
+                            |label| {
+                                let rows = &self.displayed[row..];
+                                let count = if group_by_day {
+                                    rows.iter().take_while(|&&index| day(index) == date).count()
+                                } else {
+                                    rows.len()
+                                };
+                                (label, count)
+                            },
+                        )
                     };
                     let preview =
                         item.preview_data_indexed(state, &self.maps, Some(&self.local_by_uid));
@@ -532,19 +538,51 @@ impl ReplaysView {
                     .w_full()
                     .flex()
                     .flex_col()
-                    .children(group.map(|label| {
+                    .children(group.map(|(label, count)| {
+                        let colors = tokens(cx);
                         div()
-                            .px(tokens(cx).space(2))
-                            .py(tokens(cx).space(1))
-                            .text_size(px(12.))
-                            .text_color(tokens(cx).muted)
-                            .child(label)
+                            .flex()
+                            .items_end()
+                            .justify_between()
+                            .min_h(px(30.))
+                            .px(px(12.))
+                            .pt(px(10.))
+                            .pb(px(6.))
+                            .border_b_1()
+                            .border_color(colors.border)
+                            .text_size(px(11.))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(label.to_uppercase()),
+                            )
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(colors.subtle)
+                                    .child(crate::i18n::t_count(
+                                        "replays.list.count",
+                                        count as i64,
+                                    )),
+                            )
                     }))
                     .child(row)
                     .into_any_element();
             }
         }
         self.grid.row_element(cards, cx).into_any_element()
+    }
+
+    /// Whether the rows stand under the day they were played on.
+    fn groups_by_day(&self) -> bool {
+        match self.source {
+            ReplaysSection::Online => {
+                self.online_query.sort_by
+                    == faf_domain::protocol::replay_query::ReplaySortField::StartTime
+            }
+            ReplaysSection::Local => self.local_filters.sort().0 == 0,
+            ReplaysSection::Live => false,
+        }
     }
 
     fn table_row(
@@ -563,14 +601,29 @@ impl ReplaysView {
             item.title().to_owned()
         };
         let empty = || t("common.notAvailable");
+        let live = matches!(item, ReplayItem::Live(_));
         let map = preview.image(&mut self.art, &self.core, &self.maps, false, cx);
         let map = div()
-            .size(px(44.))
+            .size(px(if live { 44. } else { 38. }))
             .overflow_hidden()
+            .bg(colors.bg)
+            .border_1()
+            .border_color(colors.border)
             .rounded(colors.radius("sm"))
             .child(map)
             .into_any_element();
-        let name = replay_cell(title.clone(), Some(preview.label), &colors);
+        let name = replay_cell(
+            title.clone(),
+            Some(match &item {
+                ReplayItem::Live(game) => {
+                    let kind = live::game_type_label(&game.game_type);
+                    format!("{} \u{b7} {kind}", preview.label)
+                }
+                _ => preview.label,
+            }),
+            px(if live { 13. } else { 14. }),
+            &colors,
+        );
         let time = item
             .timestamp()
             .map(crate::datetime::time)
@@ -581,44 +634,128 @@ impl ReplaysView {
             ReplayItem::Online(replay) if self.show_results => roster::winner_summary(replay),
             _ => None,
         };
-        let players = replay_cell(
-            if player_count > 0 {
-                player_count.to_string()
-            } else {
-                empty()
-            },
-            winner,
-            &colors,
-        );
-        let rating = replay_cell(
-            item.rating()
-                .map(|value| value.to_string())
-                .unwrap_or_else(empty),
-            None,
-            &colors,
-        );
-        let watch = self.card_watch(&item, &id, &actions, false, cx);
+        let players = match &item {
+            ReplayItem::Live(game) => div()
+                .flex()
+                .items_baseline()
+                .gap(px(3.))
+                .child(
+                    div()
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::BOLD)
+                        .child(player_count.to_string()),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(colors.muted)
+                        .child(format!("/ {}", game.max_players)),
+                )
+                .into_any_element(),
+            _ => replay_cell(
+                if player_count > 0 {
+                    player_count.to_string()
+                } else {
+                    empty()
+                },
+                winner,
+                px(13.),
+                &colors,
+            ),
+        };
+        let rating = item
+            .rating()
+            .map(|value| value.to_string())
+            .unwrap_or_else(empty);
+        let rating = if live {
+            div()
+                .truncate()
+                .text_size(px(12.))
+                .child(rating)
+                .into_any_element()
+        } else {
+            replay_cell(rating, None, px(13.), &colors)
+        };
         let cells = if let ReplayItem::Live(game) = &item {
+            let watch = self.card_watch(&item, &id, &actions, false, cx);
             let mods = live_mods(game);
+            let mods = div()
+                .min_w_0()
+                .child(
+                    div().flex().child(
+                        div()
+                            .max_w_full()
+                            .truncate()
+                            .px(px(6.))
+                            .py(px(2.))
+                            .rounded(colors.radius("sm"))
+                            .bg(colors.surface_hover)
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(live::mod_label(item.mod_name())),
+                    ),
+                )
+                .child(
+                    div()
+                        .mt(px(2.))
+                        .truncate()
+                        .text_size(px(11.))
+                        .text_color(colors.muted)
+                        .child(mods),
+                )
+                .into_any_element();
             [
                 map,
-                replay_cell(time, item.length().map(duration_text), &colors),
+                replay_cell(time, item.length().map(duration_text), px(12.), &colors),
                 name,
                 players,
                 rating,
                 host_cell(game, &self.core, &colors, cx),
-                replay_cell(mods, None, &colors),
+                mods,
                 watch,
             ]
         } else {
-            let mark = self.mark_button(&item, &id, watched, cx);
+            let mark = list_action("replay-row-watched", "eye", &colors)
+                .when(watched, |button| {
+                    button.text_color(colors.text).border_color(colors.text)
+                })
+                .toggled(watched)
+                .tooltip(t(watched::label(watched)))
+                .accessibility_label(watched::aria(watched, item.title()))
+                .on_click({
+                    let item = item.clone();
+                    cx.listener(move |view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.watched
+                            .update(cx, |marks, cx| marks.set(&item, !watched, cx));
+                    })
+                });
+            // The web's order: play, save, mark, then delete.
+            let play = list_action("replay-row-play", "play", &colors)
+                .tooltip(crate::i18n::label("replays.detail.watch"))
+                .accessibility_label(t_args("replays.list.watchAria", &[("name", item.title())]))
+                .disabled(actions.busy)
+                .on_click({
+                    let item = item.clone();
+                    cx.listener(move |view, _, _, cx| {
+                        cx.stop_propagation();
+                        view.row_click = None;
+                        if !view.playback_busy(cx) {
+                            view.watched
+                                .update(cx, |marks, cx| marks.set(&item, true, cx));
+                            view.send(item.watch(), cx);
+                        }
+                    })
+                });
             let mut action_row = div()
                 .id("replay-list-actions")
                 .role(Role::Group)
                 .aria_label(crate::i18n::label("replays.list.actionsAria"))
                 .flex()
+                .flex_none()
                 .items_center()
-                .child(mark);
+                .gap(px(4.))
+                .when(item.watchable(), |row| row.child(play));
             let (mod_detail, duration, duration_detail, status, status_detail) = match &item {
                 ReplayItem::Online(replay) => {
                     let uid = replay.uid;
@@ -627,11 +764,8 @@ impl ReplaysView {
                             &state.replays.download_status,
                             ReplayDownloadStatus::Downloading { uid: running, .. } if *running == uid
                         ));
-                        action_row = action_row.child(watch).child(
-                            crate::controls::button("replay-row-download")
-                                .small()
-                                .ghost()
-                                .icon(crate::theme::icon("download").size(px(15.)))
+                        action_row = action_row.child(
+                            list_action("replay-row-download", "download", &colors)
                                 .tooltip(crate::i18n::label("replays.detail.download"))
                                 .accessibility_label(t_args(
                                     "replays.list.downloadAria",
@@ -644,6 +778,7 @@ impl ReplaysView {
                                 })),
                         );
                     }
+                    action_row = action_row.child(mark);
                     (
                         replay
                             .reviews_count
@@ -666,22 +801,16 @@ impl ReplaysView {
                                 )
                             },
                         ),
-                        if replay.replay_available {
-                            format!("#{uid}")
-                        } else {
-                            t("replays.list.processing")
-                        },
-                        (!replay.replay_available).then(|| format!("#{uid}")),
+                        (!replay.replay_available)
+                            .then(|| (t("replays.list.processing"), colors.color("warn-text"))),
+                        format!("#{uid}"),
                     )
                 }
                 ReplayItem::Local(replay) => {
                     let name = title.clone();
                     let row = item.clone();
-                    action_row = action_row.child(watch).child(
-                        crate::controls::button("replay-row-delete")
-                            .small()
-                            .ghost()
-                            .icon(crate::theme::icon("trash").size(px(15.)))
+                    action_row = action_row.child(mark).child(
+                        list_action("replay-row-delete", "close", &colors)
                             .tooltip(crate::i18n::label("replays.local.delete"))
                             .accessibility_label(t_args(
                                 "replays.local.deleteAria",
@@ -726,51 +855,76 @@ impl ReplaysView {
                         } else {
                             "replays.local.notRecorded"
                         }),
-                        t(search::local_status_label(replay.status)),
-                        Some(format!(
+                        local_status_tone(replay.status, &colors)
+                            .map(|tone| (t(search::local_status_label(replay.status)), tone)),
+                        format!(
                             "{recorder} \u{b7} {} \u{b7} {replay_id}",
                             vault::format_bytes(replay.file_size_bytes)
-                        )),
+                        ),
                     )
                 }
                 ReplayItem::Live(_) => unreachable!(),
             };
-            let status_label = match &item {
-                ReplayItem::Online(replay) if replay.replay_available => {
-                    t("replays.detail.replayIdLabel")
-                        + " "
-                        + &status
-                        + ", "
-                        + &t("replays.list.available")
-                }
-                _ => status.clone(),
+            // A replay that can be watched is the normal case and says
+            // nothing about it; only one that cannot spells it out.
+            let spoken = match &status {
+                Some((status, _)) => format!("{status}, {status_detail}"),
+                None => status_detail.clone(),
+            };
+            let detail_hint = status_detail.clone();
+            let summary = div()
+                .id("replay-list-status")
+                .role(Role::Label)
+                .aria_value(spoken)
+                .flex_1()
+                .min_w_0()
+                .text_size(px(11.))
+                .text_color(colors.muted)
+                .tooltip(move |window, cx| Tooltip::new(detail_hint.clone()).build(window, cx))
+                .children(status.map(|(status, tone)| {
+                    div()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tone)
+                        .child(status)
+                }))
+                .child(div().truncate().child(status_detail));
+            // The day over the rows says the date already.
+            let age = match &item {
+                ReplayItem::Online(_) if self.groups_by_day() => None,
+                _ => item.age(),
             };
             [
                 map,
                 name,
-                replay_cell(live::mod_label(item.mod_name()), mod_detail, &colors),
-                replay_cell(time, item.age(), &colors),
-                players,
-                rating,
-                replay_cell(duration, Some(duration_detail), &colors),
                 div()
                     .min_w_0()
-                    .flex()
-                    .flex_col()
                     .child(
                         div()
-                            .id("replay-list-status")
-                            .role(Role::Label)
-                            .aria_value(status_label)
-                            .child(replay_cell(status, status_detail, &colors)),
+                            .truncate()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(colors.muted)
+                            .child(live::mod_label(item.mod_name())),
                     )
+                    .children(mod_detail.map(|text| replay_detail(text, &colors)))
+                    .into_any_element(),
+                replay_cell(time, age, px(12.), &colors),
+                players,
+                rating,
+                replay_cell(duration, Some(duration_detail), px(12.), &colors),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(colors.space(2))
+                    .child(summary)
                     .child(action_row)
                     .into_any_element(),
             ]
         };
-        let (order, widths) = self.column_layout(cx);
-        let cells = cells.map(Some);
-        let mut cells = cells;
+        let (order, fit) = self.column_layout(cx);
+        let frame = self.column_frame();
+        let mut cells = cells.map(Some);
         let pointer = item.clone();
         let key = item.clone();
         let accessible = cx.weak_entity();
@@ -780,14 +934,26 @@ impl ReplaysView {
             .aria_label(t_args("replays.detail.aria", &[("name", &title)]))
             .tab_index(0)
             .flex()
-            .min_h(px(64.))
-            .px(colors.space(2))
+            .relative()
+            .min_h(px(if live { 62. } else { 52. }))
+            .py(px(6.))
+            .px(px(frame.padding))
+            .gap(px(frame.gap))
             .items_center()
             .border_b_1()
             .border_color(colors.border)
-            .when(watched, |row| row.bg(colors.surface_raised))
-            .hover(|style| style.bg(colors.surface_hover))
-            .focus_visible(|style| style.bg(colors.surface_hover))
+            // `.replay-list-row.watched`: a line inside the row and a tint.
+            .when(watched, |row| {
+                row.bg(colors.text.opacity(0.05)).child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .border_1()
+                        .border_color(colors.text),
+                )
+            })
+            .hover(|style| style.bg(colors.surface_raised))
+            .focus_visible(|style| style.bg(colors.surface_raised))
             .cursor_pointer()
             .on_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
                 view.row_click = None;
@@ -828,10 +994,10 @@ impl ReplaysView {
             .children(order.into_iter().map(|column| {
                 div()
                     .flex_none()
-                    .w(px(widths[column] as f32))
+                    .w(px(fit.drawn[column] as f32))
+                    .px(px(frame.cell))
                     .min_w_0()
                     .overflow_hidden()
-                    .pr(colors.space(1))
                     .children(cells[column].take())
             }))
             .into_any_element()
@@ -1250,13 +1416,14 @@ impl ReplaysView {
                     if is_card {
                         button.min_w(px(112.)).h(px(36.)).px(px(18.))
                     } else {
-                        button.min_w(px(92.)).min_h(px(32.)).small()
+                        button.w_full().min_w(px(92.)).h(px(32.)).text_size(px(11.))
                     }
                 });
                 // The card opens its details on a click; the menu's is not one.
                 return div()
                     .id(SharedString::from(format!("{id}-delay-actions")))
                     .flex_none()
+                    .when(!is_card, |actions| actions.w_full())
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(live::delay_menu(
                         button,
@@ -1284,7 +1451,7 @@ impl ReplaysView {
                     .font_weight(FontWeight::SEMIBOLD)
                     .icon(crate::theme::icon("play").size(px(15.)))
             })
-            .when(!is_card, |btn| btn.min_h(px(32.)).small())
+            .when(!is_card, |btn| btn.w_full().h(px(32.)))
             .label(label)
             .accessibility_label(title.clone())
             .tooltip(title)
@@ -1297,31 +1464,6 @@ impl ReplaysView {
                         .update(cx, |marks, cx| marks.set(&item, true, cx));
                     view.send(item.watch(), cx);
                 }
-            }))
-            .into_any_element()
-    }
-
-    fn mark_button(
-        &self,
-        item: &ReplayItem,
-        id: &str,
-        watched: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let item = item.clone();
-        crate::controls::button(SharedString::from(format!("{id}-watched")))
-            .min_h(px(32.))
-            .small()
-            .ghost()
-            .flex_none()
-            .selected(watched)
-            .icon(crate::theme::icon("eye").size(px(15.)))
-            .tooltip(t(watched::label(watched)))
-            .accessibility_label(watched::aria(watched, item.title()))
-            .on_click(cx.listener(move |view, _, _, cx| {
-                cx.stop_propagation();
-                view.watched
-                    .update(cx, |marks, cx| marks.set(&item, !watched, cx));
             }))
             .into_any_element()
     }
@@ -1579,11 +1721,7 @@ impl ReplaysView {
                         .flex_1()
                         .min_h_0()
                         .when(self.layout == CustomGameView::List, |node| {
-                            node.child(
-                                div()
-                                    .pr(crate::scrollbars::GUTTER)
-                                    .child(self.column_header(cx)),
-                            )
+                            node.child(self.column_header(cx))
                         })
                         .child(
                             crate::scrollbars::variable(
@@ -1596,13 +1734,37 @@ impl ReplaysView {
                             .with_gutter(),
                         );
                     if self.layout == CustomGameView::List {
-                        self.column_table(results, cx)
+                        // `.replay-list-wrap.surface-panel`: the header, the rows
+                        // and the count in one panel.
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .overflow_hidden()
+                            .bg(colors.surface)
+                            .border_1()
+                            .border_color(colors.border)
+                            .rounded(colors.radius("lg"))
+                            .child(self.column_table(results, cx))
+                            .children(self.results_footer(cx).map(|footer| {
+                                footer
+                                    .flex_none()
+                                    .px(px(12.))
+                                    .py(px(9.))
+                                    .text_size(px(11.))
+                                    .bg(colors.surface_raised)
+                            }))
+                            .into_any_element()
                     } else {
                         results.into_any_element()
                     }
                 },
             )
-            .children(self.results_footer(cx))
+            .when(self.layout == CustomGameView::Tiles, |node| {
+                node.children(self.results_footer(cx))
+            })
             .children(self.paging(&status, more, pages, cx))
     }
 
@@ -1961,7 +2123,7 @@ fn host_cell(
     cx: &App,
 ) -> AnyElement {
     if game.host.is_empty() {
-        return replay_cell(t("common.notAvailable"), None, colors);
+        return replay_cell(t("common.notAvailable"), None, px(12.), colors);
     }
     let color = core
         .read(cx)
@@ -1987,25 +2149,62 @@ fn host_cell(
         .into_any_element()
 }
 
+/// `.replay-list-cell`: a strong first line at its column's size, and a small
+/// muted one under it.
 fn replay_cell(
     primary: String,
     secondary: Option<String>,
+    size: Pixels,
     colors: &crate::theme::Tokens,
 ) -> AnyElement {
     div()
-        .flex()
-        .flex_col()
         .min_w_0()
-        .text_size(px(12.))
-        .child(div().truncate().child(primary))
-        .children(secondary.map(|text| {
+        .child(
             div()
                 .truncate()
-                .text_size(px(11.))
-                .text_color(colors.muted)
-                .child(text)
-        }))
+                .text_size(size)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(primary),
+        )
+        .children(secondary.map(|text| replay_detail(text, colors)))
         .into_any_element()
+}
+
+fn replay_detail(text: String, colors: &crate::theme::Tokens) -> Div {
+    div()
+        .mt(px(2.))
+        .truncate()
+        .text_size(px(11.))
+        .text_color(colors.muted)
+        .child(text)
+}
+
+/// `.replay-list-icon-action`.
+fn list_action(
+    id: &'static str,
+    icon: &str,
+    colors: &crate::theme::Tokens,
+) -> crate::controls::Button {
+    crate::controls::button(id)
+        .w(px(28.))
+        .h(px(28.))
+        .px_0()
+        .flex_none()
+        .rounded(colors.radius("sm"))
+        .text_color(colors.subtle)
+        .icon(crate::theme::icon(icon).size(px(14.)))
+}
+
+/// The colour of a local replay's status, or nothing for one that is fine.
+fn local_status_tone(status: LocalReplayStatus, colors: &crate::theme::Tokens) -> Option<Hsla> {
+    match status {
+        LocalReplayStatus::Complete => None,
+        LocalReplayStatus::Incomplete | LocalReplayStatus::Legacy => {
+            Some(colors.color("warn-text"))
+        }
+        LocalReplayStatus::Broken => Some(colors.color("error-text")),
+        LocalReplayStatus::Unread => Some(colors.muted),
+    }
 }
 
 fn result_group(

@@ -13,7 +13,9 @@ use gpui_kit::*;
 use crate::i18n::{t, t_args};
 use crate::theme::tokens;
 use crate::views::leaderboard::player_card;
-use crate::views::replays::columns::{fit, on_release, trade, valid_order, Ghost, Resize, COUNT};
+use crate::views::replays::columns::{
+    fit, on_release, stored_widths, trade, valid_order, Fit, Ghost, Resize, Shape, COUNT,
+};
 
 use super::model::{format_signed_rating, recent_game_side, OutcomeKind};
 use super::party::player_context_menu_for_game;
@@ -26,6 +28,13 @@ const DEFAULT_WIDTHS: [u32; COUNT] = [64, 220, 70, 220, 110, 96, 80, 150];
 const FLOORS: [u32; COUNT] = [60, 88, 36, 80, 40, 56, 42, 76];
 const MAP_COLUMN: usize = 1;
 const REPLAY_COLUMN: usize = 7;
+const SHAPE: Shape = Shape {
+    defaults: DEFAULT_WIDTHS,
+    floors: FLOORS,
+    flex: MAP_COLUMN,
+    // The picture and the buttons keep their width on a wide window.
+    fixed: &[0, REPLAY_COLUMN],
+};
 const HEADINGS: [&str; COUNT] = [
     "lobby.matchmaker.recent.column.preview",
     "lobby.matchmaker.recent.column.map",
@@ -43,7 +52,7 @@ pub(super) struct Columns {
     viewport: u32,
     origin: Pixels,
     resizing: Option<[u32; COUNT]>,
-    /// The widths a drag ended on, shown until the saved ones catch up.
+    /// The stored widths a drag ended on, shown until the saved ones catch up.
     released: Option<[u32; COUNT]>,
 }
 
@@ -51,7 +60,7 @@ pub(super) struct Columns {
 struct MoveColumn(usize);
 
 impl MatchmakerView {
-    fn recent_layout(&self, cx: &App) -> ([usize; COUNT], [u32; COUNT]) {
+    fn recent_layout(&self, cx: &App) -> ([usize; COUNT], Fit) {
         self.core.read(cx).read(|state| {
             let saved = &state.settings.browsing;
             let widths = self
@@ -63,16 +72,11 @@ impl MatchmakerView {
                         .released
                         .filter(|widths| saved.matchmaker_recent_columns.as_slice() != widths)
                 })
-                .unwrap_or_else(|| {
-                    fit(
-                        &saved.matchmaker_recent_columns,
-                        DEFAULT_WIDTHS,
-                        FLOORS,
-                        MAP_COLUMN,
-                        self.recent_columns.viewport,
-                    )
-                });
-            (valid_order(&saved.matchmaker_recent_order), widths)
+                .unwrap_or_else(|| stored_widths(&saved.matchmaker_recent_columns, &SHAPE));
+            (
+                valid_order(&saved.matchmaker_recent_order),
+                fit(widths, &SHAPE, self.recent_columns.viewport),
+            )
         })
     }
 
@@ -111,15 +115,22 @@ impl MatchmakerView {
     /// rule before one dragged to resize it, a double click to start over.
     fn recent_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let (order, widths) = self.recent_layout(cx);
+        let (
+            order,
+            Fit {
+                drawn: widths,
+                origin,
+                scale,
+            },
+        ) = self.recent_layout(cx);
         div()
             .flex()
-            .bg(colors.surface_raised)
+            .bg(colors.sidebar)
             .border_b_1()
             .border_color(colors.border)
             .text_size(px(11.))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.muted)
+            .text_color(colors.subtle)
             .children(order.into_iter().enumerate().map(|(position, column)| {
                 let title = t(HEADINGS[column]);
                 let previous = position.checked_sub(1).map(|index| order[index]);
@@ -174,7 +185,7 @@ impl MatchmakerView {
                                 cx.new(|_| Ghost(ghost.clone()))
                             })
                             .when(column != 0, |cell| {
-                                cell.child(div().min_w_0().truncate().child(title.clone()))
+                                cell.child(div().min_w_0().truncate().child(title.to_uppercase()))
                             }),
                     )
                     .children(previous.map(|left| {
@@ -186,7 +197,8 @@ impl MatchmakerView {
                             )],
                         );
                         let drag = Resize {
-                            widths,
+                            origin,
+                            scale,
                             left,
                             right: column,
                         };
@@ -199,14 +211,15 @@ impl MatchmakerView {
                             .absolute()
                             .top_0()
                             .bottom_0()
-                            .left_0()
-                            .w(px(8.))
+                            // Centred on the boundary it moves.
+                            .left(px(-6.))
+                            .w(px(12.))
                             .flex()
                             .items_center()
-                            .child(div().w(px(1.)).h(px(18.)).bg(colors.border))
+                            .justify_center()
+                            .child(div().w(px(1.)).h(px(14.)).bg(colors.border))
                             .occlude()
                             .cursor_col_resize()
-                            .hover(|handle| handle.bg(colors.surface_hover))
                             .focus_visible(|handle| handle.bg(colors.accent))
                             .tooltip(move |window, cx| {
                                 Tooltip::new(label.clone()).build(window, cx)
@@ -249,7 +262,7 @@ impl MatchmakerView {
     /// once every column is at its narrowest.
     fn recent_table(&self, rows: Vec<AnyElement>, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let width = self.recent_layout(cx).1.iter().sum::<u32>();
+        let width = self.recent_layout(cx).1.drawn.iter().sum::<u32>();
         let view = cx.weak_entity();
         div()
             .relative()
@@ -372,7 +385,7 @@ impl MatchmakerView {
             VaultStatus::Failed { reason } => Some(reason.clone()),
             _ => None,
         };
-        let (order, widths) = self.recent_layout(cx);
+        let (order, Fit { drawn: widths, .. }) = self.recent_layout(cx);
         // Watch keeps its label only at the column's designed width; narrower,
         // both buttons are icons (`compactActions` in the web table).
         let compact = widths[REPLAY_COLUMN] < DEFAULT_WIDTHS[REPLAY_COLUMN];
