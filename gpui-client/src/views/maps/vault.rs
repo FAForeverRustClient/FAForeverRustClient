@@ -91,17 +91,18 @@ pub(in crate::views) fn upload_from_disk_button<V: 'static>(
 /// whole page.
 const MIN_BODY_HEIGHT: f32 = 320.;
 
-/// A vault page: the section row and the search panel above the results, as
-/// one page that scrolls like the web workspace. The results take the whole
-/// height of the page, so scrolling down first moves the search panel out of
-/// view and then scrolls the results; scrolling up brings the results back
-/// to their top before the search panel returns. `results_at_top` says
-/// whether the results' own list is at its top.
+/// A vault page: the section row and the search panel above the results,
+/// which take the height left over and scroll on their own, so the tabs, the
+/// search and the pages below the results stay in view (#900).
+///
+/// Only a window too short for [`MIN_BODY_HEIGHT`] below the search panel
+/// scrolls the page as well: scrolling down then first moves the search panel
+/// out of view, and scrolling up brings the results back to their top before
+/// it returns. `results_at_top` says whether the results' list is at its top.
 pub(in crate::views) fn page(
     source: impl IntoElement,
     search: impl IntoElement,
     body: impl IntoElement,
-    has_inspector: bool,
     scroll: &ScrollHandle,
     results_at_top: impl Fn() -> bool + 'static,
     cx: &App,
@@ -139,15 +140,10 @@ pub(in crate::views) fn page(
             div()
                 .flex()
                 .flex_col()
-                .flex_none()
-                .h_full()
+                .flex_1()
                 .pt(theme.space(3))
                 .min_w_0()
-                .min_h(px(if has_inspector {
-                    INSPECTOR_HEIGHT
-                } else {
-                    MIN_BODY_HEIGHT
-                }))
+                .min_h(px(MIN_BODY_HEIGHT))
                 .child(body),
         );
     let scroll = scroll.clone();
@@ -920,10 +916,6 @@ pub(in crate::views) fn featured_badge(label: String, cx: &App) -> Stateful<Div>
         .line_height(relative(1.4))
         .child(label)
 }
-
-/// A short window can still reach the whole inspector by scrolling the
-/// vault page. The card itself never handles wheel events.
-pub(in crate::views) const INSPECTOR_HEIGHT: f32 = 640.;
 
 pub(in crate::views) fn detail_dialog_width(window: &Window) -> Pixels {
     (window.viewport_size().width - px(48.)).clamp(px(1.), px(510.))

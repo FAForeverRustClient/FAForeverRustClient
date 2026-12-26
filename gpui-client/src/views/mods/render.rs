@@ -134,9 +134,6 @@ impl Render for ModsView {
             source,
             search,
             body,
-            self.section == ModsSection::Vault
-                && window.viewport_size().width > px(900.)
-                && !self.vault_rows.is_empty(),
             &self.page_scroll,
             vault::uniform_at_top(results),
             cx,
@@ -220,7 +217,9 @@ impl ModsView {
         // The type, out of More filters and beside the presets: it is the
         // filter people set most, and it narrows whichever preset is chosen
         // rather than replacing it, so it sits right of the divider as a tick,
-        // like the replay search's quick filters. Applied at once.
+        // like the replay search's quick filters. Applied at once. Featured is
+        // the exception: it is a handful of mods, so ticking a type there
+        // moves on to all mods, as searching for a name does (#899).
         secondary.push(crate::views::maps::vault::divider(cx).into_any_element());
         for (kind, key) in [
             (ModType::Ui, "mods.view.uiMods"),
@@ -232,6 +231,9 @@ impl ModsView {
                     .checked(self.kind == Some(kind))
                     .on_click(cx.listener(move |this, _: &bool, _, cx| {
                         this.kind = filters::next_kind(this.kind, kind);
+                        if this.kind.is_some() && this.category == Category::Featured {
+                            this.set_category(Category::All, cx);
+                        }
                         let name = this.fields.search.read(cx).value().trim().to_owned();
                         let creator = this.fields.creator.read(cx).value().trim().to_owned();
                         this.apply_search(name, creator, cx);

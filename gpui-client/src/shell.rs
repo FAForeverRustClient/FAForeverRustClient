@@ -2505,6 +2505,47 @@ mod tests {
                         "comfortable density + motion restore did not apply live"
                     );
 
+                    // The interface scale reaches the drawn window at once,
+                    // without the window being resized or reactivated (#901).
+                    #[cfg(windows)]
+                    {
+                        let saved_scale = cx.update(|cx| {
+                            core.read(cx)
+                                .read(|state| state.settings.appearance.ui_scale)
+                        });
+                        let set_scale = |percent: u16, cx: &mut AsyncApp| {
+                            cx.update(|cx| {
+                                core.read(cx).dispatch(SettingsCommand::PatchAppearance {
+                                    patch: AppearancePreferencesPatch {
+                                        ui_scale: Some(percent),
+                                        ..Default::default()
+                                    },
+                                });
+                            });
+                        };
+                        cx.update(|cx| crate::interface_scale::follow(&core, window_handle, cx));
+                        let scale_factor = move |cx: &mut App| {
+                            window_handle
+                                .update(cx, |_, window, _| window.scale_factor())
+                                .expect("read the window's scale")
+                        };
+                        set_scale(100, cx);
+                        cx.background_executor()
+                            .timer(Duration::from_millis(400))
+                            .await;
+                        let display = cx.update(scale_factor);
+                        set_scale(125, cx);
+                        assert!(
+                            wait_for(cx, |cx| (scale_factor(cx) - display * 1.25).abs() < 0.01)
+                                .await,
+                            "the interface scale did not reach the window"
+                        );
+                        set_scale(saved_scale, cx);
+                        cx.background_executor()
+                            .timer(Duration::from_millis(400))
+                            .await;
+                    }
+
                     // Sign in offline so every workspace tab is mounted.
                     cx.update(|cx| {
                         core.read(cx)
