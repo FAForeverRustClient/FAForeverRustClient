@@ -353,32 +353,7 @@ pub(super) fn grid(
             let picture = if masked {
                 None
             } else {
-                vault
-                    .and_then(|map| {
-                        shared::https_url(&map.thumbnail_url_large)
-                            .or_else(|| shared::https_url(&map.thumbnail_url))
-                    })
-                    .or_else(|| {
-                        shared::https_url(&map.image_url).or_else(|| {
-                            let name = map
-                                .image_url
-                                .strip_prefix("/map-images/")
-                                .unwrap_or(&map.image_url);
-                            if name.is_empty() || name.contains(['/', '\\']) {
-                                return None;
-                            }
-                            let url = shared::asset_url(
-                                &state.tourney.asset_base,
-                                &format!("/map-images/{name}"),
-                            )?;
-                            reqwest::Url::parse(&url)
-                                .ok()?
-                                .path()
-                                .strip_prefix("/map-images/")
-                                .filter(|p| !p.is_empty())?;
-                            Some(url)
-                        })
-                    })
+                shared::map_picture(map, vault, &state.tourney.asset_base, &state.maps)
             };
             let picture = picture
                 .map(|url| ImageSource::from(SharedString::from(url)))

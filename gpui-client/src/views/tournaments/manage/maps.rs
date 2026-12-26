@@ -66,30 +66,26 @@ pub(super) fn render(panel: &Manage<'_>) -> Div {
                     } else {
                         "tournaments.maps.publish"
                     };
-                    let (vault_name, preview, vault_ready) =
-                        panel.core.read(panel.cx).read(|state| {
-                            let vault = match_vault_map(
-                                map,
-                                &state.maps.vault,
-                                |m| &m.display_name,
-                                |m| &m.folder_name,
-                            );
-                            let preview = vault.and_then(|m| {
-                                super::super::shared::https_url(&m.thumbnail_url_large)
-                                    .or_else(|| super::super::shared::https_url(&m.thumbnail_url))
-                            });
-                            (
-                                vault.map(|m| m.display_name.clone()),
-                                preview,
-                                matches!(state.maps.vault_status, MapListStatus::Ready),
-                            )
-                        });
+                    let (vault_name, url, vault_ready) = panel.core.read(panel.cx).read(|state| {
+                        let vault = match_vault_map(
+                            map,
+                            &state.maps.vault,
+                            |m| &m.display_name,
+                            |m| &m.folder_name,
+                        );
+                        let preview = super::super::shared::map_picture(
+                            map,
+                            vault.map(|map| &**map),
+                            &panel.state.asset_base,
+                            &state.maps,
+                        );
+                        (
+                            vault.map(|m| m.display_name.clone()),
+                            preview,
+                            matches!(state.maps.vault_status, MapListStatus::Ready),
+                        )
+                    });
                     let not_in_vault = vault_ready && vault_name.is_none();
-                    let url = preview
-                        .or_else(|| {
-                            super::super::shared::asset_url(&panel.state.asset_base, &map.image_url)
-                        })
-                        .or_else(|| super::super::shared::https_url(&map.image_url));
                     let name = vault_name.unwrap_or_else(|| map.name.clone());
                     let details = stack(colors)
                         .flex_1()

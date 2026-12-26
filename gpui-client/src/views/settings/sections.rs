@@ -416,6 +416,8 @@ fn section_search_keys(section: SettingsSection) -> &'static [&'static str] {
             "settings.game.group.launch",
             "settings.game.borderlessWindow",
             "settings.game.borderlessWindowHint",
+            "settings.game.borderlessAllScreens",
+            "settings.game.borderlessAllScreensHint",
             "settings.game.fafDebugger",
             "settings.game.fafDebuggerHint",
             "settings.game.multipleInstances",

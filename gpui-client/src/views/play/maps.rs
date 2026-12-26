@@ -5,10 +5,11 @@ use std::sync::Arc;
 
 use faf_domain::protocol::map_generator::is_generated_map;
 use faf_domain::state::maps::{base_folder_name, CatalogueMap, VaultMap};
-use faf_domain::state::training::OFFICIAL_MAPS;
 use gpui_kit::http_client::Url;
 
 use super::*;
+pub(super) use crate::map_bounds::{folder_version, official_map};
+use crate::map_bounds::{normalized_folder, official_details};
 use faf_domain::AppState;
 
 #[derive(Default)]
@@ -98,74 +99,9 @@ impl MapIndex {
     }
 }
 
-fn normalized_folder(name: &str) -> String {
-    let mut parts = name
-        .trim()
-        .rsplit(['/', '\\'])
-        .filter(|part| !part.is_empty());
-    let last = parts.next().unwrap_or_default().to_lowercase();
-    if let Some(stem) = last.strip_suffix("_scenario.lua") {
-        return parts
-            .next()
-            .map(str::to_lowercase)
-            .unwrap_or_else(|| stem.to_owned());
-    }
-    last.strip_suffix(".zip")
-        .or_else(|| last.strip_suffix(".fafmap"))
-        .map(str::to_owned)
-        .unwrap_or(last)
-}
-
-pub(super) fn official_map(name: &str) -> Option<(&'static str, &'static str)> {
-    let folder = base_folder_name(&normalized_folder(name));
-    OFFICIAL_MAPS
-        .into_iter()
-        .find(|&(key, label)| key == folder || label.eq_ignore_ascii_case(name.trim()))
-}
-
-pub(super) fn folder_version(folder: &str) -> Option<u32> {
-    let folder = normalized_folder(folder);
-    let (_, version) = folder.rsplit_once(".v")?;
-    version.parse().ok()
-}
-
 pub(super) fn official_metadata(name: &str) -> Option<(i32, i32, i32)> {
-    use std::sync::OnceLock;
-    type OfficialMetadata = HashMap<&'static str, (i32, i32, i32)>;
-    static METADATA: OnceLock<OfficialMetadata> = OnceLock::new();
-    let (folder, _) = official_map(name)?;
-    METADATA
-        .get_or_init(|| {
-            // Read the same base-game catalogue the web client uses. An
-            // entry is on one line or spread over several.
-            let source = include_str!("../../../../ui/src/shared/mapPresentation.ts");
-            let list = source
-                .split_once("OFFICIAL_BASE_MAPS: OfficialMapInfo[] = [")
-                .and_then(|(_, rest)| rest.split_once("\n];"))
-                .map_or("", |(list, _)| list);
-            list.split("folderName: \"")
-                .skip(1)
-                .filter_map(|entry| {
-                    let (folder, fields) = entry.split_once('"')?;
-                    let field = |key| {
-                        fields
-                            .split_once(key)?
-                            .1
-                            .split([',', '}'])
-                            .next()?
-                            .trim()
-                            .parse::<i32>()
-                            .ok()
-                    };
-                    Some((
-                        folder,
-                        (field("maxPlayers:")?, field("width:")?, field("height:")?),
-                    ))
-                })
-                .collect()
-        })
-        .get(folder)
-        .copied()
+    let map = official_details(official_map(name)?.0)?;
+    Some((map.max_players, map.width, map.height))
 }
 
 pub(super) fn installed_map<'a>(maps: &'a MapsState, name: &str) -> Option<&'a InstalledMap> {
@@ -589,7 +525,7 @@ impl PreviewCache {
             .or_else(|| record.map(|record| record.folder_name.clone()))
             .unwrap_or_else(|| normalized_folder(map));
         let generated = is_generated_map(&folder);
-        let (local, offline, stock_dir) = core.read(cx).read(|state| {
+        let (local, offline, stock_dir, playable) = core.read(cx).read(|state| {
             let data = if generated {
                 state
                     .map_generator
@@ -620,6 +556,10 @@ impl PreviewCache {
                 data.map(|data| self.lookup_png((folder.clone(), large), data)),
                 state.session.offline_auth,
                 stock,
+                // A picture behind a title is decoration and stays whole.
+                (!backdrop)
+                    .then(|| crate::map_bounds::playable(map, &state.maps.installed))
+                    .flatten(),
             )
         });
         let local = local
@@ -702,8 +642,12 @@ impl PreviewCache {
                     url
                 };
                 if !added.iter().any(|existing| existing == &url) {
-                    added.push(url.clone());
-                    sources.push(ImageSource::from(url));
+                    let picture = match playable {
+                        Some(part) => crate::http::pictures::masked(&url, part),
+                        None => url.clone(),
+                    };
+                    added.push(url);
+                    sources.push(ImageSource::from(picture));
                 }
             };
             push_url(custom_preferred, false);

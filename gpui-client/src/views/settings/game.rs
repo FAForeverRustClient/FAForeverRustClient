@@ -570,6 +570,35 @@ pub fn render_game_panels(
             )
             .into_any_element(),
         );
+        if prefs.borderless_window {
+            let core_all = core.clone();
+            group2.push(
+                setting_row(
+                    t("settings.game.borderlessAllScreens"),
+                    Some(t("settings.game.borderlessAllScreensHint")),
+                    None,
+                    None,
+                    setting_switch(
+                        "settings-game-borderless-all-screens",
+                        prefs.borderless_all_screens,
+                        false,
+                        t("settings.game.borderlessAllScreens"),
+                        move |borderless_all_screens, _, cx| {
+                            dispatch_game(
+                                &core_all,
+                                GamePreferencesPatch {
+                                    borderless_all_screens: Some(borderless_all_screens),
+                                    ..Default::default()
+                                },
+                                cx,
+                            );
+                        },
+                    ),
+                    colors,
+                )
+                .into_any_element(),
+            );
+        }
         group2.push(render_debugger(view, colors, cx));
     }
 

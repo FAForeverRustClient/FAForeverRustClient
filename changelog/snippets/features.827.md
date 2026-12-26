@@ -18,3 +18,5 @@
 - Leaderboard and native News show when saved data was last updated and let you refresh it.
 - The native beta's Units tab is a native version of the community unit database, read from your installed game: every unit by faction and tech level, filters, side-by-side comparison, weapon details and upgrades.
 - The native beta's News tab shows the whole FAF news hub: stories in a row to page through, links to follow and support FAF, menus and upcoming events.
+- In the native beta on Windows, Settings, Game, "Spread over all screens" stretches a borderless game over every monitor.
+- In the native beta, installed mods can be sorted by "Recently updated".

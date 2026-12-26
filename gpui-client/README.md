@@ -15,6 +15,16 @@ With `FAF_FAKE_AUTH=1` it runs offline with a local test account. Without it, it
 
 Checks, as for the rest of the repository: `cargo fmt --all -- --check`, `cargo clippy --all-targets -j 1 -- -D warnings` and `cargo test -j 1`.
 
+## Development tools
+
+Debug builds only (`src/dev/`); a release build contains none of it.
+
+- F9 opens the inspector over the client: the last 500 commands and events with their JSON, what each event changed, and the current state by slice.
+- "Record" keeps a session from there on: the state, then every command and update. Names, ids, messages and addresses are replaced before it can be saved, but read the file through before sharing it.
+- "Open recording" plays one back at up to 1000 times the speed or step by step. What you click meanwhile is listed, not carried out. The format is the web client's, so a recording made in either plays in both.
+- `.env.local` in the repository's root sets variables such as `FAF_FAKE_AUTH=1` for every start; one already set in the terminal wins. Git ignores the file.
+- A debug build runs beside an installed client instead of handing over to it.
+
 ## Releases
 
 - Windows: the regular installer carries this client beside the web one, built by `publish-tauri` in `.github/workflows/release.yml` with `src-tauri/tauri.shared-installer.conf.json`. The player chooses on the first start and can switch in Settings, Updates. The web client's executable is the one shortcuts, `faf://` links, replays and updates start; it passes the start on (`crates/faf-app/src/infra/client_choice.rs`).

@@ -53,12 +53,13 @@ const DATE_OPTIONS: [(bool, &str); 2] = [
     (true, "mods.view.lastUpdated"),
     (false, "mods.view.uploaded"),
 ];
-const LIBRARY_SORTS: [(LibrarySort, &str); 5] = [
+const LIBRARY_SORTS: [(LibrarySort, &str); 6] = [
     (LibrarySort::State, "mods.installed.sort.state"),
     (LibrarySort::Name, "mods.view.sort.name"),
     (LibrarySort::Rating, "mods.view.sort.rating"),
     (LibrarySort::Newest, "mods.view.sort.newest"),
-    (LibrarySort::Author, "mods.vault.author"),
+    (LibrarySort::Updated, "mods.view.recentlyUpdated"),
+    (LibrarySort::Author, "mods.view.creator"),
 ];
 const LIBRARY_CATEGORIES: [(LibraryCategory, &str); 7] = [
     (LibraryCategory::All, "mods.view.preset.all"),

@@ -2053,6 +2053,7 @@ impl ContributeForm {
                         &preview,
                         true,
                         None,
+                        &HashMap::new(),
                         colors,
                     ))
                     .child(

@@ -107,6 +107,9 @@ pub struct TrainingView {
     basics_art: Vec<(TrainingTopic, &'static [u8])>,
     columns_hint: usize,
     map_index: MapIndex,
+    /// The addresses of map pictures whose margin is outside the playable
+    /// part, and what is drawn instead.
+    clipped_art: HashMap<String, String>,
     map_previews: PreviewCache,
     reading: Option<detail::Reading>,
     run_analysis: Option<run::RunState>,
@@ -173,6 +176,7 @@ impl TrainingView {
             basics_art,
             columns_hint: 4,
             map_index: MapIndex::default(),
+            clipped_art: HashMap::new(),
             map_previews: PreviewCache::default(),
             reading: None,
             run_analysis: None,
@@ -258,6 +262,20 @@ impl TrainingView {
             if visible && (maps || entering) {
                 self.map_index.refresh(&state.maps.vault);
                 redraw = true;
+            }
+            if training || maps {
+                self.clipped_art = self
+                    .training
+                    .resources
+                    .iter()
+                    .flat_map(model::art_candidates)
+                    .filter_map(|url| {
+                        let map = crate::map_bounds::map_of_preview(&url)?;
+                        let part = crate::map_bounds::playable(&map, &state.maps.installed)?;
+                        let clipped = crate::http::pictures::masked(&url, part);
+                        Some((url, clipped))
+                    })
+                    .collect();
             }
             if auth {
                 self.author = state

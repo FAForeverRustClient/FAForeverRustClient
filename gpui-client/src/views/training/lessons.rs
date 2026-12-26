@@ -205,6 +205,7 @@ impl TrainingView {
                         lesson,
                         false,
                         None,
+                        &self.clipped_art,
                         &colors,
                     )))
                     .child(

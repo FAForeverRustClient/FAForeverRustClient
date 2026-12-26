@@ -388,6 +388,7 @@ impl TrainingView {
                         resource,
                         false,
                         None,
+                        &self.clipped_art,
                         colors,
                     )))
                     .child(

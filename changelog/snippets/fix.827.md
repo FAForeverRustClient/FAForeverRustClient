@@ -42,3 +42,4 @@
 - Trainer cards in the native beta's Training tab keep the standard client's size on wide windows and show avatars sharp.
 - Every tab and dialog in the native beta now matches the standard client's sizes, spacing and wording more closely.
 - Column headings in the native beta's replay lists stand exactly above their values.
+- Map previews in the native beta are black outside the playable area, as in the standard client.

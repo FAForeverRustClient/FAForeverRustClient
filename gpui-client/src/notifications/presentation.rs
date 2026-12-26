@@ -160,7 +160,11 @@ pub fn notification_artwork(
 }
 
 fn map_artwork(map: &str, state: &AppState) -> Option<NotificationArtwork> {
-    let folder = normalized_folder(map);
+    let remote = |url| {
+        let url = crate::map_bounds::clipped(url, map, &state.maps.installed);
+        Some(NotificationArtwork::Remote(url))
+    };
+    let folder = crate::map_bounds::normalized_folder(map);
     if folder.is_empty() {
         return None;
     }
@@ -175,7 +179,7 @@ fn map_artwork(map: &str, state: &AppState) -> Option<NotificationArtwork> {
         .find(|m| m.map_folder_name.eq_ignore_ascii_case(&folder))
     {
         if let Some(url) = validate_https_artwork(&mission.thumbnail_url_small) {
-            return Some(NotificationArtwork::Remote(url));
+            return remote(url);
         }
     }
     // Check vault map records.
@@ -186,29 +190,11 @@ fn map_artwork(map: &str, state: &AppState) -> Option<NotificationArtwork> {
             || m.display_name.eq_ignore_ascii_case(map.trim())
     }) {
         if let Some(url) = validate_https_artwork(&vault_map.thumbnail_url) {
-            return Some(NotificationArtwork::Remote(url));
+            return remote(url);
         }
     }
     // Fall back to the canonical preview service URL (also used for base-game maps).
-    preview_service_url(&folder).map(NotificationArtwork::Remote)
-}
-
-fn normalized_folder(name: &str) -> String {
-    let mut parts = name
-        .trim()
-        .rsplit(['/', '\\'])
-        .filter(|part| !part.is_empty());
-    let last = parts.next().unwrap_or_default().to_lowercase();
-    if let Some(stem) = last.strip_suffix("_scenario.lua") {
-        return parts
-            .next()
-            .map(str::to_lowercase)
-            .unwrap_or_else(|| stem.to_owned());
-    }
-    last.strip_suffix(".zip")
-        .or_else(|| last.strip_suffix(".fafmap"))
-        .map(str::to_owned)
-        .unwrap_or(last)
+    preview_service_url(&folder).and_then(remote)
 }
 
 fn preview_service_url(folder: &str) -> Option<String> {

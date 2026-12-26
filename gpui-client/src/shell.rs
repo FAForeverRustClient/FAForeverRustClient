@@ -309,6 +309,9 @@ pub struct Shell {
     login: Entity<LoginView>,
     /// The status bar along the bottom (`status_bar.rs`), shown once signed in.
     status_bar: Entity<crate::status_bar::StatusBar>,
+    /// The panel F9 opens (`dev/inspector.rs`).
+    #[cfg(debug_assertions)]
+    inspector: Entity<crate::dev::Inspector>,
     /// The update notice at the foot of the rail, with the required-update
     /// gate and What's new it opens (`updates.rs`).
     updates: Entity<crate::updates::Updates>,
@@ -450,6 +453,8 @@ impl Shell {
         // field takes Escape first.
         let navigation_keys = cx.observe_keystrokes(Self::navigation_key);
         let history = NavHistory::new(core.read(cx).read(|state| Place::of(&state.nav)));
+        #[cfg(debug_assertions)]
+        let inspected = core.clone();
         let mut shell = Self {
             core,
             active: Tab::default(),
@@ -467,6 +472,8 @@ impl Shell {
             views: HashMap::new(),
             login,
             status_bar,
+            #[cfg(debug_assertions)]
+            inspector: cx.new(|cx| crate::dev::Inspector::new(inspected, window, cx)),
             updates,
             notifications,
             join_progress,
@@ -1738,6 +1745,10 @@ impl Render for Shell {
             )
             .when_some(resizer, |row, resizer| row.child(resizer));
         let dragging = self.resize_drag.is_some();
+        #[cfg(debug_assertions)]
+        let inspector = Some(self.inspector.clone());
+        #[cfg(not(debug_assertions))]
+        let inspector = None::<Empty>;
         div()
             .relative()
             .size_full()
@@ -1808,6 +1819,7 @@ impl Render for Shell {
             .when_some(report_overlay, |root, overlay| root.child(overlay))
             .when_some(contacts_overlay, |root, overlay| root.child(overlay))
             .when_some(replay_start_overlay, |root, overlay| root.child(overlay))
+            .children(inspector)
             .into_any_element()
     }
 }

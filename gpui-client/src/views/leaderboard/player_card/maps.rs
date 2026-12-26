@@ -13,7 +13,6 @@ use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 use faf_domain::state::maps::{base_folder_name, CatalogueMap};
-use faf_domain::state::training::OFFICIAL_MAPS;
 use faf_domain::state::{PlayerCardProfile, PlayerCardStatus, PlayerMapStat};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Icon, IconName, Sizable};
@@ -23,7 +22,9 @@ use gpui_kit::*;
 
 use super::parts::{self, Record3, StatTile};
 use super::{CardTab, PlayerCard};
+use crate::core::Core;
 use crate::i18n::{t, t_args, t_count};
+use crate::map_bounds::{normalized_folder, official_map};
 use crate::theme::tokens;
 use crate::views::leaderboard::format;
 pub(super) use ranked::win_rate;
@@ -566,6 +567,8 @@ pub(super) fn loading(cx: &App) -> AnyElement {
 /// folder without its version, and by display name.
 #[derive(Default)]
 pub(super) struct VaultIndex {
+    /// For the installed maps, which know the playable part of a picture.
+    core: Option<Entity<Core>>,
     records: Vec<CatalogueMap>,
     folders: HashMap<String, usize>,
     bases: HashMap<String, usize>,
@@ -623,39 +626,14 @@ pub(super) fn sync_vault(
     index: impl Fn(&mut PlayerCard) -> &mut VaultIndex,
     cx: &App,
 ) {
-    let held = std::mem::take(index(card));
+    let mut held = std::mem::take(index(card));
+    held.core.get_or_insert_with(|| card.core.clone());
     let stale = card.read(cx, |state| !held.matches(&state.maps.vault));
     *index(card) = held;
     if stale {
         let vault = card.read(cx, |state| state.maps.vault.clone());
         index(card).rebuild(vault);
     }
-}
-
-/// A map name as a folder: the last path part, without a scenario file or
-/// archive extension, lower case (`normalizeMapName`).
-fn normalized_folder(name: &str) -> String {
-    let trimmed = name.trim().replace('\\', "/");
-    let mut parts = trimmed.rsplit('/').filter(|part| !part.is_empty());
-    let last = parts.next().unwrap_or_default().to_lowercase();
-    if let Some(stem) = last.strip_suffix("_scenario.lua") {
-        return parts
-            .next()
-            .map(str::to_lowercase)
-            .unwrap_or_else(|| stem.to_owned());
-    }
-    last.strip_suffix(".zip")
-        .or_else(|| last.strip_suffix(".fafmap"))
-        .map(str::to_owned)
-        .unwrap_or(last)
-}
-
-fn official_folder(name: &str) -> Option<&'static str> {
-    let folder = base_folder_name(&normalized_folder(name));
-    OFFICIAL_MAPS
-        .into_iter()
-        .find(|&(key, label)| key == folder || label.eq_ignore_ascii_case(name.trim()))
-        .map(|(key, _)| key)
 }
 
 /// The preview service's small picture of a folder.
@@ -683,7 +661,7 @@ fn picture_sources(vault: &VaultIndex, map: &str, by_folder: bool) -> Vec<String
     } else {
         vault.by_name(map)
     };
-    let official = official_folder(map).and_then(preview_url);
+    let official = official_map(map).and_then(|(folder, _)| preview_url(folder));
     let normalized = normalized_folder(map);
     let base = base_folder_name(&normalized);
     let from_record = record.and_then(|record| secure_url(&record.thumbnail_url));
@@ -752,9 +730,16 @@ pub(super) fn map_art(
                 .into_any_element()
         })
     };
+    let playable = vault.core.as_ref().and_then(|core| {
+        core.read(cx)
+            .read(|state| crate::map_bounds::playable(map, &state.maps.installed))
+    });
     let sources: Vec<ImageSource> = picture_sources(vault, map, by_folder)
         .into_iter()
-        .map(ImageSource::from)
+        .map(|url| match playable {
+            Some(part) => ImageSource::from(crate::http::pictures::masked(&url, part)),
+            None => ImageSource::from(url),
+        })
         .collect();
     frame
         .child(picture_chain(&sources, placeholder))

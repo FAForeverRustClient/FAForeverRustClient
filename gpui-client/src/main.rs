@@ -14,6 +14,8 @@ mod controls;
 mod core;
 mod countries;
 mod datetime;
+#[cfg(debug_assertions)]
+mod dev;
 mod diagnostics;
 mod directory;
 mod errors;
@@ -27,6 +29,7 @@ mod instance;
 mod interface_scale;
 mod local_save;
 mod map3d;
+mod map_bounds;
 mod menu;
 mod nav_history;
 mod notice;
@@ -60,6 +63,9 @@ impl Global for Startup {}
 
 fn main() {
     let started = std::time::Instant::now();
+    // Before any other thread starts, and before anything reads a variable.
+    #[cfg(debug_assertions)]
+    dev::load_env();
     // Before anything else: this process may be the Steam status helper the
     // launcher starts beside a game, which is not a client and must not reach
     // the single-instance check (as in `src-tauri/src/lib.rs`).

@@ -500,27 +500,35 @@ impl ModsView {
                     self.installed_rows
                         .push(ModRow::new(related.cloned(), Some(entry.clone())));
                 }
-                self.installed_rows.sort_by_cached_key(|row| {
-                    let installed = row.installed.as_ref().expect("installed row");
-                    let name = installed.display_name.to_lowercase();
-                    let (first, text) = match self.library_filters.sort {
-                        LibrarySort::State => (i32::from(!installed.enabled), String::new()),
-                        LibrarySort::Name => (0, String::new()),
-                        LibrarySort::Rating => (
-                            -row.vault.as_ref().map_or(0, |mod_| mod_.rating_tenths),
-                            String::new(),
-                        ),
-                        LibrarySort::Newest => (
-                            0,
-                            row.vault
-                                .as_ref()
-                                .map_or(String::new(), |mod_| mod_.created_at.clone()),
-                        ),
-                        LibrarySort::Author => (0, installed.author.to_lowercase()),
-                    };
-                    (first, text, name)
-                });
-                if self.library_filters.sort == LibrarySort::Newest {
+                let sort = self.library_filters.sort;
+                if sort == LibrarySort::Updated {
+                    filters::sort_by_update(&mut self.installed_rows, |row| {
+                        let installed = row.installed.as_ref().expect("installed row");
+                        (row.vault.as_ref(), installed.display_name.to_lowercase())
+                    });
+                } else {
+                    self.installed_rows.sort_by_cached_key(|row| {
+                        let installed = row.installed.as_ref().expect("installed row");
+                        let name = installed.display_name.to_lowercase();
+                        let (first, text) = match sort {
+                            LibrarySort::State => (i32::from(!installed.enabled), String::new()),
+                            LibrarySort::Name | LibrarySort::Updated => (0, String::new()),
+                            LibrarySort::Rating => (
+                                -row.vault.as_ref().map_or(0, |mod_| mod_.rating_tenths),
+                                String::new(),
+                            ),
+                            LibrarySort::Newest => (
+                                0,
+                                row.vault
+                                    .as_ref()
+                                    .map_or(String::new(), |mod_| mod_.created_at.clone()),
+                            ),
+                            LibrarySort::Author => (0, installed.author.to_lowercase()),
+                        };
+                        (first, text, name)
+                    });
+                }
+                if sort == LibrarySort::Newest {
                     self.installed_rows.reverse();
                 }
                 if self.selected_installed.as_ref().is_some_and(|folder| {

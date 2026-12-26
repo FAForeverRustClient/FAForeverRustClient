@@ -162,6 +162,7 @@ pub(super) enum LibrarySort {
     Name,
     Rating,
     Newest,
+    Updated,
     Author,
 }
 
@@ -188,6 +189,22 @@ impl LibraryFilters {
             _ => None,
         };
     }
+}
+
+/// The most recently updated first, by the date the detail panel shows. A mod
+/// the vault does not know has none and goes last, by name.
+pub(super) fn sort_by_update<T>(rows: &mut [T], entry: impl Fn(&T) -> (Option<&VaultMod>, String)) {
+    rows.sort_by_cached_key(|row| {
+        let (record, name) = entry(row);
+        let date = record.map_or("", |record| {
+            if record.updated_at.is_empty() {
+                &record.created_at
+            } else {
+                &record.updated_at
+            }
+        });
+        (std::cmp::Reverse(date.to_owned()), name)
+    });
 }
 
 pub(super) fn rating_input(value: &str) -> Option<i32> {
@@ -439,9 +456,8 @@ mod tests {
     use super::*;
     use std::prelude::rust_2021::test;
 
-    #[test]
-    fn favorite_sort_preserves_ties_and_only_reverses_the_primary_key() {
-        let records = ["alpha", "Beta", "ALPHA"].map(|name| VaultMod {
+    fn vault_mod(name: &str) -> VaultMod {
+        VaultMod {
             mod_id: 1,
             version_id: 1,
             display_name: name.into(),
@@ -461,7 +477,42 @@ mod tests {
             updated_at: String::new(),
             download_url: String::new(),
             thumbnail_url: String::new(),
+        }
+    }
+
+    #[test]
+    fn the_latest_update_comes_first_and_an_unknown_mod_last() {
+        let record = |created: &str, updated: &str| VaultMod {
+            created_at: created.into(),
+            updated_at: updated.into(),
+            ..vault_mod("x")
+        };
+        let mut rows = [
+            (
+                "bravo",
+                Some(record("2026-06-01T00:00:00Z", "2026-07-01T00:00:00Z")),
+            ),
+            ("zulu", None),
+            ("alpha", None),
+            (
+                "charlie",
+                Some(record("2020-01-01T00:00:00Z", "2026-12-20T00:00:00Z")),
+            ),
+            // No update date: its upload date stands in.
+            ("delta", Some(record("2026-10-01T00:00:00Z", ""))),
+        ];
+        sort_by_update(&mut rows, |(name, record)| {
+            (record.as_ref(), name.to_string())
         });
+        assert_eq!(
+            rows.map(|(name, _)| name),
+            ["charlie", "delta", "bravo", "alpha", "zulu"]
+        );
+    }
+
+    #[test]
+    fn favorite_sort_preserves_ties_and_only_reverses_the_primary_key() {
+        let records = ["alpha", "Beta", "ALPHA"].map(vault_mod);
         let names = |sort_by| {
             let query = ModVaultQuery {
                 sort_by,

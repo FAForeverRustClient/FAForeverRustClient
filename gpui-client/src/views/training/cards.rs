@@ -30,9 +30,13 @@ pub(super) fn art(
     resource: &TrainingResource,
     kind_mark: bool,
     badge: Option<String>,
+    clipped: &HashMap<String, String>,
     colors: &Tokens,
 ) -> Stateful<Div> {
-    let candidates = model::art_candidates(resource);
+    let candidates: Vec<String> = model::art_candidates(resource)
+        .into_iter()
+        .map(|url| clipped.get(&url).cloned().unwrap_or(url))
+        .collect();
     let tint = colors.color(&model::kind_color_token(resource.kind));
     let cover: Rc<dyn Fn() -> AnyElement> =
         {
@@ -268,6 +272,7 @@ impl TrainingView {
                 head,
                 true,
                 badge,
+                &self.clipped_art,
                 colors,
             ))
             .child(

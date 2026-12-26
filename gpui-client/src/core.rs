@@ -135,6 +135,9 @@ pub struct Core {
     delivery_errors: mpsc::UnboundedSender<String>,
     startup_in_progress: bool,
     startup_error: Option<String>,
+    /// The inspector's end of the core, and the recording it may show.
+    #[cfg(debug_assertions)]
+    pub dev: crate::dev::Tap,
     _bridge: Task<()>,
     _delivery_bridge: Task<()>,
 }
@@ -151,12 +154,25 @@ impl Core {
     /// Read from the authoritative state. Copy out what you need; do not hold
     /// the closure open or do IO in it, every emitter waits for it.
     pub fn read<T>(&self, read: impl FnOnce(&AppState) -> T) -> T {
+        #[cfg(debug_assertions)]
+        let read = match self.dev.read(read) {
+            Ok(value) => return value,
+            Err(read) => read,
+        };
         self.app.with_state(read)
     }
 
     /// Send a command. Results come back as state changes, never as a value.
     pub fn dispatch(&self, command: impl Into<AppCommand>) {
-        if let Err(reason) = self.app.try_dispatch(command.into()) {
+        let command = command.into();
+        #[cfg(debug_assertions)]
+        {
+            self.dev.feed().command(&command);
+            if self.dev.playing() {
+                return;
+            }
+        }
+        if let Err(reason) = self.app.try_dispatch(command) {
             tracing::warn!(%reason, "command not dispatched");
             let _ = self.delivery_errors.send(reason);
         }
@@ -188,16 +204,42 @@ impl Core {
     ) -> impl std::future::Future<Output = Result<(), String>> + Send + 'static {
         let app = self.app.clone();
         let delivery_errors = self.delivery_errors.clone();
+        #[cfg(debug_assertions)]
+        let (feed, playing) = (self.dev.feed(), self.dev.playing());
         async move {
+            #[cfg(debug_assertions)]
+            if playing {
+                return Ok(());
+            }
             let Some(command) = build(&app) else {
                 return Ok(());
             };
+            #[cfg(debug_assertions)]
+            feed.command(&command);
             let result = app.dispatch_and_wait(command).await;
             if let Err(reason) = &result {
                 let _ = delivery_errors.send(reason.clone());
             }
             result
         }
+    }
+
+    /// Tell the views what changed.
+    pub(crate) fn announce(&mut self, changed: BTreeSet<Slice>, cx: &mut Context<Self>) {
+        let event = StateChanged(changed);
+        if event.touches(Slice::Social) {
+            self.directory.invalidate();
+        }
+        if event.touches(Slice::Maps) {
+            crate::map_bounds::invalidate();
+        }
+        cx.emit(event);
+    }
+
+    /// A copy of the real state, also while a recording is on screen.
+    #[cfg(debug_assertions)]
+    pub fn live_state(&self) -> AppState {
+        self.app.snapshot()
     }
 
     pub fn startup_error(&self) -> Option<&str> {
@@ -313,11 +355,23 @@ pub(crate) fn start_with_ports(
 
     let (tx, mut rx) = mpsc::unbounded_channel::<Slice>();
     let mut events = app.subscribe_shared();
+    #[cfg(debug_assertions)]
+    let dev = crate::dev::Tap::new(app.snapshot());
+    #[cfg(debug_assertions)]
+    let (feed, missed) = (dev.feed(), app.clone());
     runtime.spawn(async move {
         loop {
             let slice = match events.recv().await {
-                Ok(event) => slice_of(&event),
-                Err(RecvError::Lagged(_)) => Slice::All,
+                Ok(event) => {
+                    #[cfg(debug_assertions)]
+                    feed.event(event.clone());
+                    slice_of(&event)
+                }
+                Err(RecvError::Lagged(_)) => {
+                    #[cfg(debug_assertions)]
+                    feed.snapshot(missed.snapshot());
+                    Slice::All
+                }
                 Err(RecvError::Closed) => break,
             };
             if tx.send(slice).is_err() {
@@ -336,13 +390,7 @@ pub(crate) fn start_with_ports(
                     changed.insert(next);
                 }
                 if this
-                    .update(cx, |core, cx| {
-                        let event = StateChanged(changed);
-                        if event.touches(Slice::Social) {
-                            core.directory.invalidate();
-                        }
-                        cx.emit(event);
-                    })
+                    .update(cx, |core, cx| core.announce(changed, cx))
                     .is_err()
                 {
                     break;
@@ -368,6 +416,8 @@ pub(crate) fn start_with_ports(
             delivery_errors,
             startup_in_progress: false,
             startup_error: None,
+            #[cfg(debug_assertions)]
+            dev,
             _bridge: bridge,
             _delivery_bridge: delivery_bridge,
         }

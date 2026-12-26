@@ -271,6 +271,17 @@ impl Asset for Bundled {
 }
 
 const FIT: &str = "#fit=";
+const MASK: &str = "#mask=";
+
+/// What is done to a picture once it is decoded.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Finish {
+    /// Scaled down to cover this box.
+    Within(u32, u32),
+    Blurred,
+    /// Black outside this part, `[x0, y0, x1, y1]` as shares of its sides.
+    Masked([f32; 4]),
+}
 
 /// The box that stands for a blurred copy; no real one is empty.
 const BLUR: (u32, u32) = (0, 0);
@@ -319,13 +330,63 @@ fn fitted(url: &str, bound: Size<Pixels>, scale: f32) -> String {
     format!("{url}{FIT}{}x{}", side(bound.width), side(bound.height))
 }
 
-/// The address to fetch for a cache key, and the box to fit, if any.
-fn unfitted(source: &Resource) -> (Resource, Option<(u32, u32)>) {
+/// The cache key of `url` with everything outside `part` painted black.
+pub(crate) fn masked(url: &str, part: [f32; 4]) -> String {
+    let url = url.split('#').next().unwrap_or_default();
+    let [x0, y0, x1, y1] = part;
+    format!("{url}{MASK}{x0},{y0},{x1},{y1}")
+}
+
+/// `image` with every pixel outside `part` black, as `mask_outside_bounds` in
+/// `faf_app::infra::scmap` does for the pictures the core makes.
+fn mask(image: Arc<RenderImage>, [x0, y0, x1, y1]: [f32; 4]) -> Arc<RenderImage> {
+    let size = image.size(0);
+    let (Ok(width), Ok(height)) = (u32::try_from(size.width.0), u32::try_from(size.height.0))
+    else {
+        return image;
+    };
+    let Some(mut picture) = image.as_bytes(0).and_then(|bytes| {
+        image::ImageBuffer::<image::Rgba<u8>, Vec<u8>>::from_raw(width, height, bytes.to_vec())
+    }) else {
+        return image;
+    };
+    let at = |share: f32, length: u32| (share * length as f32).round() as u32;
+    let columns = at(x0, width)..at(x1, width);
+    let rows = at(y0, height)..at(y1, height);
+    for (x, y, pixel) in picture.enumerate_pixels_mut() {
+        if !columns.contains(&x) || !rows.contains(&y) {
+            // The same bytes in GPUI's BGRA order.
+            *pixel = image::Rgba([0, 0, 0, 255]);
+        }
+    }
+    Arc::new(RenderImage::new(vec![image::Frame::new(picture)]))
+}
+
+/// The address to fetch for a cache key, and what to do to the picture, if
+/// anything.
+fn unfitted(source: &Resource) -> (Resource, Option<Finish>) {
     if let Resource::Uri(uri) = source {
+        if let Some((url, part)) = uri.rsplit_once(MASK) {
+            let shares: Vec<f32> = part
+                .split(',')
+                .filter_map(|side| side.parse().ok())
+                .collect();
+            if let Ok(part) = shares.try_into() {
+                return (
+                    Resource::Uri(url.to_owned().into()),
+                    Some(Finish::Masked(part)),
+                );
+            }
+        }
         if let Some((url, fit)) = uri.rsplit_once(FIT) {
             if let Some((width, height)) = fit.split_once('x') {
                 if let (Ok(width), Ok(height)) = (width.parse(), height.parse()) {
-                    return (Resource::Uri(url.to_owned().into()), Some((width, height)));
+                    let finish = if (width, height) == BLUR {
+                        Finish::Blurred
+                    } else {
+                        Finish::Within(width, height)
+                    };
+                    return (Resource::Uri(url.to_owned().into()), Some(finish));
                 }
             }
         }
@@ -531,7 +592,7 @@ impl Asset for Picture {
     type Output = Result<Arc<RenderImage>, ImageCacheError>;
     fn load(source: Resource, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
         let queue = cx.try_global::<Scheduler>().cloned();
-        let (fetch, fit) = unfitted(&source);
+        let (fetch, finish) = unfitted(&source);
         let disk = cx.try_global::<super::DiskCache>().cloned();
         // Both GPUI futures are lazy. Only poll the second after a bad decode.
         let load: std::pin::Pin<Box<dyn Future<Output = Self::Output> + Send + 'static>> =
@@ -565,13 +626,13 @@ impl Asset for Picture {
                 result
             })
             .await;
-            let result = match (result, fit) {
-                (Ok(image), Some(bound)) => {
+            let result = match (result, finish) {
+                (Ok(image), Some(finish)) => {
                     let start = Instant::now();
-                    let image = if bound == BLUR {
-                        blur(image)
-                    } else {
-                        shrink(image, bound)
+                    let image = match finish {
+                        Finish::Within(width, height) => shrink(image, (width, height)),
+                        Finish::Blurred => blur(image),
+                        Finish::Masked(part) => mask(image, part),
                     };
                     work += start.elapsed();
                     Ok(image)
@@ -825,8 +886,8 @@ impl Budget {
 #[cfg(test)]
 mod tests {
     use super::{
-        blurred, covering, fitted, shrink, tile_width, unfitted, Budget, FramePictures, Resource,
-        MAX_BYTES, MAX_ENTRIES,
+        blurred, covering, fitted, mask, masked, shrink, tile_width, unfitted, Budget, Finish,
+        FramePictures, Resource, MAX_BYTES, MAX_ENTRIES,
     };
     use std::time::{Duration, Instant};
 
@@ -964,7 +1025,7 @@ mod tests {
         assert_eq!(key, "https://example.org/story.jpg#fit=960x540");
         let (fetch, fit) = unfitted(&Resource::Uri(key.into()));
         assert_eq!(fetch, Resource::Uri(url.into()));
-        assert_eq!(fit, Some((960, 540)));
+        assert_eq!(fit, Some(Finish::Within(960, 540)));
         // An address with its own fragment is left alone, and a plain one
         // has nothing to fit.
         let own = "https://example.org/a.jpg#top";
@@ -973,7 +1034,25 @@ mod tests {
         // A blurred copy is a picture of its own from the same download.
         let (fetch, fit) = unfitted(&Resource::Uri(blurred(url).into()));
         assert_eq!(fetch, Resource::Uri(url.into()));
-        assert_eq!(fit, Some((0, 0)));
+        assert_eq!(fit, Some(Finish::Blurred));
+        // So is one that is black outside its map's playable part.
+        let part = [0.0078125, 0.234375, 0.9921875, 0.7734375];
+        let (fetch, finish) = unfitted(&Resource::Uri(masked(url, part).into()));
+        assert_eq!(fetch, Resource::Uri(url.into()));
+        assert_eq!(finish, Some(Finish::Masked(part)));
+    }
+
+    #[test]
+    fn a_masked_picture_is_black_outside_its_part() {
+        use gpui_kit::RenderImage;
+        use std::sync::Arc;
+        let whole = image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 20, 30, 255]));
+        let whole = Arc::new(RenderImage::new(vec![image::Frame::new(whole)]));
+        let masked = mask(whole, [0.25, 0.5, 1., 1.]);
+        let bytes = masked.as_bytes(0).unwrap();
+        let kept = (0..16).filter(|pixel| bytes[pixel * 4] == 10);
+        assert_eq!(kept.collect::<Vec<_>>(), [9, 10, 11, 13, 14, 15]);
+        assert_eq!(&bytes[..4], &[0, 0, 0, 255]);
     }
 
     #[test]

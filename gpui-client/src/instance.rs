@@ -76,8 +76,12 @@ fn instance_dir() -> Option<PathBuf> {
 ///
 /// Anything that stops the check from working (no folder, a lock that cannot
 /// be read) starts the client: a second client is a nuisance, a client that
-/// never starts is worse.
+/// never starts is worse. A development build may run beside an installed
+/// client or another checkout, as the Tauri shell's does (`src-tauri/src/lib.rs`).
 pub fn claim(arguments: &[String]) -> Start {
+    if cfg!(debug_assertions) {
+        return Start::First(Instance::unlocked());
+    }
     let Some(dir) = instance_dir() else {
         tracing::warn!("no folder for the single-instance lock; starting anyway");
         return Start::First(Instance::unlocked());
