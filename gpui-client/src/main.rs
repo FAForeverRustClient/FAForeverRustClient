@@ -89,10 +89,7 @@ fn main() {
     // client and exits.
     let instance = match instance::claim(&arguments) {
         instance::Start::First(instance) => instance,
-        instance::Start::Handed => {
-            faf_app::infra::client_choice::native_started();
-            return;
-        }
+        instance::Start::Handed => return,
     };
 
     let application = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
@@ -176,6 +173,9 @@ fn main() {
             |window, cx| cx.new(|cx| shell::Shell::new(core, window, cx)),
         )
         .expect("open the main window");
+        // The window exists even when the backend is offline. A secondary
+        // launch or a successful socket write cannot confirm that.
+        faf_app::infra::client_choice::native_started();
         window_state::track(main_window, shell, cx);
         interface_scale::follow(&core_for_close, main_window, cx);
         // The close button goes the way the tray's Quit does during a game.

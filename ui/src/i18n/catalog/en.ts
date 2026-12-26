@@ -625,7 +625,7 @@ export const en = {
   "updates.noInstallerFor": "Release {version} has no installer for your platform.",
   "clientChoice.title": "Choose your client",
   "clientChoice.body": "The new FAForever Client is here. It starts faster, reacts faster and uses much less memory. Your settings stay the same.",
-  "clientChoice.lastVersion": "This is the last version that includes the classic client.",
+  "clientChoice.switchLater": "You can switch clients later in Settings under Updates.",
   "clientChoice.native": "Use the new client (recommended)",
   "clientChoice.classic": "Stay on the classic client for now",
   "clientChoice.nativeFailed": "The new client did not open last time. You can try again or stay on the classic client.",

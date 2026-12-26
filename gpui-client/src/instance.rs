@@ -359,10 +359,16 @@ mod tests {
         let Start::First(mut first) = claim_in(&dir, &args(&["client"])).unwrap() else {
             panic!("the first start must become the client");
         };
-        let sent = args(&["client", "faf://example"]);
-        assert!(matches!(claim_in(&dir, &sent).unwrap(), Start::Handed));
-        let received = first.arguments.blocking_recv().unwrap();
-        assert_eq!(received, sent);
+        let replay = r"C:\My Replays\Match 123.fafreplay";
+        for target in ["faf://example", replay] {
+            let sent = args(&["client", target]);
+            assert!(matches!(claim_in(&dir, &sent).unwrap(), Start::Handed));
+            let received = first.arguments.blocking_recv().unwrap();
+            assert_eq!(received, sent);
+            if target == replay {
+                assert_eq!(replay_argument(&received), Some(replay));
+            }
+        }
         drop(first);
         let _ = std::fs::remove_dir_all(dir);
     }

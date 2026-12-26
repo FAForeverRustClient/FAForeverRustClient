@@ -132,8 +132,7 @@ jobs:
 
   # The native client (`gpui-client/`) is a Cargo workspace of its own, with
   # its own lockfile and target folder, so the jobs above never build it. It
-  # ships as a beta beside the web client on Windows and Linux, so it is built
-  # and tested on both.
+  # ships inside the Windows installer and separately on Linux.
   gpui:
     name: Native client - ${{ matrix.os }} test + clippy
     needs: changes
@@ -192,8 +191,7 @@ jobs:
       - name: cargo test
         run: cargo test --locked --all-targets
 
-      # The beta's Windows installer script is otherwise only compiled by a
-      # release. Placeholder files are enough to catch a mistake in it.
+      # Keep coverage for the standalone packaging script and its folder guard.
       - name: Compile the beta installer script
         if: runner.os == 'Windows'
         shell: pwsh
@@ -226,6 +224,43 @@ jobs:
             $expected = if ($case -in 'new', 'empty', 'registered') { 0 } else { 2 }
             if ($result.ExitCode -ne $expected) { throw "$case returned $($result.ExitCode), expected $expected" }
           }
+
+  # Use an isolated Windows runner because the upgrade registers file and
+  # protocol handlers. Build the actual shared NSIS package without secrets.
+  shared-installer:
+    name: Windows - shared installer upgrade
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.rust != 'false' || needs.changes.outputs.gpui != 'false') }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            gpui-client
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run prepare:native
+      - run: node scripts/check-java-runtime.mjs
+      - name: Build native client
+        working-directory: gpui-client
+        run: cargo build --release --locked
+      - name: Build shared Windows installer
+        run: pnpm exec tauri build --ci --bundles nsis --config src-tauri/tauri.shared-installer.conf.json
+      - name: Upgrade from 1.1.0 and verify installed files
+        env:
+          FAF_CI_HOST: ${{ runner.environment }}
+        shell: pwsh
+        run: ./scripts/test-shared-installer.ps1
 
   # The Android app as the release workflow builds it, but with the debug key
   # and no secrets: the one place before a release where the Kotlin in

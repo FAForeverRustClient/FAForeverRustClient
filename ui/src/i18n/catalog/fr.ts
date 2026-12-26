@@ -3261,7 +3261,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   "updates.noInstallerFor": "La version {version} n'a pas d'installeur pour votre plateforme.",
   "clientChoice.title": "Choisissez votre client",
   "clientChoice.body": "Le nouveau client FAForever est arrivé. Il démarre plus vite, réagit plus vite et utilise beaucoup moins de mémoire. Vos paramètres sont conservés.",
-  "clientChoice.lastVersion": "C'est la dernière version qui contient le client classique.",
+  "clientChoice.switchLater": "Vous pourrez changer de client plus tard dans Paramètres > Mises à jour.",
   "clientChoice.native": "Utiliser le nouveau client (recommandé)",
   "clientChoice.classic": "Garder le client classique pour l'instant",
   "clientChoice.nativeFailed": "Le nouveau client ne s'est pas ouvert la dernière fois. Vous pouvez réessayer ou garder le client classique.",
