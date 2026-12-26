@@ -1,0 +1,13 @@
+{
+  "bundle": {
+    "resources": {
+      "../gpui-client/target/release/faf-gpui.exe": "faforever-client-native.exe"
+    },
+    "windows": {
+      "nsis": {
+        "template": "./windows/shared-installer-template.nsi",
+        "installerHooks": "./windows/shared-installer.nsh"
+      }
+    }
+  }
+}

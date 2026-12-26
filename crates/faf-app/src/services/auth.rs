@@ -270,7 +270,7 @@ pub async fn handle(cmd: AuthCommand, ctx: &ServiceCtx, out: &EventSink) {
                     out,
                     format!("Forged Alliance could not be started: {reason}"),
                 ),
-                // Called off while it was starting.
+                // Called off while it was being started: no game, nothing to say.
                 None => {}
             }
         }

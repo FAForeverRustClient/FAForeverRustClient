@@ -851,6 +851,8 @@ fn settings(command: &SettingsCommand) -> CommandPolicy {
         | SettingsCommand::PatchUpdates { .. }
         | SettingsCommand::SetMapGenerator { .. }
         | SettingsCommand::PatchBrowsing { .. }
+        | SettingsCommand::PatchRememberedFilters { .. }
+        | SettingsCommand::ClearRememberedFilters
         | SettingsCommand::PatchEvents { .. }
         | SettingsCommand::SetListMember { .. }
         | SettingsCommand::SetPlayerNameColor { .. }

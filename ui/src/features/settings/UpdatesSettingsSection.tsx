@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import type { ClientUpdateState, UpdatePreferencesPatch } from "../../ipc/bindings";
+import { native } from "../../ipc/native";
 import { ipc } from "../../ipc/client";
 import { Button } from "../../design-system/Button";
 import { useAppStore } from "../../store/store";
@@ -67,7 +69,34 @@ export function UpdatesSettingsSection() {
           </Button>
         </div>
       </SettingRow>
+      <NativeClientRow />
     </SettingsGroup>
+  );
+}
+
+/** Over to the native client, where the installer brought both. */
+function NativeClientRow() {
+  const { t } = useTranslation();
+  const [available, setAvailable] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    native.clientChoice().then(
+      (choice) => { if (active) setAvailable(choice.available); },
+      () => undefined,
+    );
+    return () => { active = false; };
+  }, []);
+  if (!available) return null;
+  return (
+    <SettingRow label={t("settings.updates.client")} hint={failure ?? t("settings.updates.clientHintClassic")}>
+      <Button onClick={() => {
+        setFailure(null);
+        native.chooseClient("native").catch((reason) => setFailure(plainError(String(reason))));
+      }}>
+        {t("settings.updates.useNativeClient")}
+      </Button>
+    </SettingRow>
   );
 }
 

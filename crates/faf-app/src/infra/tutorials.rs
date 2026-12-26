@@ -95,6 +95,23 @@ impl TutorialsPort for TutorialsClient {
 
         Ok((categories, tutorials))
     }
+
+    async fn cached_tutorials(&self) -> Option<(u32, (Vec<TutorialCategory>, Vec<Tutorial>))> {
+        super::response_cache::read("tutorials", "lessons".into(), &self.config.api_base)
+            .await
+            .map(|cached| (cached.timestamp(), cached.value))
+    }
+
+    async fn store_tutorials(&self, categories: &[TutorialCategory], tutorials: &[Tutorial]) {
+        let value = (categories.to_vec(), tutorials.to_vec());
+        super::response_cache::write(
+            "tutorials",
+            "lessons".into(),
+            &self.config.api_base,
+            value,
+            1,
+        );
+    }
 }
 
 fn parse_category(resource: &JsonApiResource) -> Option<TutorialCategory> {

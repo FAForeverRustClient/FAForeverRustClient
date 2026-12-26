@@ -80,6 +80,7 @@ mod catalogue_query;
 pub mod changelog;
 pub mod chat_fake;
 pub mod clan;
+pub mod client_choice;
 pub mod client_update;
 pub mod companions;
 #[cfg(not(target_os = "android"))]
@@ -158,6 +159,8 @@ pub(crate) mod replay_relay;
 #[cfg(not(target_os = "android"))]
 mod replay_spool;
 pub mod reporting;
+mod response_cache;
+pub use response_cache::inspect_response_cache;
 pub(crate) mod review_totals;
 pub mod reviews;
 pub mod scmap;
@@ -172,6 +175,7 @@ pub mod tourney;
 pub mod tourney_fake;
 pub mod training;
 pub mod tutorials;
+pub mod unit_database;
 pub mod unit_history;
 pub mod unit_icons;
 pub mod updater;
@@ -187,7 +191,10 @@ pub use auth::FakeAuth;
 pub use changelog::{ChangelogClient, ChangelogConfig, FakeChangelog};
 pub use chat_fake::FakeChat;
 pub use clan::{ClanClient, ClanConfig, FakeClan};
-pub use client_update::{ClientUpdateConfig, FakeClientUpdates, GitHubUpdates};
+pub use client_update::{
+    offer_native_beta_installers, ClientUpdateConfig, FakeClientUpdates, GitHubUpdates,
+    InstallerFlavor,
+};
 #[cfg(not(target_os = "android"))]
 pub use connectivity::{ConnectivityProbe, IceSessionMemory};
 pub use connectivity_fake::FakeConnectivity;

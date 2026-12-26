@@ -1402,6 +1402,7 @@ mod tests {
             "open_client_folder",
             "exit_app",
             "switch_environment",
+            "choose_client",
             "show_notification_popup",
             "game_notification_attention",
             "report_notification_skip",

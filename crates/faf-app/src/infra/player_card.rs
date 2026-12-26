@@ -27,6 +27,11 @@ use crate::ports::{PlayerCardPort, RequestError};
 use crate::sync::LockExt;
 
 const MAX_PAGE_SIZE: usize = 10_000;
+/// Where the achievement list is stored between runs, and for how long a
+/// stored copy is used without asking the API.
+const ACHIEVEMENTS_KIND: &str = "achievements";
+const ACHIEVEMENTS_KEY: &str = "definitions";
+const ACHIEVEMENTS_FRESH_SECS: i64 = 24 * 60 * 60;
 
 /// Rows asked for per request when scanning a player's history.
 ///
@@ -303,12 +308,43 @@ impl PlayerCardClient {
         self.get(url, token).await
     }
 
+    /// Every achievement there is. They are the same for every player and
+    /// change with a server release at most, so a copy younger than a day
+    /// is used as it is, and an older one stands in when the request fails.
     async fn achievement_definitions(&self, token: &str) -> Result<JsonApiDoc, String> {
+        let stored = super::response_cache::read::<JsonApiDoc>(
+            ACHIEVEMENTS_KIND,
+            ACHIEVEMENTS_KEY.into(),
+            &self.config.api_base,
+        )
+        .await;
+        if let Some(stored) = &stored {
+            if stored.age_seconds() < ACHIEVEMENTS_FRESH_SECS && !stored.value.data.is_empty() {
+                return Ok(stored.value.clone());
+            }
+        }
         let mut url = self.url("achievement")?;
         url.query_pairs_mut()
             .append_pair("sort", "order")
             .append_pair("page[size]", &MAX_PAGE_SIZE.to_string());
-        self.get(url, token).await
+        match self.get(url, token).await {
+            Ok(doc) => {
+                if !doc.data.is_empty() {
+                    super::response_cache::write(
+                        ACHIEVEMENTS_KIND,
+                        ACHIEVEMENTS_KEY.into(),
+                        &self.config.api_base,
+                        doc.clone(),
+                        1,
+                    );
+                }
+                Ok(doc)
+            }
+            Err(reason) => match stored {
+                Some(stored) if !stored.value.data.is_empty() => Ok(stored.value),
+                _ => Err(reason),
+            },
+        }
     }
 
     async fn player_achievements(&self, player_id: i32, token: &str) -> Result<JsonApiDoc, String> {

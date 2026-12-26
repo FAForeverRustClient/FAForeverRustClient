@@ -103,9 +103,12 @@ jobs:
           TAURI=$(jq -r '.version' src-tauri/tauri.conf.json)
           NODE=$(jq -r '.version' package.json)
           CARGO=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          echo "tauri.conf.json=$TAURI package.json=$NODE Cargo.toml=$CARGO"
-          if [ "$TAURI" != "$NODE" ] || [ "$TAURI" != "$CARGO" ]; then
-            echo "::error::Version mismatch. All three must agree before a release."
+          # The native client's beta ships in the same release under the same
+          # version, from its own workspace.
+          NATIVE=$(sed -n 's/^version = "\(.*\)"/\1/p' gpui-client/Cargo.toml | head -1)
+          echo "tauri.conf.json=$TAURI package.json=$NODE Cargo.toml=$CARGO gpui-client/Cargo.toml=$NATIVE"
+          if [ "$TAURI" != "$NODE" ] || [ "$TAURI" != "$CARGO" ] || [ "$TAURI" != "$NATIVE" ]; then
+            echo "::error::Version mismatch. All four must agree before a release."
             exit 1
           fi
           # `is_release_version` in faf-domain accepts this shape and nothing
@@ -213,8 +216,9 @@ jobs:
         include:
           - platform: 'ubuntu-22.04'
             args: ''
+          # With the native client inside: see the build step below.
           - platform: 'windows-latest'
-            args: ''
+            args: '--config src-tauri/tauri.shared-installer.conf.json'
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -274,6 +278,17 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/natives/jre/lib/server:$GITHUB_WORKSPACE/natives/jre/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
 
+      # Windows players get one installer with both clients and choose on the
+      # first start (crates/faf-app/src/infra/client_choice.rs).
+      # tauri.shared-installer.conf.json puts this executable into it.
+      - name: Build the native client for the shared installer
+        if: matrix.platform == 'windows-latest'
+        working-directory: gpui-client
+        env:
+          TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
+          TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
+        run: cargo build --release --locked
+
       - name: Build and publish release
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
@@ -294,6 +309,121 @@ jobs:
           # client's own update check.
           releaseId: ${{ needs.prepare.outputs.release_id }}
           args: ${{ matrix.args }}
+
+  # The native client on its own, for Linux: an archive to unpack anywhere, with
+  # the helpers beside the executable, where a release build looks for them.
+  # Its name keeps web clients from taking it for their own update: see
+  # `NATIVE_BETA_INSTALLERS` in crates/faf-app/src/infra/client_update.rs.
+  # Windows needs none: publish-tauri's installer there carries both clients.
+  publish-native:
+    name: Build native beta ${{ matrix.platform }}
+    needs: prepare
+    # As for Android: a hung build must not hold the release. A timed-out job
+    # is a failure, which `publish` lets through.
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: 'ubuntu-22.04'
+    runs-on: ${{ matrix.platform }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable, 2026-10
+        with:
+          toolchain: stable
+
+      # The same packages as the native client's CI job.
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo grep -rlE 'dl[.]google[.]com|packages[.]microsoft[.]com' /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
+          sudo apt-get update || true
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libfontconfig1-dev libfreetype-dev libdbus-1-dev libssl-dev pkg-config
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: lts/*
+          cache: 'pnpm'
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The same helpers the web client's installer carries (the official Java
+      # ICE adapter is downloaded at runtime, not bundled).
+      - name: Prepare bundled helpers
+        run: pnpm run prepare:native
+
+      - name: Verify bundled Java runtime
+        run: node scripts/check-java-runtime.mjs
+
+      - name: Build the native client
+        working-directory: gpui-client
+        env:
+          # As for the web client: see the build step of publish-tauri.
+          TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
+          TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
+        run: cargo build --release --locked
+
+      # What the web client's bundle lists as resources (tauri.conf.json and
+      # its per-platform files), under the same `natives` names.
+      - name: Stage the files
+        shell: bash
+        run: |
+          # Relative paths here: Git Bash on Windows and the runner's
+          # backslashed folders do not mix reliably.
+          STAGE=stage
+          mkdir -p "$STAGE/natives/exp-java-ice-adapter" "$STAGE/natives/steam"
+          cp natives/faf-uid* natives/faf-pioneer* "$STAGE/natives/"
+          cp natives/exp-java-ice-adapter/faf-ice-adapter.jar "$STAGE/natives/exp-java-ice-adapter/"
+          cp -R natives/jre "$STAGE/natives/jre"
+          cp vendor/steamworks/README.md "$STAGE/natives/steam/"
+          cp vendor/steamworks/linux64/libsteam_api.so "$STAGE/natives/steam/"
+          cp gpui-client/target/release/faf-gpui "$STAGE/"
+          echo "STAGE=$GITHUB_WORKSPACE/stage" >> "$GITHUB_ENV"
+
+      - name: Package the Linux archive
+        if: runner.os == 'Linux'
+        run: |
+          ROOT="$RUNNER_TEMP/faforever-client-beta"
+          mkdir -p "$ROOT"
+          cp -R "$STAGE/natives" "$ROOT/natives"
+          install -m 755 "$STAGE/faf-gpui" "$ROOT/faforever-client-beta"
+          NAME="FAForever.Client.Beta_${VERSION}_amd64-native.tar.gz"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/$NAME" faforever-client-beta
+          echo "ASSET=$RUNNER_TEMP/$NAME" >> "$GITHUB_ENV"
+          echo "ASSET_NAME=$NAME" >> "$GITHUB_ENV"
+
+      # Into the draft `prepare` opened, by its id, as publish-tauri does.
+      - name: Upload to the release draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+        run: |
+          # A rerun reuses the draft, which may already hold this archive, and
+          # GitHub refuses a second asset of the same name: the old one goes
+          # first, as in the Android job.
+          OLD=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
+            --jq ".[] | select(.name == \"$ASSET_NAME\") | .id")
+          if [ -n "$OLD" ]; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$OLD"
+          fi
+          gh api -X POST \
+            -H "Content-Type: application/octet-stream" \
+            --input "$ASSET" \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$ASSET_NAME" \
+            --jq .browser_download_url
 
   publish-android:
     name: Build Android
@@ -419,8 +549,9 @@ jobs:
     # The Android job only has to have finished, so that its APK is in the
     # draft before it is published: when it fails, or builds nothing for want
     # of the release key, the desktop installers go out without an APK, and
-    # the failed run says so.
-    needs: [prepare, publish-tauri, publish-android]
+    # the failed run says so. The native Linux beta is treated the same way: a
+    # broken beta build never holds back the regular client.
+    needs: [prepare, publish-tauri, publish-native, publish-android]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.publish-tauri.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:

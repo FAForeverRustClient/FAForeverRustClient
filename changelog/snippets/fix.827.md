@@ -1,0 +1,47 @@
+- Saving filters in two lists in quick succession no longer erases the first list's changes.
+- In the native beta, arrow keys move between map pool brackets, tournament sections, tournament chat rooms and the host map tabs.
+- Error messages in the native beta read the same in every window and show only a file's name, not its whole path.
+- With Settings, Appearance, "Interface density" on Compact, the native beta keeps buttons and fields at their full height.
+- In the native beta, the filters in Replay Insights show their label beside the field and a filter icon, as in the standard client.
+- In the native beta, Leaderboard update times and player card dates are written as in the standard client.
+- In the native beta, failed joins, mod and map operations, Events and Training describe the error in plain words.
+- In the native beta, the player card names the player's country, country flags name their country on hover, and the party invite list shows flags and a Country filter by name.
+- In the native beta, a running map veto shows the other captain's bans and picks without reopening the tournament.
+- In the native beta, lobby ages in the custom games list keep counting up while nothing else changes.
+- In the native beta, a tournament's banner is shown whole in its header instead of cropped to a middle band.
+- Choosing a background picture or adding a notification sound no longer freezes the native beta while the file is copied.
+- The native beta retries broken cached images and discards unreadable copies.
+- Player cards in the native beta scroll as one area instead of nesting a second scrollbar.
+- Narrow Results and Maps tables in the native beta keep their columns aligned with their headings.
+- Calendar rows in the native beta stay in place while online events load.
+- Balance changes in the native beta Changelog show stronger contrast and weight for stat names and new values.
+- Game version detection checks both game and replay folders when Settings stores paths to their executables.
+- The first chat message of each day in the native beta lines up with the other timestamps.
+- Scrollbars in the native beta no longer cover chat player counts, patch dates or replay card edges.
+- Opening a populated Map Vault in the native beta on Windows no longer crashes.
+- Map and mod sorting in the native beta sits beside the search fields, with Refresh next to the result count.
+- Patch notes in the native beta show branch icons and full descriptions beside highlighted game patches.
+- The patch notes scrollbar thumb in the native beta stays the same size while scrolling.
+- Hovering a player's map icon in the native beta chat roster no longer shifts chat or stretches the game card.
+- Replay detail windows in the native beta match the standard client's team headings, result switch, toolbar dividers and player menu.
+- Player avatars, flags and names in the native beta chat list match the standard client's spacing.
+- Replay detail windows in the native beta match the standard client's map banner, centered facts, duration format and team alignment.
+- Buttons, search fields and sliders in the native beta match the standard client's density font size, padding, placeholder contrast and thumb styling.
+- The Changelog window in the native beta matches the standard client across game patches, client updates, archive search and unit history.
+- Recent maps in the native beta Training overview show map preview thumbnails and display names instead of raw folder names.
+- Local replay search controls in the native beta stay on one row beside the sort direction and Search button.
+- Disconnected players in the native beta chat list are in their own Away group, folded until opened, and are not counted as online.
+- Recent results in the native beta Matchmaker use the standard client's columns, which can be resized, moved and are remembered, and their replay button opens the game's replay details.
+- Browse replays on a leaderboard player in the native beta searches the Replay Vault for exactly that player.
+- Replay cards in one row of the native beta are equally tall, and live replay cards, their toolbar and their details are laid out as in the standard client.
+- Vetoed maps in the native beta's map pool are shown in black and white.
+- Training pictures in the native beta fit their tiles over a blurred copy of themselves, and channel logos are round.
+- The Maps, Mods and Leaderboard detail panels in the native beta are laid out as in the standard client, with large previews, whole descriptions, one action to a line and every rating readable.
+- Resized columns in the native beta's game, replay and recent results lists stay where the divider is released.
+- Square map previews and mod logos in the native beta's Training and Mods tabs are shown whole, and the channel card's logos are larger.
+- Trainer cards in the native beta's Training tab keep the standard client's size on wide windows and show avatars sharp.
+- Every tab and dialog in the native beta now matches the standard client's sizes, spacing and wording more closely.
+- Column headings in the native beta's replay lists stand exactly above their values.
+- Map previews in the native beta are black outside the playable area, as in the standard client.
+- Windows: installing a new version by hand keeps the client's taskbar icon, and the new client opens on that icon, where the classic client's window was.
+- In the native beta, a window left on a second monitor opens there again.

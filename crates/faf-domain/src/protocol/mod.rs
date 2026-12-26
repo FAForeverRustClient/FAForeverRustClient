@@ -32,6 +32,7 @@ pub mod scmap;
 pub mod scmap_scene;
 pub mod stun;
 pub mod tourney;
+pub mod unit_database;
 pub mod unit_history;
 pub mod vault_query;
 pub mod web_link;

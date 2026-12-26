@@ -15,6 +15,13 @@ are recorded in `scripts/data/early-changelog-sources.json` and
 `docs/development/early-changelog-sources.md`. Each displayed note links to its
 original source. Archive timestamps are not release dates.
 
+## Tauri installer script
+
+`src-tauri/windows/shared-installer-template.nsi` is the Windows installer
+script of [Tauri](https://github.com/tauri-apps/tauri) with one marked change.
+Tauri is distributed under the MIT License or the Apache License 2.0.
+Copyright (c) 2017 - Present Tauri Apps Contributors.
+
 ## Official FAF Client flag assets
 
 The country flag images in `ui/public/flags/` come from the official
@@ -100,6 +107,15 @@ follows two other projects closely, without copying their code:
   (`dpsCalculator.spec.js`), distributed under the MIT License by its
   contributors. The calculation itself is the game's own unit view
   (`lua/ui/game/unitviewDetail.lua` in FAForever/fa).
+- The native client's Units tab
+  (`crates/faf-domain/src/protocol/unit_database/`,
+  `gpui-client/src/views/units/`) is a native version of the same
+  [FAForever/etfreeman-db](https://github.com/FAForever/etfreeman-db), MIT
+  License: which units it lists, the types and their order
+  (`categorizerData/`), the weapon cycles and notes, the arrangement of the
+  unit cards and the statistics players define, and its signs for costs and
+  filters (`gpui-client/assets/unitdb/`). The unit values are read from the
+  installed game.
 
 A replay's build order (`ui/src/features/replays/analysis/buildOrder.ts`)
 follows faf-workshop's Build order tab the same way (`OpeningTimings.cs`,

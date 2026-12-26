@@ -1881,6 +1881,23 @@ export type ClanStatus = { type: "idle" } | { type: "loading" } | { type: "ready
 	reason: string,
 } };
 
+/**  Which client the player chose, and whether there is a choice at all. */
+export type ClientChoice = {
+	/**  Both clients are installed beside each other. */
+	available: boolean,
+	/**  `None` until the player has chosen. */
+	chosen: ClientKind | null,
+	/**  The native client was chosen but did not open its window last time. */
+	nativeFailed: boolean,
+};
+
+/**  The two clients the shared Windows installer carries. */
+export type ClientKind =
+/**  The one drawn with GPUI. */
+"native" |
+/**  The one drawn in a web view. */
+"classic";
+
 export type ClientNotification = {
 	id: string,
 	kind: NotificationKind,
@@ -4807,6 +4824,7 @@ export type LeaderboardEntry = {
 export type LeaderboardEvent = { type: "modeChanged"; payload: {
 	mode: LeaderboardMode,
 } } | { type: "catalogLoading" } | { type: "catalogLoaded"; payload: {
+	cachedAt?: number | null,
 	ratingLeaderboards: RatingLeaderboard[],
 	leagues: League[],
 } } | { type: "catalogLoadFailed"; payload: {
@@ -4814,6 +4832,7 @@ export type LeaderboardEvent = { type: "modeChanged"; payload: {
 } } | { type: "ratingsLoading"; payload: {
 	query: RatingQuery,
 } } | { type: "ratingsLoaded"; payload: {
+	cachedAt?: number | null,
 	query: RatingQuery,
 	page: RatingPage,
 } } | { type: "ratingsLoadFailed"; payload: {
@@ -4850,9 +4869,13 @@ export type LeaderboardState = {
 	ratingLeaderboards: RatingLeaderboard[],
 	leagues: League[],
 	catalogStatus: LeaderboardStatus,
+	/**  Unix seconds of the disk snapshot while it is displayed. */
+	catalogCachedAt?: number | null,
 	ratingQuery: RatingQuery,
 	ratingPage: RatingPage,
 	ratingsStatus: LeaderboardStatus,
+	/**  Unix seconds of the disk snapshot while it is displayed. */
+	ratingsCachedAt?: number | null,
 	/**
 	 *  What the players on the current page are rated on every other board.
 	 *
@@ -11236,6 +11259,12 @@ export type SettingsCommand = { type: "load" } | { type: "setTheme"; payload: {
 } } | { type: "patchEvents"; payload: {
 	patch: EventsPreferencesPatch,
 } } |
+/**  Change only the named lists. A null value removes that list's filter. */
+{ type: "patchRememberedFilters"; payload: {
+	changes: { [key in string]: string | null },
+} } |
+/**  Forget stored filters when leaving restart mode, except the Play list. */
+{ type: "clearRememberedFilters" } |
 /**  Add `value` to one string list (`member`), or remove it. */
 { type: "setListMember"; payload: {
 	list: PreferenceList,
@@ -15015,6 +15044,7 @@ export type TutorialsCommand = { type: "cancelLaunch" } | { type: "load" } | { t
 } };
 
 export type TutorialsEvent = { type: "launchCancelled" } | { type: "loading" } | { type: "loaded"; payload: {
+	cachedAt?: number | null,
 	categories: TutorialCategory[],
 	tutorials: Tutorial[],
 } } | { type: "loadFailed"; payload: {
@@ -15035,6 +15065,8 @@ export type TutorialsState = {
 	categories: TutorialCategory[],
 	tutorials: Tutorial[],
 	status: TutorialsStatus,
+	/**  Unix seconds of the disk snapshot while it is displayed. */
+	cachedAt?: number | null,
 	selectedId: number | null,
 	launch: TutorialLaunchStatus,
 };
