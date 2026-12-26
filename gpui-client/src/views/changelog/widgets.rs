@@ -2,9 +2,10 @@
 //! status notice, a badge, the note's header, list rows, and remembering a
 //! list's search the way the filter setting says.
 
+use crate::controls::Button;
 use faf_domain::state::settings::FilterMemory;
 use faf_domain::state::{AppState, SettingsCommand};
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{Disableable, Icon, Sizable};
 use gpui_kit::prelude::*;
@@ -169,11 +170,7 @@ pub fn empty_state(
         .into_any_element()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Tone {
-    Info,
-    Error,
-}
+pub use crate::notice::Tone;
 
 /// A notice inside a surface, as the web client's `StatusNotice`.
 pub fn notice(
@@ -182,51 +179,10 @@ pub fn notice(
     text: String,
     detail: Option<String>,
     action: Option<Button>,
-    colors: &Tokens,
 ) -> AnyElement {
-    let edge = match tone {
-        Tone::Info => colors.border,
-        Tone::Error => colors.error,
-    };
-    div()
-        .id(SharedString::from(format!("{id}-notice")))
-        .role(if tone == Tone::Error {
-            Role::Alert
-        } else {
-            Role::Status
-        })
-        .aria_label(text.clone())
-        .when_some(detail, |notice, detail| notice.aria_description(detail))
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap_x(colors.space(3))
-        .gap_y(colors.space(2))
-        .pl(colors.space(3))
-        .pr(colors.space(2))
-        .py(colors.space(2))
-        .bg(colors.surface)
-        .border_1()
-        .border_color(edge)
-        .rounded(colors.radius("md"))
-        .text_size(px(13.))
-        .text_color(colors.muted)
-        .child(
-            icon(if tone == Tone::Error { "alert" } else { "info" })
-                .size(px(15.))
-                .text_color(if tone == Tone::Error {
-                    colors.color("error-text")
-                } else {
-                    colors.muted
-                }),
-        )
-        // `.status-notice-text` asks for 200 px, so in the narrow list the
-        // text takes its own line under the icon, and the action keeps to
-        // the right edge (`.status-notice-actions`).
-        .child(div().flex_1().flex_basis(px(200.)).min_w_0().child(text))
-        .when_some(action, |notice, action| {
-            notice.child(div().ml_auto().child(action))
-        })
+    crate::notice::StatusNotice::new(SharedString::from(format!("{id}-notice")), tone, text)
+        .detail(detail.unwrap_or_default())
+        .actions(action)
         .into_any_element()
 }
 

@@ -8,9 +8,8 @@ use gpui_kit::component::slider::SliderState;
 use map_picker::MapFilters;
 use mods::ModsColumn;
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use faf_domain::state::training::OFFICIAL_MAPS;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::WindowExt;
 pub(super) use map_picker::HostFilters;
 
@@ -827,13 +826,13 @@ impl Render for HostEditor {
                             .child(message)
                     }))
                     .child(
-                        button("cancel-host-game", "lobby.host.cancel").on_click(cx.listener(
-                            |this, _, window, cx| {
+                        button("cancel-host-game", "lobby.host.cancel")
+                            .raised()
+                            .on_click(cx.listener(|this, _, window, cx| {
                                 this.remember(cx);
                                 this.persist_filters(cx);
                                 window.close_dialog(cx);
-                            },
-                        )),
+                            })),
                     )
                     .child(
                         button("submit-host-game", "lobby.host.submit")

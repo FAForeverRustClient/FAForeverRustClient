@@ -1,7 +1,6 @@
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use faf_domain::state::tourney::{ProposalArea, ProposalState, TourneyAdmin, TourneyProposal};
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{Selectable, WindowExt};
@@ -94,8 +93,8 @@ pub(super) fn render(
                                     cx,
                                 )
                             });
-                            window.open_dialog(cx, move |dialog, window, _| {
-                                dialog
+                            window.open_dialog(cx, move |dialog, window, cx| {
+                                crate::controls::dialog_frame(dialog, cx)
                                     .title(t("tournaments.proposal.submitTitle"))
                                     .width(px(560.).min(window.viewport_size().width - px(32.)))
                                     .child(form.clone())

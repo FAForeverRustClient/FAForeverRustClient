@@ -1379,7 +1379,11 @@ impl ContributeForm {
         let view = cx.weak_entity();
         let kind = self.draft.kind;
         let kind_menu = ui::button("training-contribute-kind", t(&model::kind_key(kind)))
-            .dropdown_caret(true)
+            .h(px(33.))
+            .px(px(10.))
+            .bg(colors.bg)
+            .text_size(px(13.))
+            .select_arrow()
             .font_weight(FontWeight::NORMAL)
             .accessible_menu({
                 let view = view.clone();
@@ -1408,7 +1412,11 @@ impl ContributeForm {
                 t(model::level_key(level))
             }),
         )
-        .dropdown_caret(true)
+        .h(px(33.))
+        .px(px(10.))
+        .bg(colors.bg)
+        .text_size(px(13.))
+        .select_arrow()
         .font_weight(FontWeight::NORMAL)
         .accessible_menu(move |menu, _, _| {
             std::iter::once(None)
@@ -1483,7 +1491,10 @@ impl ContributeForm {
                 .gap(colors.space(3))
                 .py(colors.space(4))
                 .when(title != "training.contribute.section.what", |section| {
-                    section.border_t_1().border_color(colors.border)
+                    section
+                        .mt(colors.space(3))
+                        .border_t_1()
+                        .border_color(colors.border)
                 })
                 .child(
                     div()
@@ -1501,8 +1512,9 @@ impl ContributeForm {
                 required,
                 Input::new(self.input(line))
                     .small()
-                    .min_h(px(32.))
-                    .bg(colors.bg)
+                    .min_h(px(38.))
+                    .px(px(12.))
+                    .bg(colors.surface_raised)
                     .text_size(crate::text_scale::body())
                     .aria_label(label),
                 colors,
@@ -1527,8 +1539,8 @@ impl ContributeForm {
                     .aria_label(label)
                     .tab_index(0)
                     .cursor_pointer()
-                    .min_w(px(28.))
-                    .h(px(28.))
+                    .min_w(px(26.))
+                    .h(px(26.))
                     .px(px(6.))
                     .flex()
                     .items_center()
@@ -1550,7 +1562,9 @@ impl ContributeForm {
             }))
             .child(
                 ui::icon_button("training-editor-tabs", "grid", t("training.editor.tabs"))
-                    .size(px(28.))
+                    .size(px(26.))
+                    .bg(colors.surface_raised)
+                    .text_color(colors.muted)
                     .on_click(
                         cx.listener(|this, _, window, cx| this.insert_faction_tabs(window, cx)),
                     ),
@@ -1561,13 +1575,15 @@ impl ContributeForm {
                     "upload",
                     t("training.editor.image"),
                 )
-                .size(px(28.))
+                .size(px(26.))
+                .bg(colors.surface_raised)
+                .text_color(colors.muted)
                 .on_click(cx.listener(|this, _, window, cx| this.pick_image(window, cx))),
             );
 
         let form_weak = cx.weak_entity();
         let body_area = Textarea::new(&self.body)
-            .bg(colors.bg)
+            .bg(colors.surface_raised)
             .aria_label(crate::i18n::label("training.contribute.body"))
             .on_paste(move |clipboard, window, cx| {
                 let Some(image) = clipboard.entries().iter().find_map(|entry| match entry {
@@ -1743,7 +1759,7 @@ impl ContributeForm {
             .border_1()
             .border_color(colors.border)
             .rounded(colors.radius("lg"))
-            .child(ui::section_head(t("training.contribute.title"), colors).mb(colors.space(3)))
+            .child(ui::section_head(t("training.contribute.title"), colors).mb(px(24.)))
             .child(
                 section("training.contribute.section.what")
                     .child(line(Line::Title, "training.contribute.name", true))
@@ -1809,7 +1825,7 @@ impl ContributeForm {
                     .child(line(Line::Url, "training.contribute.url", false))
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(px(11.))
                             .text_color(colors.muted)
                             .child(crate::i18n::label("training.contribute.urlHint")),
                     )
@@ -1817,7 +1833,7 @@ impl ContributeForm {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(6.))
+                            .gap(px(8.))
                             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                                 this.attach_paths(paths.paths(), window, cx);
                             }))
@@ -1837,9 +1853,10 @@ impl ContributeForm {
                                     .gap(colors.space(2))
                                     .child(
                                         div()
-                                            .text_size(px(12.))
-                                            .text_color(colors.muted)
-                                            .child(crate::i18n::label("training.contribute.body")),
+                                            .text_size(px(11.))
+                                            .font_weight(FontWeight(650.))
+                                            .text_color(colors.subtle)
+                                            .child(t("training.contribute.body").to_uppercase()),
                                     )
                                     .child(toolbar),
                             )
@@ -1847,14 +1864,14 @@ impl ContributeForm {
                             .children(picture_bar)
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(px(11.))
                                     .text_color(colors.muted)
                                     .child(crate::i18n::label("training.editor.hint")),
                             ),
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(px(11.))
                             .text_color(colors.muted)
                             .child(crate::i18n::label("training.contribute.imagesHint")),
                     )
@@ -1877,7 +1894,8 @@ impl ContributeForm {
             .child(
                 div()
                     .flex()
-                    .gap(colors.space(2))
+                    .gap(colors.space(3))
+                    .mt(colors.space(3))
                     .pt(colors.space(3))
                     .border_t_1()
                     .border_color(colors.border)
@@ -1994,7 +2012,7 @@ impl ContributeForm {
                 div()
                     .text_size(px(11.))
                     .font_weight(FontWeight(650.))
-                    .text_color(colors.muted)
+                    .text_color(colors.subtle)
                     .child(t("training.contribute.preview").to_uppercase()),
             )
             .children(post.map(|post| {
@@ -2028,7 +2046,8 @@ impl ContributeForm {
                     .flex()
                     .flex_col()
                     .gap(px(8.))
-                    .w(px(240.))
+                    .p(px(9.))
+                    .w(px(300.))
                     .child(cards::art(
                         "training-contribute-art",
                         &preview,
@@ -2053,24 +2072,37 @@ impl ContributeForm {
                                 .text_ellipsis()
                                 .child(preview.summary.clone()),
                         )
-                    }),
+                    })
+                    .when(
+                        preview.summary.is_empty() && !preview.author.is_empty(),
+                        |card| {
+                            card.child(
+                                div()
+                                    .mt(px(-5.))
+                                    .text_size(px(12.))
+                                    .text_color(colors.muted)
+                                    .child(preview.author.clone()),
+                            )
+                        },
+                    ),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .text_size(px(12.))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight(650.))
                     .text_color(colors.muted)
                     .child(ui::icon(cards::kind_icon(draft.kind), 13.))
-                    .child(t(&model::kind_key(draft.kind))),
+                    .child(t(&model::kind_key(draft.kind)).to_uppercase()),
             )
             .when(!facts.is_empty(), |aside| {
                 aside.child(ui::facts("training-contribute-facts", facts, colors))
             })
             .child(if draft.body.trim().is_empty() {
                 div()
-                    .text_size(px(13.))
+                    .text_size(px(12.))
                     .text_color(colors.muted)
                     .child(crate::i18n::label("training.contribute.previewEmpty"))
                     .into_any_element()

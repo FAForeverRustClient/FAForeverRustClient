@@ -6,10 +6,11 @@ use std::rc::Rc;
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
+use crate::checkbox::Checkbox;
+use crate::controls::Button;
 use faf_domain::state::training::official_map_name;
 use faf_domain::state::{MapListStatus, MapsCommand};
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::dialog::DialogEntrance;
 use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;

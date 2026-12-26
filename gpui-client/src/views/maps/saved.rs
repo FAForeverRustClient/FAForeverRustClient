@@ -15,10 +15,15 @@ fn saved_query(filters: &Filters) -> String {
 }
 
 impl MapsView {
-    pub(super) fn open_saved_searches(&self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The search in the fields, as Save stores it.
+    pub(super) fn current_search(&self, cx: &App) -> String {
         let mut draft = self.filters[0].clone();
         self.forms[0].apply(&mut draft, cx);
-        let current = saved_query(&draft);
+        saved_query(&draft)
+    }
+
+    pub(super) fn open_saved_searches(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.current_search(cx);
         let describe_owner = cx.weak_entity();
         let apply_owner = cx.weak_entity();
         let spec = saved_searches::Spec::new(

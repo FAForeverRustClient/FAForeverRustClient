@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::controls::Button;
 use faf_domain::state::settings::{
     CompanionCommand, CompanionProgramPatch, GamePreferencesPatch, MAX_COMPANION_PROGRAMS,
     MAX_MAP_GENERATOR_INSTANCES,
@@ -16,7 +17,6 @@ use faf_domain::state::{
     GamePreferences, LinuxDistribution, LinuxPrerequisite, LinuxRuntimeCommand,
     LinuxRuntimeComponent, LinuxRuntimeStatus, LinuxRuntimeStep, SettingsCommand,
 };
-use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::*;
@@ -27,8 +27,8 @@ use crate::i18n::{t, t_args};
 use crate::theme::Tokens;
 
 use super::controls::{
-    choice_menu, file_name_of, format_unix_short_datetime, setting_block, setting_row,
-    setting_switch, settings_group, status_notice, NoticeAction, NoticeTone,
+    file_name_of, format_unix_short_datetime, setting_block, setting_row, setting_switch,
+    settings_group, settings_select, status_notice, NoticeAction, NoticeTone,
 };
 
 const USER_NAMESPACES_COMMAND: &str = r#"echo "kernel.apparmor_restrict_unprivileged_userns = 0" | sudo tee /etc/sysctl.d/99-allow-userns.conf"#;
@@ -516,7 +516,7 @@ pub fn render_game_panels(
             Some(t("settings.game.mapGeneratorInstancesHint")),
             None,
             None,
-            choice_menu(
+            settings_select(
                 "settings-game-mapgen-instances",
                 inst_current,
                 t("settings.game.mapGeneratorInstances"),
@@ -945,9 +945,9 @@ fn render_debugger(
             div()
                 .flex()
                 .items_center()
-                .justify_end()
+                .justify_between()
                 .gap(colors.space(3))
-                .pb(px(12.))
+                .pb(px(14.))
                 .child(
                     div()
                         .text_size(px(12.))
@@ -1094,7 +1094,6 @@ fn render_linux_runtime_block(
                 NoticeTone::Info,
                 t("settings.game.linuxRuntime.ownCommand"),
                 None,
-                colors,
             ));
         }
         LinuxRuntimeStatus::NotNeeded => {}
@@ -1104,7 +1103,6 @@ fn render_linux_runtime_block(
                 NoticeTone::Info,
                 t("settings.game.linuxRuntime.ready"),
                 None,
-                colors,
             ));
         }
         LinuxRuntimeStatus::Checking => {
@@ -1113,7 +1111,6 @@ fn render_linux_runtime_block(
                 NoticeTone::Busy,
                 t("settings.game.linuxRuntime.step.checking"),
                 None,
-                colors,
             ));
         }
         LinuxRuntimeStatus::Downloading {
@@ -1136,7 +1133,6 @@ fn render_linux_runtime_block(
                 NoticeTone::Busy,
                 msg,
                 Some((t("settings.game.linuxRuntime.cancel"), action)),
-                colors,
             ));
         }
         LinuxRuntimeStatus::Installing { step } => {
@@ -1149,7 +1145,6 @@ fn render_linux_runtime_block(
                 NoticeTone::Busy,
                 msg,
                 Some((t("settings.game.linuxRuntime.cancel"), action)),
-                colors,
             ));
         }
         LinuxRuntimeStatus::Failed { reason } => {
@@ -1161,7 +1156,6 @@ fn render_linux_runtime_block(
                 NoticeTone::Error,
                 t_args("settings.game.linuxRuntime.failed", &[("reason", reason)]),
                 Some((t("settings.game.linuxRuntime.retry"), action)),
-                colors,
             ));
         }
         LinuxRuntimeStatus::Missing {
@@ -1176,7 +1170,6 @@ fn render_linux_runtime_block(
                 NoticeTone::Error,
                 t("settings.game.linuxRuntime.missing"),
                 Some((t("settings.game.linuxRuntime.check"), action)),
-                colors,
             ));
             let mut list = div().flex().flex_col().gap(px(4.)).pl(px(16.));
             for &item in prerequisites {
@@ -1545,7 +1538,7 @@ fn render_companions_group(
             .flex_wrap()
             .items_center()
             .gap(colors.space(2))
-            .child(choice_menu(
+            .child(settings_select(
                 ("settings-comp-launches", ix),
                 launches_label(entry.launches),
                 t("settings.game.companions.launches"),
@@ -1579,7 +1572,7 @@ fn render_companions_group(
                         });
                 },
             ))
-            .child(choice_menu(
+            .child(settings_select(
                 ("settings-comp-timing", ix),
                 timing_label(entry.timing),
                 t("settings.game.companions.timing"),

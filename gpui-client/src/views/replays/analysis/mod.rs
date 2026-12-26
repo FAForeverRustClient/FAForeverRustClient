@@ -29,7 +29,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use faf_domain::protocol::vault_query::ModVaultQuery;
 use faf_domain::state::replays::{replay_read_key, ReplayAnalysis, ReplayDetails, ReplayTeam};
 use faf_domain::state::settings::{BrowsingPreferencesPatch, ReplayChatTransfers};
@@ -38,7 +38,6 @@ use faf_domain::state::{
     UnitHistoryCommand, UnitListStatus,
 };
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::popover::Popover;
@@ -614,43 +613,17 @@ impl ReplayInsightsDialog {
         window.close_all_dialogs(cx);
     }
 
-    fn render_failure(&self, reason: &str, cx: &mut Context<Self>) -> Div {
-        let colors = tokens(cx);
-        let plain = format::plain_error(reason);
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(colors.space(3))
-            .p(colors.space(3))
-            .bg(colors.surface)
-            .border_1()
-            .border_color(colors.error)
-            .rounded(colors.radius("md"))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .text_color(colors.color("error-text"))
-                            .text_size(px(13.))
-                            .child(plain),
-                    )
-                    .child(
-                        div()
-                            .text_color(colors.muted)
-                            .text_size(px(11.))
-                            .child(reason.to_owned()),
-                    ),
-            )
-            .child(
-                vault::button("retry-replay-insights", "common.retry")
-                    .on_click(cx.listener(|this, _, _, cx| this.request_insights(cx))),
-            )
+    fn render_failure(&self, reason: &str, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::notice::StatusNotice::new(
+            "replay-insights-failure",
+            crate::notice::Tone::Error,
+            format::plain_error(reason),
+        )
+        .detail(reason.to_owned())
+        .action(
+            vault::button("retry-replay-insights", "common.retry")
+                .on_click(cx.listener(|this, _, _, cx| this.request_insights(cx))),
+        )
     }
 
     fn render_loading(&self, label_key: &str, cx: &App) -> Stateful<Div> {

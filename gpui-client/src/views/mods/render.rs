@@ -1,10 +1,11 @@
-use crate::checkbox::CheckboxText;
 use crate::menu::AccessibleMenu;
 use std::rc::Rc;
 
+use crate::checkbox::Checkbox;
+use crate::controls::Button;
+use crate::views::replays::slider::{RangeField, Scale};
 use faf_domain::state::{ReviewKind, ReviewTarget, UploadKind, UploadRequest};
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{Disableable, Selectable, Sizable, WindowExt};
@@ -89,19 +90,24 @@ impl Render for ModsView {
                 .into_iter()
                 .enumerate()
                 .map(|(index, (section, key))| {
-                    vault::source_button(("mods-section", index), key, self.section == section, cx)
-                        .icon(
-                            crate::theme::icon(if section == ModsSection::Vault {
-                                "globe"
-                            } else {
-                                "folder"
-                            })
-                            .size(px(15.)),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.send(NavCommand::SelectModsSection { section }, cx);
-                        }))
-                        .into_any_element()
+                    let tab = vault::source_button(
+                        ("mods-section", index),
+                        key,
+                        self.section == section,
+                        cx,
+                    )
+                    .icon(
+                        crate::theme::icon(if section == ModsSection::Vault {
+                            "globe"
+                        } else {
+                            "folder"
+                        })
+                        .size(px(15.)),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.send(NavCommand::SelectModsSection { section }, cx);
+                    }));
+                    vault::source_tab(tab, self.section == section, cx)
                 })
                 .collect::<Vec<_>>(),
             cx,
@@ -185,23 +191,6 @@ impl ModsView {
                 ),
                 cx,
             ),
-            vault::compact(
-                vault::field(
-                    "mods.view.sortBy",
-                    choice(
-                        "vault-mod-sort",
-                        self.query.sort_by,
-                        &filters::SORTS,
-                        cx,
-                        |this, sort, _, cx| {
-                            this.sort_vault(sort, cx);
-                        },
-                    ),
-                    cx,
-                ),
-                cx,
-            )
-            .into_any_element(),
             vault::submit("mods-search")
                 .when(vault::narrow_search(cx), |button| button.flex_grow(1.))
                 .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx)))
@@ -251,9 +240,15 @@ impl ModsView {
         }
         secondary.push(div().flex_1().into_any_element());
         secondary.push(
-            crate::views::saved_searches::trigger("saved-mod-searches", &self.core, SEARCH_KEY, cx)
-                .on_click(cx.listener(|this, _, window, cx| this.open_saved_searches(window, cx)))
-                .into_any_element(),
+            crate::views::saved_searches::trigger(
+                "saved-mod-searches",
+                &self.core,
+                SEARCH_KEY,
+                self.current_search(cx).as_deref(),
+                cx,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.open_saved_searches(window, cx)))
+            .into_any_element(),
         );
         let hidden = usize::from(self.ranked.is_some())
             + usize::from(self.install_filter != Installation::Any)
@@ -310,8 +305,11 @@ impl ModsView {
                     cx,
                 )
                 .into_any_element(),
-                rating_fields(&self.fields.rating_min, &self.fields.rating_max, cx)
-                    .into_any_element(),
+                rating_fields(
+                    "mods-review-score",
+                    &self.fields.rating_min,
+                    &self.fields.rating_max,
+                ),
                 vault::field(
                     "mods.view.dateField",
                     choice(
@@ -327,7 +325,7 @@ impl ModsView {
                     cx,
                 )
                 .into_any_element(),
-                narrow(vault::field(
+                vault::field(
                     "mods.view.after",
                     crate::views::date_input::date_input(
                         "mods-after",
@@ -337,8 +335,9 @@ impl ModsView {
                         cx,
                     ),
                     cx,
-                )),
-                narrow(vault::field(
+                )
+                .into_any_element(),
+                vault::field(
                     "mods.view.before",
                     crate::views::date_input::date_input(
                         "mods-before",
@@ -348,12 +347,14 @@ impl ModsView {
                         cx,
                     ),
                     cx,
-                )),
+                )
+                .into_any_element(),
             ]
         } else {
             Vec::new()
         };
-        vault::search_panel(primary, secondary, advanced, cx)
+        let advanced = (!advanced.is_empty()).then(|| vault::advanced_grid(advanced, cx));
+        vault::search_panel(primary, secondary, advanced.into_iter().collect(), cx)
     }
 
     fn installed_search(&self, cx: &mut Context<Self>) -> Div {
@@ -378,26 +379,6 @@ impl ModsView {
                 ),
                 cx,
             ),
-            vault::compact(
-                vault::field(
-                    "mods.view.sortBy",
-                    choice(
-                        "installed-mod-sort",
-                        self.library_filters.sort,
-                        &LIBRARY_SORTS,
-                        cx,
-                        |this, sort, _, cx| {
-                            this.library_filters.sort = sort;
-                            this.refresh_rows(cx);
-                            this.installed_scroll.scroll_to_item(0, ScrollStrategy::Top);
-                            cx.notify();
-                        },
-                    ),
-                    cx,
-                ),
-                cx,
-            )
-            .into_any_element(),
         ];
         let mut secondary: Vec<_> = LIBRARY_CATEGORIES
             .into_iter()
@@ -511,13 +492,17 @@ impl ModsView {
                     cx,
                 )
                 .into_any_element(),
-                rating_fields(&self.library_rating_min, &self.library_rating_max, cx)
-                    .into_any_element(),
+                rating_fields(
+                    "installed-mods-review-score",
+                    &self.library_rating_min,
+                    &self.library_rating_max,
+                ),
             ]
         } else {
             Vec::new()
         };
-        vault::search_panel(primary, secondary, advanced, cx)
+        let advanced = (!advanced.is_empty()).then(|| vault::advanced_grid(advanced, cx));
+        vault::search_panel(primary, secondary, advanced.into_iter().collect(), cx)
     }
 
     fn browser(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -695,7 +680,7 @@ impl ModsView {
             .flex_1()
             .min_h_0()
             .min_w_0()
-            .gap(colors.space(2))
+            .gap(colors.space(3))
             .children(self.status(cx))
             .child(workspace)
     }
@@ -887,6 +872,7 @@ impl ModsView {
             } else {
                 div()
                     .flex()
+                    .flex_1()
                     .items_center()
                     .gap(colors.space(2))
                     .child(
@@ -906,6 +892,20 @@ impl ModsView {
                             .text_color(colors.muted)
                             .child(label)
                     }))
+                    .child(div().flex_1())
+                    .child(vault::summary_sort(
+                        "mods.view.sortBy",
+                        choice(
+                            "vault-mod-sort",
+                            self.query.sort_by,
+                            &filters::SORTS,
+                            cx,
+                            |this, sort, _, cx| {
+                                this.sort_vault(sort, cx);
+                            },
+                        ),
+                        cx,
+                    ))
                     .when(self.category != Category::Favorites, |node| {
                         node.child(
                             crate::controls::button("refresh-mod-search")
@@ -941,22 +941,22 @@ impl ModsView {
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.check_updates(cx))),
                 )
-                .when(self.favorite_count > 0, |node| {
-                    node.child(
-                        vault::button("enable-favorite-mods", "mods.installed.enableFavorites")
-                            .icon(crate::theme::star(true).size(px(15.)))
-                            .tooltip(t(if self.disabled_favorites == 0 {
-                                "mods.installed.favoritesAllOn"
-                            } else {
-                                "mods.installed.enableFavoritesHint"
-                            }))
-                            .disabled(self.disabled_favorites == 0 || self.busy())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let uids = this.installed_favorites(cx);
-                                this.send(ModsCommand::SetActiveMods { uids }, cx);
-                            })),
-                    )
-                })
+                .child(vault::summary_sort(
+                    "mods.view.sortBy",
+                    choice(
+                        "installed-mod-sort",
+                        self.library_filters.sort,
+                        &LIBRARY_SORTS,
+                        cx,
+                        |this, sort, _, cx| {
+                            this.library_filters.sort = sort;
+                            this.refresh_rows(cx);
+                            this.installed_scroll.scroll_to_item(0, ScrollStrategy::Top);
+                            cx.notify();
+                        },
+                    ),
+                    cx,
+                ))
                 .child(
                     crate::controls::button("rescan-installed-mods")
                         .ghost()
@@ -972,6 +972,23 @@ impl ModsView {
                             cx.listener(|this, _, _, cx| this.send(ModsCommand::LoadInstalled, cx)),
                         ),
                 )
+                .when(self.favorite_count > 0, |node| {
+                    node.child(
+                        vault::button("enable-favorite-mods", "mods.installed.enableFavorites")
+                            .primary()
+                            .icon(crate::theme::star(true).size(px(15.)))
+                            .tooltip(t(if self.disabled_favorites == 0 {
+                                "mods.installed.favoritesAllOn"
+                            } else {
+                                "mods.installed.enableFavoritesHint"
+                            }))
+                            .disabled(self.disabled_favorites == 0 || self.busy())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let uids = this.installed_favorites(cx);
+                                this.send(ModsCommand::SetActiveMods { uids }, cx);
+                            })),
+                    )
+                })
             })
     }
 
@@ -1084,7 +1101,7 @@ impl ModsView {
                 (fill, edge, fill, edge)
             }
             (true, false) => {
-                let edge = colors.border_strong.blend(colors.text.opacity(0.45));
+                let edge = crate::theme::color_mix(colors.text, 0.45, colors.border_strong);
                 (colors.surface_raised, edge, colors.surface_raised, edge)
             }
             (false, true) => (
@@ -2684,10 +2701,6 @@ fn grow(node: Div, cx: &App) -> AnyElement {
     vault::grow(node, cx).into_any_element()
 }
 
-fn narrow(node: Div) -> AnyElement {
-    node.w(px(126.)).into_any_element()
-}
-
 fn text_input(input: &Entity<InputState>, key: &str, cx: &App) -> Input {
     Input::new(input)
         .small()
@@ -2697,24 +2710,24 @@ fn text_input(input: &Entity<InputState>, key: &str, cx: &App) -> Input {
         .aria_label(t(key))
 }
 
-fn rating_fields(min: &Entity<InputState>, max: &Entity<InputState>, cx: &App) -> Div {
-    vault::field(
-        "mods.view.reviewScore",
-        div()
-            .flex()
-            .gap(tokens(cx).space(2))
-            .child(
-                div()
-                    .w(px(120.))
-                    .child(text_input(min, "lobby.host.minRating", cx)),
-            )
-            .child(
-                div()
-                    .w(px(120.))
-                    .child(text_input(max, "lobby.host.maxRating", cx)),
-            ),
-        cx,
-    )
+fn rating_fields(
+    id: &'static str,
+    low: &Entity<InputState>,
+    high: &Entity<InputState>,
+) -> AnyElement {
+    RangeField {
+        id,
+        label: "mods.view.reviewScore",
+        scale: Scale {
+            min: 0.,
+            max: 5.,
+            step: 0.5,
+        },
+        low: low.clone(),
+        high: high.clone(),
+        format: |value| format!("{value}★"),
+    }
+    .into_any_element()
 }
 
 fn more(id: &'static str, expanded: bool, count: usize, cx: &App) -> Button {

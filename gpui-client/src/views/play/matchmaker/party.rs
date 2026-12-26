@@ -4,10 +4,7 @@ use crate::menu::AccessibleMenu;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use faf_domain::state::{
-    ChatCommand, LobbyCommand, NavCommand, PartyMember, PlayerLeaguePlacement, PlayerProfile,
-    Relation, SocialCommand, Tab,
-};
+use faf_domain::state::{LobbyCommand, PartyMember, PlayerLeaguePlacement, PlayerProfile};
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
@@ -18,7 +15,7 @@ use gpui_kit::*;
 use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::{t, t_args};
 use crate::theme::tokens;
-use crate::views::leaderboard::player_card;
+use crate::views::player_menu::PlayerMenu;
 
 use super::model::{
     faction_color_token, faction_id_from_name, faction_label, faction_label_from_name,
@@ -74,13 +71,13 @@ impl MatchmakerView {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(2.))
                             .child(super::kicker(t("lobby.party.yours"), &colors))
                             .child(
                                 div()
                                     .id("party-strip-heading")
                                     .role(Role::Heading)
                                     .aria_level(2)
+                                    .mt(px(3.))
                                     .text_size(px(18.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(t_args(
@@ -180,7 +177,7 @@ impl MatchmakerView {
                                 .child(
                                     div()
                                         .text_size(px(12.))
-                                        .text_color(colors.muted)
+                                        .text_color(colors.subtle)
                                         .child(crate::i18n::label("lobby.party.invitePlayer")),
                                 ),
                         )
@@ -217,15 +214,10 @@ impl MatchmakerView {
         let member_id = member.player_id;
         let core = self.core.clone();
         let menu_name = name.clone();
-        let is_friend = self.friends.contains(&name.to_lowercase());
-        let is_foe = self.foes.contains(&name.to_lowercase());
-        let name_color = if is_friend {
-            colors.color("friend")
-        } else if is_foe {
-            colors.color("foe")
-        } else {
-            colors.text
-        };
+        let name_color = self
+            .core
+            .read(cx)
+            .read(|state| crate::views::replays::roster::player_name_color(state, &name, &colors));
 
         div()
             .id(("party-seat", member_id as usize))
@@ -242,14 +234,14 @@ impl MatchmakerView {
             .bg(colors.surface_raised)
             .border_1()
             .border_color(if leader {
-                colors.accent.opacity(0.6)
+                colors.accent.opacity(0.55)
             } else {
                 colors.border
             })
             .rounded(colors.radius("md"))
             .flex()
             .items_center()
-            .gap(colors.space(2))
+            .gap(px(9.))
             .context_menu(move |menu, _, cx| {
                 player_context_menu(menu, &core, &menu_name, Some(member_id), cx)
             })
@@ -278,7 +270,7 @@ impl MatchmakerView {
                                     .min_w_0()
                                     .truncate()
                                     .text_size(px(12.))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(FontWeight(550.))
                                     .text_color(name_color)
                                     .child(name.clone()),
                             )
@@ -462,142 +454,17 @@ pub(super) fn player_context_menu(
 }
 
 pub(super) fn player_context_menu_for_game(
-    mut menu: PopupMenu,
+    menu: PopupMenu,
     core: &Entity<Core>,
     name: &str,
     known_id: Option<i32>,
     game_id: Option<i32>,
     cx: &App,
 ) -> PopupMenu {
-    let name_owned = name.to_owned();
-    let (is_self, id, friend, foe, in_party, may_invite, can_chat) = core.read(cx).read(|state| {
-        let own_name = state
-            .auth
-            .player
-            .as_ref()
-            .map(|p| p.name.as_str())
-            .unwrap_or("");
-        let own_id = state.auth.player.as_ref().map(|p| p.id);
-        let id = known_id.or_else(|| state.social.player(name).map(|p| p.id));
-        let in_party = id.is_some_and(|pid| {
-            state
-                .lobby
-                .party
-                .members
-                .iter()
-                .any(|member| member.player_id == pid)
-        });
-        let owner = state.lobby.party.owner_id;
-        (
-            name.eq_ignore_ascii_case(own_name),
-            id,
-            state.social.is_friend(name),
-            state.social.is_foe(name),
-            in_party,
-            owner.is_none() || owner == own_id,
-            state.chat.status == faf_domain::state::ChatStatus::Connected,
-        )
-    });
-
-    let profile_core = core.clone();
-    let profile_name = name_owned.clone();
-    menu = menu.item(PopupMenuItem::new(t("chat.menu.viewProfile")).on_click(
-        move |_, window, cx| {
-            player_card::open(&profile_core, id, profile_name.clone(), None, window, cx);
-        },
-    ));
-
-    if !is_self {
-        let pm_core = core.clone();
-        let pm_name = name_owned.clone();
-        menu = menu.item(
-            PopupMenuItem::new(t("chat.menu.privateMessage"))
-                .disabled(!can_chat)
-                .on_click(move |_, _, cx| {
-                    pm_core.read(cx).dispatch(ChatCommand::JoinChannel {
-                        channel: pm_name.clone(),
-                    });
-                    pm_core.read(cx).dispatch(ChatCommand::SelectChannel {
-                        channel: pm_name.clone(),
-                    });
-                    pm_core
-                        .read(cx)
-                        .dispatch(NavCommand::Select { tab: Tab::Chat });
-                }),
-        );
-    }
-
-    let copy_name = name_owned.clone();
-    menu = menu.item(
-        PopupMenuItem::new(t("chat.menu.copyUsername")).on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(copy_name.clone()));
-        }),
-    );
-
-    if let Some(player_id) = id.filter(|_| !is_self) {
-        menu = menu.separator();
-        for (relation, current, add_key, remove_key) in [
-            (
-                Relation::Friend,
-                friend,
-                "chat.menu.addFriend",
-                "chat.menu.removeFriend",
-            ),
-            (
-                Relation::Foe,
-                foe,
-                "chat.menu.addFoe",
-                "chat.menu.removeFoe",
-            ),
-        ] {
-            let rel_core = core.clone();
-            let rel_login = name_owned.clone();
-            menu = menu.item(
-                PopupMenuItem::new(t(if current { remove_key } else { add_key })).on_click(
-                    move |_, _, cx| {
-                        rel_core.read(cx).dispatch(SocialCommand::SetRelation {
-                            player_id,
-                            login: rel_login.clone(),
-                            relation,
-                            member: !current,
-                        });
-                    },
-                ),
-            );
-        }
-        if may_invite {
-            let party_core = core.clone();
-            let (label_key, command) = if in_party {
-                (
-                    "chat.menu.kickFromParty",
-                    LobbyCommand::KickPartyMember { player_id },
-                )
-            } else {
-                (
-                    "chat.menu.inviteToParty",
-                    LobbyCommand::InviteToParty { player_id },
-                )
-            };
-            menu = menu.item(PopupMenuItem::new(t(label_key)).on_click(move |_, _, cx| {
-                party_core.read(cx).dispatch(command.clone());
-            }));
-        }
-        menu = menu.separator();
-        let report_core = core.clone();
-        let report_login = name_owned.clone();
-        menu = menu.item(PopupMenuItem::new(t("chat.menu.reportPlayer")).on_click(
-            move |_, _, cx| {
-                crate::reporting::open_report(
-                    &report_core,
-                    player_id,
-                    report_login.clone(),
-                    game_id,
-                    cx,
-                );
-            },
-        ));
-    }
-    menu
+    PlayerMenu::new(core, name)
+        .id(known_id)
+        .game(game_id)
+        .build(menu, cx)
 }
 
 struct InvitePlayerDialog {
@@ -956,7 +823,7 @@ impl Render for InvitePlayerDialog {
                     .child(clan_menu)
                     .child(
                         crate::controls::button("invite-rating-filters-toggle")
-                            .h(px(32.))
+                            .min_h(px(32.))
                             .px(px(12.))
                             .label(filters_label)
                             .on_click(cx.listener(|this, _, _, cx| {

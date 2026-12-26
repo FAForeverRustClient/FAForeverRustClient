@@ -546,7 +546,6 @@ impl ReaderHost for ClientPanel {
                         )
                         .on_click(move |_, _, cx| cx.open_url(&target))
                     }),
-                    &colors,
                 )))
             })
             .into_any_element()

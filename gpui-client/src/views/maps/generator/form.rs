@@ -5,10 +5,9 @@
 //! Mirrors `GenerateMapModal.tsx`, `GeneratorBasicOptions.tsx`,
 //! `GeneratorStyleOptions.tsx`, and `GeneratorAdvancedOptions.tsx`.
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use faf_domain::state::map_generator::{is_valid_preset_name, MAX_PRESET_NAME};
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement;

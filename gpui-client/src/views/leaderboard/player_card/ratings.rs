@@ -4,14 +4,13 @@
 //! about the player in that queue, the chart with its peak line, and what was
 //! loaded with the way to the rest.
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use crate::menu::AccessibleMenu;
 use faf_domain::state::{
     PlayerCardCommand, PlayerCardProfile, PlayerCardStatus, PlayerRatingSummary,
     RatingHistoryPeriod, RatingHistoryQuery,
 };
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::Disableable;
 use gpui_kit::prelude::*;
@@ -450,7 +449,6 @@ pub(super) fn render(
                     }
                 });
             },
-            cx,
         )
     });
 
@@ -519,7 +517,7 @@ pub(super) fn render(
         .child(
             div()
                 .flex_1()
-                .text_size(px(12.))
+                .text_size(px(13.))
                 .text_color(colors.muted)
                 .child(if busy {
                     format!("{} {loaded}", t("playerCard.history.loadingShort"))

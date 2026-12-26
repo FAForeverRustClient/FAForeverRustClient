@@ -22,6 +22,7 @@ pub mod mods;
 pub(in crate::views) mod multi_select;
 pub mod news;
 pub mod play;
+mod player_menu;
 pub mod replays;
 pub(in crate::views) mod saved_searches;
 pub mod settings;

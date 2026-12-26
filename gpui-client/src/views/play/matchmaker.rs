@@ -6,6 +6,7 @@ mod dialogs;
 mod model;
 mod party;
 mod recent;
+mod sticky;
 
 use gpui_kit::component::scroll::ScrollableElement;
 use std::cell::RefCell;
@@ -736,8 +737,9 @@ impl MatchmakerView {
                         }
                     }))
             })
+            .my(px(2.))
             .text_size(px(17.))
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(FontWeight::BOLD)
             .text_color(self_color)
             .child(display_name)
     }
@@ -836,7 +838,7 @@ impl MatchmakerView {
                     .child(division_badge(
                         "player-card-division-badge".into(),
                         placement,
-                        46.0,
+                        48.0,
                         self.offline,
                         &placement_text,
                     ))
@@ -953,7 +955,8 @@ impl MatchmakerView {
                     .id(("faction-chip", usize::from(id)))
                     .role(Role::Button)
                     .aria_label(aria)
-                    .min_h(px(44.))
+                    .min_w(px(112.))
+                    .h(px(44.))
                     .pl(px(if active { 11. } else { 12. }))
                     .pr(px(if active { 13. } else { 14. }))
                     .rounded(colors.radius("md"))
@@ -988,14 +991,28 @@ impl MatchmakerView {
                     .children(super::galactic_war::faction_emblem_svg(id).map(|svg| {
                         Icon::default()
                             .data(svg)
-                            .size(px(18.))
-                            .text_color(if active { accent } else { accent.opacity(0.4) })
+                            .size(px(22.))
+                            // An unselected emblem is `opacity: 0.4` and
+                            // `saturate(0.25)` on the web.
+                            .text_color(if active {
+                                accent
+                            } else {
+                                hsla(accent.h, accent.s * 0.25, accent.l, 0.4)
+                            })
                     }))
                     .child(label)
             }))
     }
 
-    fn render_queues_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// How many queue cards of at least 196 px fit beside each other.
+    fn queue_columns(&self, section: f32) -> u16 {
+        let fits = ((section - 42. + 16.) / 212.).floor().max(1.) as usize;
+        fits.min(self.queues.len().max(1)) as u16
+    }
+
+    fn render_queues_section(&self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        let columns = self.queue_columns(width);
+        let narrow = queue_card_width(width, columns, self.queues.len()) <= 300.;
         let colors = tokens(cx).clone();
         let party_size = self.party.members.len() as i32;
         let party_needs_leader = self.party_needs_leader();
@@ -1100,13 +1117,13 @@ impl MatchmakerView {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(2.))
                             .child(kicker(t("lobby.matchmaker.gameModes"), &colors))
                             .child(
                                 div()
                                     .id("matchmaker-queues-heading")
                                     .role(Role::Heading)
                                     .aria_level(2)
+                                    .mt(px(3.))
                                     .text_size(px(18.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(crate::i18n::label("lobby.matchmaker.selectQueues")),
@@ -1115,7 +1132,7 @@ impl MatchmakerView {
                     .child(
                         crate::controls::button("matchmaker-explain-open")
                             .h(px(32.))
-                            .icon(crate::theme::icon("info").size(px(15.)))
+                            .icon(crate::theme::icon("info").size(px(14.)))
                             .label(crate::i18n::label("lobby.matchmaker.explain.open"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.open_explainer(window, cx);
@@ -1125,8 +1142,8 @@ impl MatchmakerView {
             .child(
                 div()
                     .id("matchmaker-queue-grid")
-                    .flex()
-                    .flex_wrap()
+                    .grid()
+                    .grid_cols(columns)
                     .gap(px(16.))
                     .children(self.queues.iter().map(|queue| {
                         let active_games = active_mm_games
@@ -1173,16 +1190,19 @@ impl MatchmakerView {
                             in_range,
                             queue_placement,
                             graph.as_ref(),
+                            narrow,
                             cx,
                         )
                     })),
             )
-            .child(
+            .child(sticky::sticky_bottom(
                 div()
                     .id("matchmaker-search-bar")
                     .role(Role::Status)
-                    .mx(px(-20.))
-                    .mb(px(-20.))
+                    .occlude()
+                    .w_full()
+                    .bg(colors.surface)
+                    .rounded_b(colors.radius("lg"))
                     .pt(px(16.))
                     .px(px(20.))
                     .pb(px(20.))
@@ -1197,7 +1217,7 @@ impl MatchmakerView {
                         div()
                             .flex()
                             .items_center()
-                            .gap(colors.space(2))
+                            .gap(px(10.))
                             .flex_1()
                             .min_w(px(200.))
                             .child(
@@ -1211,11 +1231,11 @@ impl MatchmakerView {
                                 div()
                                     .flex()
                                     .flex_col()
-                                    .gap(px(2.))
                                     .child(
                                         div()
-                                            .text_size(px(14.))
+                                            .text_size(px(12.))
                                             .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(colors.muted)
                                             .child(summary_text),
                                     )
                                     .when(
@@ -1282,7 +1302,7 @@ impl MatchmakerView {
                                 this.toggle_search(&compatible_queues, cx);
                             })),
                     ),
-            )
+            ))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1298,6 +1318,7 @@ impl MatchmakerView {
         in_range: Option<usize>,
         placement: Option<&PlayerLeaguePlacement>,
         graph: Option<&QueueRatingGraph>,
+        narrow: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let colors = tokens(cx).clone();
@@ -1402,9 +1423,7 @@ impl MatchmakerView {
                     .zip(graph)
                     .map(|((_, above), graph)| breakdown::popover(graph, *above, cx)),
             )
-            .flex_1()
-            .flex_basis(px(196.))
-            .min_w(px(196.))
+            .min_w_0()
             .when(self.queues.len() < 4, |card| card.max_w(px(420.)))
             .bg(match tone {
                 Some(tone) => colors.surface_raised.blend(tone.opacity(0.06)),
@@ -1444,7 +1463,11 @@ impl MatchmakerView {
                     // padding, so its contents do not move.
                     .pt(px(if tone.is_some() { 17. } else { 18. }))
                     .px(px(if tone.is_some() { 15. } else { 16. }))
-                    .pb(px(if tone.is_some() { 13. } else { 14. }))
+                    // A narrow card gives the map pool button a row of its own
+                    // under the facts, 32 px and the gap over it.
+                    .pb(px(
+                        14. - if tone.is_some() { 1. } else { 0. } + if narrow { 42. } else { 0. }
+                    ))
                     .when(!toggle_disabled, |el| {
                         el.cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1538,7 +1561,7 @@ impl MatchmakerView {
                             .flex()
                             .flex_col()
                             .gap(px(5.))
-                            .pr(px(108.))
+                            .when(!narrow, |facts| facts.pr(px(108.)))
                             .text_size(px(12.))
                             .text_color(colors.muted)
                             .child(
@@ -1604,6 +1627,8 @@ impl MatchmakerView {
                         queue.queue_name
                     )))
                     .h(px(32.))
+                    .px(px(10.))
+                    .text_size(px(12.))
                     .icon(crate::theme::icon("maps").size(px(15.)))
                     .label(crate::i18n::label("lobby.matchmaker.mapPool"))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -1657,9 +1682,16 @@ impl Render for MatchmakerView {
                 },
             );
 
+        // The page's padding, the 12 px either side of the 5 px divider and the
+        // scrollbar's gutter come off what the queue cards share.
+        let main_width = viewport_w
+            - crate::shell::rail_width(window, cx)
+            - f32::from(crate::theme::page_padding(cx)) * 2.
+            - if stacked { 0. } else { chat_width + 29. }
+            - GUTTER;
         let player_card = self.render_player_card(cx);
         let party_strip = self.render_party_strip(cx);
-        let queues_section = self.render_queues_section(cx);
+        let queues_section = self.render_queues_section(main_width, cx);
         let recent_games = self.render_recent_games(cx);
         let chat_panel = self.render_party_chat(chat_width, stacked, cx);
 
@@ -1690,7 +1722,7 @@ impl Render for MatchmakerView {
             .flex()
             .flex_col()
             .gap(colors.space(3))
-            .pr(px(4.))
+            .pr(px(GUTTER))
             .child(player_card)
             .child(party_strip)
             .child(queues_section)
@@ -1702,7 +1734,7 @@ impl Render for MatchmakerView {
             chat_width,
             cx,
         )
-        .w(px(6.))
+        .w(px(5.))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, event: &MouseDownEvent, _, cx| {
@@ -1739,7 +1771,7 @@ impl Render for MatchmakerView {
             .min_w_0()
             .overflow_hidden()
             .flex()
-            .gap(colors.space(2))
+            .gap(px(12.))
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 let Some((origin_x, origin_width)) = this.drag_origin else {
                     return;
@@ -1786,11 +1818,29 @@ impl Render for MatchmakerView {
     }
 }
 
+/// What the web's `scrollbar-gutter: stable` keeps free for the scrollbar.
+const GUTTER: f32 = 11.;
+
+/// How wide one queue card comes out, `grid-template-columns:
+/// repeat(auto-fit, minmax(196px, 1fr))` with a 16 px gap inside a section 21 px
+/// in from either edge.
+fn queue_card_width(section: f32, columns: u16, queues: usize) -> f32 {
+    let columns = f32::from(columns);
+    let width = (section - 42. - 16. * (columns - 1.)) / columns;
+    if queues < 4 {
+        width.min(420.)
+    } else {
+        width
+    }
+}
+
 /// A section's small uppercase label over its heading (`.matchmaker-kicker`).
 pub(super) fn kicker(text: String, colors: &crate::theme::Tokens) -> Div {
     div()
         .text_size(px(11.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(colors.subtle)
+        .mt(px(3.))
+        .line_height(px(17.))
         .child(text.to_uppercase())
 }

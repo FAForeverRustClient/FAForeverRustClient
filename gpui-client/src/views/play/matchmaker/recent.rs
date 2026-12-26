@@ -1,9 +1,9 @@
 //! Recent matchmaker games table under the queues card.
 
+use crate::controls::Button;
 use faf_domain::state::replays::VaultStatus;
 use faf_domain::state::settings::BrowsingPreferencesPatch;
 use faf_domain::state::{ReplayCommand, SettingsCommand};
-use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::Disableable;
@@ -504,7 +504,6 @@ impl MatchmakerView {
                                                     .truncate()
                                                     .text_color(name_color)
                                                     .cursor_pointer()
-                                                    .hover(|name| name.underline())
                                                     .context_menu(move |menu, _, cx| {
                                                         player_context_menu_for_game(
                                                             menu,
@@ -515,7 +514,12 @@ impl MatchmakerView {
                                                             cx,
                                                         )
                                                     })
-                                                    .child(opponent),
+                                                    .child(
+                                                        div()
+                                                            .truncate()
+                                                            .hover(|name| name.underline())
+                                                            .child(opponent),
+                                                    ),
                                             )
                                     },
                                 ))

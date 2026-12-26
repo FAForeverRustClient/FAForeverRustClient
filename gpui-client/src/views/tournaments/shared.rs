@@ -10,7 +10,7 @@ use reqwest::Url;
 pub use prompts::{ask_confirm, ask_text, TextOptions};
 #[allow(unused_imports)] // Also used by the imported bracket and rating requirements.
 pub use rich::rich_line;
-pub use roster::{entrant_name, player_chip};
+pub use roster::{entrant_name, entrant_name_only, player_chip};
 // The other detail sections can reuse the entrant table.
 #[allow(unused_imports)]
 pub use roster::{PlayerTable, PlayerTableAction};

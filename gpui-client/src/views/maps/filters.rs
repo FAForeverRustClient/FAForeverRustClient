@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::views::date_input;
+use crate::views::replays::slider::{RangeField, Scale};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Preset {
@@ -719,37 +720,23 @@ fn date_filter(id: &'static str, key: &str, state: &Entity<InputState>, cx: &App
     vault::field(key, control, cx)
 }
 
-fn range(key: &str, lower: &Entity<InputState>, upper: &Entity<InputState>, cx: &App) -> Div {
-    let title = t(key);
-    let control = |state: &Entity<InputState>, bound| {
-        Input::new(state)
-            .small()
-            .min_h(px(34.))
-            .bg(tokens(cx).bg)
-            // The web search panel field: 34 px, 13 px text.
-            .text_size(px(13.))
-            .aria_label(format!("{title} · {}", t(bound)))
-    };
-    vault::field(
-        key,
-        div()
-            .flex()
-            .gap(tokens(cx).space(1))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(control(lower, "lobby.host.minRatingPlaceholder")),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(control(upper, "lobby.host.maxRatingPlaceholder")),
-            ),
-        cx,
-    )
-    .w(px(148.))
+fn range(
+    id: &'static str,
+    label: &'static str,
+    scale: Scale,
+    low: &Entity<InputState>,
+    high: &Entity<InputState>,
+    format: fn(f32) -> String,
+) -> AnyElement {
+    RangeField {
+        id,
+        label,
+        scale,
+        low: low.clone(),
+        high: high.clone(),
+        format,
+    }
+    .into_any_element()
 }
 
 fn choose<T: Copy + Eq + 'static>(
@@ -915,7 +902,7 @@ impl MapsView {
             },
             cx,
         );
-        vault::compact(vault::field("maps.view.sortBy", control, cx), cx)
+        vault::summary_sort("maps.view.sortBy", control, cx)
     }
 
     fn change_draft<T: Copy + 'static>(
@@ -942,7 +929,6 @@ impl MapsView {
         let primary = vec![
             vault::grow(filter_input("maps.view.map", &form.name, cx), cx).into_any_element(),
             vault::grow(filter_input("maps.view.author", &form.author, cx), cx).into_any_element(),
-            self.sort_control(cx).into_any_element(),
         ];
         // The installed list filters as it is typed into; only the vault
         // has a Search button, as in the web panel.
@@ -1015,6 +1001,7 @@ impl MapsView {
                     "maps-saved-searches",
                     &self.core,
                     FILTER_KEYS[0],
+                    Some(&self.current_search(cx)),
                     cx,
                 )
                 .on_click(cx.listener(|view, _, window, cx| view.open_saved_searches(window, cx)))
@@ -1040,7 +1027,7 @@ impl MapsView {
                 .into_any_element(),
         );
         let advanced = if self.advanced {
-            self.advanced_fields(cx)
+            vec![vault::advanced_grid(self.advanced_fields(cx), cx)]
         } else {
             Vec::new()
         };
@@ -1087,69 +1074,78 @@ impl MapsView {
             Self::change_draft(cx, |form, value| form.height = value),
             cx,
         );
+        let score = range(
+            "maps-review-score",
+            "maps.view.reviewScore",
+            Scale {
+                min: 0.,
+                max: 5.,
+                step: 0.5,
+            },
+            &form.min_rating,
+            &form.max_rating,
+            |value| format!("{value}★"),
+        );
+        let slots = range(
+            "maps-player-slots",
+            "maps.view.playerSlots",
+            Scale {
+                min: 1.,
+                max: 16.,
+                step: 1.,
+            },
+            &form.min_players,
+            &form.max_players,
+            |value| value.to_string(),
+        );
+        let ranking = vault::field("maps.view.ranking", ranking, cx).into_any_element();
+        let width = vault::field("maps.view.width", width, cx).into_any_element();
+        let height = vault::field("maps.view.height", height, cx).into_any_element();
+        if !self.online() {
+            return vec![ranking, width, height, score, slots];
+        }
+        let installation = choose(
+            "maps-install-filter",
+            form.installation,
+            vec![
+                (Installation::Any, t("maps.view.any")),
+                (Installation::Installed, t("maps.view.installed")),
+                (Installation::Available, t("maps.view.notInstalled")),
+            ],
+            Self::change_draft(cx, |form, value| form.installation = value),
+            cx,
+        );
         let mut fields = vec![
-            vault::field("maps.view.ranking", ranking, cx).into_any_element(),
-            range(
-                "maps.view.reviewScore",
-                &form.min_rating,
-                &form.max_rating,
-                cx,
-            )
-            .into_any_element(),
-            range(
-                "maps.view.playerSlots",
-                &form.min_players,
-                &form.max_players,
-                cx,
-            )
-            .into_any_element(),
-            vault::field("maps.view.width", width, cx).into_any_element(),
-            vault::field("maps.view.height", height, cx).into_any_element(),
+            ranking,
+            vault::field("maps.view.installation", installation, cx).into_any_element(),
+            score,
+            slots,
+            width,
+            height,
+            date_filter("maps-after", "maps.view.uploadedAfter", &form.after, cx)
+                .into_any_element(),
+            date_filter("maps-before", "maps.view.uploadedBefore", &form.before, cx)
+                .into_any_element(),
         ];
-        if self.online() {
-            let installation = choose(
-                "maps-install-filter",
-                form.installation,
+        if self.filters[0].preset != Preset::Mine {
+            let hidden = choose(
+                "maps-hidden-filter",
+                form.show_hidden,
                 vec![
-                    (Installation::Any, t("maps.view.any")),
-                    (Installation::Installed, t("maps.view.installed")),
-                    (Installation::Available, t("maps.view.notInstalled")),
+                    (false, t("maps.view.withdrawnExclude")),
+                    (true, t("maps.view.withdrawnInclude")),
                 ],
-                Self::change_draft(cx, |form, value| form.installation = value),
+                Self::change_draft(cx, |form, value| form.show_hidden = value),
                 cx,
             );
-            fields
-                .push(vault::field("maps.view.installation", installation, cx).into_any_element());
-            fields.push(
-                date_filter("maps-after", "maps.view.uploadedAfter", &form.after, cx)
-                    .w(px(126.))
-                    .into_any_element(),
-            );
-            fields.push(
-                date_filter("maps-before", "maps.view.uploadedBefore", &form.before, cx)
-                    .w(px(126.))
-                    .into_any_element(),
-            );
-            if self.filters[0].preset != Preset::Mine {
-                let hidden = choose(
-                    "maps-hidden-filter",
-                    form.show_hidden,
-                    vec![
-                        (false, t("maps.view.withdrawnExclude")),
-                        (true, t("maps.view.withdrawnInclude")),
-                    ],
-                    Self::change_draft(cx, |form, value| form.show_hidden = value),
-                    cx,
-                );
-                let hidden = div()
-                    .id("maps-hidden-filter-tip")
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(t("maps.view.withdrawnTitle"))
-                            .build(window, cx)
-                    })
-                    .child(hidden);
-                fields.push(vault::field("maps.view.withdrawn", hidden, cx).into_any_element());
-            }
+            let hidden = div()
+                .id("maps-hidden-filter-tip")
+                .tooltip(|window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(t("maps.view.withdrawnTitle"))
+                        .build(window, cx)
+                })
+                .child(hidden);
+            fields.push(vault::field("maps.view.withdrawn", hidden, cx).into_any_element());
         }
         fields
     }

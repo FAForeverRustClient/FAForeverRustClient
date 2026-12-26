@@ -514,7 +514,6 @@ impl Render for LinksView {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
                     .child(
                         div()
                             .mx(colors.space(2))

@@ -196,8 +196,8 @@ fn article_button(
         } else {
             "tournaments.console.newArticle"
         });
-        window.open_dialog(cx, move |dialog, window, _| {
-            dialog
+        window.open_dialog(cx, move |dialog, window, cx| {
+            crate::controls::dialog_frame(dialog, cx)
                 .title(title.clone())
                 .width(window.viewport_size().width.min(px(1120.)) - px(32.))
                 .child(form.clone())

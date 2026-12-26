@@ -99,7 +99,6 @@ pub(in super::super) fn render(
                 reason,
                 "errors.cause.unknown",
                 move |_, cx| core.read(cx).dispatch(ClanCommand::Load),
-                cx,
             )
             .into_any_element();
         }
@@ -167,33 +166,21 @@ fn action_banner(
         {
             let failed = action.clone();
             Some(
-                div()
-                    .id("clan-action-failure")
-                    .role(Role::Alert)
-                    .flex()
-                    .items_center()
-                    .gap(colors.space(3))
-                    .px(colors.space(3))
-                    .py(colors.space(2))
-                    .rounded(colors.radius("md"))
-                    .border_1()
-                    .border_color(colors.error.opacity(0.4))
-                    .bg(colors.error.opacity(0.08))
-                    .text_color(colors.color("error-text"))
-                    .child(div().flex_1().min_w_0().child(format::plain_error(reason)))
-                    .when(!reason.trim().is_empty(), |this| {
-                        this.tooltip(parts::tip(reason.trim().to_string()))
-                    })
-                    .child(
-                        crate::controls::button("clan-action-dismiss")
-                            .small()
-                            .label(crate::i18n::label("common.dismiss"))
-                            .on_click(cx.listener(move |card, _, _, cx| {
-                                card.clan.manage.dismissed = Some(failed.clone());
-                                cx.notify();
-                            })),
-                    )
-                    .into_any_element(),
+                crate::notice::StatusNotice::new(
+                    "clan-action-failure",
+                    crate::notice::Tone::Error,
+                    format::plain_error(reason),
+                )
+                .detail(reason.trim().to_string())
+                .action(
+                    crate::controls::button("clan-action-dismiss")
+                        .label(crate::i18n::label("common.dismiss"))
+                        .on_click(cx.listener(move |card, _, _, cx| {
+                            card.clan.manage.dismissed = Some(failed.clone());
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
             )
         }
         _ => None,
@@ -216,7 +203,8 @@ fn section(title: &str, hint: Option<&str>, cx: &App) -> Div {
         .when_some(hint, |this, hint| {
             this.child(
                 div()
-                    .text_size(px(12.))
+                    .my(px(10.))
+                    .text_size(px(13.))
                     .text_color(colors.muted)
                     .child(t(hint)),
             )
@@ -388,7 +376,11 @@ fn form_panel(
                 .child(
                     field(
                         "clan.field.name",
-                        Input::new(&name).small().bg(colors.bg).disabled(busy),
+                        Input::new(&name)
+                            .small()
+                            .min_h(px(32.))
+                            .bg(colors.surface)
+                            .disabled(busy),
                         cx,
                     )
                     .flex_1(),
@@ -396,7 +388,11 @@ fn form_panel(
                 .child(
                     field(
                         "clan.field.tag",
-                        Input::new(&tag).small().bg(colors.bg).disabled(busy),
+                        Input::new(&tag)
+                            .small()
+                            .min_h(px(32.))
+                            .bg(colors.surface)
+                            .disabled(busy),
                         cx,
                     )
                     .w(px(90.))
@@ -405,7 +401,9 @@ fn form_panel(
         )
         .child(field(
             "clan.field.description",
-            Textarea::new(&description).bg(colors.bg).disabled(busy),
+            Textarea::new(&description)
+                .bg(colors.surface)
+                .disabled(busy),
             cx,
         ))
         .child(
@@ -425,7 +423,7 @@ fn form_panel(
                 .child(
                     crate::controls::button("clan-form-submit")
                         .primary()
-                        .small()
+                        .text_size(px(12.))
                         .disabled(busy || problem.is_some())
                         .label(t(submit))
                         .on_click(cx.listener(|card, _, _, cx| submit_form(card, cx))),
@@ -460,14 +458,17 @@ fn join_panel(
     section("clan.join.title", Some("clan.join.hint"), cx)
         .child(field(
             "clan.join.token",
-            Textarea::new(&token).bg(colors.bg).disabled(busy),
+            Textarea::new(&token)
+                .bg(colors.surface)
+                .text_size(px(12.))
+                .disabled(busy),
             cx,
         ))
         .child(
             div().flex().justify_end().gap(colors.space(2)).child(
                 crate::controls::button("clan-join-submit")
                     .primary()
-                    .small()
+                    .text_size(px(12.))
                     .disabled(busy || typed.trim().is_empty())
                     .label(crate::i18n::label("clan.join.submit"))
                     .on_click(cx.listener(move |card, _, _, cx| {
@@ -584,7 +585,6 @@ fn invite_panel(
                     .flex()
                     .gap(colors.space(2))
                     .child({
-                        use crate::controls::ControlLabel;
                         crate::controls::button("clan-invitation-copy")
                             .h(px(28.))
                             .px(px(10.))
@@ -593,7 +593,7 @@ fn invite_panel(
                             } else {
                                 IconName::Copy
                             }))
-                            .body_label(t(if copied {
+                            .label(t(if copied {
                                 "clan.invite.copied"
                             } else {
                                 "clan.invite.copy"
@@ -613,11 +613,10 @@ fn invite_panel(
                             }))
                     })
                     .child({
-                        use crate::controls::ControlLabel;
                         crate::controls::button("clan-invitation-done")
                             .h(px(28.))
                             .px(px(10.))
-                            .body_label(crate::i18n::label("clan.invite.done"))
+                            .label(crate::i18n::label("clan.invite.done"))
                             .on_click(cx.listener(|card, _, _, cx| {
                                 card.send(ClanCommand::ClearInvitation, cx);
                             }))

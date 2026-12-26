@@ -1,9 +1,8 @@
 use std::cmp::Reverse;
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use faf_domain::state::settings::NotificationPreferencesPatch;
 use faf_domain::state::SettingsCommand;
-use gpui_kit::component::checkbox::Checkbox;
 
 use super::*;
 
@@ -168,8 +167,8 @@ fn setup(event: &Tourney, state: &TourneyState, d: &DetailContext<'_>, cx: &App)
                         rows: choices.clone(),
                         selected: marked.clone(),
                     });
-                    window.open_dialog(cx, move |dialog, window, _| {
-                        dialog
+                    window.open_dialog(cx, move |dialog, window, cx| {
+                        crate::controls::dialog_frame(dialog, cx)
                             .title(t("tournaments.draft.captainsHeading"))
                             .width(px(460.).min(window.viewport_size().width - px(32.)))
                             .child(form.clone())
@@ -499,17 +498,13 @@ fn live(
                 .flex_grow(1.)
                 .min_w_0()
                 .max_w_full()
-                .child(
-                    teams::team_card(event, state, team, d, organiser, cx)
-                        .when(picking, |card| {
-                            card.border_color(colors.accent)
-                                .child(muted(t("tournaments.draft.picking"), colors))
-                        })
-                        .children(
-                            (team.player_ids.len()..event.team_size.max(0) as usize)
-                                .map(|_| muted(t("tournaments.draft.openPlace"), colors)),
-                        ),
-                )
+                .child(teams::team_card(event, state, team, d, organiser, cx).when(
+                    picking,
+                    |card| {
+                        card.border_color(colors.accent)
+                            .child(muted(t("tournaments.draft.picking"), colors))
+                    },
+                ))
         }));
     let mut available =
         panel(colors).child(heading("draft-available", t("tournaments.draft.pool")));

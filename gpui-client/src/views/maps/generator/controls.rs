@@ -6,7 +6,8 @@
 use crate::menu::AccessibleMenu;
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use crate::controls::Button;
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::component::{Disableable, Sizable};
@@ -273,6 +274,7 @@ pub(super) fn density_slider(
                     unbounded,
                     disabled,
                     height: CONTROL_HEIGHT,
+                    native: false,
                 }),
         )
 }

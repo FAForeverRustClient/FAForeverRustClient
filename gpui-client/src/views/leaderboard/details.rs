@@ -3,7 +3,6 @@
 //! what can be done with them, the full profile first among them.
 
 use faf_domain::state::LeaderboardEntry;
-use gpui_kit::component::scroll::ScrollableElement;
 
 use super::table::TableKind;
 use super::*;
@@ -128,14 +127,18 @@ impl LeaderboardView {
             TableKind::Ratings => "leaderboard.player.heading",
             TableKind::League => "leaderboard.leagues.leaguePlayer",
         });
-        let shell = panel(cx)
-            .id(("leaderboard-details", kind as usize))
-            .role(Role::Complementary)
-            .aria_label(heading.clone())
-            .flex()
-            .flex_col()
-            .max_h_full()
-            .overflow_y_scrollbar();
+        // As tall as what it says; it scrolls once that is more than fits.
+        let shell = crate::scrollbars::panel(
+            panel(cx)
+                .id(("leaderboard-details", kind as usize))
+                .role(Role::Complementary)
+                .aria_label(heading.clone())
+                .flex()
+                .flex_col()
+                .max_h_full()
+                .overflow_y_scroll(),
+            None,
+        );
         let Some(entry) = self.selected_entry(kind).cloned() else {
             return shell
                 .gap(colors.space(4))
@@ -150,7 +153,7 @@ impl LeaderboardView {
                         .py(px(20.))
                         .px(colors.space(2))
                         .text_color(colors.muted)
-                        .child(Icon::new(IconName::User).size(px(22.)))
+                        .child(crate::theme::icon("users").size(px(22.)))
                         .child(
                             div()
                                 .text_size(px(12.))

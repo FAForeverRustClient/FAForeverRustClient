@@ -360,12 +360,15 @@ impl LeaderboardView {
             self.state.seasons_status == LeaderboardStatus::Loading || seasons.is_empty();
         let view = cx.weak_entity();
         let picker = crate::controls::button("leaderboard-season")
-            .h(px(32.))
+            .h(px(33.))
+            .px(px(10.))
+            .bg(tokens(cx).bg)
+            .text_size(px(13.))
             .min_w(px(160.))
             .when(narrow, |picker| picker.w(px(240.)).max_w_full())
             .label(names::season_label(season.season_number))
             .tooltip(crate::i18n::label("leaderboard.leagues.season"))
-            .dropdown_caret(true)
+            .select_arrow()
             .font_weight(FontWeight::NORMAL)
             .disabled(disabled)
             .accessible_menu(move |menu, _, _| {
@@ -437,13 +440,15 @@ impl LeaderboardView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(colors.radius("md"))
+                .mr(px(8.))
+                .rounded(colors.radius("lg"))
                 .bg(colors.surface_raised)
                 .text_color(colors.muted)
                 .child(icon.size(px(24.)))
         };
         let card = panel(cx)
             .flex()
+            .h_full()
             .items_center()
             .gap(colors.space(4))
             .min_h(px(96.))
@@ -478,8 +483,13 @@ impl LeaderboardView {
                         .child(
                             div()
                                 .flex()
+                                .items_baseline()
+                                .justify_between()
                                 .gap(colors.space(3))
+                                .mt(colors.space(2))
                                 .pt(colors.space(2))
+                                .border_t_1()
+                                .border_color(colors.border)
                                 .text_size(px(11.))
                                 .text_color(colors.muted)
                                 .child(crate::i18n::label("leaderboard.leagues.placementGames"))
@@ -609,7 +619,7 @@ impl LeaderboardView {
             .max()
             .unwrap_or(0)
             .max(1);
-        const PLOT: f32 = 96.;
+        const PLOT: f32 = 100.;
         let placed = t_count("leaderboard.leagues.placedCount", entries.len() as i64);
         let chart = div()
             .id("leaderboard-distribution")
@@ -617,7 +627,11 @@ impl LeaderboardView {
             .aria_label(crate::i18n::label("leaderboard.leagues.population"))
             .flex()
             .items_end()
-            .gap(colors.space(3))
+            .gap(colors.space(1))
+            .px(colors.space(1))
+            .mt(colors.space(1))
+            .border_b_1()
+            .border_color(colors.border)
             .children(groups.into_iter().map(|(division, group)| {
                 let color = names::division_color(&division, cx);
                 let grandmaster = names::is_grandmaster(&division);
@@ -633,7 +647,8 @@ impl LeaderboardView {
                         div()
                             .flex()
                             .w_full()
-                            .gap(px(3.))
+                            .justify_between()
+                            .gap(px(2.))
                             .children(group.into_iter().map(|tier| {
                                 let count = counts.get(&tier.division_order).copied().unwrap_or(0);
                                 let height = if count == 0 {
@@ -656,12 +671,12 @@ impl LeaderboardView {
                                     .flex_col()
                                     .items_center()
                                     .flex_1()
-                                    .min_w_0()
-                                    .gap(px(2.))
+                                    .min_w(px(12.))
+                                    .max_w(px(28.))
                                     .tooltip(tip(format!("{name}: {count}")))
                                     .child(
                                         div()
-                                            .h(px(PLOT + 16.))
+                                            .h(px(PLOT + 4.))
                                             .w_full()
                                             .flex()
                                             .flex_col()
@@ -670,16 +685,16 @@ impl LeaderboardView {
                                             .child(
                                                 div()
                                                     .text_size(px(11.))
-                                                    .text_color(colors.muted)
+                                                    .line_height(px(16.))
+                                                    .text_color(colors.text)
                                                     .when(count == 0, |label| label.invisible())
                                                     .child(count.to_string()),
                                             )
                                             .child(
                                                 div()
                                                     .w_full()
-                                                    .max_w(px(28.))
                                                     .h(px(height))
-                                                    .rounded_t(px(3.))
+                                                    .rounded_t(colors.radius("sm"))
                                                     .bg(color)
                                                     .when(current, |bar| {
                                                         bar.border_2().border_color(colors.text)
@@ -689,11 +704,12 @@ impl LeaderboardView {
                                     .child(
                                         div()
                                             .text_size(px(11.))
+                                            .line_height(px(16.))
                                             .truncate()
                                             .text_color(if current {
                                                 colors.text
                                             } else {
-                                                colors.muted
+                                                colors.subtle
                                             })
                                             .child(short),
                                     )
@@ -702,6 +718,7 @@ impl LeaderboardView {
                     .child(
                         div()
                             .text_size(px(11.))
+                            .line_height(px(16.))
                             .truncate()
                             .text_color(colors.muted)
                             .child(names::division_label(&division)),
@@ -738,7 +755,7 @@ impl LeaderboardView {
         )
     }
 
-    fn league_filters(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn league_filters(&self, with_details: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
         let division = self.league.division.clone();
         let division_choices = divisions(&self.state.tiers);
@@ -748,7 +765,8 @@ impl LeaderboardView {
         );
         let view = cx.weak_entity();
         let division_menu = crate::controls::button("leaderboard-division")
-            .h(px(32.))
+            .h(px(36.))
+            .text_size(px(13.))
             .w_full()
             .label(division_label)
             .dropdown_caret(true)
@@ -802,7 +820,8 @@ impl LeaderboardView {
             .map_or_else(|| t("leaderboard.leagues.all"), |(_, label)| label.clone());
         let view = cx.weak_entity();
         let subdivision_menu = crate::controls::button("leaderboard-subdivision")
-            .h(px(32.))
+            .h(px(36.))
+            .text_size(px(13.))
             .w_full()
             .label(subdivision_label)
             .dropdown_caret(true)
@@ -837,24 +856,28 @@ impl LeaderboardView {
             .flex_wrap()
             .items_end()
             .gap(colors.space(3))
+            // The filters end where the table does, not above the details.
+            .when(with_details, |filters| {
+                filters.mr(px(DETAIL_WIDTH) + colors.space(3))
+            })
             .child(
                 div().flex_1().min_w(px(190.)).child(field(
                     t("leaderboard.leagues.findPlayer"),
                     Input::new(&self.league.search)
                         .small()
-                        .min_h(px(34.))
+                        .min_h(px(36.))
                         .bg(colors.bg)
                         .text_size(px(13.))
                         .aria_label(crate::i18n::label("leaderboard.leagues.findPlayer")),
                     cx,
                 )),
             )
-            .child(div().w(px(180.)).child(field(
+            .child(div().w(px(170.)).child(field(
                 t("leaderboard.leagues.division"),
                 division_menu,
                 cx,
             )))
-            .child(div().w(px(140.)).child(field(
+            .child(div().w(px(170.)).child(field(
                 t("leaderboard.leagues.subdivision"),
                 subdivision_menu,
                 cx,
@@ -888,9 +911,11 @@ impl LeaderboardView {
         let header = div()
             .flex()
             .flex_wrap()
-            .items_end()
+            .items_center()
             .justify_between()
             .gap(colors.space(3))
+            // The league tabs sit right under the board tabs.
+            .mt(-colors.space(3))
             .border_b_1()
             .border_color(colors.border)
             .when(narrow_header, |header| {
@@ -923,6 +948,7 @@ impl LeaderboardView {
                 .child(
                     div()
                         .flex()
+                        .mt(colors.space(1))
                         .gap(colors.space(3))
                         .when(with_details, |this| {
                             this.mr(px(DETAIL_WIDTH) + colors.space(3))
@@ -944,7 +970,7 @@ impl LeaderboardView {
                                 .child(chart)
                         })),
                 )
-                .child(self.league_filters(cx))
+                .child(self.league_filters(with_details, cx))
                 .child(
                     div()
                         .flex()

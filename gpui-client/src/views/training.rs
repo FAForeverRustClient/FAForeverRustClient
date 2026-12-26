@@ -704,7 +704,7 @@ impl TrainingView {
                     .flex()
                     .items_center()
                     .gap(colors.space(2))
-                    .pb(px(2.))
+                    .pb(px(6.))
                     .when(!narrow, |row| {
                         row.child(
                             div()
@@ -719,6 +719,7 @@ impl TrainingView {
                         ui::icon_button("training-refresh", "refresh", t("training.refresh"))
                             .ghost()
                             .size(px(30.))
+                            .icon(ui::icon("refresh", 15.).text_color(colors.muted))
                             .text_color(colors.muted)
                             .disabled(self.training.status == TrainingStatus::Loading)
                             .on_click(

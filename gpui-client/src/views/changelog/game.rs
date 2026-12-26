@@ -631,7 +631,6 @@ impl GamePanel {
                             move |_, _, cx| core.read(cx).dispatch(ChangelogCommand::Load),
                         ),
                     ),
-                    &colors,
                 ))
             })
             .when(loading, |side| {
@@ -837,7 +836,6 @@ impl ReaderHost for GamePanel {
                             },
                         ),
                     ),
-                    &colors,
                 )))
             })
             .when(pick, |lead| {

@@ -265,7 +265,7 @@ pub fn open_hotkeys(
             capture.focus(window, cx);
         }
         let colors = tokens(cx);
-        dialog
+        crate::controls::dialog_frame(dialog, cx)
             .title(
                 div()
                     .flex()
@@ -279,7 +279,11 @@ pub fn open_hotkeys(
                             .justify_center()
                             .rounded(colors.radius("sm"))
                             .border_1()
-                            .border_color(colors.border.blend(colors.accent.opacity(0.3)))
+                            .border_color(crate::theme::color_mix(
+                                colors.accent,
+                                0.3,
+                                colors.border,
+                            ))
                             .bg(colors.surface_hover.blend(colors.accent.opacity(0.12)))
                             .text_color(colors.accent)
                             .child(crate::theme::icon("keyboard").size(px(22.))),

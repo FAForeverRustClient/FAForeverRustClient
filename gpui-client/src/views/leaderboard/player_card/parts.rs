@@ -7,7 +7,6 @@
 
 use faf_domain::state::PlayerMapStats;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::Sizable;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -422,33 +421,18 @@ pub fn failure(
     reason: &str,
     fallback_key: &str,
     on_retry: impl Fn(&mut Window, &mut App) + 'static,
-    cx: &App,
-) -> Stateful<Div> {
-    let colors = tokens(cx).clone();
+) -> impl IntoElement {
     let id = id.into();
     let sentence = if reason.trim().is_empty() {
         t(fallback_key)
     } else {
         format::plain_error(reason)
     };
-    let detail = reason.trim().to_string();
-    div()
-        .id(id.clone())
-        .flex()
-        .items_center()
-        .gap(colors.space(3))
-        .px(colors.space(3))
-        .py(colors.space(2))
-        .rounded(colors.radius("md"))
-        .border_1()
-        .border_color(colors.error.opacity(0.4))
-        .bg(colors.error.opacity(0.08))
-        .text_color(colors.color("error-text"))
-        .child(div().flex_1().min_w_0().child(sentence))
-        .when(!detail.is_empty(), |this| this.tooltip(tip(detail)))
-        .child(
-            crate::controls::button(("retry", id_hash(&id)))
-                .small()
+    let retry = ("retry", id_hash(&id));
+    crate::notice::StatusNotice::new(id, crate::notice::Tone::Error, sentence)
+        .detail(reason.trim().to_string())
+        .action(
+            crate::controls::button(retry)
                 .label(t("common.retry"))
                 .on_click(move |_, window, cx| on_retry(window, cx)),
         )
@@ -569,7 +553,6 @@ pub fn history_failure(error: &str, player_id: i32, cx: &mut Context<PlayerCard>
         move |_, cx| {
             let _ = card.update(cx, |card, cx| card.retry_history(player_id, cx));
         },
-        cx,
     )
     .into_any_element()
 }

@@ -7,14 +7,13 @@ use faf_domain::protocol::map_generator::is_generated_map;
 use faf_domain::state::{
     replays::LiveReplayTarget,
     settings::{ChatPreferencesPatch, PreferenceList},
-    ChatUser, LobbyCommand, MapGeneratorCommand, PlayerProfile, Relation, ReplayCommand,
-    SettingsCommand, SocialCommand,
+    ChatUser, LobbyCommand, MapGeneratorCommand, PlayerProfile, ReplayCommand, SettingsCommand,
 };
 use gpui_kit::component::slider::{SliderState, SliderValue};
 use gpui_kit::component::{
     button::ButtonVariants,
     input::{Input, InputState},
-    menu::{ContextMenuExt, PopupMenu, PopupMenuItem},
+    menu::{ContextMenuExt, PopupMenu},
     Disableable, Sizable,
 };
 use gpui_kit::prelude::*;
@@ -23,13 +22,12 @@ use gpui_kit::*;
 use crate::i18n::{t, t_args, t_count};
 use crate::theme::{icon, tokens, Tokens};
 use crate::views::leaderboard::format::leaderboard_label;
-use crate::views::leaderboard::player_card;
+use crate::views::player_menu::PlayerMenu;
 
 use super::game_card::{
-    displayed_rating, game_presence_for_player, render_player_rating_card, render_status_sword,
-    CardPlace, LEADERBOARD_ORDER,
+    displayed_rating, render_player_rating_card, render_status_sword, CardPlace, LEADERBOARD_ORDER,
 };
-use super::model::{now_seconds, ChatModel};
+use super::model::ChatModel;
 use super::ChatView;
 
 pub(super) const ROSTER_MIN_WIDTH: u16 = 200;
@@ -495,7 +493,7 @@ impl ChatView {
 
         let filter_btn = crate::controls::button("chat-roster-options")
             .size(px(30.0))
-            .icon(icon("filter").size(px(14.0)))
+            .icon(icon("filter").size(px(14.0)).text_color(tokens(cx).muted))
             .accessibility_label(crate::i18n::label("chat.roster.view.button"))
             .tooltip(crate::i18n::label("chat.roster.view.button"))
             .on_click(cx.listener(|this, _, _, cx| {
@@ -1463,7 +1461,7 @@ pub(super) fn player_menu(
 }
 
 pub(super) fn player_menu_for_game(
-    mut menu: PopupMenu,
+    menu: PopupMenu,
     view: &WeakEntity<ChatView>,
     name: &str,
     game_id: Option<i32>,
@@ -1472,216 +1470,15 @@ pub(super) fn player_menu_for_game(
     let Some(entity) = view.upgrade() else {
         return menu;
     };
-    let chat = entity.read(cx);
-    let is_self = name.eq_ignore_ascii_case(&chat.model.username);
-    let (id, lookup_needed, friend, foe, muted, in_party, may_invite, game) =
-        chat.core.read(cx).read(|state| {
-            let lookup = state
-                .social
-                .login_lookups
-                .iter()
-                .rev()
-                .find(|item| item.login.eq_ignore_ascii_case(name));
-            let id = state
-                .social
-                .player(name)
-                .map(|player| player.id)
-                .or_else(|| {
-                    state
-                        .social
-                        .contacts
-                        .entries
-                        .iter()
-                        .find(|entry| {
-                            entry
-                                .login
-                                .as_deref()
-                                .is_some_and(|login| login.eq_ignore_ascii_case(name))
-                        })
-                        .map(|entry| entry.player_id)
-                })
-                .or_else(|| lookup.and_then(|item| item.id));
-            let owner = state.lobby.party.owner_id;
-            let own_id = state.auth.player.as_ref().map(|player| player.id);
-            let presence = game_presence_for_player(
-                &state.lobby.games,
-                &state.lobby.live_games,
-                name,
-                now_seconds(),
-            );
-            (
-                id,
-                id.is_none() && lookup.is_none(),
-                state.social.is_friend(name),
-                state.social.is_foe(name),
-                state
-                    .settings
-                    .chat
-                    .muted_players
-                    .iter()
-                    .any(|login| login.eq_ignore_ascii_case(name)),
-                id.is_some_and(|id| {
-                    state
-                        .lobby
-                        .party
-                        .members
-                        .iter()
-                        .any(|member| member.player_id == id)
-                }),
-                owner.is_none() || owner == own_id,
-                presence,
-            )
-        });
-    // Profile lookup leads the menu, as in the web client's `UserMenu`:
-    // double-clicking a name already opens a private message.
-    menu = menu.item(player_action(
-        "chat.menu.viewProfile",
-        view,
-        name,
-        move |this, name, window, cx| {
-            player_card::open(&this.core, id, name, None, window, cx);
-        },
-    ));
-    if !is_self {
-        if lookup_needed {
-            chat.dispatch(
-                cx,
-                SocialCommand::LookUpLogin {
-                    login: name.to_owned(),
-                },
-            );
-        }
-        menu = menu.item(
-            player_action(
-                "chat.menu.privateMessage",
-                view,
-                name,
-                |this, name, window, cx| {
-                    this.open_conversation(name, window, cx);
-                },
-            )
-            .disabled(!chat.model.can_send()),
-        );
-    }
-    menu = menu.item(player_action(
-        "chat.menu.copyUsername",
-        view,
-        name,
-        |_, name, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(name));
-        },
-    ));
-    if muted {
-        menu = menu.item(player_action(
-            "chat.menu.unmute",
-            view,
-            name,
-            |this, name, _, cx| {
-                this.dispatch(
-                    cx,
-                    SettingsCommand::SetListMember {
-                        list: PreferenceList::MutedPlayers,
-                        value: name,
-                        member: false,
-                    },
-                );
-            },
-        ));
-    }
-    if let Some(presence) = game {
-        let is_live = presence.status.is_live();
-        let key = if is_live {
-            "chat.menu.watchLive"
-        } else {
-            "chat.menu.joinGame"
-        };
-        menu = menu.item(player_action(
-            key,
-            view,
-            name,
-            move |this, _, window, cx| {
-                this.open_game(presence.game.id, is_live, window, cx);
-            },
-        ));
-    }
-    if !is_self {
-        if let Some(id) = id {
-            menu = menu.separator();
-            for (relation, current, add, remove) in [
-                (
-                    Relation::Friend,
-                    friend,
-                    "chat.menu.addFriend",
-                    "chat.menu.removeFriend",
-                ),
-                (
-                    Relation::Foe,
-                    foe,
-                    "chat.menu.addFoe",
-                    "chat.menu.removeFoe",
-                ),
-            ] {
-                menu = menu.item(player_action(
-                    if current { remove } else { add },
-                    view,
-                    name,
-                    move |this, login, _, cx| {
-                        this.dispatch(
-                            cx,
-                            SocialCommand::SetRelation {
-                                player_id: id,
-                                login,
-                                relation,
-                                member: !current,
-                            },
-                        );
-                    },
-                ));
-            }
-            if may_invite {
-                let (key, command) = if in_party {
-                    (
-                        "chat.menu.kickFromParty",
-                        LobbyCommand::KickPartyMember { player_id: id },
-                    )
-                } else {
-                    (
-                        "chat.menu.inviteToParty",
-                        LobbyCommand::InviteToParty { player_id: id },
-                    )
-                };
-                menu = menu.item(player_action(key, view, name, move |this, _, _, cx| {
-                    this.dispatch(cx, command.clone())
-                }));
-            }
-            menu = menu.separator();
-            menu = menu.item(player_action(
-                "chat.menu.reportPlayer",
-                view,
-                name,
-                move |this, login, _, cx| {
-                    crate::reporting::open_report(&this.core, id, login, game_id, cx);
-                },
-            ));
-        } else if lookup_needed {
-            menu = menu.separator();
-            menu = menu.item(PopupMenuItem::new(t("chat.menu.lookingUp")).disabled(true));
-        }
-    }
-    menu
-}
-
-fn player_action(
-    key: &str,
-    view: &WeakEntity<ChatView>,
-    name: &str,
-    action: impl Fn(&mut ChatView, String, &mut Window, &mut Context<ChatView>) + 'static,
-) -> PopupMenuItem {
-    let name = name.to_owned();
     let view = view.clone();
-    PopupMenuItem::new(t(key)).on_click(move |_, window, cx| {
-        let _ = view.update(cx, |this, cx| action(this, name.clone(), window, cx));
-    })
+    PlayerMenu::new(&entity.read(cx).core, name)
+        .game(game_id)
+        .joining(move |game, window, cx| {
+            let id = game.id;
+            view.update(cx, |chat, cx| chat.open_game(id, false, window, cx))
+                .ok();
+        })
+        .build(menu, cx)
 }
 
 /// The roster menu's `.settings-segmented`: the settings strip with its

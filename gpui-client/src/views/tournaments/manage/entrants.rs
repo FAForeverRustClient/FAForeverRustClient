@@ -238,10 +238,7 @@ fn entrant_row(panel: &Manage<'_>, player: &TourneyPlayer) -> Stateful<Div> {
         )
 }
 
-fn ratings_button(
-    panel: &Manage<'_>,
-    player: &TourneyPlayer,
-) -> gpui_kit::component::button::Button {
+fn ratings_button(panel: &Manage<'_>, player: &TourneyPlayer) -> crate::controls::Button {
     let core = panel.core.clone();
     let id = panel.event.id.clone();
     let name = player.name.clone();
@@ -399,11 +396,7 @@ fn board_key(kind: RatingKind) -> &'static str {
     }
 }
 
-fn ban_button(
-    panel: &Manage<'_>,
-    player: &TourneyPlayer,
-    faf_id: i32,
-) -> gpui_kit::component::button::Button {
+fn ban_button(panel: &Manage<'_>, player: &TourneyPlayer, faf_id: i32) -> crate::controls::Button {
     let core = panel.core.clone();
     let id = panel.event.id.clone();
     let entrant = player.clone();
@@ -452,10 +445,7 @@ fn ban_button(
     })
 }
 
-fn replace_button(
-    panel: &Manage<'_>,
-    player: &TourneyPlayer,
-) -> gpui_kit::component::button::Button {
+fn replace_button(panel: &Manage<'_>, player: &TourneyPlayer) -> crate::controls::Button {
     let core = panel.core.clone();
     let id = panel.event.id.clone();
     let player_id = player.id.clone();

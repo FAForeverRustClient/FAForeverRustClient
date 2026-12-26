@@ -23,6 +23,10 @@ impl SitePages {
                 state.tourney.site.hall_status.clone(),
             )
         });
+        // Nothing to head while there is no board: the web shows the failure alone.
+        if matches!(status, TourneyLoadStatus::Failed { .. }) {
+            return self.load_message(&status, cx);
+        }
         let names = actions(&colors)
             .child(
                 actions(&colors)
@@ -50,7 +54,7 @@ impl SitePages {
                 )
             });
         let board = match (hall, &status) {
-            (_, TourneyLoadStatus::Failed { .. }) | (None, _) => self.load_message(&status, cx),
+            (None, _) => self.load_message(&status, cx),
             (Some((true, _)), _) => {
                 muted(t("tournaments.hall.noPlayers"), &colors).into_any_element()
             }
@@ -261,15 +265,36 @@ impl SitePages {
             .filter(|article| article.parent_id.as_deref() == Some(parent))
             .peekable();
         matches.peek()?;
-        Some(actions(colors).children(matches.map(|article| {
-            self.page_button(
-                scoped_id("tournament-faq-open", &article.id),
-                article.title.clone(),
-                SitePage::Faq(Some(article.id.clone())),
-            )
-            .link()
-            .icon(crate::theme::icon("arrowRight"))
-        })))
+        Some(
+            column(colors)
+                .gap(colors.space(1))
+                .children(matches.map(|article| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(9.))
+                        .pl(px(3.))
+                        .child(
+                            div()
+                                .flex_none()
+                                .size(px(4.))
+                                .rounded_full()
+                                .bg(colors.text),
+                        )
+                        .child(
+                            self.page_button(
+                                scoped_id("tournament-faq-open", &article.id),
+                                format!("{} →", article.title),
+                                SitePage::Faq(Some(article.id.clone())),
+                            )
+                            .accessibility_label(article.title.clone())
+                            .link()
+                            .h(px(20.))
+                            .px_0()
+                            .font_weight(FontWeight::NORMAL),
+                        )
+                })),
+        )
     }
 
     pub(super) fn page_button(

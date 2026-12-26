@@ -2,15 +2,11 @@ use std::cmp::Reverse;
 use std::ops::Range;
 use std::rc::Rc;
 
-use faf_domain::state::settings::PreferenceList;
 use faf_domain::state::tourney::{Tourney, TourneyPlayer, TourneyState};
-use faf_domain::state::{
-    ChatCommand, ChatStatus, LobbyCommand, NavCommand, PlayerSummary, Relation, SettingsCommand,
-    SocialCommand, Tab,
-};
+use faf_domain::state::PlayerSummary;
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::base::Popover;
-use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenu};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -19,12 +15,18 @@ use crate::core::Core;
 use crate::i18n::{t, t_args};
 use crate::theme::{icon, tokens, Tokens};
 use crate::views::leaderboard::player_card;
+use crate::views::player_menu::PlayerMenu;
 
 const ROW_HEIGHT: f32 = 44.;
-const NA: &str = "N/A";
+const NA: &str = "–";
 
 /// A player's display name, small FAF avatar, and headline rating.
-pub fn player_chip(player: &PlayerSummary, override_name: Option<&str>, colors: &Tokens) -> Div {
+pub fn player_chip(
+    player: &PlayerSummary,
+    override_name: Option<&str>,
+    hold_avatar: bool,
+    colors: &Tokens,
+) -> Div {
     let avatar = div()
         .w(px(40.))
         .h(px(20.))
@@ -43,7 +45,9 @@ pub fn player_chip(player: &PlayerSummary, override_name: Option<&str>, colors: 
         .items_center()
         .gap(colors.space(2))
         .min_w_0()
-        .child(avatar)
+        .when(hold_avatar || !player.avatar_url.is_empty(), |chip| {
+            chip.child(avatar)
+        })
         .child(
             div()
                 .truncate()
@@ -78,6 +82,31 @@ pub fn entrant_name(
     core: &Entity<Core>,
     cx: &App,
 ) -> AnyElement {
+    entrant(id.into(), name, faf_id, profile, true, core, cx)
+}
+
+/// [`entrant_name`] beside a picture of its own: an account without an avatar
+/// leaves no empty place for one.
+pub fn entrant_name_only(
+    id: impl Into<ElementId>,
+    name: &str,
+    faf_id: Option<i32>,
+    profile: Option<&PlayerSummary>,
+    core: &Entity<Core>,
+    cx: &App,
+) -> AnyElement {
+    entrant(id.into(), name, faf_id, profile, false, core, cx)
+}
+
+fn entrant(
+    id: ElementId,
+    name: &str,
+    faf_id: Option<i32>,
+    profile: Option<&PlayerSummary>,
+    hold_avatar: bool,
+    core: &Entity<Core>,
+    cx: &App,
+) -> AnyElement {
     let target = PlayerTarget {
         name: profile
             .map_or(name, |player| player.login.as_str())
@@ -88,10 +117,10 @@ pub fn entrant_name(
     let label = t_args("tournaments.entrants.openCard", &[("name", name)]);
     let child = profile.map_or_else(
         || div().truncate().child(name.to_owned()),
-        |player| player_chip(player, Some(name), tokens(cx)),
+        |player| player_chip(player, Some(name), hold_avatar, tokens(cx)),
     );
     EntrantName {
-        id: id.into(),
+        id,
         target,
         label,
         child,
@@ -235,160 +264,10 @@ impl PlayerTarget {
         player_card::open(&self.core, self.id, self.name.clone(), None, window, cx);
     }
 
-    fn menu(&self, mut menu: PopupMenu, cx: &App) -> PopupMenu {
-        let (id, lookup_needed, is_self, friend, foe, muted, can_chat, party_member, party_owner) =
-            self.core.read(cx).read(|state| {
-                let known = state.social.player(&self.name).map(|player| player.id);
-                let lookup = state
-                    .social
-                    .login_lookups
-                    .iter()
-                    .rev()
-                    .find(|item| item.login.eq_ignore_ascii_case(&self.name));
-                let id = self
-                    .id
-                    .or(known)
-                    .or_else(|| lookup.and_then(|item| item.id));
-                let own = state.auth.player.as_ref();
-                let is_self = own.is_some_and(|own| {
-                    id == Some(own.id) || own.name.eq_ignore_ascii_case(&self.name)
-                });
-                let party = &state.lobby.party;
-                (
-                    id,
-                    id.is_none() && lookup.is_none(),
-                    is_self,
-                    state.social.is_friend(&self.name),
-                    state.social.is_foe(&self.name),
-                    state
-                        .settings
-                        .chat
-                        .muted_players
-                        .iter()
-                        .any(|login| login.eq_ignore_ascii_case(&self.name)),
-                    state.chat.status == ChatStatus::Connected,
-                    party
-                        .members
-                        .iter()
-                        .any(|member| Some(member.player_id) == id),
-                    party.owner_id.is_none() || party.owner_id == own.map(|own| own.id),
-                )
-            });
-        let open = self.clone();
-        let copy_name = self.name.clone();
-        menu = menu
-            .item(
-                PopupMenuItem::new(t("chat.menu.viewProfile")).on_click(move |_, window, cx| {
-                    player_card::open(&open.core, id, open.name.clone(), None, window, cx);
-                }),
-            )
-            .item(
-                PopupMenuItem::new(t("chat.menu.copyUsername")).on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copy_name.clone()));
-                }),
-            );
-        if is_self {
-            return menu;
-        }
-        if lookup_needed {
-            self.core.read(cx).dispatch(SocialCommand::LookUpLogin {
-                login: self.name.clone(),
-            });
-        }
-        let dm = self.clone();
-        menu = menu.item(
-            PopupMenuItem::new(t("chat.menu.privateMessage"))
-                .disabled(!can_chat)
-                .on_click(move |_, _, cx| {
-                    let core = dm.core.read(cx);
-                    core.dispatch(ChatCommand::JoinChannel {
-                        channel: dm.name.clone(),
-                    });
-                    core.dispatch(ChatCommand::SelectChannel {
-                        channel: dm.name.clone(),
-                    });
-                    core.dispatch(NavCommand::Select { tab: Tab::Chat });
-                }),
-        );
-        if muted {
-            let target = self.clone();
-            menu = menu.item(PopupMenuItem::new(t("chat.menu.unmute")).on_click(
-                move |_, _, cx| {
-                    target
-                        .core
-                        .read(cx)
-                        .dispatch(SettingsCommand::SetListMember {
-                            list: PreferenceList::MutedPlayers,
-                            value: target.name.clone(),
-                            member: false,
-                        });
-                },
-            ));
-        }
-        if let Some(player_id) = id {
-            menu = menu.separator();
-            for (relation, member, add, remove) in [
-                (
-                    Relation::Friend,
-                    friend,
-                    "chat.menu.addFriend",
-                    "chat.menu.removeFriend",
-                ),
-                (
-                    Relation::Foe,
-                    foe,
-                    "chat.menu.addFoe",
-                    "chat.menu.removeFoe",
-                ),
-            ] {
-                let target = self.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(t(if member { remove } else { add })).on_click(
-                        move |_, _, cx| {
-                            target.core.read(cx).dispatch(SocialCommand::SetRelation {
-                                player_id,
-                                login: target.name.clone(),
-                                relation,
-                                member: !member,
-                            });
-                        },
-                    ),
-                );
-            }
-            if party_owner {
-                let core = self.core.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(t(if party_member {
-                        "chat.menu.kickFromParty"
-                    } else {
-                        "chat.menu.inviteToParty"
-                    }))
-                    .on_click(move |_, _, cx| {
-                        core.read(cx).dispatch(if party_member {
-                            LobbyCommand::KickPartyMember { player_id }
-                        } else {
-                            LobbyCommand::InviteToParty { player_id }
-                        });
-                    }),
-                );
-            }
-            // Last and apart, as in the chat's player menu.
-            let target = self.clone();
-            menu = menu
-                .separator()
-                .item(
-                    PopupMenuItem::new(t("chat.menu.reportPlayer")).on_click(move |_, _, cx| {
-                        crate::reporting::open_report(
-                            &target.core,
-                            player_id,
-                            target.name.clone(),
-                            None,
-                            cx,
-                        );
-                    }),
-                );
-        }
-        menu
+    fn menu(&self, menu: PopupMenu, cx: &App) -> PopupMenu {
+        PlayerMenu::new(&self.core, self.name.clone())
+            .id(self.id)
+            .build(menu, cx)
     }
 }
 
@@ -520,8 +399,8 @@ impl PlayerTable<'_> {
         let core = core.clone();
         let header = div()
             .flex()
-            .items_center()
-            .h(px(24.))
+            .items_start()
+            .h(px(26.))
             .id("roster-head")
             .role(Role::Row)
             .border_b_1()

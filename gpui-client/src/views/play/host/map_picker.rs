@@ -613,9 +613,6 @@ impl HostEditor {
                             "lobby.host.generateMap",
                             Some(crate::theme::icon("plus").size(px(14.)).text_color(uef)),
                         )
-                            .custom(tinted(uef, 0.08, 0.16, colors.text, cx))
-                            .border_1()
-                            .border_color(uef.opacity(0.35))
                             .child(
                                 div()
                                     .flex_none()

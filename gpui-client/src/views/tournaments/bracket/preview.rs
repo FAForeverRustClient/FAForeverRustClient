@@ -285,11 +285,11 @@ pub(super) fn render(
             .child(muted(
                 t_args("tournaments.preview.note", &[("cap", &cap)]),
                 colors,
-            ))
-            .when(winners.is_empty(), |body| {
-                body.child(muted(t("tournaments.preview.notEnough"), colors))
-            }),
+            )),
     );
+    if winners.is_empty() {
+        body = body.child(muted(t("tournaments.preview.notEnough"), colors));
+    }
     let third = third.map(|(bo, card)| {
         let title = t("tournaments.bracket.colThirdPlace");
         stack(colors)

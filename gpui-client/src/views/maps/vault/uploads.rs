@@ -1,7 +1,6 @@
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use faf_domain::state::{UploadKind, UploadRequest, UploadStatus, UploadsCommand};
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{Disableable, WindowExt};
 use gpui_kit::prelude::*;
 use gpui_kit::*;

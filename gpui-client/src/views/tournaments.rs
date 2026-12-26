@@ -410,6 +410,7 @@ impl TournamentsView {
         let website = crate::controls::button("tourney-website")
             .ghost()
             .size(px(30.))
+            .text_color(colors.muted)
             .icon(icon("external").size(px(15.)))
             .accessibility_label(title.clone())
             .tooltip(title)
@@ -433,12 +434,15 @@ impl TournamentsView {
                 ))
             });
         let access = self.site.render_access(window, cx);
+        // The tabs keep their width and the tools take the rest, wrapping among
+        // themselves on the right when a narrow window has no room for them.
+        let narrow = window.viewport_size().width <= px(900.);
         div()
             .flex()
-            .flex_wrap()
+            .when(narrow, |row| row.flex_wrap())
             .items_end()
             .justify_between()
-            .gap_x(colors.space(3))
+            .gap_x(px(4.))
             .gap_y(colors.space(1))
             .border_b_1()
             .border_color(colors.border)
@@ -448,8 +452,11 @@ impl TournamentsView {
                     .flex()
                     .flex_wrap()
                     .items_center()
+                    .justify_end()
+                    .min_w_0()
                     .max_w_full()
-                    .gap(colors.space(2))
+                    .gap_x(px(7.))
+                    .gap_y(colors.space(2))
                     .pb(px(6.))
                     .when(
                         self.page == SitePage::Events && detail.frame.is_some(),
@@ -458,11 +465,8 @@ impl TournamentsView {
                     .children(hosting_note)
                     .children(access)
                     .when(
-                        self.page == SitePage::Events
-                            && (chrome.hosting.allowed
-                                || (account.proposals
-                                    && account.oauth
-                                    && chrome.hosting.logged_in)),
+                        chrome.hosting.allowed
+                            || (account.proposals && account.oauth && chrome.hosting.logged_in),
                         |tools| {
                             let core = self.core.clone();
                             let view = cx.weak_entity();
@@ -522,6 +526,7 @@ impl TournamentsView {
         let settings = crate::controls::button("tourney-display-shortcuts")
             .ghost()
             .size(px(30.))
+            .text_color(colors.muted)
             .icon(icon("keyboard").size(px(15.)))
             .accessibility_label(shortcut_label.clone())
             .tooltip(shortcut_label)
@@ -583,7 +588,7 @@ impl TournamentsView {
                                 crate::controls::button(label)
                                     .ghost()
                                     .h(px(30.))
-                                    .px(colors.space(3))
+                                    .px(px(11.))
                                     .rounded(px(0.))
                                     .when(
                                         action != HotkeyAction::PlayerView

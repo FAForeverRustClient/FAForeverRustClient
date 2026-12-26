@@ -38,7 +38,7 @@ pub(super) fn render(
             .collect::<HashSet<_>>();
         ids == visible.iter().map(|map| map.id.as_str()).collect()
     };
-    let mut page = stack(colors).gap(colors.space(4));
+    let mut page = stack(colors).gap(px(28.));
     if organiser {
         let hidden = visible.iter().filter(|map| !map.published).count();
         page = page.child(
@@ -53,7 +53,8 @@ pub(super) fn render(
                                     "tourney-map-database",
                                     t("tournaments.maps.database").to_uppercase(),
                                 )
-                                .text_size(px(13.)),
+                                .text_size(px(12.))
+                                .font_weight(FontWeight(650.)),
                             )
                             .child(
                                 muted(
@@ -87,7 +88,8 @@ pub(super) fn render(
                         "tourney-map-pools",
                         t("tournaments.maps.pools").to_uppercase(),
                     )
-                    .text_size(px(13.)),
+                    .text_size(px(12.))
+                    .font_weight(FontWeight(650.)),
                 )
                 .child(
                     muted(
@@ -102,7 +104,7 @@ pub(super) fn render(
                 ),
         );
         if pools.is_empty() {
-            group = group.child(panel(colors).child(muted(t("tournaments.maps.noPools"), colors)));
+            group = group.child(muted(t("tournaments.maps.noPools"), colors).text_size(px(13.)));
         }
         for pool in pools {
             let picks = pool
@@ -226,9 +228,14 @@ pub(super) fn render(
     }
     if !only_pool {
         page = page.child(
-            panel(colors)
+            stack(colors)
                 .id("tourney-all-maps")
-                .child(heading("all-maps", t("tournaments.maps.all")))
+                .child(
+                    heading("all-maps", t("tournaments.maps.all").to_uppercase())
+                        .aria_label(t("tournaments.maps.all"))
+                        .text_size(px(12.))
+                        .font_weight(FontWeight(650.)),
+                )
                 .child(if visible.is_empty() {
                     muted(
                         t(if organiser {
@@ -238,6 +245,7 @@ pub(super) fn render(
                         }),
                         colors,
                     )
+                    .text_size(px(13.))
                     .into_any_element()
                 } else {
                     grid(visible, event, state, d, organiser, true)
@@ -701,7 +709,7 @@ fn preview(map: &Tile, picture: &ImageSource, window: &mut Window, cx: &mut App)
         let size = px(640.).min(window.viewport_size().width - px(64.));
         let height = (window.viewport_size().height - px(180.)).clamp(px(140.), size);
         let level = zoom.get();
-        dialog
+        crate::controls::dialog_frame(dialog, cx)
             .title(name.clone())
             .width(size)
             .child(

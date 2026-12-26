@@ -78,7 +78,7 @@ pub fn ask_text(
             });
         }
         let colors = tokens(cx);
-        dialog
+        crate::controls::dialog_frame(dialog, cx)
             .title(title.clone())
             .centered()
             .p(colors.space(3) * 2.)

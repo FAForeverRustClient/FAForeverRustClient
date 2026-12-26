@@ -34,60 +34,71 @@ pub(super) fn art(
 ) -> Stateful<Div> {
     let candidates = model::art_candidates(resource);
     let tint = colors.color(&model::kind_color_token(resource.kind));
-    let cover: Rc<dyn Fn() -> AnyElement> = {
-        let colors = colors.clone();
-        let kind = resource.kind;
-        let title = resource.title.clone();
-        let author = resource.author.clone();
-        Rc::new(move || {
-            div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .justify_between()
-                .gap(px(4.))
-                .px(px(12.))
-                .py(px(10.))
-                .rounded(colors.radius("md"))
-                .border_1()
-                .border_color(colors.border.blend(tint.opacity(0.36)))
-                .bg(linear_gradient(
-                    160.,
-                    linear_color_stop(colors.surface_raised.blend(tint.opacity(0.24)), 0.),
-                    linear_color_stop(colors.surface.blend(tint.opacity(0.08)), 1.),
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(5.))
-                        .text_size(px(11.))
-                        .font_weight(FontWeight(650.))
-                        .text_color(colors.text.blend(tint.opacity(0.72)))
-                        .child(ui::icon(kind_icon(kind), 13.))
-                        .child(t(&model::kind_key(kind)).to_uppercase()),
-                )
-                .child(
-                    div()
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(colors.text)
-                        .line_clamp(2)
-                        .text_ellipsis()
-                        .child(title.clone()),
-                )
-                .when(!author.is_empty(), |cover| {
-                    cover.child(
+    let cover: Rc<dyn Fn() -> AnyElement> =
+        {
+            let colors = colors.clone();
+            let kind = resource.kind;
+            let title = resource.title.clone();
+            let author = resource.author.clone();
+            Rc::new(move || {
+                div()
+                    .relative()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .justify_between()
+                    .gap(px(4.))
+                    .px(px(12.))
+                    .py(px(10.))
+                    .rounded(colors.radius("sm"))
+                    // The light in the top right corner, which the web draws as a
+                    // radial gradient; GPUI has linear ones only.
+                    .child(div().absolute().inset_0().rounded(colors.radius("sm")).bg(
+                        linear_gradient(
+                            45.,
+                            linear_color_stop(tint.opacity(0.), 0.5),
+                            linear_color_stop(tint.opacity(0.36), 1.),
+                        ),
+                    ))
+                    .border_1()
+                    .border_color(crate::theme::color_mix(tint, 0.36, colors.border))
+                    .bg(linear_gradient(
+                        160.,
+                        linear_color_stop(colors.surface_raised.blend(tint.opacity(0.24)), 0.),
+                        linear_color_stop(colors.surface.blend(tint.opacity(0.08)), 1.),
+                    ))
+                    .child(
                         div()
+                            .flex()
+                            .items_center()
+                            .gap(px(5.))
                             .text_size(px(11.))
-                            .text_color(colors.muted)
-                            .truncate()
-                            .child(author.clone()),
+                            .font_weight(FontWeight(650.))
+                            .text_color(colors.text.blend(tint.opacity(0.72)))
+                            .child(ui::icon(kind_icon(kind), 13.))
+                            .child(t(&model::kind_key(kind)).to_uppercase()),
                     )
-                })
-                .into_any_element()
-        })
-    };
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(colors.text)
+                            .line_clamp(2)
+                            .text_ellipsis()
+                            .child(title.clone()),
+                    )
+                    .when(!author.is_empty(), |cover| {
+                        cover.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(colors.muted)
+                                .truncate()
+                                .child(author.clone()),
+                        )
+                    })
+                    .into_any_element()
+            })
+        };
     let picture = picture_chain(&candidates, cover.clone());
     div()
         .id(id)

@@ -17,9 +17,9 @@ use super::*;
 /// Chips one month square draws before it starts counting the rest.
 const CHIPS_PER_DAY: usize = 2;
 
-/// Reserve both entries before the catalogue arrives. The overflow count
-/// shares the day heading, so a busy day never pushes later weeks down.
-const SQUARE_HEIGHT: f32 = 116.;
+/// The least a week of the month is tall; one with more to show grows
+/// (`.event-month-grid`: `minmax(78px, auto)`).
+const SQUARE_HEIGHT: f32 = 78.;
 
 /// The smallest height of a week column.
 const WEEK_COLUMN_HEIGHT: f32 = 320.;
@@ -106,7 +106,6 @@ impl EventsView {
         let selected = self.selected.as_deref() == Some(entry.id.as_str());
         let reminded = self.reminded.contains(&entry.id);
         let time = entry_start(entry);
-        let month = place == "month";
         let words = chip_words(entry);
         let tooltip = words.clone();
         let label = if reminded {
@@ -143,7 +142,7 @@ impl EventsView {
             .flex_col()
             .gap(px(1.))
             .px(px(5.))
-            .py(px(if month { 2. } else { 4. }))
+            .py(px(4.))
             .text_size(px(12.))
             .line_height(px(16.))
             .rounded(colors.radius("sm"))
@@ -196,7 +195,7 @@ impl EventsView {
             .when(!time.is_empty(), |node| {
                 node.child(
                     div()
-                        .line_clamp(if month { 1 } else { 2 })
+                        .line_clamp(2)
                         .text_ellipsis()
                         .overflow_hidden()
                         .font_weight(FontWeight::MEDIUM)
@@ -238,7 +237,7 @@ impl EventsView {
             rows.push(
                 div()
                     .flex()
-                    .h(px(SQUARE_HEIGHT))
+                    .min_h(px(SQUARE_HEIGHT))
                     .flex_none()
                     .when(row < 5, |node| {
                         node.border_b_1().border_color(colors.border)
@@ -503,7 +502,7 @@ impl EventsView {
                 .child(
                     div()
                         .text_color(colors.muted)
-                        .child(Icon::new(IconName::Calendar).with_size(px(20.))),
+                        .child(Icon::new(IconName::Calendar).with_size(px(24.))),
                 )
                 .when(filtered, |node| {
                     node.aria_label(crate::i18n::label("events.emptyFiltered"))

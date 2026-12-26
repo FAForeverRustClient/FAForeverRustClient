@@ -8,12 +8,8 @@ pub(super) const ONLINE: &str = "replays.online";
 pub(super) const LOCAL: &str = "replays.local";
 
 impl ReplaysView {
-    pub(super) fn open_saved_searches(
-        &self,
-        online: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// The search in the fields, as Save stores it.
+    pub(super) fn current_search(&self, online: bool, cx: &App) -> String {
         let mut query = if online {
             let mut query = json!(self.online_draft(cx));
             let fields = query
@@ -37,7 +33,16 @@ impl ReplaysView {
             fields.remove("after");
             fields.insert("afterDays".into(), json!(days));
         }
-        let current = query.to_string();
+        query.to_string()
+    }
+
+    pub(super) fn open_saved_searches(
+        &self,
+        online: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = self.current_search(online, cx);
         let owner = cx.weak_entity();
         let spec = saved_searches::Spec::new(
             if online { ONLINE } else { LOCAL },

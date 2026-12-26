@@ -11,7 +11,7 @@ mod feed;
 mod page;
 pub(crate) use feed::inspect_cache;
 
-use gpui_kit::component::button::Button;
+use crate::controls::Button;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::*;
@@ -141,11 +141,11 @@ impl NewsView {
                     .small()
                     .label(t("common.retry"))
                     .on_click(cx.listener(|this, _, _, cx| this.load(cx)));
-                return notice("news-failed", t("news.failed"), Some(retry), &colors);
+                return notice("news-failed", t("news.failed"), Some(retry));
             }
         };
         if feed.posts.is_empty() {
-            return notice("news-empty", t("news.empty"), None, &colors);
+            return notice("news-empty", t("news.empty"), None);
         }
         div()
             .flex()
@@ -216,7 +216,8 @@ impl Render for NewsView {
                             .child(
                                 div()
                                     .px(px(measures.margin))
-                                    .py(px(measures.margin.min(30.)))
+                                    .pt(px(50.))
+                                    .pb(px(30.))
                                     .child(self.body(measures, cx)),
                             ),
                     ),
@@ -241,25 +242,9 @@ fn quiet_line(id: &'static str, text: String, colors: &Tokens) -> AnyElement {
 
 /// Why there are no stories, as the web client's `StatusNotice`, with an
 /// optional action.
-fn notice(id: &'static str, text: String, action: Option<Button>, colors: &Tokens) -> AnyElement {
-    div()
-        .id(id)
-        .role(Role::Status)
-        .aria_label(text.clone())
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap(colors.space(3))
-        .p(colors.space(3))
-        .bg(colors.surface)
-        .border_1()
-        .border_color(colors.border)
-        .rounded(colors.radius("md"))
-        .text_size(px(13.))
-        .text_color(colors.muted)
-        .child(icon("info").size(px(15.)).text_color(colors.muted))
-        .child(div().flex_1().min_w_0().child(text))
-        .children(action)
+fn notice(id: &'static str, text: String, action: Option<Button>) -> AnyElement {
+    crate::notice::StatusNotice::new(id, crate::notice::Tone::Info, text)
+        .actions(action)
         .into_any_element()
 }
 

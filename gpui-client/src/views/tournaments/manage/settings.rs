@@ -195,15 +195,18 @@ fn tournament_form(
             "tournaments.form.description",
             &held.description,
         ),
-        Field::note(t("tournaments.form.markdownHint")),
-        Field::note(t("tournaments.form.pasteHint")),
+        Field::note(format!(
+            "{} {}",
+            t("tournaments.form.markdownHint"),
+            t("tournaments.form.pasteHint")
+        )),
         Field::area(
             "lobby",
             "tournaments.form.lobbyOptions",
             &held.lobby_options,
         )
         .placeholder("tournaments.form.lobbyOptionsPlaceholder"),
-        Field::text("mods", "tournaments.form.mods", &held.mods)
+        Field::area("mods", "tournaments.form.mods", &held.mods)
             .placeholder("tournaments.form.modsPlaceholder"),
         Field::heading("tournaments.form.rewardsLegend"),
         Field::select(
@@ -224,7 +227,7 @@ fn tournament_form(
                 format!("{:.2}", f64::from(p.amount_cents) / 100.)
             }),
         )
-        .when(|v| !v.text("currency").is_empty()),
+        .disable_when(|v| v.text("currency").is_empty()),
         Field::note(t("tournaments.form.prizeHint")),
         Field::area("rewards", "tournaments.form.rewards", &held.rewards)
             .placeholder("tournaments.form.rewardsPlaceholder"),
@@ -248,6 +251,7 @@ fn tournament_form(
                 "tournaments.form.streamUrl",
                 stream.map_or("", |s| &s.url),
             )
+            .sample("https://twitch.tv/...")
             .when(show),
         );
         fields.push(
@@ -265,7 +269,15 @@ fn tournament_form(
         Field::heading("tournaments.form.format"),
     ]);
     if create {
-        fields.push(
+        let format = format_of(&held);
+        format::structure_fields(&mut fields, &format, true, true);
+        // Second, after team event or free-for-all.
+        let second = fields
+            .iter()
+            .position(|field| field.is("competition"))
+            .map_or(fields.len(), |index| index + 1);
+        fields.insert(
+            second,
             Field::options(
                 "category",
                 "tournaments.form.category",
@@ -281,8 +293,6 @@ fn tournament_form(
             )
             .when(move |v| !proposing(v) && !proposal_only),
         );
-        let format = format_of(&held);
-        format::structure_fields(&mut fields, &format, true, true);
         fields.push(
             Field::heading("tournaments.form.matchLengths")
                 .when(|v| v.text("competition") != "ffa"),
@@ -691,7 +701,6 @@ fn starter_controls(
         let state = &state.tourney;
         (
             state.copy_sources.clone(),
-            state.copy_sources_status.clone(),
             state.template.clone(),
             state.template_status.clone(),
             state.presets.clone(),
@@ -713,7 +722,7 @@ fn starter_controls(
                             SharedString::from(format!("template-{}", source.id)),
                             t("tournaments.create.fill"),
                         )
-                        .disabled(busy || matches!(copy.3, TourneyLoadStatus::Loading))
+                        .disabled(busy || matches!(copy.2, TourneyLoadStatus::Loading))
                         .on_click(cx.listener(move |form, _, _, cx| {
                             form.set("requested-template", tournament_id.clone(), cx);
                             core.read(cx).dispatch(TourneyRead::LoadTemplate {
@@ -724,11 +733,10 @@ fn starter_controls(
                 })),
         );
     }
-    content = content.children(load_status(&copy.1, &colors));
     if !requested.is_empty() {
-        content = content.children(load_status(&copy.3, &colors));
-        if let Some(template) = copy.2.filter(|template| {
-            template.id == requested && matches!(copy.3, TourneyLoadStatus::Ready)
+        content = content.children(load_status(&copy.2, &colors));
+        if let Some(template) = copy.1.filter(|template| {
+            template.id == requested && matches!(copy.2, TourneyLoadStatus::Ready)
         }) {
             let core = core.clone();
             let view = view.clone();
@@ -756,6 +764,7 @@ fn starter_controls(
         }
     }
     let blank = TourneyDraft {
+        formation: Formation::Open,
         proposal: proposal_only,
         ..TourneyDraft::new()
     };
@@ -780,7 +789,7 @@ fn starter_controls(
             ),
         );
     }
-    if !copy.4.is_empty() && !proposal_only && !proposing(&form.values) {
+    if !copy.3.is_empty() && !proposal_only && !proposing(&form.values) {
         let reset_core = core.clone();
         let reset_view = view.clone();
         let held = initial.clone();
@@ -808,7 +817,7 @@ fn starter_controls(
         content = content.child(
             card("tournaments.create.presetLegend", &colors)
                 .child(actions(&colors).child(reset))
-                .children(copy.4.into_iter().map(|preset| {
+                .children(copy.3.into_iter().map(|preset| {
                     let initial = initial.clone();
                     let core = core.clone();
                     let view = view.clone();

@@ -154,7 +154,7 @@ pub(super) fn round_tools(
                         let pool_id = pool_id.clone();
                         let label = label.clone();
                         window.open_dialog(cx, move |dialog, window, cx| {
-                            dialog
+                            crate::controls::dialog_frame(dialog, cx)
                                 .title(label.clone())
                                 .width(px(620.).min(window.viewport_size().width - px(32.)))
                                 .child(core.read(cx).read(|state| {
@@ -279,8 +279,8 @@ pub(super) fn round_tools(
                             selected: selected.clone(),
                         });
                         let title = title.clone();
-                        window.open_dialog(cx, move |dialog, window, _| {
-                            dialog
+                        window.open_dialog(cx, move |dialog, window, cx| {
+                            crate::controls::dialog_frame(dialog, cx)
                                 .title(title.clone())
                                 .width(px(520.).min(window.viewport_size().width - px(32.)))
                                 .child(form.clone())
@@ -348,8 +348,8 @@ pub(super) fn round_tools(
                 organiser: editing,
             });
             let title = title.clone();
-            window.open_dialog(cx, move |dialog, window, _| {
-                dialog
+            window.open_dialog(cx, move |dialog, window, cx| {
+                crate::controls::dialog_frame(dialog, cx)
                     .title(title.clone())
                     .width(px(520.).min(window.viewport_size().width - px(32.)))
                     .child(editor.clone())

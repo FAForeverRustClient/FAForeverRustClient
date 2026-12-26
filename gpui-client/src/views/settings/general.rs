@@ -4,7 +4,8 @@
 
 use faf_domain::native::ClientKind;
 use faf_domain::state::settings::{
-    EventsPreferencesPatch, GeneralPreferencesPatch, UpdatePreferencesPatch,
+    EventsPreferencesPatch, GeneralPreferencesPatch, NavigationBackKey, NavigationPreferences,
+    UpdatePreferencesPatch,
 };
 use faf_domain::state::{
     ClientUpdateCommand, ClientUpdateState, ClientUpdateStatus, EventsPreferences, FilterMemory,
@@ -20,8 +21,8 @@ use crate::shell::tab_id;
 use crate::theme::Tokens;
 
 use super::controls::{
-    choice_menu, format_clock_seconds, format_installer_size, plain_error, setting_row,
-    setting_switch, settings_group,
+    format_clock_seconds, format_installer_size, plain_error, setting_row, setting_switch,
+    settings_group, settings_select,
 };
 
 /// Start pages selectable in Settings, matching `START_PAGES` in
@@ -43,6 +44,12 @@ const FILTER_MEMORY: [FilterMemory; 3] = [
     FilterMemory::Never,
     FilterMemory::Session,
     FilterMemory::Restart,
+];
+
+const BACK_KEYS: [NavigationBackKey; 3] = [
+    NavigationBackKey::Escape,
+    NavigationBackKey::Backspace,
+    NavigationBackKey::None,
 ];
 
 /// Shipped languages in the same order and native labels as `ui/src/i18n/locales.ts`.
@@ -71,6 +78,14 @@ fn filter_memory_label(memory: FilterMemory) -> String {
     t(key)
 }
 
+fn back_key_label(key: NavigationBackKey) -> String {
+    t(match key {
+        NavigationBackKey::Escape => "settings.general.navigation.backKey.escape",
+        NavigationBackKey::Backspace => "settings.general.navigation.backKey.backspace",
+        NavigationBackKey::None => "settings.general.navigation.backKey.none",
+    })
+}
+
 fn week_start_label(week_start: WeekStart) -> String {
     match week_start {
         WeekStart::Monday => t("settings.events.weekStart.monday"),
@@ -81,6 +96,17 @@ fn week_start_label(week_start: WeekStart) -> String {
 fn dispatch_general(core: &Entity<Core>, patch: GeneralPreferencesPatch, cx: &App) {
     core.read(cx)
         .dispatch(SettingsCommand::PatchGeneral { patch });
+}
+
+fn dispatch_navigation(core: &Entity<Core>, navigation: NavigationPreferences, cx: &App) {
+    dispatch_general(
+        core,
+        GeneralPreferencesPatch {
+            navigation: Some(navigation),
+            ..Default::default()
+        },
+        cx,
+    );
 }
 
 fn dispatch_events(core: &Entity<Core>, patch: EventsPreferencesPatch, cx: &App) {
@@ -114,7 +140,7 @@ pub fn render_general_panel(
             None,
             None,
             None,
-            choice_menu(
+            settings_select(
                 "settings-start-page",
                 start_page_label(general.start_page),
                 t("settings.general.startPage.label"),
@@ -237,7 +263,7 @@ pub fn render_general_panel(
             Some(t("settings.general.filterMemory.hint")),
             None,
             None,
-            choice_menu(
+            settings_select(
                 "settings-filter-memory",
                 filter_memory_label(general.filter_memory),
                 t("settings.general.filterMemory.label"),
@@ -261,6 +287,86 @@ pub fn render_general_panel(
         .into_any_element(),
     );
 
+    // Back and forward through the client (issue 840). The group is one value
+    // in the patch, so it is saved whole.
+    let navigation = &general.navigation;
+    let mut navigation_switch =
+        |id: &'static str,
+         key: &str,
+         checked: bool,
+         change: fn(&mut NavigationPreferences, bool)| {
+            let core = core.clone();
+            let current = navigation.clone();
+            let label = t(&format!("settings.general.navigation.{key}.label"));
+            rows.push(
+                setting_row(
+                    label.clone(),
+                    Some(t(&format!("settings.general.navigation.{key}.hint"))),
+                    None,
+                    None,
+                    setting_switch(id, checked, false, label, move |checked, _, cx| {
+                        let mut navigation = current.clone();
+                        change(&mut navigation, checked);
+                        dispatch_navigation(&core, navigation, cx);
+                    }),
+                    colors,
+                )
+                .into_any_element(),
+            );
+        };
+    navigation_switch(
+        "settings-nav-mouse-buttons",
+        "mouseButtons",
+        navigation.mouse_buttons,
+        |navigation, on| navigation.mouse_buttons = on,
+    );
+    navigation_switch(
+        "settings-nav-mouse-gestures",
+        "mouseGestures",
+        navigation.mouse_gestures,
+        |navigation, on| navigation.mouse_gestures = on,
+    );
+    navigation_switch(
+        "settings-nav-cycle-tabs",
+        "cycleTabs",
+        navigation.cycle_tabs,
+        |navigation, on| navigation.cycle_tabs = on,
+    );
+    let core_bk = core.clone();
+    let current = navigation.clone();
+    rows.push(
+        setting_row(
+            t("settings.general.navigation.backKey.label"),
+            Some(t("settings.general.navigation.backKey.hint")),
+            None,
+            None,
+            settings_select(
+                "settings-nav-back-key",
+                back_key_label(navigation.back_key),
+                t("settings.general.navigation.backKey.label"),
+                BACK_KEYS
+                    .into_iter()
+                    .map(|key| (key, back_key_label(key)))
+                    .collect(),
+                navigation.back_key,
+                false,
+                220.,
+                move |back_key, _, cx| {
+                    dispatch_navigation(
+                        &core_bk,
+                        NavigationPreferences {
+                            back_key,
+                            ..current.clone()
+                        },
+                        cx,
+                    );
+                },
+            ),
+            colors,
+        )
+        .into_any_element(),
+    );
+
     // Calendar week start
     let core_ws = core.clone();
     rows.push(
@@ -269,7 +375,7 @@ pub fn render_general_panel(
             None,
             None,
             None,
-            choice_menu(
+            settings_select(
                 "settings-week-start",
                 week_start_label(events.week_start),
                 t("settings.events.weekStart.label"),
@@ -364,7 +470,7 @@ pub fn render_general_panel(
             None,
             None,
             None,
-            choice_menu(
+            settings_select(
                 "settings-language",
                 current_lang_label,
                 t("settings.general.language.label"),

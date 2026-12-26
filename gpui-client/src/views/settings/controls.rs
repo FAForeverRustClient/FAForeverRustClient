@@ -4,7 +4,8 @@ use crate::menu::AccessibleMenu;
 use std::path::Path;
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use crate::controls::Button;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::*;
@@ -73,7 +74,7 @@ pub fn setting_row(
         .gap(colors.space(2))
         .child(
             div()
-                .text_size(px(13.))
+                .text_size(crate::text_scale::body())
                 .line_height(px(20.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.text)
@@ -152,6 +153,7 @@ pub fn experimental_badge(text: String, colors: &Tokens) -> Div {
     div()
         .px(px(6.))
         .py(px(2.))
+        .line_height(px(11.))
         .rounded(colors.radius("sm"))
         .bg(colors.warn.opacity(0.12))
         .border_1()
@@ -254,9 +256,9 @@ impl RenderOnce for SettingSwitch {
     }
 }
 
-/// A dropdown choice menu matching `.settings-select` (min-width 220 px).
+/// A dropdown of the settings page (`.settings-select`), drawn as a field.
 #[allow(clippy::too_many_arguments)]
-pub fn choice_menu<T: PartialEq + Clone + 'static>(
+pub fn settings_select<T: PartialEq + Clone + 'static>(
     id: impl Into<ElementId>,
     current_label: String,
     accessible: String,
@@ -275,6 +277,7 @@ pub fn choice_menu<T: PartialEq + Clone + 'static>(
         .disabled(disabled)
         .dropdown_caret(true)
         .font_weight(FontWeight::NORMAL)
+        .field()
         .accessible_menu(move |menu, _, _| {
             choices.iter().fold(menu, |menu, (choice, text)| {
                 let select = on_select.clone();
@@ -386,9 +389,26 @@ fn segments<T: PartialEq + Copy + 'static>(
         }))
 }
 
-/// Compact numeric stepper control for bounded integer settings (`min..=max`).
+/// A plain number field (`.number-input`): type a number or step it with the
+/// arrow keys. What is typed counts as soon as it is a number; leaving the
+/// field shows the value in force again, so an abandoned edit cannot leave it
+/// blank.
+#[derive(IntoElement)]
+pub struct NumberField {
+    id: &'static str,
+    value: u32,
+    min: u32,
+    max: u32,
+    step: u32,
+    disabled: bool,
+    accessible: String,
+    on_change: NumberHandler,
+}
+
+type NumberHandler = Rc<dyn Fn(u32, &mut Window, &mut App)>;
+
 #[allow(clippy::too_many_arguments)]
-pub fn number_stepper(
+pub fn number_field(
     id: &'static str,
     value: u32,
     min: u32,
@@ -397,66 +417,99 @@ pub fn number_stepper(
     disabled: bool,
     accessible: String,
     on_change: impl Fn(u32, &mut Window, &mut App) + 'static,
-    colors: &Tokens,
-) -> impl IntoElement {
-    let on_change = Rc::new(on_change);
-    let dec_cb = on_change.clone();
-    let inc_cb = on_change;
-    let can_dec = !disabled && value > min;
-    let can_inc = !disabled && value < max;
-    let dec_val = value.saturating_sub(step).max(min);
-    let inc_val = value.saturating_add(step).min(max);
-
-    div()
-        .id(id)
-        .role(Role::Group)
-        .aria_label(format!("{accessible}: {value}"))
-        .flex()
-        .items_center()
-        .gap(px(4.))
-        .px(px(4.))
-        .h(px(32.))
-        .bg(colors.surface_raised)
-        .border_1()
-        .border_color(colors.border_strong)
-        .rounded(colors.radius("sm"))
-        .when(disabled, |d| d.opacity(0.45))
-        .child(
-            Button::new((id, 0usize))
-                .small()
-                .size(px(24.))
-                .ghost()
-                .disabled(!can_dec)
-                .icon(icon("minus").size(px(13.)))
-                .accessibility_label(format!("{accessible} -"))
-                .on_click(move |_, window, cx| dec_cb(dec_val, window, cx)),
-        )
-        .child(
-            div()
-                .min_w(px(48.))
-                .text_center()
-                .text_size(px(13.))
-                .text_color(colors.text)
-                .child(value.to_string()),
-        )
-        .child(
-            Button::new((id, 1usize))
-                .small()
-                .size(px(24.))
-                .ghost()
-                .disabled(!can_inc)
-                .icon(icon("plus").size(px(13.)))
-                .accessibility_label(format!("{accessible} +"))
-                .on_click(move |_, window, cx| inc_cb(inc_val, window, cx)),
-        )
+) -> NumberField {
+    NumberField {
+        id,
+        value,
+        min,
+        max,
+        step,
+        disabled,
+        accessible,
+        on_change: Rc::new(on_change),
+    }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum NoticeTone {
-    Info,
-    Busy,
-    Error,
+struct NumberDraft {
+    input: Entity<InputState>,
+    /// Being typed in, so the field keeps what is typed.
+    editing: bool,
+    on_change: NumberHandler,
+    range: (u32, u32),
+    _events: Subscription,
 }
+
+impl RenderOnce for NumberField {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = crate::theme::tokens(cx).clone();
+        let shown = self.value.to_string();
+        let draft = window.use_keyed_state(self.id, cx, |window, cx| {
+            let input = cx.new(|cx| InputState::new(window, cx).default_value(shown.clone()));
+            let _events = cx.subscribe_in(
+                &input,
+                window,
+                |this: &mut NumberDraft, input, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => {
+                        this.editing = true;
+                        if let Ok(value) = input.read(cx).value().trim().parse::<u32>() {
+                            let value = value.clamp(this.range.0, this.range.1);
+                            this.on_change.clone()(value, window, cx);
+                        }
+                    }
+                    InputEvent::Blur => {
+                        this.editing = false;
+                        cx.notify();
+                    }
+                    _ => {}
+                },
+            );
+            NumberDraft {
+                input,
+                editing: false,
+                on_change: self.on_change.clone(),
+                range: (self.min, self.max),
+                _events,
+            }
+        });
+        draft.update(cx, |draft, _| draft.on_change = self.on_change.clone());
+        let input = draft.read(cx).input.clone();
+        if !draft.read(cx).editing && input.read(cx).value().as_ref() != shown {
+            input.update(cx, |input, cx| input.set_value(shown, window, cx));
+        }
+        let (value, min, max, step) = (self.value, self.min, self.max, self.step);
+        let (on_change, disabled) = (self.on_change, self.disabled);
+        div()
+            .w(px(58.))
+            .flex_none()
+            .when(disabled, |field| field.opacity(0.45))
+            .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+                let next = match event.keystroke.key.as_str() {
+                    "up" => value.saturating_add(step).min(max),
+                    "down" => value.saturating_sub(step).max(min),
+                    _ => return,
+                };
+                if !disabled {
+                    draft.update(cx, |draft, _| draft.editing = false);
+                    on_change(next, window, cx);
+                }
+                cx.stop_propagation();
+            })
+            .child(
+                Input::new(&input)
+                    .small()
+                    .h(px(28.))
+                    .px(px(6.))
+                    .text_size(px(12.))
+                    .bg(colors.bg)
+                    .border_color(colors.border_strong)
+                    .rounded(colors.radius("sm"))
+                    .disabled(disabled)
+                    .aria_label(self.accessible),
+            )
+    }
+}
+
+pub use crate::notice::Tone as NoticeTone;
 
 /// Callback attached to an inline status notice action button.
 pub type NoticeAction = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -467,63 +520,12 @@ pub fn status_notice(
     tone: NoticeTone,
     message: String,
     action: Option<(String, NoticeAction)>,
-    colors: &Tokens,
-) -> Stateful<Div> {
-    let (border, text, glyph) = match tone {
-        NoticeTone::Info => (colors.border_strong, colors.text, "info"),
-        NoticeTone::Busy => (colors.border_strong, colors.muted, "refresh"),
-        NoticeTone::Error => (colors.error, colors.color("error-text"), "alert"),
-    };
-    let role = if tone == NoticeTone::Error {
-        Role::Alert
-    } else {
-        Role::Status
-    };
-    div()
-        .id(id)
-        .role(role)
-        .aria_label(message.clone())
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(colors.space(3))
-        .px(colors.space(3))
-        .py(colors.space(2))
-        .bg(colors.surface_raised)
-        .border_1()
-        .border_color(border)
-        .rounded(colors.radius("md"))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(colors.space(2))
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .flex_none()
-                        .text_color(text)
-                        .child(icon(glyph).size(px(15.))),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(12.))
-                        .text_color(text)
-                        .child(message),
-                ),
-        )
-        .when_some(action, |this, (label, callback)| {
-            this.child(
-                Button::new((id, 0usize))
-                    .small()
-                    .h(px(28.))
-                    .label(label)
-                    .on_click(move |_, window, cx| callback(window, cx)),
-            )
-        })
+) -> crate::notice::StatusNotice {
+    crate::notice::StatusNotice::new(id, tone, message).actions(action.map(|(label, callback)| {
+        crate::controls::button((id, 0usize))
+            .label(label)
+            .on_click(move |_, window, cx| callback(window, cx))
+    }))
 }
 
 /// A binary byte count formatted to match `ui/src/shared/format/formatBytes.ts`.

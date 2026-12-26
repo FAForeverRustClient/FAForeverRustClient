@@ -3,13 +3,12 @@
 //! Mirrors `ui/src/features/maps/GeneratorProgress.tsx` and
 //! `ui/src/shared/components/GeneratorFailure.tsx`.
 
+use crate::controls::Button;
 use faf_domain::state::GeneratorStatus;
-use gpui_kit::component::button::Button;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::i18n::{t, t_args};
-use crate::theme::{icon, tokens};
 use crate::views::leaderboard::format::plain_error;
 
 /// Plain-language failure sentence wrapping the cleaned-up reason.
@@ -59,60 +58,11 @@ pub(in crate::views) fn failure_notice(
     reason: &str,
     retry: Option<Button>,
     dismiss: Option<Button>,
-    cx: &App,
 ) -> AnyElement {
-    let colors = tokens(cx);
-    let message = failure_message(reason);
-    let raw_detail = reason.to_string();
-    let has_actions = retry.is_some() || dismiss.is_some();
-    div()
-        .id(id)
-        .role(Role::Alert)
-        .aria_label(message.clone())
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap_x(colors.space(3))
-        .gap_y(colors.space(2))
-        .min_h(px(40.))
-        .pl(colors.space(3))
-        .pr(colors.space(2))
-        .py(colors.space(2))
-        .border_1()
-        .rounded(colors.radius("md"))
-        .border_color(colors.border.blend(colors.error.opacity(0.4)))
-        .bg(colors.surface.blend(colors.error.opacity(0.08)))
-        .child(
-            icon("alert")
-                .size(px(15.))
-                .flex_none()
-                .text_color(colors.color("error-text")),
-        )
-        .child(
-            div()
-                .id("generator-failure-text")
-                .flex_1()
-                .min_w(px(140.))
-                .text_size(px(13.))
-                .line_height(px(18.))
-                .text_color(colors.text)
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(raw_detail.clone()).build(window, cx)
-                })
-                .child(message),
-        )
-        .when(has_actions, |node| {
-            node.child(
-                div()
-                    .flex_none()
-                    .ml_auto()
-                    .flex()
-                    .items_center()
-                    .gap(colors.space(2))
-                    .children(retry.map(|btn| btn.h(px(28.)).px(px(10.)).text_size(px(12.))))
-                    .children(dismiss.map(|btn| btn.h(px(28.)).px(px(10.)).text_size(px(12.)))),
-            )
-        })
+    crate::notice::StatusNotice::new(id, crate::notice::Tone::Error, failure_message(reason))
+        .detail(reason.to_string())
+        .actions(retry)
+        .actions(dismiss)
         .into_any_element()
 }
 

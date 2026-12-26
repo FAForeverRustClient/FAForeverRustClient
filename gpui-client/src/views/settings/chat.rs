@@ -15,7 +15,9 @@ use crate::core::Core;
 use crate::i18n::{t, t_args};
 use crate::theme::{icon, Tokens};
 
-use super::controls::{choice_menu, setting_block, setting_row, setting_switch, settings_group};
+use super::controls::{
+    setting_block, setting_row, setting_switch, settings_group, settings_select,
+};
 
 const VISIBLE_HISTORY_OPTIONS: [u16; 3] = [100, 250, 500];
 
@@ -184,19 +186,16 @@ pub fn render_chat_panels(
     let fs_control = div()
         .flex()
         .items_center()
-        .gap(colors.space(3))
+        .gap(colors.space(2))
+        .child(div().w(px(140.)).px(px(2.)).child(
+            crate::views::replays::slider::ReplaySlider::single(
+                view.chat_ui.font_size_slider.clone(),
+                t("settings.chat.fontSize"),
+            ),
+        ))
         .child(
             div()
-                .w(px(140.))
-                .child(crate::views::replays::slider::ReplaySlider::single(
-                    view.chat_ui.font_size_slider.clone(),
-                    t("settings.chat.fontSize"),
-                )),
-        )
-        .child(
-            div()
-                .min_w(px(48.))
-                .text_right()
+                .w(px(48.))
                 .text_size(px(12.))
                 .text_color(colors.muted)
                 .child(format!("{} px", view.chat_ui.font_size_draft)),
@@ -217,19 +216,16 @@ pub fn render_chat_panels(
     let sw_control = div()
         .flex()
         .items_center()
-        .gap(colors.space(3))
+        .gap(colors.space(2))
+        .child(div().w(px(140.)).px(px(2.)).child(
+            crate::views::replays::slider::ReplaySlider::single(
+                view.chat_ui.sender_width_slider.clone(),
+                t("settings.chat.senderWidth"),
+            ),
+        ))
         .child(
             div()
-                .w(px(140.))
-                .child(crate::views::replays::slider::ReplaySlider::single(
-                    view.chat_ui.sender_width_slider.clone(),
-                    t("settings.chat.senderWidth"),
-                )),
-        )
-        .child(
-            div()
-                .min_w(px(48.))
-                .text_right()
+                .w(px(48.))
                 .text_size(px(12.))
                 .text_color(colors.muted)
                 .child(format!("{} px", view.chat_ui.sender_width_draft)),
@@ -448,7 +444,7 @@ pub fn render_chat_panels(
             Some(t("settings.chat.visibleHistoryHint")),
             None,
             None,
-            choice_menu(
+            settings_select(
                 "settings-chat-history",
                 history_label(prefs.visible_message_limit),
                 t("settings.chat.visibleChatHistory"),
@@ -548,14 +544,15 @@ pub fn render_chat_panels(
                 Input::new(&view.chat_ui.channel_input)
                     .small()
                     .min_h(px(34.))
-                    .bg(colors.bg)
+                    .bg(colors.surface_raised)
+                    .border_color(colors.border_strong)
                     .text_size(crate::text_scale::body())
                     .aria_label(t("settings.chat.channelAutoJoin")),
             ),
         )
         .child(
             crate::controls::button("settings-chat-channel-add")
-                .h(px(34.))
+                .min_h(px(34.))
                 .disabled(channel_empty)
                 .label(t("settings.chat.add"))
                 .on_click(cx.listener(|this, _, window, cx| {

@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::button::Button;
+use crate::controls::Button;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -54,11 +54,10 @@ pub fn pressable(
 
 /// A compact button with a label, the size the rest of the client uses.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    use crate::controls::ControlLabel;
     crate::controls::button(id)
         .h(px(32.))
         .px(px(12.))
-        .body_label(label)
+        .label(label)
 }
 
 /// An icon-only button, labelled for screen readers and with a tooltip.
@@ -96,19 +95,23 @@ pub fn chip(
         } else {
             Toggled::False
         })
-        .px(px(12.))
-        .py(px(4.))
+        .px(px(13.))
+        .py(px(5.))
+        .line_height(px(17.))
         .rounded(colors.radius("pill"))
         .border_color(if active { colors.accent } else { colors.border })
+        .when(empty && !active, |chip| chip.border_dashed())
         .bg(if active {
-            colors.accent.opacity(0.14)
+            colors.accent
+        } else if empty {
+            colors.surface_raised.opacity(0.)
         } else {
             colors.surface_raised
         })
         .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(FontWeight(if active { 650. } else { 550. }))
         .text_color(if active {
-            colors.text
+            colors.accent_contrast
         } else if empty {
             colors.subtle
         } else {
@@ -138,7 +141,7 @@ pub fn chip_row(label: String, colors: &Tokens, chips: Vec<Stateful<Div>>) -> Di
             div()
                 .flex()
                 .flex_wrap()
-                .gap(colors.space(2))
+                .gap(px(6.))
                 .flex_1()
                 .min_w_0()
                 .children(chips),
@@ -220,7 +223,7 @@ pub fn empty_panel(
         .items_center()
         .gap(colors.space(3))
         .p(colors.space(4))
-        .py(px(56.))
+        .py(px(64.))
         .bg(colors.surface)
         .border_1()
         .border_color(colors.border)
@@ -228,8 +231,8 @@ pub fn empty_panel(
         .child(div().text_color(colors.muted).child(icon(glyph, 26.)))
         .child(
             div()
-                .text_size(px(15.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(17.))
+                .font_weight(FontWeight::BOLD)
                 .text_color(colors.text)
                 .child(title),
         )

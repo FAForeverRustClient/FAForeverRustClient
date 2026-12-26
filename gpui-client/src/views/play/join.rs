@@ -1,5 +1,4 @@
-use crate::checkbox::CheckboxText;
-use gpui_kit::component::checkbox::Checkbox;
+use crate::checkbox::Checkbox;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::WindowExt;
 

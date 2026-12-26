@@ -153,6 +153,22 @@ fn placement_label(placement: &PlayerLeaguePlacement) -> Option<String> {
     })
 }
 
+/// How many cards the first of two columns takes so the taller one is as short
+/// as it can be, with the order kept.
+fn column_split(heights: &[f32]) -> usize {
+    let total: f32 = heights.iter().sum();
+    let mut best = (total, heights.len());
+    let mut left = 0.;
+    for (index, height) in heights.iter().enumerate() {
+        left += height;
+        let tallest = left.max(total - left);
+        if tallest < best.0 {
+            best = (tallest, index + 1);
+        }
+    }
+    best.1
+}
+
 fn display_date(value: &str) -> String {
     if value.is_empty() {
         t("common.notAvailable")
@@ -187,8 +203,9 @@ pub(super) fn render(
     let queues = queue_tiles(card, profile, cx);
 
     // Everything else as cards in two columns that even themselves out, so
-    // neither side runs on with the other empty beside it. Each card comes
-    // with a rough height, and goes to the shorter column.
+    // neither side runs on with the other empty beside it: read down the left
+    // one and on down the right, as CSS columns fill. Each card comes with a
+    // rough height for that.
     let mut cards: Vec<(f32, AnyElement)> = Vec::new();
     if let Some(card) = faction_summary(profile, cx) {
         cards.push(card);
@@ -207,17 +224,9 @@ pub(super) fn render(
     if let Some(card) = avatars(profile, is_me, selecting, select_failed, cx) {
         cards.push(card);
     }
-    let (mut left, mut right) = (Vec::new(), Vec::new());
-    let (mut left_height, mut right_height) = (0., 0.);
-    for (height, element) in cards {
-        if left_height <= right_height {
-            left_height += height;
-            left.push(element);
-        } else {
-            right_height += height;
-            right.push(element);
-        }
-    }
+    let split = column_split(&cards.iter().map(|(height, _)| *height).collect::<Vec<_>>());
+    let mut left: Vec<AnyElement> = cards.into_iter().map(|(_, element)| element).collect();
+    let right = left.split_off(split);
     let column = |cards: Vec<AnyElement>| {
         div()
             .flex_1()
@@ -231,7 +240,7 @@ pub(super) fn render(
     div()
         .flex()
         .flex_col()
-        .gap(colors.space(4) + colors.space(2))
+        .gap(colors.space(4))
         .children(notices)
         .child(queues)
         .child(
@@ -583,7 +592,8 @@ fn queue_tile(
         .px(colors.space(4))
         .child(head)
         .child(body)
-        .child(div().flex_1())
+        // The gaps around the filler are one, not two.
+        .child(div().flex_1().mt(-colors.space(2)))
         .child(foot)
         .when_some(league.filter(|_| emblem), |this, (tier, title, image)| {
             this.child(
@@ -1038,7 +1048,7 @@ fn clan_block(
                 )
                 .child(
                     crate::controls::button("overview-find-clan")
-                        .small()
+                        .text_size(px(13.))
                         .label(crate::i18n::label("playerCard.clanSummary.findOne"))
                         .on_click(cx.listener(|card, _, _, cx| card.select_tab(CardTab::Clan, cx))),
                 )
@@ -1057,16 +1067,28 @@ fn account_facts(
     cx: &mut Context<PlayerCard>,
 ) -> (f32, AnyElement) {
     let colors = tokens(cx).clone();
-    let fact = |label: String, value: AnyElement, cx: &App| {
+    let fact = |first: bool, label: String, value: AnyElement, cx: &App| {
         div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(2.))
-            .px(colors.space(3))
+            .gap(px(3.))
+            .pr(colors.space(3))
+            .when(!first, |this| {
+                this.pl(colors.space(3))
+                    .border_l_1()
+                    .border_color(colors.border)
+            })
             .child(parts::eyebrow(label, cx).text_color(colors.subtle))
-            .child(div().min_w_0().truncate().child(value))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(value),
+            )
     };
     let unknown = |text: String| {
         div()
@@ -1095,20 +1117,25 @@ fn account_facts(
         .mx(-colors.space(4))
         .mb(-colors.space(4))
         .mt(colors.space(1))
-        .px(colors.space(1))
+        .px(colors.space(4))
         .py(px(14.))
-        .bg(colors.surface.blend(colors.bg.opacity(0.45)))
         .border_t_1()
         .border_color(colors.border)
         .rounded_b(colors.radius("md"))
         .child(fact(
+            true,
             t("playerCard.overview.playerId"),
             profile.player_id.to_string().into_any_element(),
             cx,
         ))
-        .child(fact(t("playerCard.overview.registered"), registered, cx))
-        .child(fact(t("playerCard.overview.client"), client, cx))
-        .child(fact(t("playerCard.stats.timePlayed"), time, cx));
+        .child(fact(
+            false,
+            t("playerCard.overview.registered"),
+            registered,
+            cx,
+        ))
+        .child(fact(false, t("playerCard.overview.client"), client, cx))
+        .child(fact(false, t("playerCard.stats.timePlayed"), time, cx));
     (
         3.,
         overview_card(cx)
@@ -1131,8 +1158,16 @@ fn time_played(card: &PlayerCard, player_id: i32, cx: &mut Context<PlayerCard>) 
     let colors = tokens(cx).clone();
     let whole = card.history_full(player_id);
     let status = card.card.map_stats_status;
-    let link =
-        |id: &'static str, label: String| crate::controls::button(id).ghost().xsmall().label(label);
+    let link = |id: &'static str, label: String| {
+        crate::controls::button(id)
+            .ghost()
+            .p_0()
+            .justify_start()
+            .h(px(22.))
+            .text_size(px(15.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .label(label)
+    };
     if let Some(stats) = card
         .history(player_id)
         .filter(|_| whole && status == PlayerCardStatus::Ready)
@@ -1154,8 +1189,12 @@ fn time_played(card: &PlayerCard, player_id: i32, cx: &mut Context<PlayerCard>) 
             .child(crate::i18n::label("playerCard.overview.counting"))
             .into_any_element();
     }
-    link("overview-count-time", t("playerCard.overview.countTime"))
-        .on_click(cx.listener(move |card, _, _, cx| card.load_full_history(player_id, cx)))
+    div()
+        .flex()
+        .child(
+            link("overview-count-time", t("playerCard.overview.countTime"))
+                .on_click(cx.listener(move |card, _, _, cx| card.load_full_history(player_id, cx))),
+        )
         .into_any_element()
 }
 
@@ -1202,10 +1241,13 @@ fn former_names(
                             "playerCard.names.until",
                             &[(
                                 "date",
-                                &record
-                                    .change_time
-                                    .get(..7)
-                                    .map_or_else(|| t("common.notAvailable"), str::to_string),
+                                &crate::datetime::parse_instant(&record.change_time).map_or_else(
+                                    || t("common.notAvailable"),
+                                    |at| {
+                                        let local = crate::datetime::local(at);
+                                        crate::datetime::month_title(local.year, local.month)
+                                    },
+                                ),
                             )],
                         )),
                 )

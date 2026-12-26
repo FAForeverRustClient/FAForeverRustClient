@@ -1,7 +1,6 @@
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use crate::menu::AccessibleMenu;
 use faf_domain::protocol::replay_query::{login_matches, ReplaySortField};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use serde_json::{json, Value};
@@ -73,6 +72,23 @@ impl Field {
         matches!(self, Self::After | Self::Before)
     }
 
+    /// Whether the field sits behind "More filters", under a plain label.
+    fn is_advanced(self) -> bool {
+        matches!(
+            self,
+            Self::Title
+                | Self::Host
+                | Self::MapAuthor
+                | Self::Note
+                | Self::Recorder
+                | Self::Mod
+                | Self::SimMod
+                | Self::After
+                | Self::Before
+        )
+    }
+
+    /// What an empty field says; nothing where its label already says it.
     fn placeholder(self) -> &'static str {
         match self {
             Self::Player => "replays.search.anyPlayer",
@@ -93,7 +109,7 @@ impl Field {
             | Self::SizeMax
             | Self::ReviewMax
             | Self::SlotsMax => "replays.range.max",
-            _ => self.label(),
+            _ => "",
         }
     }
 }
@@ -262,6 +278,7 @@ impl Form {
                 Field::PlayersMin,
                 Field::SizeMin,
                 Field::ReviewMin,
+                Field::SlotsMin,
             ]
         } else {
             &[Field::RatingMin]
@@ -527,6 +544,7 @@ impl Form {
         core: &Entity<Core>,
         online: bool,
         busy: bool,
+        saved_as: &str,
         cx: &mut Context<ReplaysView>,
     ) -> Div {
         let colors = tokens(cx).clone();
@@ -653,18 +671,25 @@ impl Form {
                     Field::Before,
                 ]
             };
-            extra.extend(fields.iter().map(|&field| self.input_field(field, cx)));
-            extra.push(self.tag_choices(core, online, cx));
             if online {
-                extra.push(self.range(
-                    Field::SlotsMin,
-                    Field::SlotsMax,
-                    Field::SlotsMin.label(),
-                    cx,
-                ));
-                extra.extend(self.online_choices(core, true, cx));
+                extra.push(self.slider_field(Field::SlotsMin, Field::SlotsMin.label(), cx));
             }
-            extra.push(
+            let mut grid: Vec<_> = fields
+                .iter()
+                .map(|&field| self.input_field(field, cx))
+                .collect();
+            // Where the web puts the tags: after the fields that ask about the
+            // game itself.
+            grid.insert(
+                if online { 4 } else { 3 },
+                self.tag_choices(core, online, cx),
+            );
+            if online {
+                grid.extend(self.online_choices(core, true, cx));
+            }
+            extra.push(field_grid(grid, cx));
+            let mut checks: Vec<AnyElement> = Vec::new();
+            checks.push(
                 div()
                     .id("replays-exact-hint")
                     .tooltip(|window, cx| {
@@ -691,7 +716,7 @@ impl Form {
                     )
                     .into_any_element(),
             );
-            extra.push(
+            checks.push(
                 Checkbox::new("replays-only")
                     .text_label(
                         cx,
@@ -709,7 +734,7 @@ impl Form {
                     .into_any_element(),
             );
             if online {
-                extra.push(
+                checks.push(
                     Checkbox::new("replays-ranked-map")
                         .text_label(cx, t("replays.filters.rankedMapsOnly"))
                         .checked(self.ranked_map_only)
@@ -720,6 +745,16 @@ impl Form {
                         .into_any_element(),
                 );
             }
+            extra.push(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_end()
+                    .gap(colors.space(3))
+                    .children(checks)
+                    .into_any_element(),
+            );
         }
         // The presets, then the switches after a hairline, then the panel's
         // own controls pushed to the end, as the web panel's secondary row.
@@ -736,6 +771,7 @@ impl Form {
                 } else {
                     super::saved::LOCAL
                 },
+                Some(saved_as),
                 cx,
             )
             .on_click(
@@ -884,7 +920,11 @@ impl Form {
         };
         let unbounded = readout.is_none();
         div()
-            .w(px(if self.online { 260. } else { 220. }))
+            .w(px(match low {
+                Field::SlotsMin => 240.,
+                _ if self.online => 260.,
+                _ => 220.,
+            }))
             .max_w(relative(1.))
             .flex_none()
             .min_w_0()
@@ -939,13 +979,13 @@ impl Form {
                 .flex()
                 .gap(tokens(cx).space(1))
                 .child(
-                    div().w(px(150.)).child(
+                    div().w(px(198.)).child(
                         self.control(Field::After, cx)
                             .aria_label(crate::i18n::label("replays.filters.playedAfter")),
                     ),
                 )
                 .child(
-                    div().w(px(150.)).child(
+                    div().w(px(198.)).child(
                         self.control(Field::Before, cx)
                             .aria_label(crate::i18n::label("replays.filters.playedBefore")),
                     ),
@@ -1059,6 +1099,8 @@ impl Form {
     fn input_field(&self, field: Field, cx: &App) -> AnyElement {
         let labelled = if field == Field::Slot {
             super::slots::field(self.control(field, cx), cx)
+        } else if field.is_advanced() {
+            vault::plain_field(field.label(), self.control(field, cx), cx)
         } else {
             vault::field(field.label(), self.control(field, cx), cx)
         };
@@ -1088,39 +1130,6 @@ impl Form {
                 .into_any_element(),
             _ => labelled.min_w(px(128.)).flex_1().into_any_element(),
         }
-    }
-
-    fn range(&self, low: Field, high: Field, label: &str, cx: &App) -> AnyElement {
-        let endpoint = |field, key| {
-            let name = t(label);
-            let caption = t_args(key, &[("label", &name)]);
-            let input = self
-                .inputs
-                .iter()
-                .find(|(id, _)| *id == field)
-                .expect("range input");
-            div().min_w_0().flex_1().child(
-                Input::new(&input.1)
-                    .small()
-                    .min_h(px(34.))
-                    .bg(tokens(cx).bg)
-                    // The web search panel field: 34 px, 13 px text.
-                    .text_size(px(13.))
-                    .aria_label(caption),
-            )
-        };
-        vault::field(
-            label,
-            div()
-                .flex()
-                .gap(tokens(cx).space(1))
-                .child(endpoint(low, "replays.range.minAria"))
-                .child(endpoint(high, "replays.range.maxAria")),
-            cx,
-        )
-        .min_w(px(136.))
-        .flex_1()
-        .into_any_element()
     }
 
     fn online_choices(
@@ -1221,7 +1230,7 @@ impl Form {
             choices(
                 "replays-game-type",
                 "lobby.host.gameType",
-                "replays.live.anyType",
+                "replays.filters.anyTag",
                 options(&types),
                 &selected_types,
                 |view, value, _, cx| {
@@ -1460,7 +1469,7 @@ impl Form {
         };
         let current = self.sort;
         let weak = cx.weak_entity();
-        vault::field_select("replays-order", t(keys[current]), cx).accessible_menu(
+        vault::sized_field_select("replays-order", t(keys[current]), px(14.), cx).accessible_menu(
             move |menu, _, _| {
                 keys.iter().enumerate().fold(menu, |menu, (index, key)| {
                     let weak = weak.clone();
@@ -1485,32 +1494,37 @@ impl Form {
             status.map_or("replays.search.status.all", status_filter_label)
         };
         let weak = cx.weak_entity();
-        vault::field_select("replays-file-status", t(label(LOCAL_STATUSES[current])), cx)
-            .accessible_menu(move |menu, _, _| {
-                LOCAL_STATUSES
-                    .iter()
-                    .enumerate()
-                    .fold(menu, |menu, (index, status)| {
-                        let weak = weak.clone();
-                        menu.item(
-                            PopupMenuItem::new(t(label(*status)))
-                                .checked(index == current)
-                                .on_click(move |_, _, cx| {
-                                    let _ = weak.update(cx, |this, cx| {
-                                        this.local_form.status = index;
-                                        cx.notify();
-                                    });
-                                }),
-                        )
-                    })
-            })
+        vault::sized_field_select(
+            "replays-file-status",
+            t(label(LOCAL_STATUSES[current])),
+            px(14.),
+            cx,
+        )
+        .accessible_menu(move |menu, _, _| {
+            LOCAL_STATUSES
+                .iter()
+                .enumerate()
+                .fold(menu, |menu, (index, status)| {
+                    let weak = weak.clone();
+                    menu.item(
+                        PopupMenuItem::new(t(label(*status)))
+                            .checked(index == current)
+                            .on_click(move |_, _, cx| {
+                                let _ = weak.update(cx, |this, cx| {
+                                    this.local_form.status = index;
+                                    cx.notify();
+                                });
+                            }),
+                    )
+                })
+        })
     }
 
     fn mode_menu(&self, cx: &mut Context<ReplaysView>) -> impl IntoElement {
         let current = self.game_mode;
         let weak = cx.weak_entity();
-        vault::field_select("replays-local-mode", t(LOCAL_MODES[current].1), cx).accessible_menu(
-            move |menu, _, _| {
+        vault::sized_field_select("replays-local-mode", t(LOCAL_MODES[current].1), px(14.), cx)
+            .accessible_menu(move |menu, _, _| {
                 LOCAL_MODES
                     .iter()
                     .enumerate()
@@ -1527,8 +1541,7 @@ impl Form {
                                 }),
                         )
                     })
-            },
-        )
+            })
     }
 
     pub fn encode_local(&self, cx: &App) -> Value {
@@ -1634,6 +1647,24 @@ enum Unit {
     Stars,
 }
 
+/// The fields behind "More filters", as many equal columns of 180 px or more
+/// as fit (`.vault-search-fields`).
+fn field_grid(fields: Vec<AnyElement>, cx: &App) -> AnyElement {
+    let window = cx
+        .try_global::<crate::theme::MainWindowWidth>()
+        .map_or(1180., |width| width.0);
+    // The rail, the page's padding and the panel's own.
+    let room = window - if window <= 900. { 110. } else { 302. };
+    let columns = ((room + 12.) / 192.).floor().clamp(1., 6.) as u16;
+    div()
+        .grid()
+        .grid_cols(columns)
+        .gap_x(px(12.))
+        .gap_y(px(8.))
+        .children(fields)
+        .into_any_element()
+}
+
 /// The ranges the web panel draws as sliders: the high field, the scale's
 /// ends and step, and how a value reads (`VaultSearch.tsx`,
 /// `AdvancedReplayFilters.tsx`).
@@ -1644,6 +1675,7 @@ fn range_spec(low: Field) -> Option<(Field, f32, f32, f32, Unit)> {
         Field::PlayersMin => (Field::PlayersMax, 1., 16., 1., Unit::Plain),
         Field::SizeMin => (Field::SizeMax, 0., 40., 1., Unit::Kilometres),
         Field::ReviewMin => (Field::ReviewMax, 0., 5., 0.5, Unit::Stars),
+        Field::SlotsMin => (Field::SlotsMax, 2., 16., 1., Unit::Plain),
         _ => return None,
     })
 }
@@ -2037,7 +2069,7 @@ mod tests {
         assert_eq!(unit_text(3.5, Unit::Stars), "3.5\u{2605}");
         let (high, min, max, step, _) = range_spec(Field::ReviewMin).expect("review range");
         assert!(high == Field::ReviewMax && min == 0. && max == 5. && step == 0.5);
-        assert!(range_spec(Field::SlotsMin).is_none());
+        assert!(range_spec(Field::SlotsMax).is_none());
     }
 
     #[test]

@@ -12,7 +12,7 @@ use faf_domain::state::{
     GalacticWarCommand, GalacticWarFaction, GalacticWarState, GalacticWarStatus,
     PlayerFactionStatus, StatisticsStatus,
 };
-use gpui_kit::component::{Icon, Sizable};
+use gpui_kit::component::Icon;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -29,9 +29,15 @@ use model::{
 
 const POLL_INTERVAL: Duration = Duration::from_secs(60);
 const STACK_AT: f32 = 1100.;
-const RING_DIAMETER: f32 = 224.;
+const RING_DIAMETER: f32 = 230.;
 const RING_RADIUS: f32 = 90.;
-const RING_STROKE: f32 = 9.;
+const RING_STROKE: f32 = 10.4;
+/// What a side column keeps free for its scrollbar (`scrollbar-gutter`).
+const SCROLLBAR_ROOM: f32 = 12.;
+/// The dial's row, with room around the dashed ring outside the territory one
+/// (`--gw-hero-height`).
+const HERO_HEIGHT: f32 = 288.;
+const OUTER_RING: f32 = 252.;
 const RING_GAP_RADIANS: f32 = 0.045;
 
 const LINKS: [(&str, &str); 2] = [
@@ -258,20 +264,22 @@ impl GalacticWarView {
                     .flex()
                     .border_b_1()
                     .border_color(colors.border)
-                    .bg(colors.surface_raised.opacity(0.5))
+                    .py(px(14.))
+                    .px(colors.space(4))
                     .children(client_facts.into_iter().enumerate().map(
                         |(index, (label, value, unknown))| {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .px(colors.space(4))
-                                .py(px(10.))
+                                .pr(colors.space(3))
                                 .when(index > 0, |node| {
-                                    node.border_l_1().border_color(colors.border)
+                                    node.pl(colors.space(3))
+                                        .border_l_1()
+                                        .border_color(colors.border)
                                 })
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.))
+                                .gap(px(3.))
                                 .child(
                                     div()
                                         .text_size(px(11.))
@@ -282,8 +290,12 @@ impl GalacticWarView {
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_size(px(15.))
+                                        .font_weight(if unknown {
+                                            FontWeight::MEDIUM
+                                        } else {
+                                            FontWeight::SEMIBOLD
+                                        })
                                         .text_color(if unknown {
                                             colors.muted
                                         } else {
@@ -300,6 +312,7 @@ impl GalacticWarView {
                     .id("gw-info-scroll")
                     .when(!stacked, |body| body.flex_1().min_h_0().overflow_y_scroll())
                     .p(colors.space(4))
+                    .pr(colors.space(4) + px(SCROLLBAR_ROOM))
                     .flex()
                     .flex_col()
                     .gap(colors.space(4))
@@ -322,45 +335,18 @@ impl GalacticWarView {
                     .when_some(failure_reason, |node, reason| {
                         let summary = plain_error(&reason);
                         node.child(
-                            div()
-                                .id("gw-status-failure")
-                                .role(Role::Alert)
-                                .aria_label(summary.clone())
-                                // The web's error `StatusNotice`: the raised
-                                // surface in an error border, the alert icon
-                                // and the message in the error text colour,
-                                // Retry at the end of the line.
-                                .px(colors.space(3))
-                                .py(colors.space(2))
-                                .rounded(colors.radius("md"))
-                                .bg(colors.surface_raised)
-                                .border_1()
-                                .border_color(colors.error)
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(colors.space(3))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(colors.space(2))
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_size(px(12.))
-                                        .text_color(colors.color("error-text"))
-                                        .child(icon("alert").size(px(15.)).flex_none())
-                                        .child(div().flex_1().min_w_0().child(summary)),
-                                )
-                                .child(
-                                    crate::controls::button("gw-retry")
-                                        .small()
-                                        .h(px(28.))
-                                        .label(crate::i18n::label("common.retry"))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.send(GalacticWarCommand::Refresh, cx)
-                                        })),
-                                ),
+                            crate::notice::StatusNotice::new(
+                                "gw-status-failure",
+                                crate::notice::Tone::Error,
+                                summary,
+                            )
+                            .action(
+                                crate::controls::button("gw-retry")
+                                    .label(crate::i18n::label("common.retry"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.send(GalacticWarCommand::Refresh, cx)
+                                    })),
+                            ),
                         )
                     })
                     .child(
@@ -373,11 +359,11 @@ impl GalacticWarView {
                             .border_color(colors.border_strong)
                             .flex()
                             .flex_col()
-                            .gap(colors.space(1))
+                            .gap(px(6.))
                             .child(
                                 div()
                                     .text_size(px(11.))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(FontWeight(650.))
                                     .text_color(theme_color.unwrap_or(colors.subtle))
                                     .child(t("lobby.galacticWar.news.title").to_uppercase()),
                             )
@@ -385,7 +371,7 @@ impl GalacticWarView {
                                 div()
                                     .text_size(px(12.))
                                     .text_color(colors.subtle)
-                                    .line_height(relative(1.45))
+                                    .line_height(relative(1.5))
                                     .child(crate::i18n::label("lobby.galacticWar.news.empty")),
                             ),
                     ),
@@ -415,7 +401,12 @@ impl GalacticWarView {
                             .gap(colors.space(2))
                             .on_click(move |_, _, cx| cx.open_url(url))
                             .child(icon("external").size(px(15.)).text_color(colors.muted))
-                            .child(div().text_size(px(13.)).child(label))
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(label),
+                            )
                     })),
             )
     }
@@ -556,11 +547,7 @@ impl GalacticWarView {
                 colors.surface_raised
             })
             .border_1()
-            .border_color(if disabled {
-                colors.border
-            } else {
-                theme_color.unwrap_or(colors.border_strong)
-            })
+            .border_color(colors.border_strong)
             .flex()
             .flex_col()
             .items_center()
@@ -578,7 +565,6 @@ impl GalacticWarView {
                         }
                     }))
             })
-            .when(disabled, |el| el.opacity(0.65))
             .child(match own_number.and_then(faction_emblem_svg) {
                 Some(svg_bytes) => div()
                     .flex()
@@ -610,16 +596,12 @@ impl GalacticWarView {
                         div()
                             .text_size(px(12.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if disabled {
-                                colors.subtle
-                            } else {
-                                colors.muted
-                            })
+                            .text_color(colors.muted)
                             .child(action_label.to_uppercase()),
                     )
                     .child(
                         div()
-                            .text_size(px(34.))
+                            .text_size(px(38.))
                             .font_weight(FontWeight::BOLD)
                             .line_height(relative(1.0))
                             .text_color(if disabled { colors.subtle } else { colors.text })
@@ -632,8 +614,10 @@ impl GalacticWarView {
             .flex()
             .items_center()
             .justify_between()
-            .gap(colors.space(3))
-            .px(colors.space(2))
+            .gap(colors.space(4))
+            .px(colors.space(3))
+            .h(px(HERO_HEIGHT))
+            .flex_none()
             .child(
                 div()
                     .flex_1()
@@ -641,6 +625,7 @@ impl GalacticWarView {
                     .flex()
                     .flex_col()
                     .items_end()
+                    .text_right()
                     .gap(px(3.))
                     .child(
                         div()
@@ -653,8 +638,9 @@ impl GalacticWarView {
                         div()
                             .max_w_full()
                             .truncate()
-                            .text_size(px(20.))
+                            .text_size(px(22.))
                             .font_weight(FontWeight::BOLD)
+                            .line_height(relative(1.2))
                             .child(
                                 season
                                     .map(|s| s.name.as_str())
@@ -696,6 +682,20 @@ impl GalacticWarView {
                     .flex()
                     .items_center()
                     .justify_center()
+                    // The dashed ring outside the territory one; it stands
+                    // still here, a repeating animation would keep the window
+                    // painting.
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px((RING_DIAMETER - OUTER_RING) / 2.))
+                            .left(px((RING_DIAMETER - OUTER_RING) / 2.))
+                            .size(px(OUTER_RING))
+                            .rounded_full()
+                            .border_1()
+                            .border_dashed()
+                            .border_color(theme_color.unwrap_or(colors.muted).opacity(0.28)),
+                    )
                     .child(
                         div()
                             .id("gw-launch-ring")
@@ -711,7 +711,7 @@ impl GalacticWarView {
                     )
                     .child(
                         div()
-                            .size(px(154.))
+                            .size(px(156.))
                             .rounded_full()
                             .bg(colors.bg)
                             .border_1()
@@ -770,8 +770,9 @@ impl GalacticWarView {
                                 div()
                                     .max_w_full()
                                     .truncate()
-                                    .text_size(px(20.))
+                                    .text_size(px(22.))
                                     .font_weight(FontWeight::BOLD)
+                                    .line_height(relative(1.2))
                                     .child(commander),
                             )
                             .child(
@@ -793,7 +794,8 @@ impl GalacticWarView {
 
         let cycle_board = div()
             .id("gw-cycle-board")
-            .p(colors.space(3))
+            .flex_none()
+            .p(colors.space(4))
             .bg(board_bg)
             .border_1()
             .border_color(colors.border)
@@ -843,7 +845,8 @@ impl GalacticWarView {
                                     div()
                                         .flex_1()
                                         .min_w_0()
-                                        .p(colors.space(2))
+                                        .py(colors.space(2))
+                                        .px(colors.space(3))
                                         .rounded(colors.radius("md"))
                                         .bg(if let Some(tint) = theme_color {
                                             tint.opacity(0.06)
@@ -858,14 +861,24 @@ impl GalacticWarView {
                                         .gap(colors.space(1))
                                         .child(
                                             div()
-                                                .text_size(px(11.))
-                                                .text_color(colors.muted)
-                                                .child(label.clone()),
+                                                .text_size(px(12.))
+                                                .font_weight(FontWeight(650.))
+                                                .text_color(if *emphasis {
+                                                    colors.text
+                                                } else {
+                                                    colors.subtle
+                                                })
+                                                .child(label.to_uppercase()),
                                         )
                                         .child(
                                             div()
-                                                .text_size(px(20.))
-                                                .font_weight(FontWeight::BOLD)
+                                                .text_size(px(22.))
+                                                .line_height(relative(1.15))
+                                                .font_weight(if *emphasis {
+                                                    FontWeight::BOLD
+                                                } else {
+                                                    FontWeight::SEMIBOLD
+                                                })
                                                 .text_color(if *emphasis {
                                                     accent
                                                 } else {
@@ -891,7 +904,7 @@ impl GalacticWarView {
                 .flex_1()
                 .min_h(px(160.))
                 .overflow_y_scroll()
-                .p(colors.space(3))
+                .p(colors.space(4))
                 .bg(board_bg)
                 .border_1()
                 .border_color(colors.border)
@@ -1000,18 +1013,19 @@ impl GalacticWarView {
                 div()
                     .id("gw-how-scroll")
                     .when(!stacked, |body| body.flex_1().min_h_0().overflow_y_scroll())
-                    .p(colors.space(3))
+                    .p(colors.space(4))
+                    .pr(colors.space(4) + px(SCROLLBAR_ROOM))
                     .flex()
                     .flex_col()
-                    .gap(colors.space(3))
+                    .gap(colors.space(4))
                     .children(HOW_IT_WORKS.into_iter().enumerate().map(
                         |(index, (title_key, body_key))| {
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(4.))
+                                .gap(px(6.))
                                 .when(index > 0, |node| {
-                                    node.pt(colors.space(3))
+                                    node.pt(colors.space(4))
                                         .border_t_1()
                                         .border_color(colors.border)
                                 })
@@ -1023,9 +1037,9 @@ impl GalacticWarView {
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(12.))
+                                        .text_size(px(13.))
                                         .text_color(colors.muted)
-                                        .line_height(relative(1.55))
+                                        .line_height(relative(1.6))
                                         .child(t(body_key)),
                                 )
                         },
@@ -1303,44 +1317,44 @@ fn render_faction_card(
                 div()
                     .absolute()
                     .top(colors.space(3))
-                    .right(colors.space(3))
+                    .right(colors.space(4))
                     .opacity(0.16)
                     .child(
                         Icon::default()
                             .data(svg_bytes)
-                            .size(px(76.))
+                            .size(px(96.))
                             .text_color(faction_color),
                     ),
             )
         })
         .child(
             div()
-                .px(colors.space(3))
+                .pl(colors.space(4))
                 .pt(colors.space(3))
-                .pr(px(92.))
+                .pr(px(128.))
                 .flex()
                 .flex_col()
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(px(16.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(18.))
+                        .font_weight(FontWeight(650.))
                         .line_height(relative(1.25))
                         .child(display_name),
                 )
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(px(13.))
                         .text_color(colors.muted)
                         .child(planets_text),
                 ),
         )
         .child(
             div()
-                .px(colors.space(3))
+                .px(colors.space(4))
                 .flex()
                 .flex_col()
-                .gap(colors.space(1))
+                .gap(colors.space(2))
                 .child(
                     div()
                         .flex()
@@ -1348,7 +1362,7 @@ fn render_faction_card(
                         .gap(colors.space(2))
                         .child(
                             div()
-                                .text_size(px(28.))
+                                .text_size(px(30.))
                                 .font_weight(FontWeight::BOLD)
                                 .line_height(relative(1.0))
                                 .text_color(faction_color)
@@ -1356,8 +1370,8 @@ fn render_faction_card(
                         )
                         .child(
                             div()
-                                .text_size(px(11.))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(12.))
+                                .font_weight(FontWeight(650.))
                                 .text_color(colors.subtle)
                                 .child(t("lobby.galacticWar.faction.territory").to_uppercase()),
                         ),
@@ -1382,7 +1396,7 @@ fn render_faction_card(
         )
         .child(
             div()
-                .px(colors.space(3))
+                .px(colors.space(4))
                 .py(colors.space(2))
                 .bg(if is_own {
                     faction_color.opacity(0.08)
@@ -1412,14 +1426,15 @@ fn render_faction_card(
                                 .gap(px(2.))
                                 .child(
                                     div()
-                                        .text_size(px(11.))
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight(650.))
+                                        .line_height(relative(1.25))
                                         .text_color(colors.subtle)
                                         .child(label.to_uppercase()),
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(19.))
+                                        .text_size(px(22.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .line_height(relative(1.2))
                                         .child(val),

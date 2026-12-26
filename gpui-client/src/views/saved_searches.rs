@@ -5,6 +5,7 @@
 //! ([`Described`]) and how one is run again.
 
 use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::Disableable;
 use std::rc::Rc;
 
 use faf_domain::state::{SearchPreset, SettingsCommand};
@@ -14,7 +15,6 @@ use gpui_kit::component::{Sizable, WindowExt};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::controls::PrimaryDisabled;
 use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::{t, t_args};
 use crate::theme::{icon, tokens};
@@ -97,11 +97,35 @@ pub(in crate::views) fn trigger(
     id: impl Into<ElementId>,
     core: &Entity<Core>,
     list: &str,
+    // The search on screen as Save would store it, to mark the saved one.
+    current: Option<&str>,
     cx: &App,
-) -> gpui_kit::component::button::Button {
+) -> crate::controls::Button {
+    let active = current.and_then(|current| {
+        core.read(cx).read(|state| {
+            let presets = &state.settings.browsing.search_presets;
+            presets
+                .iter()
+                .find(|preset| preset.list == list && preset.query == current)
+                .map(|preset| preset.name.clone())
+        })
+    });
+    let colors = tokens(cx);
     vault::button_text(id, label(core, list, cx))
         .icon(icon("star").size(px(15.)))
-        .tooltip(crate::i18n::label("replays.search.presetsHint"))
+        .when(active.is_some(), |button| {
+            button
+                .border_color(colors.border_strong)
+                .bg(crate::theme::color_mix(
+                    colors.accent,
+                    0.08,
+                    colors.surface_raised,
+                ))
+        })
+        .tooltip(active.map_or_else(
+            || t("replays.search.presetsHint"),
+            |name| t_args("replays.search.presetsActiveHint", &[("name", &name)]),
+        ))
 }
 
 pub(in crate::views) fn open(core: Entity<Core>, spec: Spec, window: &mut Window, cx: &mut App) {
@@ -305,7 +329,7 @@ impl Render for SavedSearches {
                     },
                 )
                 .primary()
-                .primary_disabled(!can_save, cx)
+                .disabled(!can_save)
                 .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
             );
         let note = |text: String| {

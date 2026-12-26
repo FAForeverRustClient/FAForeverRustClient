@@ -389,7 +389,7 @@ fn reward_row(index: usize, reward: rewards::Reward, base: &str, colors: &Tokens
         .pr(px(10.))
         .bg(colors.surface.blend(medal.opacity(0.07)))
         .border_1()
-        .border_color(colors.border.blend(medal.opacity(0.22)))
+        .border_color(crate::theme::color_mix(medal, 0.22, colors.border))
         .rounded(colors.radius("md"))
         .child(
             div()
@@ -496,12 +496,13 @@ fn rule_row(label: String, value: Div, narrow: bool, colors: &Tokens) -> Div {
         .flex()
         .when(narrow, |row| row.flex_col())
         .when(!narrow, |row| row.flex_wrap())
-        .gap_x(colors.space(3) * 2.)
+        .gap_x(colors.space(3))
         .gap_y(colors.space(1))
         .border_t_1()
         .border_color(colors.border)
         .py(px(11.))
         .text_size(px(13.))
+        .line_height(relative(1.5))
         .child(
             div()
                 .when(!narrow, |cell| cell.w(px(110.)).flex_none())
@@ -521,8 +522,13 @@ fn format_panel(event: &Tourney, narrow: bool, colors: &Tokens) -> Div {
     let days = present::event_days(&event.event_days);
     let days_label = present::event_days_label(&days);
     let mut table = div().flex().flex_col();
-    for (label, value) in format_cells(event) {
-        table = table.child(rule_row(t(label), div().child(value), narrow, colors));
+    for (index, (label, value)) in format_cells(event).into_iter().enumerate() {
+        let row = rule_row(t(label), div().child(value), narrow, colors);
+        table = table.child(if index == 0 {
+            row.border_t_0().pt(px(2.))
+        } else {
+            row
+        });
     }
     if !days_label.is_empty() {
         let mut detail = t_count("tournaments.overview.scheduleDays", days.len() as i64);
@@ -566,14 +572,6 @@ fn format_panel(event: &Tourney, narrow: bool, colors: &Tokens) -> Div {
             colors,
         ));
     }
-    if !event.organisers.is_empty() {
-        table = table.child(rule_row(
-            t("tournaments.overview.organisers"),
-            div().child(event.organisers.join(", ")),
-            narrow,
-            colors,
-        ));
-    }
     page_panel(colors)
         .child(panel_label(
             "tourney-overview-format",
@@ -581,16 +579,6 @@ fn format_panel(event: &Tourney, narrow: bool, colors: &Tokens) -> Div {
             colors,
         ))
         .child(table)
-        .when(!event.imported, |p| {
-            p.child(muted(
-                t(if event.player_reporting {
-                    "tournaments.overview.reportingPlayers"
-                } else {
-                    "tournaments.overview.reportingOrganiser"
-                }),
-                colors,
-            ))
-        })
 }
 
 /// The event's format as up to three facts: who plays, how the field is cut

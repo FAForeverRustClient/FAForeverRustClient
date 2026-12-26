@@ -9,14 +9,10 @@ use crate::menu::AccessibleMenu;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use faf_domain::state::{
-    replays::LiveReplayTarget, settings::PreferenceList, ChatCommand, ChatStatus, Game,
-    LobbyCommand, LobbyStatus, NavCommand, Relation, ReplayCommand, SettingsCommand, SocialCommand,
-    SocialState, Tab,
-};
+use faf_domain::state::{LobbyStatus, Relation, SocialCommand, SocialState};
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenu};
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -25,6 +21,7 @@ use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::{t, t_args, ActiveLanguage};
 use crate::theme::{icon, tokens, Tokens};
 use crate::views::leaderboard::player_card;
+use crate::views::player_menu::PlayerMenu;
 
 /// One row in the Contacts list (friends or foes).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -943,249 +940,24 @@ impl ContactsDialog {
     }
 }
 
-fn find_player_game(open: &[Game], live: &[Game], name: &str) -> Option<(Game, bool)> {
-    crate::directory::game_for(open, live, name).map(|(game, live)| (game.clone(), live))
-}
-
 /// Account actions menu for a contact row, reusing the known offline account id
 /// without issuing an extra `LookUpLogin` and closing Contacts before navigating.
 fn contact_player_menu(
-    mut menu: PopupMenu,
+    menu: PopupMenu,
     core: &Entity<Core>,
     name: &str,
     known_id: Option<i32>,
     cx: &App,
 ) -> PopupMenu {
-    let (
-        id,
-        lookup_needed,
-        is_self,
-        chat_connected,
-        friend,
-        foe,
-        muted,
-        in_party,
-        may_invite,
-        game,
-    ) = core.read(cx).read(|state| {
-        let self_name = if state.chat.username.is_empty() {
-            state
-                .auth
-                .player
-                .as_ref()
-                .map_or("", |player| player.name.as_str())
-        } else {
-            &state.chat.username
-        };
-        let lookup = state
-            .social
-            .login_lookups
-            .iter()
-            .rev()
-            .find(|item| item.login.eq_ignore_ascii_case(name));
-        let contact_id = state
-            .social
-            .contacts
-            .entries
-            .iter()
-            .find(|entry| {
-                entry
-                    .login
-                    .as_deref()
-                    .is_some_and(|login| login.eq_ignore_ascii_case(name))
-            })
-            .map(|entry| entry.player_id);
-        let id = known_id
-            .or_else(|| state.social.player(name).map(|player| player.id))
-            .or(contact_id)
-            .or_else(|| lookup.and_then(|item| item.id));
-        let owner = state.lobby.party.owner_id;
-        let own_id = state.auth.player.as_ref().map(|player| player.id);
-        (
-            id,
-            id.is_none() && lookup.is_none(),
-            name.eq_ignore_ascii_case(self_name),
-            state.chat.status == ChatStatus::Connected,
-            state.social.is_friend(name),
-            state.social.is_foe(name),
-            state
-                .settings
-                .chat
-                .muted_players
-                .iter()
-                .any(|login| login.eq_ignore_ascii_case(name)),
-            id.is_some_and(|pid| {
-                state
-                    .lobby
-                    .party
-                    .members
-                    .iter()
-                    .any(|member| member.player_id == pid)
-            }),
-            owner.is_none() || owner == own_id,
-            find_player_game(&state.lobby.games, &state.lobby.live_games, name),
-        )
-    });
-
-    if !is_self && lookup_needed {
-        core.read(cx).dispatch(SocialCommand::LookUpLogin {
-            login: name.to_owned(),
-        });
-    }
-
-    // View profile
-    {
-        let core = core.clone();
-        let login = name.to_owned();
-        menu = menu.item(PopupMenuItem::new(t("chat.menu.viewProfile")).on_click(
-            move |_, window, cx| {
-                core.read(cx)
-                    .dispatch(SocialCommand::SetContactsOpen { open: false });
-                player_card::open(&core, id, login.clone(), None, window, cx);
-            },
-        ));
-    }
-
-    // Private message
-    if !is_self {
-        let core = core.clone();
-        let login = name.to_owned();
-        menu = menu.item(
-            PopupMenuItem::new(t("chat.menu.privateMessage"))
-                .disabled(!chat_connected)
-                .on_click(move |_, _, cx| {
-                    core.read(cx)
-                        .dispatch(SocialCommand::SetContactsOpen { open: false });
-                    core.read(cx)
-                        .dispatch(NavCommand::Select { tab: Tab::Chat });
-                    core.read(cx).dispatch(ChatCommand::JoinChannel {
-                        channel: login.clone(),
-                    });
-                    core.read(cx).dispatch(ChatCommand::SelectChannel {
-                        channel: login.clone(),
-                    });
-                }),
-        );
-    }
-
-    // Copy username
-    {
-        let login = name.to_owned();
-        menu = menu.item(PopupMenuItem::new(t("chat.menu.copyUsername")).on_click(
-            move |_, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(login.clone()));
-            },
-        ));
-    }
-
-    if muted {
-        let core = core.clone();
-        let login = name.to_owned();
-        menu = menu.item(
-            PopupMenuItem::new(t("chat.menu.unmute")).on_click(move |_, _, cx| {
-                core.read(cx).dispatch(SettingsCommand::SetListMember {
-                    list: PreferenceList::MutedPlayers,
-                    value: login.clone(),
-                    member: false,
-                });
-            }),
-        );
-    }
-
-    if let Some((game, live)) = game {
-        let core = core.clone();
-        let key = if live {
-            "chat.menu.watchLive"
-        } else {
-            "chat.menu.joinGame"
-        };
-        menu = menu.item(PopupMenuItem::new(t(key)).on_click(move |_, _, cx| {
-            core.read(cx)
+    let contacts = core.clone();
+    PlayerMenu::new(core, name)
+        .id(known_id)
+        .leaving(move |_, cx| {
+            contacts
+                .read(cx)
                 .dispatch(SocialCommand::SetContactsOpen { open: false });
-            if live {
-                core.read(cx)
-                    .dispatch(ReplayCommand::WatchLive(LiveReplayTarget {
-                        uid: game.id,
-                        mod_name: game.mod_name.clone(),
-                        map: game.map.clone(),
-                    }));
-            } else {
-                crate::views::play::join_progress::remember_join_request(game.id);
-                core.read(cx).dispatch(LobbyCommand::Join {
-                    id: game.id,
-                    password: None,
-                    replace_mods: false,
-                });
-            }
-        }));
-    }
-
-    if !is_self {
-        if let Some(pid) = id {
-            menu = menu.separator();
-            for (relation, current, add, remove) in [
-                (
-                    Relation::Friend,
-                    friend,
-                    "chat.menu.addFriend",
-                    "chat.menu.removeFriend",
-                ),
-                (
-                    Relation::Foe,
-                    foe,
-                    "chat.menu.addFoe",
-                    "chat.menu.removeFoe",
-                ),
-            ] {
-                let core = core.clone();
-                let login = name.to_owned();
-                menu = menu.item(
-                    PopupMenuItem::new(t(if current { remove } else { add })).on_click(
-                        move |_, _, cx| {
-                            core.read(cx).dispatch(SocialCommand::SetRelation {
-                                player_id: pid,
-                                login: login.clone(),
-                                relation,
-                                member: !current,
-                            });
-                        },
-                    ),
-                );
-            }
-            if may_invite {
-                let core = core.clone();
-                let (key, command) = if in_party {
-                    (
-                        "chat.menu.kickFromParty",
-                        LobbyCommand::KickPartyMember { player_id: pid },
-                    )
-                } else {
-                    (
-                        "chat.menu.inviteToParty",
-                        LobbyCommand::InviteToParty { player_id: pid },
-                    )
-                };
-                menu = menu.item(PopupMenuItem::new(t(key)).on_click(move |_, _, cx| {
-                    core.read(cx).dispatch(command.clone());
-                }));
-            }
-            menu = menu.separator();
-            let core = core.clone();
-            let login = name.to_owned();
-            menu = menu.item(PopupMenuItem::new(t("chat.menu.reportPlayer")).on_click(
-                move |_, _, cx| {
-                    core.read(cx)
-                        .dispatch(SocialCommand::SetContactsOpen { open: false });
-                    crate::reporting::open_report(&core, pid, login.clone(), None, cx);
-                },
-            ));
-        } else if lookup_needed {
-            menu = menu.separator();
-            menu = menu.item(PopupMenuItem::new(t("chat.menu.lookingUp")).disabled(true));
-        }
-    }
-
-    menu
+        })
+        .build(menu, cx)
 }
 
 #[cfg(test)]

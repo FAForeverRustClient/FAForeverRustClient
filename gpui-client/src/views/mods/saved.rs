@@ -28,12 +28,16 @@ fn kind_of(query: &ModVaultQuery) -> Option<ModType> {
 }
 
 impl ModsView {
-    pub(super) fn open_saved_searches(&self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The search in the fields, as Save stores it.
+    pub(super) fn current_search(&self, cx: &App) -> Option<String> {
         let name = self.fields.search.read(cx).value().trim().to_owned();
         let creator = self.fields.creator.read(cx).value().trim().to_owned();
         let query = self.draft_query(name, creator, cx);
-        let Some(current) = saved_query(self.category, &query, self.kind, self.install_filter)
-        else {
+        saved_query(self.category, &query, self.kind, self.install_filter)
+    }
+
+    pub(super) fn open_saved_searches(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(current) = self.current_search(cx) else {
             return;
         };
         let owner = cx.weak_entity();

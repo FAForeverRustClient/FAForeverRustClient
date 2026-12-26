@@ -11,14 +11,15 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
+use crate::controls::Button;
+use crate::notice::Tone as NoticeTone;
 use faf_domain::protocol::report_log::MAX_REPORT_TEXT_CHARS;
 use faf_domain::state::{
     ModerationReportSummary, ReportHistoryStatus, ReportLogAttachment, ReportLogExcerpt,
     ReportStatus, ReportingCommand, ReportingState,
 };
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{Disableable, Sizable};
 use gpui_kit::prelude::*;
@@ -1046,7 +1047,6 @@ impl ReportingModal {
                     NoticeTone::Busy,
                     t("reporting.attachLogPreparing"),
                     None,
-                    colors,
                 ));
             }
             ReportLogAttachment::Unavailable { .. } => {
@@ -1056,7 +1056,6 @@ impl ReportingModal {
                         NoticeTone::Info,
                         t("reporting.attachLogNone"),
                         None,
-                        colors,
                     ))
                     .child(
                         div()
@@ -1089,7 +1088,6 @@ impl ReportingModal {
                         NoticeTone::Error,
                         message,
                         Some(retry),
-                        colors,
                     ))
                     .child(
                         div()
@@ -1233,7 +1231,6 @@ impl ReportingModal {
                     NoticeTone::Error,
                     message,
                     Some(retry),
-                    colors,
                 ));
             }
             ReportHistoryStatus::Ready if self.state.history.is_empty() => {
@@ -1438,79 +1435,13 @@ fn history_meta(label: String, value: String, colors: &Tokens) -> impl IntoEleme
         .child(div().truncate().text_color(colors.text).child(value))
 }
 
-#[derive(Clone, Copy)]
-enum NoticeTone {
-    Busy,
-    Info,
-    Error,
-}
-
 fn status_notice(
     id: &'static str,
     tone: NoticeTone,
     text: String,
     action: Option<Button>,
-    colors: &Tokens,
 ) -> impl IntoElement {
-    let (bg, border, fg, icon_name, icon_color, role) = match tone {
-        NoticeTone::Busy => (
-            colors.surface,
-            colors.border,
-            colors.muted,
-            "refresh",
-            colors.muted,
-            Role::Status,
-        ),
-        NoticeTone::Info => (
-            colors.surface,
-            colors.border,
-            colors.muted,
-            "info",
-            colors.muted,
-            Role::Status,
-        ),
-        NoticeTone::Error => (
-            colors.surface.blend(colors.error.opacity(0.08)),
-            colors.border.blend(colors.error.opacity(0.40)),
-            colors.text,
-            "alert",
-            colors.color("error-text"),
-            Role::Alert,
-        ),
-    };
-    div()
-        .id(id)
-        .role(role)
-        .aria_label(text.clone())
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap_x(colors.space(3))
-        .gap_y(colors.space(2))
-        .min_h(px(40.))
-        .pl(colors.space(3))
-        .pr(colors.space(2))
-        .py(colors.space(2))
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .rounded(colors.radius("md"))
-        .text_size(px(13.))
-        .child(
-            icon(icon_name)
-                .size(px(15.))
-                .flex_none()
-                .text_color(icon_color),
-        )
-        .child(div().flex_1().min_w_0().text_color(fg).child(text))
-        .when_some(action, |el, btn| {
-            el.child(
-                div()
-                    .flex_none()
-                    .ml_auto()
-                    .child(btn.h(px(28.)).px(px(10.)).text_size(px(12.))),
-            )
-        })
+    crate::notice::StatusNotice::new(id, tone, text).actions(action)
 }
 
 fn render_excerpt_box(

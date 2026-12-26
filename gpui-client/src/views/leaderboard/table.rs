@@ -9,14 +9,17 @@ use std::ops::Range;
 
 use faf_domain::state::{LeaderboardEntry, PlayerRatings};
 
+use gpui_kit::component::menu::ContextMenuExt;
+
 use super::*;
+use crate::views::player_menu::PlayerMenu;
 
 /// Every row is this tall, which is what lets the list be a `uniform_list`:
 /// the web row's 8 px padding around a 24 px avatar and its rule.
-const ROW_HEIGHT: f32 = 41.;
+const ROW_HEIGHT: f32 = 41.4;
 /// The header row (`.leaderboard-table th`): 12 px text over 8 px padding
 /// and its rule.
-const HEADER_HEIGHT: f32 = 37.;
+const HEADER_HEIGHT: f32 = 36.5;
 
 /// The columns other than the boards, in the web client's names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,14 +100,14 @@ impl Column {
     fn width(&self) -> (f32, f32) {
         match self {
             Column::Field(Field::Rank) => (66., 0.),
-            Column::Field(Field::Player) => (150., 220.),
+            Column::Field(Field::Player) => (150., 235.),
             Column::Field(Field::Division) => (150., 170.),
-            Column::Field(Field::Score | Field::Games | Field::Mean) => (62., 84.),
-            Column::Field(Field::Deviation) => (78., 100.),
-            Column::Field(Field::Updated) => (140., 150.),
+            Column::Field(Field::Score | Field::Games | Field::Mean) => (62., 80.),
+            Column::Field(Field::Deviation) => (78., 104.),
+            Column::Field(Field::Updated) => (140., 160.),
             // `calc(5ch + 2 * var(--space-3))`: five 12 px digits and the
             // cell's padding.
-            Column::Board(_) => (60., 84.),
+            Column::Board(_) => (60., 68.),
         }
     }
 }
@@ -681,6 +684,7 @@ impl LeaderboardView {
             let click_name = name.clone();
             let key_name = name.clone();
             let key_core = core.clone();
+            let menu = PlayerMenu::new(&core, name.clone()).id(Some(player_id));
             div()
                 .id(("leaderboard-name", position))
                 .role(Role::Link)
@@ -690,7 +694,6 @@ impl LeaderboardView {
                 .truncate()
                 .rounded(colors.radius("sm"))
                 .cursor_pointer()
-                .hover(|style| style.underline())
                 .focus_visible(|style| style.border_1().border_color(colors.accent))
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
@@ -709,7 +712,13 @@ impl LeaderboardView {
                         );
                     }
                 })
-                .child(name)
+                .child(
+                    div()
+                        .truncate()
+                        .hover(|style| style.underline())
+                        .child(name),
+                )
+                .context_menu(move |popup, _, cx| menu.build(popup, cx))
                 .into_any_element()
         };
         div()

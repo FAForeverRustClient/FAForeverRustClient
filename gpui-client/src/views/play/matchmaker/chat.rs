@@ -175,7 +175,8 @@ impl MatchmakerView {
             .bg(colors.surface)
             .border_1()
             .border_color(colors.border)
-            .rounded(colors.radius("md"))
+            .rounded(colors.radius("lg"))
+            .p(px(14.))
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -192,17 +193,15 @@ impl MatchmakerView {
             return container
                 .child(
                     div()
-                        .px(colors.space(3))
-                        .py(colors.space(2))
-                        .border_b_1()
-                        .border_color(colors.border)
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::BOLD)
                         .child(t("lobby.matchmaker.partyChat")),
                 )
                 .child(
                     div()
                         .flex_1()
-                        .p(colors.space(3))
+                        .mt(px(18.))
+                        .line_height(relative(1.5))
                         .text_size(px(12.))
                         .text_color(colors.muted)
                         .child(t(empty_key)),
@@ -220,58 +219,57 @@ impl MatchmakerView {
         container
             .child(
                 div()
-                    .px(colors.space(3))
-                    .py(colors.space(2))
-                    .border_b_1()
-                    .border_color(colors.border)
+                    .mb(px(8.))
                     .flex()
-                    .items_center()
+                    .items_baseline()
                     .justify_between()
                     .gap(colors.space(2))
                     .child(
                         div()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::BOLD)
                             .child(t("lobby.matchmaker.partyChat")),
                     )
                     .child(
                         div()
                             .truncate()
                             .text_size(px(12.))
-                            .text_color(colors.muted)
+                            .text_color(colors.subtle)
                             .child(room_label),
                     ),
             )
-            .child(div().flex_1().min_h_0().p(colors.space(2)).child(
-                if self.party_chat.messages.is_empty() {
-                    div()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(12.))
-                        .text_color(colors.muted)
-                        .child(empty_label)
-                        .into_any_element()
-                } else {
-                    crate::scrollbars::variable(
-                        self.party_chat.list.clone(),
-                        list(
-                            self.party_chat.list.clone(),
-                            cx.processor(Self::render_party_chat_row),
-                        )
-                        .size_full(),
-                    )
-                    .into_any_element()
-                },
-            ))
             .child(
                 div()
-                    .p(colors.space(2))
-                    .border_t_1()
-                    .border_color(colors.border)
+                    .flex_1()
+                    .min_h_0()
+                    .child(if self.party_chat.messages.is_empty() {
+                        div()
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(12.))
+                            .text_color(colors.muted)
+                            .child(empty_label)
+                            .into_any_element()
+                    } else {
+                        crate::scrollbars::variable(
+                            self.party_chat.list.clone(),
+                            list(
+                                self.party_chat.list.clone(),
+                                cx.processor(Self::render_party_chat_row),
+                            )
+                            .size_full(),
+                        )
+                        .into_any_element()
+                    }),
+            )
+            .child(
+                div()
+                    .mt(px(7.))
                     .flex()
                     .items_center()
-                    .gap(colors.space(2))
+                    .gap(px(5.))
                     .child(
                         div().flex_1().min_w_0().child(
                             Input::new(&self.party_chat.composer)
@@ -287,12 +285,11 @@ impl MatchmakerView {
                         ),
                     )
                     .child({
-                        use crate::controls::ControlLabel;
                         crate::controls::button("party-chat-send")
                             .primary()
                             .h(px(32.))
                             .px(px(12.))
-                            .body_label(t("chat.send"))
+                            .label(t("chat.send"))
                             .disabled(!can_send)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.send_party_chat(window, cx);

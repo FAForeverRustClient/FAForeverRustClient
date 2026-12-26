@@ -28,6 +28,8 @@ mod interface_scale;
 mod local_save;
 mod map3d;
 mod menu;
+mod nav_history;
+mod notice;
 mod notifications;
 mod register;
 mod reporting;
@@ -40,6 +42,7 @@ mod theme;
 mod tray;
 mod updates;
 mod urls;
+mod vault_location;
 mod views;
 mod window_state;
 

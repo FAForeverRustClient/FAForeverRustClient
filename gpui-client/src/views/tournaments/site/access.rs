@@ -84,23 +84,23 @@ pub(in crate::views::tournaments) fn access_button(
     }
     let core = core.clone();
     Some(
-        button("tournament-request-access", t("tournaments.access.request")).on_click(
-            move |_, window, cx| {
+        button("tournament-request-access", t("tournaments.access.request"))
+            .raised()
+            .on_click(move |_, window, cx| {
                 for kind in [AccessKind::Editor, AccessKind::Importer] {
                     core.read(cx).dispatch(TourneyRead::LoadSite {
                         read: SiteRead::Access { kind },
                     });
                 }
                 let dialog = cx.new(|cx| AccessDialog::new(core.clone(), window, cx));
-                window.open_dialog(cx, move |frame, window, _| {
-                    frame
+                window.open_dialog(cx, move |frame, window, cx| {
+                    crate::controls::dialog_frame(frame, cx)
                         .title(t("tournaments.access.request"))
                         .centered()
                         .width((window.viewport_size().width - px(36.)).min(px(560.)))
                         .child(dialog.clone())
                 });
-            },
-        ),
+            }),
     )
 }
 
@@ -193,17 +193,43 @@ impl Render for AccessDialog {
                             }))
                     })
                     .when(active, |row| row.bg(colors.surface_hover))
-                    .child(div().w(px(16.)).flex_none().when(available, |cell| {
-                        cell.child(
-                            Radio::new(("tournament-access-kind", index))
-                                .checked(active)
-                                .accessibility_label(label.clone())
-                                .on_change(cx.listener(move |this, _, _, cx| {
-                                    this.chosen = Some(kind);
-                                    cx.notify();
-                                })),
-                        )
-                    }))
+                    .child(
+                        div()
+                            .relative()
+                            .w(px(16.))
+                            .flex_none()
+                            .when(available, |cell| {
+                                cell.child(
+                                    Radio::new(("tournament-access-kind", index))
+                                        .checked(active)
+                                        .accessibility_label(label.clone())
+                                        .on_change(cx.listener(move |this, _, _, cx| {
+                                            this.chosen = Some(kind);
+                                            cx.notify();
+                                        })),
+                                )
+                                // The web draws a ring around a dot, the kit a tick.
+                                .when(active, |cell| {
+                                    cell.child(
+                                        div()
+                                            .absolute()
+                                            .top_0()
+                                            .left_0()
+                                            .size(px(16.))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded_full()
+                                            .border_2()
+                                            .border_color(colors.accent)
+                                            .bg(colors.surface)
+                                            .child(
+                                                div().size(px(8.)).rounded_full().bg(colors.accent),
+                                            ),
+                                    )
+                                })
+                            }),
+                    )
                     .child(
                         div()
                             .size(px(34.))
@@ -236,6 +262,20 @@ impl Render for AccessDialog {
                             (colors.warn, "warn-text")
                         };
                         badge(t(key), &colors)
+                            .flex()
+                            .flex_row_reverse()
+                            .items_center()
+                            .gap(px(4.))
+                            .px(px(7.))
+                            .py(px(2.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .when(status == Status::Approved, |badge| {
+                                badge.child(
+                                    crate::theme::icon("check")
+                                        .size(px(12.))
+                                        .text_color(colors.color(text)),
+                                )
+                            })
                             .bg(tone.opacity(0.12))
                             .border_1()
                             .border_color(tone.opacity(0.35))
@@ -246,6 +286,8 @@ impl Render for AccessDialog {
             })
             .collect::<Vec<_>>();
         column(&colors)
+            .gap(colors.space(4))
+            .pt(colors.space(2))
             .child(muted(t("tournaments.access.intro"), &colors))
             .child(
                 column(&colors)
@@ -260,6 +302,7 @@ impl Render for AccessDialog {
                     t("tournaments.access.message"),
                     Textarea::new(&self.message)
                         .bg(colors.surface_raised)
+                        .border_color(colors.border_strong)
                         .aria_label(t("tournaments.access.message")),
                     &colors,
                 ))
@@ -276,6 +319,7 @@ impl Render for AccessDialog {
                                 "common.close"
                             }),
                         )
+                        .raised()
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .when_some(chosen, |row, kind| {

@@ -7,19 +7,20 @@ use crate::i18n::{t, t_args};
 use crate::theme::tokens;
 
 use super::super::form::{Choices, Dialog, Field, Values};
-use super::super::{actions, admin, button, card, muted, row, Manage};
+use super::super::{actions, admin, button, muted, row, stack, subheading, Manage};
 
 pub(super) fn render(panel: &Manage<'_>) -> Div {
     let event = panel.event;
     let colors = panel.colors;
-    let mut body = card("tournaments.manage.mapsStepPool", colors);
-    if event.map_db.is_empty() {
-        return body.child(muted(t("tournaments.pools.noMapsYet"), colors));
-    }
-    body = body.child(actions(colors).child(edit_pool(panel, None)));
-    if event.map_pools.is_empty() {
-        return body.child(muted(t("tournaments.pools.noneYet"), colors));
-    }
+    let add = edit_pool(panel, None)
+        .icon(crate::theme::icon("plus").size(px(16.)))
+        .disabled(panel.busy() || event.map_db.is_empty());
+    let body = stack(colors).child(subheading("tournaments.pools.heading", colors));
+    let body = if event.map_pools.is_empty() {
+        body.child(muted(t("tournaments.pools.noneYet"), colors))
+    } else {
+        body
+    };
     body.children(event.map_pools.iter().map(|pool| {
         let tournament_id = event.id.clone();
         let key = if pool.published {
@@ -80,9 +81,10 @@ pub(super) fn render(panel: &Manage<'_>) -> Div {
                 )
             }))
     }))
+    .child(actions(colors).child(add))
 }
 
-fn edit_pool(panel: &Manage<'_>, pool: Option<&MapPool>) -> gpui_kit::component::button::Button {
+fn edit_pool(panel: &Manage<'_>, pool: Option<&MapPool>) -> crate::controls::Button {
     let core = panel.core.clone();
     let id = panel.event.id.clone();
     let held = pool.cloned();
@@ -248,7 +250,7 @@ fn copy_targets<'a>(
         .partition(|pool| pool.map_ids.len() == source.map_ids.len())
 }
 
-fn copy_order(panel: &Manage<'_>, source: &MapPool) -> gpui_kit::component::button::Button {
+fn copy_order(panel: &Manage<'_>, source: &MapPool) -> crate::controls::Button {
     let core = panel.core.clone();
     let id = panel.event.id.clone();
     let source_id = source.id.clone();
@@ -352,7 +354,7 @@ fn copy_order(panel: &Manage<'_>, source: &MapPool) -> gpui_kit::component::butt
 pub(super) fn assignments(panel: &Manage<'_>) -> Div {
     let event = panel.event;
     let colors = panel.colors;
-    let body = card("tournaments.manage.mapsStepAssign", colors);
+    let body = stack(colors);
     if event.map_pools.is_empty() {
         return body.child(muted(t("tournaments.pools.none"), colors));
     }
@@ -454,7 +456,7 @@ pub(super) fn assignments(panel: &Manage<'_>) -> Div {
     }))
 }
 
-fn combine(panel: &Manage<'_>, round: String) -> gpui_kit::component::button::Button {
+fn combine(panel: &Manage<'_>, round: String) -> crate::controls::Button {
     let core = panel.core.clone();
     let id = panel.event.id.clone();
     let pools: Vec<_> = panel

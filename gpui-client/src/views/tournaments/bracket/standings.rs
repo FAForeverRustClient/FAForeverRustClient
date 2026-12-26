@@ -16,7 +16,10 @@ struct Row {
 pub(super) fn render(event: &Tourney, state: &TourneyState, d: &DetailContext<'_>) -> Div {
     let colors = d.colors;
     if d.display.streamer {
-        return panel(colors).child(muted(t("tournaments.display.standingsHidden"), colors));
+        return div().py(px(14.)).child(
+            muted(t("tournaments.display.standingsHidden"), colors)
+                .text_size(crate::text_scale::body()),
+        );
     }
     if event.imported && (!event.imported_groups.is_empty() || !event.imported_standings.is_empty())
     {

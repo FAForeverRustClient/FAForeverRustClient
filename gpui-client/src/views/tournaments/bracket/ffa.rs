@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::checkbox::CheckboxText;
-use gpui_kit::component::checkbox::Checkbox;
+use crate::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement;
 
@@ -144,9 +143,8 @@ fn lobby(
             .and_then(|team| event.members(team).into_iter().next());
         let name: AnyElement = match solo {
             Some(player) => match state.profile_of(player) {
-                Some(profile) => {
-                    shared::player_chip(profile, Some(&player.name), colors).into_any_element()
-                }
+                Some(profile) => shared::player_chip(profile, Some(&player.name), true, colors)
+                    .into_any_element(),
                 None => player.name.clone().into_any_element(),
             },
             None => name_of(event, Some(id)).into_any_element(),
@@ -291,8 +289,8 @@ fn open_report(
             _subscriptions: subscriptions,
         }
     });
-    window.open_dialog(cx, move |dialog, window, _| {
-        dialog
+    window.open_dialog(cx, move |dialog, window, cx| {
+        crate::controls::dialog_frame(dialog, cx)
             .title(title.clone())
             .width(px(500.).min(window.viewport_size().width - px(32.)))
             .child(form.clone())

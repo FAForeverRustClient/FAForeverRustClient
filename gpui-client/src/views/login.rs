@@ -4,14 +4,15 @@
 
 use std::time::Duration;
 
+use crate::checkbox::Checkbox;
+use crate::controls::Button;
 use faf_domain::state::settings::GeneralPreferencesPatch;
 use faf_domain::state::{
     AuthCommand, AuthStatus, FafEnvironment, NavCommand, SettingsCommand, Tab,
 };
 use gpui_kit::accesskit::Live;
 use gpui_kit::base::SelectableText;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{Disableable, Selectable, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -393,7 +394,7 @@ impl LoginView {
             .rounded(tokens.radius("md"))
             .border_1()
             .border_color(if error {
-                tokens.border.blend(tokens.error.opacity(0.4))
+                crate::theme::color_mix(tokens.error, 0.4, tokens.border)
             } else {
                 tokens.border
             })
@@ -609,7 +610,7 @@ impl Render for LoginView {
                 // account-free divider rather than behind a failed login.
                 div()
                     .w_full()
-                    .mt(px(24.))
+                    .mt(px(22.))
                     .mb(px(12.0))
                     .flex()
                     .items_center()

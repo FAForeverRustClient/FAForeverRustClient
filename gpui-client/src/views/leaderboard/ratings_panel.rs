@@ -4,10 +4,9 @@
 //! length, the columns and Refresh, the table, the details panel and the
 //! pager.
 
-use crate::checkbox::CheckboxText;
+use crate::checkbox::Checkbox;
 use crate::menu::AccessibleMenu;
 use crate::views::date_input;
-use gpui_kit::component::checkbox::Checkbox;
 
 use super::table::{Table, TableKind};
 use super::*;
@@ -464,13 +463,12 @@ impl LeaderboardView {
                 ),
             )
             .child({
-                use crate::controls::ControlLabel;
                 crate::controls::button("leaderboard-search")
                     .primary()
-                    .h(px(34.))
+                    .min_h(px(34.))
                     .px(px(12.))
                     .icon(crate::theme::icon("search").size(px(15.)))
-                    .body_label(crate::i18n::label("designSystem.searchPanel.search"))
+                    .label(crate::i18n::label("designSystem.searchPanel.search"))
                     .disabled(loading)
                     .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx)))
             })
@@ -491,11 +489,10 @@ impl LeaderboardView {
             .aria_label(crate::i18n::label("leaderboard.ratings.whichPlayers"))
             .flex()
             .children([true, false].into_iter().map(|only| {
-                use crate::controls::ControlLabel;
                 crate::controls::button(("leaderboard-activity", usize::from(only)))
                     .h(px(32.))
                     .px(px(12.))
-                    .body_label(t(if only {
+                    .label(t(if only {
                         "leaderboard.ratings.activeThisMonth"
                     } else {
                         "leaderboard.ratings.allPlayers"
@@ -517,12 +514,11 @@ impl LeaderboardView {
                     .items_center()
                     .gap(colors.space(2))
                     .child({
-                        use crate::controls::ControlLabel;
                         crate::controls::button("leaderboard-more-filters")
                             .h(px(32.))
                             .px(px(12.))
                             .icon(crate::theme::icon("filter").size(px(15.)))
-                            .body_label(toggle_label)
+                            .label(toggle_label)
                             .selected(ratings.filters_open)
                             .when(ratings.filters_open, |button| {
                                 button.border_color(colors.border_strong)
@@ -533,11 +529,10 @@ impl LeaderboardView {
                             }))
                     })
                     .child({
-                        use crate::controls::ControlLabel;
                         crate::controls::button("leaderboard-clear")
                             .h(px(32.))
                             .px(px(12.))
-                            .body_label(crate::i18n::label("leaderboard.ratings.clear"))
+                            .label(crate::i18n::label("leaderboard.ratings.clear"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.clear_filters(window, cx)),
                             )
@@ -600,7 +595,11 @@ impl LeaderboardView {
         let page_size = self.ratings.page_size;
         let rows_view = cx.weak_entity();
         let rows = crate::controls::button("leaderboard-rows")
-            .h(px(32.))
+            .bg(colors.bg)
+            .h(px(34.))
+            .w(px(84.))
+            .px(px(8.))
+            .text_size(px(13.))
             .label(page_size.to_string())
             .tooltip(crate::i18n::label("leaderboard.ratings.rows"))
             .dropdown_caret(true)
@@ -639,7 +638,7 @@ impl LeaderboardView {
                         )),
                 )
                 .content(move |_, _, cx| {
-                    use gpui_kit::component::checkbox::Checkbox;
+                    use crate::checkbox::Checkbox;
                     let colors = tokens(cx).clone();
                     let close = columns_view.clone();
                     let close_label = t("leaderboard.ratings.closeColumnsMenu");
@@ -693,8 +692,9 @@ impl LeaderboardView {
                         }))
                 });
         let refresh = crate::controls::button("leaderboard-refresh")
-            .size(px(32.))
-            .icon(IconName::RefreshCw)
+            .w(px(41.))
+            .h(px(32.))
+            .icon(crate::theme::icon("refresh").size(px(15.)))
             .accessibility_label(crate::i18n::label("leaderboard.ratings.refreshRankings"))
             .tooltip(crate::i18n::label("leaderboard.ratings.refreshRankings"))
             .on_click(cx.listener(|this, _, _, cx| {
@@ -713,7 +713,7 @@ impl LeaderboardView {
                     .items_center()
                     .gap(colors.space(2))
                     .child(
-                        Icon::new(IconName::User)
+                        crate::theme::icon("users")
                             .size(px(16.))
                             .text_color(colors.muted),
                     )
@@ -837,7 +837,7 @@ impl LeaderboardView {
                         )
                     }),
             )
-            .child(div().min_h(px(32.)).flex().justify_center().children(pager))
+            .child(div().min_h(px(38.)).flex().justify_center().children(pager))
     }
 }
 

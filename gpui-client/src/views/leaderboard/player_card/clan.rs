@@ -8,21 +8,97 @@ mod manage;
 use crate::urls::https_link as https_url;
 use faf_domain::state::{ClanMember, PlayerCardCommand, PlayerCardProfile};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::Sizable;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use super::{parts, PlayerCard};
 use crate::i18n::{t, t_args};
+use crate::menu::AccessibleMenu;
 use crate::theme::tokens;
 use crate::views::leaderboard::format;
 
 /// The narrowest a member card may be (`minmax(240px, 1fr)`).
 const MEMBER_MIN_WIDTH: f32 = 240.;
 
+/// What the roster is sorted by; the direction is a toggle of its own, as in
+/// the replay search (issue 839).
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Order {
+    #[default]
+    Name,
+    Joined,
+    Registered,
+}
+
+impl Order {
+    const ALL: [Self; 3] = [Self::Name, Self::Joined, Self::Registered];
+
+    fn label(self) -> String {
+        t(match self {
+            Self::Name => "playerCard.clan.sort.name",
+            Self::Joined => "playerCard.clan.sort.joined",
+            Self::Registered => "playerCard.clan.sort.registered",
+        })
+    }
+}
+
+/// An ISO date the API sent, comparable as text; `None` when it is none.
+fn known_date(value: &str) -> Option<&str> {
+    let value = value.trim();
+    value
+        .get(..10)
+        .filter(|day| day.starts_with(|c: char| c.is_ascii_digit()))
+        .map(|_| value)
+}
+
+/// The roster in the order picked. Dates that cannot be read go last in
+/// either direction, and ties fall back to the name.
+fn sort_members(members: &mut [&ClanMember], order: Order, descending: bool) {
+    use std::cmp::Ordering;
+
+    let directed = |ordering: Ordering| {
+        if descending {
+            ordering.reverse()
+        } else {
+            ordering
+        }
+    };
+    members.sort_by_cached_key(|member| member.login.to_lowercase());
+    let date = |member: &ClanMember| match order {
+        Order::Name => None,
+        Order::Joined => known_date(&member.joined_at).map(str::to_owned),
+        Order::Registered => known_date(&member.account_created_at).map(str::to_owned),
+    };
+    if order == Order::Name {
+        if descending {
+            members.reverse();
+        }
+        return;
+    }
+    // Stable, so members of one date keep the order of their names.
+    members.sort_by(|left, right| match (date(left), date(right)) {
+        (Some(left), Some(right)) => directed(left.cmp(&right)),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
+    });
+}
+
+/// A player's name in their colour: assigned, own, friend or foe.
+fn name_color(card: &PlayerCard, login: &str, cx: &App) -> Hsla {
+    let colors = tokens(cx);
+    card.read(cx, |state| {
+        crate::views::replays::roster::player_name_color(state, login, colors)
+    })
+}
+
 #[derive(Default)]
 pub(super) struct State {
     search: Option<Entity<InputState>>,
+    order: Order,
+    descending: bool,
     manage: manage::State,
     _subscriptions: Vec<Subscription>,
 }
@@ -40,12 +116,7 @@ fn display_date(value: &str) -> String {
 fn newest_of(members: &[ClanMember]) -> Option<&ClanMember> {
     members
         .iter()
-        .filter(|member| {
-            member
-                .joined_at
-                .get(..10)
-                .is_some_and(|day| day.starts_with(|c: char| c.is_ascii_digit()))
-        })
+        .filter(|member| known_date(&member.joined_at).is_some())
         .max_by(|left, right| left.joined_at.cmp(&right.joined_at))
 }
 
@@ -199,11 +270,11 @@ pub(super) fn render(
     let facts = vec![
         fact(
             t("playerCard.clan.leader"),
-            person("leader", &leader, &clan.members, true, cx),
+            person(card, "leader", &leader, &clan.members, true, cx),
         ),
         fact(
             t("playerCard.clan.founder"),
-            person("founder", &founder, &clan.members, false, cx),
+            person(card, "founder", &founder, &clan.members, false, cx),
         ),
         fact(
             t("playerCard.clan.newestMember"),
@@ -213,7 +284,14 @@ pub(super) fn render(
                     .flex()
                     .items_center()
                     .gap(colors.space(2))
-                    .child(person("newest", &member.login, &clan.members, false, cx))
+                    .child(person(
+                        card,
+                        "newest",
+                        &member.login,
+                        &clan.members,
+                        false,
+                        cx,
+                    ))
                     .child(
                         div()
                             .text_color(colors.muted)
@@ -271,11 +349,53 @@ pub(super) fn render(
 
     let search = search_input(card, window, cx);
     let needle = search.read(cx).value().trim().to_lowercase();
-    let members: Vec<&ClanMember> = clan
+    let mut members: Vec<&ClanMember> = clan
         .members
         .iter()
         .filter(|member| member.login.to_lowercase().contains(&needle))
         .collect();
+    let (order, descending) = (card.clan.order, card.clan.descending);
+    sort_members(&mut members, order, descending);
+    let owner = cx.weak_entity();
+    let order_select = crate::views::maps::vault::field_select("clan-order", order.label(), cx)
+        .accessibility_label(crate::i18n::label("playerCard.clan.sortBy"))
+        .accessible_menu(move |menu, _, _| {
+            Order::ALL.into_iter().fold(menu, |menu, choice| {
+                let owner = owner.clone();
+                menu.item(
+                    PopupMenuItem::new(choice.label())
+                        .checked(choice == order)
+                        .on_click(move |_, _, cx| {
+                            owner
+                                .update(cx, |card, cx| {
+                                    card.clan.order = choice;
+                                    cx.notify();
+                                })
+                                .ok();
+                        }),
+                )
+            })
+        });
+    let direction = crate::controls::button("clan-order-direction")
+        .size(px(34.))
+        .px_0()
+        .bg(colors.bg)
+        .text_size(px(15.))
+        .child(if descending { "↓" } else { "↑" })
+        .accessibility_label(crate::i18n::label(if descending {
+            "playerCard.clan.descendingAria"
+        } else {
+            "playerCard.clan.ascendingAria"
+        }))
+        .tooltip(crate::i18n::label(if descending {
+            "playerCard.clan.descending"
+        } else {
+            "playerCard.clan.ascending"
+        }))
+        .on_click(cx.listener(|card, _, _, cx| {
+            card.clan.descending = !card.clan.descending;
+            cx.notify();
+        }));
     let roster_heading = div()
         .flex()
         .items_end()
@@ -298,28 +418,36 @@ pub(super) fn render(
         .child(
             div()
                 .flex()
-                .flex_col()
-                .gap(colors.space(1))
-                .w(px(360.))
-                .max_w_full()
-                .text_size(px(11.))
-                .text_color(colors.muted)
-                .child(crate::i18n::label("playerCard.clan.search"))
+                .items_end()
+                .gap(colors.space(2))
+                .child(div().w(px(200.)).flex_none().child(order_select))
+                .child(direction)
                 .child(
-                    // `.player-card-search input`.
-                    Input::new(&search)
-                        .small()
-                        .h(px(34.))
-                        .px(colors.space(3))
-                        .bg(colors.bg)
-                        .border_color(colors.border_strong)
-                        .rounded(colors.radius("md"))
-                        .text_size(px(13.))
-                        .cleanable(true)
-                        .aria_label(crate::i18n::label("playerCard.clan.search")),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(colors.space(1))
+                        .w(px(360.))
+                        .max_w_full()
+                        .text_size(px(11.))
+                        .text_color(colors.muted)
+                        .child(crate::i18n::label("playerCard.clan.search"))
+                        .child(
+                            // `.player-card-search input`.
+                            Input::new(&search)
+                                .small()
+                                .min_h(px(34.))
+                                .px(colors.space(3))
+                                .bg(colors.bg)
+                                .border_color(colors.border_strong)
+                                .rounded(colors.radius("md"))
+                                .text_size(px(13.))
+                                .cleanable(true)
+                                .aria_label(crate::i18n::label("playerCard.clan.search")),
+                        ),
                 ),
         );
-    let roster = member_grid(&members, &leader, window, cx);
+    let roster = member_grid(card, &members, &leader, window, cx);
 
     div()
         .flex()
@@ -362,6 +490,7 @@ fn open_profile(card: &PlayerCard, player_id: Option<i32>, login: String, cx: &A
 /// A leader, founder or newest member, opening their card like a roster
 /// entry does. A founder who has left is opened by name.
 fn person(
+    card: &PlayerCard,
     slot: &'static str,
     login: &str,
     members: &[ClanMember],
@@ -376,6 +505,7 @@ fn person(
         .iter()
         .find(|member| same_name(&member.login, login))
         .map(|member| member.player_id);
+    let color = name_color(card, login, cx);
     let name = login.to_string();
     let label = t_args("playerCard.clan.openProfile", &[("login", login)]);
     div()
@@ -393,7 +523,7 @@ fn person(
         .on_click(cx.listener(move |card, _, _, cx| {
             open_profile(card, player_id, name.clone(), cx);
         }))
-        .child(div().truncate().child(login.to_string()))
+        .child(div().truncate().text_color(color).child(login.to_string()))
         .when(crown, |this| this.child(crown_icon(cx)))
         .into_any_element()
 }
@@ -407,6 +537,7 @@ fn crown_icon(cx: &App) -> impl IntoElement {
 
 /// The roster as cards, as many to a row as fit.
 fn member_grid(
+    card: &PlayerCard,
     members: &[&ClanMember],
     leader: &str,
     window: &Window,
@@ -418,7 +549,7 @@ fn member_grid(
     for (row_index, row) in members.chunks(columns).enumerate() {
         let mut line = div().flex().gap(colors.space(2));
         for member in row {
-            line = line.child(member_card(member, leader, cx));
+            line = line.child(member_card(card, member, leader, cx));
         }
         for gap in row.len()..columns {
             line = line.child(
@@ -436,6 +567,7 @@ fn member_grid(
 }
 
 fn member_card(
+    card: &PlayerCard,
     member: &ClanMember,
     leader: &str,
     cx: &mut Context<PlayerCard>,
@@ -490,7 +622,7 @@ fn member_card(
                         .truncate()
                         .text_size(px(12.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors.text)
+                        .text_color(name_color(card, &member.login, cx))
                         .child(member.login.clone()),
                 )
                 .when(is_leader, |this| {
@@ -540,6 +672,28 @@ mod tests {
         ];
         assert_eq!(newest_of(&members).map(|m| m.login.as_str()), Some("New"));
         assert!(newest_of(&members[1..2]).is_none());
+    }
+
+    #[test]
+    fn roster_sorts_either_way_with_unknown_dates_last() {
+        let roster = [
+            member("zed", "2024-05-01T00:00:00Z"),
+            member("Ada", "2026-11-01T00:00:00Z"),
+            member("bob", "not a date"),
+            member("cid", "2020-02-01T00:00:00Z"),
+        ];
+        let sorted = |order, descending| {
+            let mut members: Vec<&ClanMember> = roster.iter().collect();
+            sort_members(&mut members, order, descending);
+            members
+                .iter()
+                .map(|member| member.login.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(sorted(Order::Name, false), ["Ada", "bob", "cid", "zed"]);
+        assert_eq!(sorted(Order::Name, true), ["zed", "cid", "bob", "Ada"]);
+        assert_eq!(sorted(Order::Joined, false), ["cid", "zed", "Ada", "bob"]);
+        assert_eq!(sorted(Order::Joined, true), ["Ada", "zed", "cid", "bob"]);
     }
 
     #[test]
