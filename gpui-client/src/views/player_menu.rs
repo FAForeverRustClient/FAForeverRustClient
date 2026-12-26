@@ -246,8 +246,11 @@ impl PlayerMenu {
             );
         }
         if !is_self {
-            menu = menu.item(
-                self.leaves("chat.menu.privateMessage", |this, _, cx| {
+            menu = menu.item(self.does_when(
+                "chat.menu.privateMessage",
+                facts.chat,
+                |this, window, cx| {
+                    this.left(window, cx);
                     this.send(
                         ChatCommand::JoinChannel {
                             channel: this.name.clone(),
@@ -261,9 +264,8 @@ impl PlayerMenu {
                         cx,
                     );
                     this.send(NavCommand::Select { tab: Tab::Chat }, cx);
-                })
-                .disabled(!facts.chat),
-            );
+                },
+            ));
         }
         menu = menu.item(self.does("chat.menu.copyUsername", |this, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(this.name.clone()));
@@ -326,8 +328,10 @@ impl PlayerMenu {
                         cx,
                     );
                 }))
-                .item(
-                    self.does("chat.menu.editNote", move |this, window, cx| {
+                .item(self.does_when(
+                    "chat.menu.editNote",
+                    id.is_some(),
+                    move |this, window, cx| {
                         if let Some(id) = id {
                             super::replays::roster::open_player_note_dialog(
                                 &this.core,
@@ -337,9 +341,8 @@ impl PlayerMenu {
                                 cx,
                             );
                         }
-                    })
-                    .disabled(id.is_none()),
-                );
+                    },
+                ));
         }
 
         // How you stand with them. Invite and kick act on the party, so they
@@ -358,27 +361,25 @@ impl PlayerMenu {
             if account {
                 let (friend, foe) = (facts.friend, facts.foe);
                 menu = menu
-                    .item(
-                        self.does(
-                            if friend {
-                                "chat.menu.removeFriend"
-                            } else {
-                                "chat.menu.addFriend"
-                            },
-                            move |this, _, cx| this.relate(id, Relation::Friend, !friend, cx),
-                        )
-                        .disabled(id.is_none()),
-                    )
+                    .item(self.does_when(
+                        if friend {
+                            "chat.menu.removeFriend"
+                        } else {
+                            "chat.menu.addFriend"
+                        },
+                        id.is_some(),
+                        move |this, _, cx| this.relate(id, Relation::Friend, !friend, cx),
+                    ))
                     .item(if foe || id.is_none() {
-                        self.does(
+                        self.does_when(
                             if foe {
                                 "chat.menu.removeFoe"
                             } else {
                                 "chat.menu.addFoe"
                             },
+                            id.is_some(),
                             move |this, _, cx| this.relate(id, Relation::Foe, !foe, cx),
                         )
-                        .disabled(id.is_none())
                     } else {
                         let this = self.clone();
                         PopupMenuItem::element(|_, _| {
@@ -390,6 +391,7 @@ impl PlayerMenu {
                                 .h(ENTRY_HEIGHT)
                                 .flex()
                                 .items_center()
+                                .cursor_pointer()
                                 .tooltip(|window, cx| {
                                     Tooltip::new(t("chat.menu.foeHint")).build(window, cx)
                                 })
@@ -483,6 +485,7 @@ impl PlayerMenu {
                     .h(px(42.))
                     .text_size(px(12.))
                     .text_color(colors.muted)
+                    .cursor_pointer()
                     .child(
                         div()
                             .flex_1()
@@ -539,8 +542,17 @@ impl PlayerMenu {
         key: &str,
         action: impl Fn(&Self, &mut Window, &mut App) + 'static,
     ) -> PopupMenuItem {
+        self.does_when(key, true, action)
+    }
+
+    fn does_when(
+        &self,
+        key: &str,
+        enabled: bool,
+        action: impl Fn(&Self, &mut Window, &mut App) + 'static,
+    ) -> PopupMenuItem {
         let this = self.clone();
-        entry(t(key), None).on_click(move |_, window, cx| action(&this, window, cx))
+        entry(t(key), None, enabled).on_click(move |_, window, cx| action(&this, window, cx))
     }
 
     /// An entry that opens another view.
@@ -602,12 +614,12 @@ fn clear_button(
 
 /// `.chat-user-menu-item.is-danger`.
 fn danger(key: &'static str) -> PopupMenuItem {
-    entry(t(key), Some("error-text"))
+    entry(t(key), Some("error-text"), true)
 }
 
 /// One entry at the web's 32 px pitch: the kit's own are 26 px high with 2 px
 /// between them.
-fn entry(label: String, color: Option<&'static str>) -> PopupMenuItem {
+fn entry(label: String, color: Option<&'static str>, enabled: bool) -> PopupMenuItem {
     PopupMenuItem::element(move |_, cx| {
         div()
             .id("player-menu-entry")
@@ -617,11 +629,13 @@ fn entry(label: String, color: Option<&'static str>) -> PopupMenuItem {
             .h(ENTRY_HEIGHT)
             .flex()
             .items_center()
+            .when(enabled, |row| row.cursor_pointer())
             .when_some(color, |entry, name| {
                 entry.text_color(tokens(cx).color(name))
             })
             .child(label.clone())
     })
+    .disabled(!enabled)
 }
 
 struct ColorDialog {

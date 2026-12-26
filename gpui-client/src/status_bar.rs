@@ -907,13 +907,8 @@ impl StatusBar {
                     } else {
                         "status.disconnect"
                     }),
-                    if can_connect {
-                        colors.text
-                    } else {
-                        colors.subtle
-                    },
+                    can_connect,
                 )
-                .disabled(!can_connect)
                 .on_click(move |_, _, cx| {
                     let core = action_core.read(cx);
                     match (faf, disconnected) {
@@ -953,17 +948,15 @@ impl StatusBar {
                 let menu = menu.min_w(px(200.)).item(header).item(action);
                 if faf {
                     let check_core = core.clone();
-                    menu.item(
-                        menu_row(t("status.connectionCheck.open"), colors.text).on_click(
-                            move |_, window, cx| {
-                                // Let the menu finish dismissing before the dialog takes focus.
-                                window.defer(cx, {
-                                    let core = check_core.clone();
-                                    move |window, cx| open_check_dialog(core, window, cx)
-                                });
-                            },
-                        ),
-                    )
+                    menu.item(menu_row(t("status.connectionCheck.open"), true).on_click(
+                        move |_, window, cx| {
+                            // Let the menu finish dismissing before the dialog takes focus.
+                            window.defer(cx, {
+                                let core = check_core.clone();
+                                move |window, cx| open_check_dialog(core, window, cx)
+                            });
+                        },
+                    ))
                 } else {
                     menu
                 }
@@ -983,8 +976,9 @@ fn status_dot(status: ConnectionState, colors: &crate::theme::Tokens) -> Hsla {
 
 /// One of the menu's actions as the web client draws them: 32 px tall, 13 px
 /// text, left aligned.
-fn menu_row(label: String, color: Hsla) -> PopupMenuItem {
-    PopupMenuItem::element(move |_, _| {
+fn menu_row(label: String, enabled: bool) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, cx| {
+        let colors = tokens(cx);
         div()
             .flex()
             .flex_1()
@@ -992,10 +986,18 @@ fn menu_row(label: String, color: Hsla) -> PopupMenuItem {
             .h(px(32.))
             .text_size(px(13.))
             .line_height(relative(1.35))
-            .text_color(color)
+            .text_color(if enabled { colors.text } else { colors.subtle })
             .whitespace_nowrap()
+            .map(|row| {
+                if enabled {
+                    row.cursor_pointer()
+                } else {
+                    row.cursor_not_allowed()
+                }
+            })
             .child(name_node(format!("status-menu-{label}"), &label))
     })
+    .disabled(!enabled)
 }
 
 /// The text of a custom menu row as a label node. The kit names only its own
