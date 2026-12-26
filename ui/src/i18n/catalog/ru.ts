@@ -3813,7 +3813,7 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "updates.noInstallerFor": "Для версии {version} нет установщика под вашу платформу.",
   "clientChoice.title": "Выберите клиент",
   "clientChoice.body": "Вышел новый клиент FAForever. Он быстрее запускается, быстрее реагирует и использует гораздо меньше памяти. Ваши настройки сохранятся.",
-  "clientChoice.lastVersion": "Это последняя версия, в которую входит классический клиент.",
+  "clientChoice.switchLater": "Клиент можно сменить позже в разделе обновлений в настройках.",
   "clientChoice.native": "Использовать новый клиент (рекомендуется)",
   "clientChoice.classic": "Пока остаться на классическом клиенте",
   "clientChoice.nativeFailed": "В прошлый раз новый клиент не открылся. Можно попробовать снова или остаться на классическом клиенте.",

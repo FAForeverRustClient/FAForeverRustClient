@@ -7,8 +7,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { detectChecks, selectChecks } from "./ci-changes.mjs";
 
-const all = { rust: true, frontend: true, bindings: true, conformance: true, gpui: true };
-const docs = { rust: false, frontend: false, bindings: false, conformance: false, gpui: false };
+const all = { rust: true, frontend: true, bindings: true, conformance: true, gpui: true, installer: true };
+const docs = { rust: false, frontend: false, bindings: false, conformance: false, gpui: false, installer: false };
 const ui = { ...docs, frontend: true };
 
 test("documentation and snippets retain only the always-on workflow guards", () => {
@@ -48,6 +48,9 @@ test("Rust inputs and unknown paths run every check, including Markdown fixtures
 
 test("the native client's changes build it alone", () => {
   assert.deepEqual(selectChecks(["gpui-client/src/shell.rs", "gpui-client/Cargo.lock"]), { ...docs, gpui: true });
+  assert.deepEqual(selectChecks(["gpui-client/src/main.rs"]), { ...docs, gpui: true, installer: true });
+  assert.deepEqual(selectChecks(["gpui-client/src/instance.rs"]), { ...docs, gpui: true, installer: true });
+  assert.deepEqual(selectChecks(["gpui-client/packaging/windows/installer.nsi"]), { ...docs, gpui: true, installer: true });
   assert.deepEqual(selectChecks(["gpui-client/src/shell.rs", "crates/faf-app/src/lib.rs"]), all);
 });
 
@@ -139,7 +142,7 @@ test("the real Git diff covers the whole PR, renames, deletions and large file l
       CI_HEAD_SHA: snippetHead, GITHUB_OUTPUT: output,
     },
   });
-  assert.equal(readFileSync(output, "utf8"), "rust=false\nfrontend=true\nbindings=false\nconformance=false\ngpui=false\n");
+  assert.equal(readFileSync(output, "utf8"), "rust=false\nfrontend=true\nbindings=false\nconformance=false\ngpui=false\ninstaller=false\n");
   const deletedHead = tree(["docs/readme.md"]);
   assert.deepEqual(detect(deletedHead, uiHead), ui, "deleted UI files still need frontend tests");
 

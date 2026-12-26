@@ -6,7 +6,17 @@ import { appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ALL_CHECKS = { rust: true, frontend: true, bindings: true, conformance: true, gpui: true };
+const ALL_CHECKS = {
+  rust: true, frontend: true, bindings: true, conformance: true, gpui: true, installer: true,
+};
+
+// Native client files that participate in shared-installer startup, handoff,
+// or Windows packaging. Other `gpui-client/` edits run the native test job
+// without building the full dual-client NSIS release package.
+const GPUI_INSTALLER_INPUTS = [
+  /^gpui-client\/src\/(?:main|instance)\.rs$/,
+  /^gpui-client\/packaging\//,
+];
 
 // The web client's files that the native client (`gpui-client/`) embeds or
 // parses when it is built: strings, palette, icons, pictures and sounds. A
@@ -27,12 +37,16 @@ export const GPUI_INPUTS = [
 export function selectChecks(paths) {
   if (paths.length === 0) return { ...ALL_CHECKS };
 
-  const checks = { rust: false, frontend: false, bindings: false, conformance: false, gpui: false };
+  const checks = {
+    rust: false, frontend: false, bindings: false, conformance: false, gpui: false, installer: false,
+  };
   for (const path of paths) {
     // The native client is a Cargo workspace of its own: a change to it
-    // builds and tests that workspace alone.
+    // builds and tests that workspace alone, plus the shared installer when
+    // startup or packaging files change.
     if (path.startsWith("gpui-client/")) {
       checks.gpui = true;
+      if (GPUI_INSTALLER_INPUTS.some((input) => input.test(path))) checks.installer = true;
       continue;
     }
     // A faf-app unit test compares this file's generated tables with the

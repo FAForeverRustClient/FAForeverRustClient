@@ -14,8 +14,8 @@ name: Release
 # carry them anyway, because `workflow_dispatch` inputs are one line.
 #
 # The release is opened as a draft, the builds upload into it, and only when
-# every desktop build has succeeded is it published; the Android job only has to
-# have finished, and a release whose APK failed goes out without one. Publishing is the moment two
+# the regular desktop installers have succeeded is it published. The Linux
+# beta and Android jobs must finish but may fail. Publishing is the moment two
 # things happen at once: clients are offered the update, and the release
 # webhook fires, which is what the changelog bridge on Discord listens for
 # (FAForeverRustClient/Client-Release-Changelog-Bridge, `action ==
@@ -187,6 +187,20 @@ jobs:
             ID=${EXISTING% *}
             DRAFT=${EXISTING#* }
             if [ "$DRAFT" = "true" ]; then
+              # A failed optional build never reaches its upload step. Remove
+              # older optional binaries before retargeting the draft so they
+              # cannot be published as builds of a different commit.
+              RELEASE="repos/$REPO/releases/$ID"
+              PREVIOUS=$(gh api "$RELEASE" --jq .target_commitish)
+              if [ "$PREVIOUS" != "$GITHUB_SHA" ]; then
+                VERSION=${TAG#v}
+                for NAME in "FAForever.Client.Beta_${VERSION}_amd64-native.tar.gz" "FAForever.Client_${VERSION}_android_arm64.apk"; do
+                  OLD=$(gh api --paginate "$RELEASE/assets" --jq ".[] | select(.name == \"$NAME\") | .id")
+                  if [ -n "$OLD" ]; then
+                    gh api --method DELETE "repos/$REPO/releases/assets/$OLD"
+                  fi
+                done
+              fi
               gh api -X PATCH "repos/$REPO/releases/$ID" \
                 -f target_commitish="$GITHUB_SHA" \
                 -F body=@release-notes.md \

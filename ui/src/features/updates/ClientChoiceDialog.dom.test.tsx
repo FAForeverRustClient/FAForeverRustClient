@@ -34,6 +34,7 @@ describe("the choice between the two clients", () => {
     open({});
     expect((await button("clientChoice.native")).className).toContain("btn-primary");
     expect((await button("clientChoice.classic")).className).not.toContain("btn-primary");
+    expect(screen.getByText(en["clientChoice.switchLater"])).toBeTruthy();
     await userEvent.keyboard("{Escape}");
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.queryByText(en["clientChoice.nativeFailed"])).toBeNull();

@@ -27,8 +27,12 @@ Debug builds only (`src/dev/`); a release build contains none of it.
 
 ## Releases
 
-- Windows: the regular installer carries this client beside the web one, built by `publish-tauri` in `.github/workflows/release.yml` with `src-tauri/tauri.shared-installer.conf.json`. The player chooses on the first start and can switch in Settings, Updates. The web client's executable is the one shortcuts, `faf://` links, replays and updates start; it passes the start on (`crates/faf-app/src/infra/client_choice.rs`). Its installer script is Tauri's with one change (`src-tauri/windows/shared-installer-template.nsi`): after an upgrade of `@tauri-apps/cli`, renew it as its first lines say.
+- Windows: the regular installer carries this client beside the web one, built by `publish-tauri` in `.github/workflows/release.yml` with `src-tauri/tauri.shared-installer.conf.json`. The player chooses on the first start and can switch in Settings, Updates. The web client's executable is the one shortcuts, `faf://` links, replays and updates start; it passes the start on (`crates/faf-app/src/infra/client_choice.rs`). Its installer script is Tauri's with two changes (`src-tauri/windows/shared-installer-template.nsi`): after an upgrade of `@tauri-apps/cli`, renew it as its first lines say.
 - Linux: `FAForever.Client.Beta_<version>_amd64-native.tar.gz`, built by `publish-native`, an archive to unpack anywhere. It announces a newer release with a link to its page.
+
+The native process clears its startup marker when its first window opens, even while the backend is connecting. If the marker is still present after 15 seconds, a new launch returns to the classic client once the native process has exited. While the native lock is held, Windows offers Retry or Cancel. Retry keeps the replay or link and checks the process again. The launcher never kills a client to recover.
+
+The shared installer CI job upgrades a disposable Windows runner from the published 1.1.0 NSIS package. It checks executable hashes, bundled helpers and launch registrations. Publishing waits for the Linux native archive and the Android package to finish, but either may fail independently of the desktop installers.
 
 The helpers (`natives/`) sit beside the executable either way, and settings are shared with the web client. `packaging/windows/installer.nsi` builds an installer for this client alone; no release uses it.
 

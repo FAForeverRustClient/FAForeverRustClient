@@ -15,8 +15,8 @@
 //! - one lock per client, held while it runs, so that a start reaches the
 //!   client that is up instead of putting a second one beside it;
 //! - a marker for a native start that has not drawn its window yet. Still
-//!   there at a later start, it means the native client does not come up on
-//!   this computer, and the player gets the classic one and the choice again.
+//!   there after a timeout, it lets the classic launcher offer recovery.
+//!   The classic client waits for the native lock before taking over.
 //!
 //! Nothing here applies unless both executables are present: a Linux package,
 //! a phone and a development build carry one client and never ask.
@@ -54,27 +54,44 @@ static NATIVE_FAILED: AtomicBool = AtomicBool::new(false);
 pub enum Entry {
     /// This process is the client.
     Run,
-    /// The other client was started with this one's arguments: exit.
+    /// This process handed off the start or the player cancelled it: exit.
     PassedOn,
 }
 
 /// The classic client's start. Call it before anything else that makes this
 /// process a client.
-pub fn enter_classic(arguments: &[String]) -> Entry {
+pub fn enter_classic(arguments: &[String], retry: impl Fn() -> bool) -> Entry {
     let Some(place) = Place::find(ClientKind::Classic) else {
         return Entry::Run;
     };
-    match place.classic_start(SystemTime::now()) {
-        ClassicStart::PassOn => {
-            place.mark_starting();
-            if place.start(ClientKind::Native, arguments) {
-                return Entry::PassedOn;
+    loop {
+        match place.classic_start(SystemTime::now()) {
+            ClassicStart::Run => break,
+            ClassicStart::NativeFailed => {
+                place.native_failed();
+                break;
             }
-            place.clear_starting();
-            place.native_failed();
+            ClassicStart::Launch => {
+                place.mark_starting();
+                if place.start(ClientKind::Native, arguments) {
+                    return Entry::PassedOn;
+                }
+                place.native_failed();
+                break;
+            }
+            ClassicStart::PassOn => {
+                // A second launch cannot attest to the first window being ready.
+                if place.start(ClientKind::Native, arguments) {
+                    return Entry::PassedOn;
+                }
+            }
+            ClassicStart::Stalled => {}
         }
-        ClassicStart::NativeFailed => place.native_failed(),
-        ClassicStart::Run => {}
+        // Never start two cores or force a running game to close. On retry
+        // recheck both the marker and the lock, retaining the original argv.
+        if !retry() {
+            return Entry::PassedOn;
+        }
     }
     place.hold(ClientKind::Classic);
     Entry::Run
@@ -85,18 +102,20 @@ pub fn enter_native(arguments: &[String]) -> Entry {
     let Some(place) = Place::find(ClientKind::Native) else {
         return Entry::Run;
     };
-    let classic =
-        place.is_running(ClientKind::Classic) || place.choice() == Some(ClientKind::Classic);
+    let classic = place.is_running(ClientKind::Classic)
+        || place.choice() == Some(ClientKind::Classic)
+        || place.start_expired(SystemTime::now());
     if classic && place.start(ClientKind::Classic, arguments) {
-        place.clear_starting();
         return Entry::PassedOn;
     }
-    place.hold(ClientKind::Native);
+    // A pinned native executable can be opened without the classic launcher.
+    if place.hold(ClientKind::Native) {
+        place.mark_starting();
+    }
     Entry::Run
 }
 
-/// The native client has drawn its window, or handed its arguments to the one
-/// that has: this start did not fail.
+/// Only the primary native process can confirm that its window opened.
 pub fn native_started() {
     if let Some(place) = Place::find(ClientKind::Native) {
         place.clear_starting();
@@ -134,7 +153,9 @@ pub fn choose(current: ClientKind, choice: ClientKind) -> Result<(), String> {
 #[derive(Debug, PartialEq, Eq)]
 enum ClassicStart {
     Run,
+    Launch,
     PassOn,
+    Stalled,
     NativeFailed,
 }
 
@@ -168,23 +189,29 @@ impl Place {
             .then_some(Self { install, state })
     }
 
+    fn start_expired(&self, now: SystemTime) -> bool {
+        std::fs::metadata(self.state.join(STARTING_FILE))
+            .and_then(|marker| marker.modified())
+            .is_ok_and(|at| now.duration_since(at).unwrap_or_default() >= STILL_STARTING)
+    }
+
     fn classic_start(&self, now: SystemTime) -> ClassicStart {
-        // Up already: it takes the arguments, whatever was chosen since.
-        if self.is_running(ClientKind::Native) {
-            return ClassicStart::PassOn;
-        }
-        // A second start reaches the running classic client through its own
-        // single-instance check.
-        if self.choice() != Some(ClientKind::Native) || self.is_running(ClientKind::Classic) {
+        if self.is_running(ClientKind::Classic) {
             return ClassicStart::Run;
         }
-        let started =
-            std::fs::metadata(self.state.join(STARTING_FILE)).and_then(|marker| marker.modified());
-        match started {
-            Ok(at) if now.duration_since(at).unwrap_or_default() >= STILL_STARTING => {
-                ClassicStart::NativeFailed
+        let running = self.is_running(ClientKind::Native);
+        if self.start_expired(now) {
+            if running {
+                return ClassicStart::Stalled;
             }
-            _ => ClassicStart::PassOn,
+            return ClassicStart::NativeFailed;
+        }
+        if running {
+            ClassicStart::PassOn
+        } else if self.choice() == Some(ClientKind::Native) {
+            ClassicStart::Launch
+        } else {
+            ClassicStart::Run
         }
     }
 
@@ -253,15 +280,16 @@ impl Place {
 
     /// Hold `client`'s lock for as long as this process runs. A second start
     /// of the same client finds it taken and is about to hand over anyway.
-    fn hold(&self, client: ClientKind) {
+    fn hold(&self, client: ClientKind) -> bool {
         // Another start probing the lock holds it for a moment.
         for _ in 0..5 {
             if let Some(lock) = self.try_hold(client) {
                 *RUNNING.lock().unwrap_or_else(PoisonError::into_inner) = Some(lock);
-                return;
+                return true;
             }
             std::thread::sleep(Duration::from_millis(20));
         }
+        false
     }
 
     fn try_hold(&self, client: ClientKind) -> Option<File> {
@@ -313,7 +341,7 @@ mod tests {
         place.save(ClientKind::Classic).expect("saved");
         assert_eq!(place.classic_start(now), ClassicStart::Run);
         place.save(ClientKind::Native).expect("saved");
-        assert_eq!(place.classic_start(now), ClassicStart::PassOn);
+        assert_eq!(place.classic_start(now), ClassicStart::Launch);
     }
 
     #[test]
@@ -338,12 +366,34 @@ mod tests {
         place.save(ClientKind::Native).expect("saved");
         place.mark_starting();
         let now = SystemTime::now();
-        assert_eq!(place.classic_start(now), ClassicStart::PassOn);
+        assert_eq!(place.classic_start(now), ClassicStart::Launch);
         let later = now + STILL_STARTING + Duration::from_secs(1);
         assert_eq!(place.classic_start(later), ClassicStart::NativeFailed);
         place.native_failed();
         assert_eq!(place.choice(), None, "asked again");
         assert_eq!(place.classic_start(later), ClassicStart::Run);
+    }
+
+    #[test]
+    fn stalled_start_rechecks_the_lock_and_first_window_on_retry() {
+        let (_root, place) = place();
+        place.save(ClientKind::Native).unwrap();
+        let lock = place.try_hold(ClientKind::Native).unwrap();
+        place.mark_starting();
+        let start = std::fs::metadata(place.state.join(STARTING_FILE))
+            .unwrap()
+            .modified()
+            .unwrap();
+        let later = start + STILL_STARTING;
+        assert_eq!(place.classic_start(start), ClassicStart::PassOn);
+        assert_eq!(place.classic_start(later), ClassicStart::Stalled);
+        drop(lock);
+        assert_eq!(place.classic_start(later), ClassicStart::NativeFailed);
+
+        let _lock = place.try_hold(ClientKind::Native).unwrap();
+        place.clear_starting();
+        assert_eq!(place.classic_start(later), ClassicStart::PassOn);
+        assert!(!place.state.join(STARTING_FILE).exists());
     }
 
     #[test]
@@ -353,7 +403,7 @@ mod tests {
         place.mark_starting();
         place.clear_starting();
         let later = SystemTime::now() + Duration::from_secs(3600);
-        assert_eq!(place.classic_start(later), ClassicStart::PassOn);
+        assert_eq!(place.classic_start(later), ClassicStart::Launch);
     }
 
     /// The names here and in the installer's configuration are one contract.

@@ -49,7 +49,7 @@ export function ClientChoiceDialog() {
     <Modal onClose={() => undefined} dismissible={false} initialFocus="panel" className="update-gate" ariaLabel={title}>
       <h2 className="update-gate-title">{title}</h2>
       <p className="update-gate-why">{t("clientChoice.body")}</p>
-      <p className="update-gate-why">{t("clientChoice.lastVersion")}</p>
+      <p className="update-gate-why">{t("clientChoice.switchLater")}</p>
       {choice.nativeFailed && <StatusNotice tone="error">{t("clientChoice.nativeFailed")}</StatusNotice>}
       {failure && <StatusNotice tone="error">{failure}</StatusNotice>}
       <div className="update-gate-actions">

@@ -42,6 +42,36 @@ const EVENT_CHANNEL: &str = "app://event";
 /// Managed state: the shared application core.
 struct Core(Arc<App>);
 
+/// The webview and its dialog plugin do not exist yet. Leave the other
+/// process alone and let the player retry once it opens or closes.
+#[cfg(windows)]
+fn retry_native_start() -> bool {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MessageBoxW(
+            owner: *mut std::ffi::c_void,
+            text: *const u16,
+            title: *const u16,
+            flags: u32,
+        ) -> i32;
+    }
+    const MB_RETRYCANCEL: u32 = 0x05;
+    const MB_ICONWARNING: u32 = 0x30;
+    const IDRETRY: i32 = 4;
+    let title: Vec<_> = "FAForever Client\0".encode_utf16().collect();
+    let message: Vec<_> = "The native FAForever Client is still running. Wait for its window to open, or close it if it has stopped responding. Then choose Retry.\n\nIf it closed before opening a window, the classic client will open instead.\0".encode_utf16().collect();
+    // SAFETY: Both UTF-16 strings are NUL-terminated and live through the call.
+    let answer = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            message.as_ptr(),
+            title.as_ptr(),
+            MB_RETRYCANCEL | MB_ICONWARNING,
+        )
+    };
+    answer == IDRETRY
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Before anything else: this process may be the Steam status helper the
@@ -55,7 +85,8 @@ pub fn run() {
     // The shared installer carries the native client too, and this executable
     // is the one everything starts: pass the start on if that is the client
     // the player uses.
-    if faf_app::infra::client_choice::enter_classic(&arguments)
+    #[cfg(windows)]
+    if faf_app::infra::client_choice::enter_classic(&arguments, retry_native_start)
         == faf_app::infra::client_choice::Entry::PassedOn
     {
         return;

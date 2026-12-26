@@ -1,4 +1,4 @@
-- Try the new client: faster and lighter on memory. On Windows it comes with this update, on Linux from the release page. This is the last Windows version that includes the classic client.
+- Try the faster, lighter native client. On Windows it comes with this update, and you can switch back in Settings under Updates. On Linux, download it from the release page.
 - The client tells you when somebody near your rating is waiting in a matchmaker queue, with a button to join.
 - Installed maps can be viewed in 3D from every enlarged map preview.
 - Tournaments that ask for each game's map, winner and replay let you report and confirm a series game by game.

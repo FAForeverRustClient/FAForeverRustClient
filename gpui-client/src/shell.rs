@@ -1584,7 +1584,6 @@ impl Render for Shell {
                 cx.global::<crate::Startup>()
                     .ready
                     .get_or_init(std::time::Instant::now);
-                faf_app::infra::client_choice::native_started();
             });
         }
         #[cfg(windows)]
