@@ -103,7 +103,9 @@ pub fn run() {
     // FAF's game app, the Android port of the game, which replays and
     // offline games start in there (`game_app`).
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(android::plugin());
+    let builder = builder
+        .plugin(android::plugin())
+        .plugin(android::sign_in_plugin());
     // Where the window was, how big, on which monitor, and whether it was
     // maximised. Restored on the next start, and it belongs here rather
     // than in the settings store: it is a property of the shell, not of the
@@ -155,6 +157,9 @@ pub fn run() {
         .setup(|app| {
             let log_dir = app.path().app_log_dir()?;
             app.manage(diagnostics::init(&log_dir)?);
+            // Before anything resolves a path.
+            #[cfg(target_os = "android")]
+            android::use_app_folders(app)?;
             // Before anything resolves a path: the client used to store its
             // cache, data and settings under "forgeclient/forge-client", and
             // this moves them to the current name once. Best effort, and a
@@ -235,6 +240,7 @@ pub fn run() {
                 commands::map_generator_automatic_instances,
                 commands::faf_debugger_version,
                 game_app::game_app_status,
+                game_app::share_game_logs,
                 game_app::game_app_candidates,
                 game_app::choose_game_app,
                 game_app::forget_game_app,

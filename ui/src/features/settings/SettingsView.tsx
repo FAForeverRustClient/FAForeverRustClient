@@ -93,6 +93,7 @@ export function SettingsView() {
   useEffect(() => {
     if (!requested) return;
     setActive(requested);
+    pageRef.current?.scrollTo({ top: 0 });
     setSearch("");
     clearSettingsRequest();
   }, [requested]);

@@ -1,0 +1,1 @@
+- The search field above the chat's user list no longer counts disconnected players.
