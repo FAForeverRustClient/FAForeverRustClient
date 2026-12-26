@@ -695,7 +695,7 @@ pub(crate) async fn fetch_access_url(
 }
 
 /// Pull `accessUrl` out of an `/…/access` response (top-level or JSON:API), as
-/// `region` reaches it: the API names the usual host in every region.
+/// `region` reaches it, whichever of FAF's names the answer uses.
 pub(crate) fn extract_access_url(value: &Value, region: region::Region) -> Option<String> {
     value
         .get("accessUrl")

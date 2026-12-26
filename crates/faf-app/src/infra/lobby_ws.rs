@@ -1131,6 +1131,11 @@ mod tests {
     #[test]
     fn the_access_url_follows_the_region() {
         let answer = json!({ "accessUrl": "wss://ws.faforever.com/?verify=abc" });
+        let second = json!({ "accessUrl": "wss://ws.ru.faforever.com/?verify=abc" });
+        assert_eq!(
+            extract_access_url(&second, Region::Russia),
+            extract_access_url(&answer, Region::Russia)
+        );
         assert_eq!(
             extract_access_url(&answer, Region::Russia),
             Some("wss://ws.ru.faforever.com/?verify=abc".to_string())

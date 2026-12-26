@@ -129,8 +129,9 @@ impl Region {
 /// region is active; anything else as it is.
 ///
 /// For a comparison with, or a value sent on to, something that knows FAF by
-/// its usual names. The proxy behind the second names rewrites the addresses in
-/// what FAF's API answers, so a client in that region sees both forms.
+/// its usual names. FAF's API and user service answer with the second names
+/// where they are asked on one, while its lobby names the usual ones, so a
+/// client in that region sees both forms.
 pub fn canonical(address: &str) -> Cow<'_, str> {
     let std::ops::Range { start, end } = host_range(address);
     let host = &address[start..end];
