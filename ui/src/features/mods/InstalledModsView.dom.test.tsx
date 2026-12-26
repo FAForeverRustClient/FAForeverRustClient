@@ -89,3 +89,35 @@ describe("checking the installed mods for updates", () => {
     expect(screen.getByRole("button", { name: "Check for updates" })).toBeTruthy();
   });
 });
+
+describe("sorting the installed mods", () => {
+  it("puts the most recently updated mod first and one the vault does not know last", () => {
+    const names = ["Alpha", "Bravo", "Charlie", "Delta"];
+    const dates: Record<string, Pick<VaultMod, "createdAt" | "updatedAt">> = {
+      Bravo: { createdAt: "2026-06-01T00:00:00Z", updatedAt: "2026-07-01T00:00:00Z" },
+      Charlie: { createdAt: "2020-01-01T00:00:00Z", updatedAt: "2026-12-20T00:00:00Z" },
+      // No update date: its upload date stands in, as in the detail panel.
+      Delta: { createdAt: "2026-10-01T00:00:00Z", updatedAt: "" },
+    };
+    seedStore((state) => ({
+      ...state,
+      mods: {
+        ...state.mods,
+        installed: names.map((name) => ({ ...installed, folderName: name, uid: name, displayName: name })),
+        installedStatus: { type: "ready" },
+        vault: Object.entries(dates).map(([name, date], index) => ({
+          ...latest, ...date, modId: index + 1, uid: name, displayName: name,
+        })),
+        vaultStatus: { type: "ready" },
+      },
+    }));
+    const { container } = render(<InstalledModsView busy={false} onOpenInVault={() => {}} />);
+    const order = () => (container.textContent ?? "").match(/Alpha|Bravo|Charlie|Delta/g)
+      ?.filter((name, index, all) => all.indexOf(name) === index);
+    expect(order()).toEqual(names);
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), { target: { value: "updated" } });
+
+    expect(order()).toEqual(["Charlie", "Delta", "Bravo", "Alpha"]);
+  });
+});

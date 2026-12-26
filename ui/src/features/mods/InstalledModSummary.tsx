@@ -76,6 +76,7 @@ export function InstalledModSummary({
           <option value="name">{t("maps.view.sort.name")}</option>
           <option value="rating">{t("mods.view.preset.rating")}</option>
           <option value="newest">{t("mods.view.preset.newest")}</option>
+          <option value="updated">{t("mods.view.recentlyUpdated")}</option>
           <option value="author">{t("mods.view.creator")}</option>
         </select>
       </label>
