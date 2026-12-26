@@ -13,7 +13,7 @@ export type ModTypeFilter = "all" | "ui" | "sim";
 export type EnabledFilter = "all" | "enabled" | "disabled";
 export type RankedFilter = "all" | "ranked" | "unranked";
 export type InstalledModPreset = "all" | "favorites" | "enabled" | "disabled" | "ui" | "sim" | "updates";
-export type InstalledModSort = "state" | "name" | "rating" | "newest" | "author";
+export type InstalledModSort = "state" | "name" | "rating" | "newest" | "updated" | "author";
 
 /** Where the library's filters are remembered (#447), and where they start. */
 const INSTALLED_MOD_FILTERS = "mods.installed";
@@ -179,6 +179,14 @@ export function useInstalledModFilters({
             return (metaRight?.ratingTenths ?? 0) - (metaLeft?.ratingTenths ?? 0);
           case "newest":
             return (Date.parse(metaRight?.createdAt ?? "") || 0) - (Date.parse(metaLeft?.createdAt ?? "") || 0);
+          case "updated":
+            // The date the detail panel shows. A mod the vault does not know
+            // has none and goes last.
+            return (
+              (Date.parse(metaRight?.updatedAt || metaRight?.createdAt || "") || 0)
+              - (Date.parse(metaLeft?.updatedAt || metaLeft?.createdAt || "") || 0)
+              || left.displayName.localeCompare(right.displayName)
+            );
           case "author":
             return (left.author ?? "").localeCompare(right.author ?? "");
         }

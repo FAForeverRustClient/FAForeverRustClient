@@ -667,7 +667,16 @@ async fn list_installed_dir(dir: &std::path::Path) -> Result<Vec<InstalledMap>, 
         }
 
         reads.push(async move {
-            let scenario_info = find_and_parse_scenario_lua(&folder_path).await;
+            let files = tokio::task::spawn_blocking(move || {
+                super::map_files::scan_map_folder(&folder_path).ok()
+            })
+            .await
+            .ok()
+            .flatten();
+            let scenario_info = match files.as_ref() {
+                Some(files) => parse_first_scenario(&files.scenarios).await,
+                None => None,
+            };
             let display_name = scenario_info
                 .as_ref()
                 .and_then(|s| s.name.clone())
@@ -687,6 +696,23 @@ async fn list_installed_dir(dir: &std::path::Path) -> Result<Vec<InstalledMap>, 
 
             let map_type = scenario_info.as_ref().and_then(|s| s.map_type.clone());
             let description = scenario_info.and_then(|s| s.description);
+            // No blocking task for a map whose type takes no playable bounds,
+            // which is nearly every map.
+            let skirmish = map_type
+                .as_deref()
+                .is_some_and(faf_domain::protocol::map_bounds::is_skirmish_scenario);
+            let playable_bounds = match files {
+                Some(files) if skirmish => {
+                    let map_type = map_type.clone();
+                    tokio::task::spawn_blocking(move || {
+                        cached_playable_bounds(&files, map_type.as_deref(), width, height)
+                    })
+                    .await
+                    .ok()
+                    .flatten()
+                }
+                _ => None,
+            };
             // The folder's own modification time: an install unpacks into a fresh
             // folder, so this is when the map arrived (#453).
             let installed_at = entry
@@ -706,6 +732,7 @@ async fn list_installed_dir(dir: &std::path::Path) -> Result<Vec<InstalledMap>, 
                 description,
                 installed_at,
                 map_type,
+                playable_bounds,
             }
         });
     }
@@ -945,39 +972,69 @@ pub(super) async fn read_preview_data_url(path: &std::path::Path) -> Option<Stri
     ))
 }
 
-/// The first scenario file in `folder_path` that reads, of at most a few.
+/// The first scenario file in `paths` that reads, of at most a few.
 ///
 /// A map folder has one. A folder of thousands that each fail to read (too
-/// large, not UTF-8) cost a read attempt and a log line per scan apiece, so
-/// the look stops after `MAX_SCENARIO_CANDIDATES` and the map is listed by
-/// its folder name.
-async fn find_and_parse_scenario_lua(folder_path: &std::path::Path) -> Option<ScenarioInfo> {
-    const MAX_SCENARIO_CANDIDATES: usize = 4;
+/// large, unreadable) cost a read attempt and a log line per scan apiece, so
+/// the look stops after `MAX_CANDIDATES` and the map is listed by its folder
+/// name. Lossy UTF-8 keeps legacy Windows-1252 descriptions readable.
+async fn parse_first_scenario(paths: &[std::path::PathBuf]) -> Option<ScenarioInfo> {
     static CACHE: std::sync::OnceLock<super::file_cache::FileCache<ScenarioInfo>> =
         std::sync::OnceLock::new();
-    let mut rd = tokio::fs::read_dir(folder_path).await.ok()?;
-    let mut tried = 0;
-    while let Ok(Some(entry)) = rd.next_entry().await {
-        let name = entry.file_name().to_string_lossy().to_lowercase();
-        if name.ends_with("_scenario.lua") || name == "scenario.lua" {
-            if tried == MAX_SCENARIO_CANDIDATES {
-                return None;
-            }
-            tried += 1;
-            if let Some(info) = CACHE
-                .get_or_init(Default::default)
-                .text(
-                    &entry.path(),
-                    super::metadata_file::MAX_METADATA_BYTES,
-                    parse_scenario_lua,
-                )
-                .await
-            {
-                return Some(info);
-            }
+    let cache = CACHE.get_or_init(Default::default);
+    for path in paths {
+        if let Some(info) = cache
+            .text_lossy(
+                path,
+                super::metadata_file::MAX_METADATA_BYTES,
+                parse_scenario_lua,
+            )
+            .await
+        {
+            return Some(info);
         }
     }
     None
+}
+
+/// [`MapFolderEntries::playable_bounds`] for the installed-maps scan, through
+/// caches of the area each script names and where each save puts it, so a
+/// rescan reads only the files that changed. Blocking: run it off the runtime.
+///
+/// [`MapFolderEntries::playable_bounds`]: super::map_files::MapFolderEntries::playable_bounds
+fn cached_playable_bounds(
+    files: &super::map_files::MapFolderEntries,
+    map_type: Option<&str>,
+    width: i32,
+    height: i32,
+) -> Option<faf_domain::protocol::map_bounds::PlayableBounds> {
+    use super::file_cache::FileCache;
+    use super::map_files::{read_named_area_from_save, script_area_name};
+    use faf_domain::protocol::navigation::Area;
+    static SCRIPTS: std::sync::OnceLock<FileCache<Option<String>>> = std::sync::OnceLock::new();
+    static SAVES: std::sync::OnceLock<FileCache<(String, Option<Area>)>> =
+        std::sync::OnceLock::new();
+    let scripts = SCRIPTS.get_or_init(Default::default);
+    let saves = SAVES.get_or_init(Default::default);
+    files.playable_bounds(
+        map_type,
+        width,
+        height,
+        |path| {
+            scripts
+                .get_or_load(path, |_| true, || script_area_name(path))
+                .flatten()
+        },
+        |path, name| {
+            saves
+                .get_or_load(
+                    path,
+                    |(cached, _)| cached == name,
+                    || (name.to_owned(), read_named_area_from_save(path, name)),
+                )
+                .and_then(|(_, area)| area)
+        },
+    )
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -993,14 +1050,24 @@ pub(crate) struct ScenarioInfo {
     pub map_type: Option<String>,
 }
 
+/// If a trimmed line assigns `key` (`key = ...`, allowing tabs/multiple spaces
+/// before `=`), return the value text after `=`.
+fn strip_lua_key_eq<'a>(trimmed: &'a str, key: &str) -> Option<&'a str> {
+    trimmed
+        .strip_prefix(key)?
+        .trim_start()
+        .strip_prefix('=')
+        .map(str::trim_start)
+}
+
 pub(crate) fn parse_scenario_lua(content: &str) -> ScenarioInfo {
+    use faf_domain::protocol::lua_lex::find_table_assignment;
     let mut info = ScenarioInfo::default();
 
     // 1. Name: name = '...' or name = "..."
     for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("name =") || trimmed.starts_with("name=") {
-            if let Some(val) = extract_quoted_string(trimmed) {
+        if let Some(after) = strip_lua_key_eq(line.trim(), "name") {
+            if let Some(val) = extract_quoted_string(after) {
                 if !val.is_empty() {
                     info.name = Some(val);
                     break;
@@ -1013,9 +1080,8 @@ pub(crate) fn parse_scenario_lua(content: &str) -> ScenarioInfo {
     // anything else in ScenarioInfo; `AIType` and friends do not start a
     // trimmed line with `type`.
     for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("type =") || trimmed.starts_with("type=") {
-            if let Some(val) = extract_quoted_string(trimmed) {
+        if let Some(after) = strip_lua_key_eq(line.trim(), "type") {
+            if let Some(val) = extract_quoted_string(after) {
                 if !val.is_empty() {
                     info.map_type = Some(val);
                     break;
@@ -1024,41 +1090,31 @@ pub(crate) fn parse_scenario_lua(content: &str) -> ScenarioInfo {
         }
     }
 
-    // 2. Size: size = { width, height }
-    if let Some(size_idx) = content.find("size =").or_else(|| content.find("size=")) {
-        let slice = &content[size_idx..];
-        // The closing brace is the one after the opening one: a `}` before
-        // it (a comment, another table) would otherwise slice backwards and
-        // panic the whole installed-maps scan on one map.
-        let braces = slice
-            .find('{')
-            .and_then(|start| slice[start..].find('}').map(|end| (start, start + end)));
-        if let Some((start, end)) = braces {
-            // The innermost table before that brace, should the first `{`
-            // found belong to an enclosing one.
-            let inner = slice[start + 1..end].rsplit('{').next().unwrap_or_default();
-            let dims = inner
-                .split(',')
-                .filter_map(|s| s.trim().parse::<i32>().ok())
-                .collect::<Vec<_>>();
-            if dims.len() >= 2 {
-                info.width = dims[0];
-                info.height = dims[1];
-            }
+    // 2. Size: size = { width, height } (comment- and string-aware so prose or
+    // comments mentioning `size =` do not shadow the table).
+    let mut pos = 0;
+    while let Some((inner, end)) = find_table_assignment(content, pos, b"size") {
+        pos = end;
+        let dims: Vec<i32> = inner
+            .split(',')
+            .filter_map(|s| {
+                s.trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .map(|v| v.round() as i32)
+            })
+            .collect();
+        if dims.len() >= 2 {
+            info.width = dims[0];
+            info.height = dims[1];
+            break;
         }
     }
 
     // 3. Map version: map_version = 1 or map_version = '1' or map_version = 1.0
     for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("map_version =") || trimmed.starts_with("map_version=") {
-            let after = if let Some(a) = trimmed.strip_prefix("map_version =") {
-                a.trim()
-            } else if let Some(a) = trimmed.strip_prefix("map_version=") {
-                a.trim()
-            } else {
-                ""
-            };
+        if let Some(after) = strip_lua_key_eq(line.trim(), "map_version") {
             let cleaned = after
                 .trim_matches(|c: char| c == '\'' || c == '"' || c == ',' || c.is_whitespace());
             if !cleaned.is_empty() {
@@ -1098,9 +1154,8 @@ pub(crate) fn parse_scenario_lua(content: &str) -> ScenarioInfo {
 
     // 5. Description
     for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("description =") || trimmed.starts_with("description=") {
-            if let Some(val) = extract_quoted_string(trimmed) {
+        if let Some(after) = strip_lua_key_eq(line.trim(), "description") {
+            if let Some(val) = extract_quoted_string(after) {
                 let cleaned = if let Some(loc_end) = val.find('>') {
                     if val.starts_with("<LOC") {
                         val[loc_end + 1..].trim().to_string()
@@ -2141,6 +2196,32 @@ ScenarioInfo = {
         assert_eq!(parse_scenario_lua(content).max_players, 2);
     }
 
+    #[test]
+    fn parse_scenario_lua_handles_aligned_keys_comment_decoys_and_float_sizes() {
+        let content = r#"
+-- Note: size = 10x10 km
+ScenarioInfo = {
+    name        = 'Aligned Map',
+    description = 'Map size = 10x10 with type = custom in prose',
+    type        = 'skirmish',
+    size        = {512.0, 256.0},
+    map_version = 3,
+}
+"#;
+        let info = parse_scenario_lua(content);
+        assert_eq!(info.name.as_deref(), Some("Aligned Map"));
+        assert_eq!(info.map_type.as_deref(), Some("skirmish"));
+        assert_eq!((info.width, info.height), (512, 256));
+        assert_eq!(info.version.as_deref(), Some("3"));
+
+        // Multi-line size table with tabs before `=` still resolves.
+        let multiline =
+            "ScenarioInfo = {\n\ttype\t= 'skirmish',\n\tsize\t= {\n\t\t1024,\n\t\t512,\n\t},\n}\n";
+        let info = parse_scenario_lua(multiline);
+        assert_eq!(info.map_type.as_deref(), Some("skirmish"));
+        assert_eq!((info.width, info.height), (1024, 512));
+    }
+
     #[tokio::test]
     async fn fake_maps_fails_cleanly() {
         let fake = FakeMaps;
@@ -2158,5 +2239,89 @@ ScenarioInfo = {
             .await
             .is_err());
         assert!(fake.uninstall_map("x".into()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn list_installed_dir_resolves_playable_bounds_with_legacy_encoding_and_multiple_saves() {
+        use faf_domain::protocol::map_bounds::PlayableBounds;
+
+        let dir = tempfile::tempdir().unwrap();
+
+        let legacy = dir.path().join("legacy_bounded");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(
+            legacy.join("legacy_bounded_scenario.lua"),
+            b"ScenarioInfo = {\n  name = 'Legacy Bounded',\n  description = '\xa9 2008 Author',\n  type = 'skirmish',\n  size = {512, 512},\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            legacy.join("legacy_bounded_script.lua"),
+            b"-- \xa9 2008 Author\nfunction OnPopulate()\n  ScenarioFramework.SetPlayableArea('AREA_1', false)\nend\n",
+        )
+        .unwrap();
+        std::fs::write(
+            legacy.join("aaa_other_save.lua"),
+            "Scenario = { Areas = { ['UNRELATED'] = { ['rectangle'] = RECTANGLE(0, 0, 512, 512) } } }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            legacy.join("zzz_real_save.lua"),
+            "Scenario = { Areas = { ['AREA_1'] = { ['rectangle'] = RECTANGLE(4, 120, 508, 396) } } }\n",
+        )
+        .unwrap();
+
+        let commented = dir.path().join("commented_map");
+        std::fs::create_dir_all(&commented).unwrap();
+        std::fs::write(
+            commented.join("commented_map_scenario.lua"),
+            "ScenarioInfo = {\n  name = 'Commented',\n  type = 'skirmish',\n  size = {256, 256},\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            commented.join("commented_map_script.lua"),
+            "--ScenarioFramework.SetPlayableArea('AREA_1', false)\n",
+        )
+        .unwrap();
+        std::fs::write(
+            commented.join("commented_map_save.lua"),
+            "Scenario = { Areas = { ['AREA_1'] = { ['rectangle'] = RECTANGLE(4, 56, 252, 200) } } }\n",
+        )
+        .unwrap();
+
+        let coop = dir.path().join("coop_mission");
+        std::fs::create_dir_all(&coop).unwrap();
+        std::fs::write(
+            coop.join("coop_mission_scenario.lua"),
+            "ScenarioInfo = {\n  name = 'Coop',\n  type = 'campaign_coop',\n  size = {512, 512},\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            coop.join("coop_mission_script.lua"),
+            "function OnPopulate()\n  ScenarioFramework.SetPlayableArea('AREA_1', false)\nend\n",
+        )
+        .unwrap();
+        std::fs::write(
+            coop.join("coop_mission_save.lua"),
+            "Scenario = { Areas = { ['AREA_1'] = { ['rectangle'] = RECTANGLE(4, 120, 508, 396) } } }\n",
+        )
+        .unwrap();
+
+        let installed = list_installed_dir(dir.path()).await.expect("should list");
+        let by_folder: std::collections::HashMap<_, _> = installed
+            .into_iter()
+            .map(|m| (m.folder_name.clone(), m))
+            .collect();
+
+        assert_eq!(
+            by_folder["legacy_bounded"].playable_bounds,
+            Some(PlayableBounds {
+                x0: 4,
+                z0: 120,
+                x1: 508,
+                z1: 396,
+            })
+        );
+        assert_eq!(by_folder["commented_map"].playable_bounds, None);
+        assert_eq!(by_folder["coop_mission"].playable_bounds, None);
     }
 }

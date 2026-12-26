@@ -16,11 +16,8 @@ use std::path::{Path, PathBuf};
 
 use faf_domain::native::{MapArea, MapScene, PropLod, PropModel};
 use faf_domain::protocol::blueprint::{parse_blueprint, LuaTable, LuaValue};
-use faf_domain::protocol::navigation;
+use faf_domain::protocol::map_bounds::PlayableBounds;
 use faf_domain::protocol::scmap_scene::{parse_scene, MapProp, ScmapScene};
-
-use super::map_analysis::{first_area, scenario_type};
-use super::map_markers::InstalledMap;
 
 /// The largest `.scmap` read. An 81 km map is a few hundred megabytes; more
 /// is not a map.
@@ -59,11 +56,13 @@ pub fn map_scene(folder_name: &str, game_path: &str) -> Result<MapScene, String>
         .iter()
         .map(|path| prop_model(&mut files, path))
         .collect();
-    let installed = super::map_markers::installed_map(&super::maps::maps_dir(), folder_name).ok();
+    let bounds = super::map_files::installed_map(&super::maps::maps_dir(), folder_name)
+        .ok()
+        .and_then(|map| map.playable_bounds);
     Ok(MapScene {
         width: scene.width,
         height: scene.height,
-        playable: playable(installed.as_ref(), scene.width, scene.height),
+        playable: playable(bounds, scene.width, scene.height),
         height_scale: scene.height_scale,
         shader: scene.shader,
         environment_cubes: scene.environment_cubes,
@@ -82,32 +81,20 @@ pub fn map_scene(folder_name: &str, game_path: &str) -> Result<MapScene, String>
 /// `SetPlayableArea`, which rounds down to four ogrids. Beyond it a file can
 /// hold anything: the map generator leaves the ground at 0 there, which is
 /// under water even on a map without any.
-fn playable(map: Option<&InstalledMap>, width: u32, height: u32) -> MapArea {
+fn playable(bounds: Option<PlayableBounds>, width: u32, height: u32) -> MapArea {
     let whole = MapArea {
         x0: 0,
         z0: 0,
         x1: width,
         z1: height,
     };
-    let set = |script: &str| {
-        script.lines().any(|line| {
-            let code = line.split("--").next().unwrap_or_default();
-            code.contains("SetPlayableArea")
-        })
-    };
-    let area = map.filter(|map| set(&map.script)).and_then(|map| {
-        navigation::playable_area(
-            &scenario_type(&map.scenario).unwrap_or_default(),
-            first_area(&map.save),
-        )
-    });
-    let Some(area) = area else { return whole };
-    let side = |value: f32, last: u32| (value.max(0.0) as u32 / 4 * 4).min(last);
+    let Some(bounds) = bounds else { return whole };
+    let side = |value: i32, last: u32| (value.max(0) as u32 / 4 * 4).min(last);
     let area = MapArea {
-        x0: side(area.x0, width),
-        z0: side(area.z0, height),
-        x1: side(area.x1, width),
-        z1: side(area.z1, height),
+        x0: side(bounds.x0, width),
+        z0: side(bounds.z0, height),
+        x1: side(bounds.x1, width),
+        z1: side(bounds.z1, height),
     };
     if area.x0 < area.x1 && area.z0 < area.z1 {
         area
@@ -203,14 +190,14 @@ fn pack(blocks: &[Option<&[u8]>]) -> Vec<u8> {
 
 /// The map file of an installed map, or of one that came with the game.
 ///
-/// [`super::map_markers::installed_map`] checks the name and refuses a map
+/// [`super::map_files::installed_map`] checks the name and refuses a map
 /// whose layout the generator hides.
 fn read_scmap(folder_name: &str) -> Result<Vec<u8>, String> {
     let shipped = || {
         let game = super::game_updater::find_retail_install()?;
         super::official_map_preview::scmap_path(&game, folder_name)
     };
-    let path = match super::map_markers::installed_map(&super::maps::maps_dir(), folder_name) {
+    let path = match super::map_files::installed_map(&super::maps::maps_dir(), folder_name) {
         Ok(map) => map.scmap,
         Err(error) => shipped().ok_or(error)?,
     };
@@ -460,33 +447,18 @@ mod tests {
     }
 
     #[test]
-    fn only_what_the_script_makes_playable_is_shown() {
-        let sides = |kind: &str, rectangle: &str, script: &str| {
-            let map = InstalledMap {
-                scmap: PathBuf::new(),
-                scenario: format!("  type = '{kind}',"),
-                save: format!(
-                    "Areas = {{ ['AREA_1'] = {{ ['rectangle'] = RECTANGLE( {rectangle} ) }} }}"
-                ),
-                script: script.into(),
-            };
-            let area = playable(Some(&map), 1024, 1024);
+    fn the_playable_area_is_rounded_down_to_four_ogrids() {
+        let sides = |bounds: Option<[i32; 4]>| {
+            let bounds = bounds.map(|[x0, z0, x1, z1]| PlayableBounds { x0, z0, x1, z1 });
+            let area = playable(bounds, 1024, 512);
             [area.x0, area.z0, area.x1, area.z1]
         };
-        let whole = [0, 0, 1024, 1024];
-        let sets = "ScenarioFramework.SetPlayableArea('AREA_1' , false)";
-        let generated = "128, 128, 896, 896";
-        assert_eq!(sides("skirmish", generated, sets), [128, 128, 896, 896]);
-        assert_eq!(
-            sides("skirmish", "4.5, 200.5, 1018.5, 1024.5", sets),
-            [4, 200, 1016, 1024]
-        );
-        assert_eq!(sides("skirmish", generated, ""), whole);
-        assert_eq!(sides("skirmish", generated, &format!("-- {sets}")), whole);
-        assert_eq!(sides("campaign", generated, sets), whole);
-        assert_eq!(sides("skirmish", "2000, 0, 3000, 1024", sets), whole);
-        let area = playable(None, 256, 512);
-        assert_eq!([area.x1, area.z1], [256, 512]);
+        let whole = [0, 0, 1024, 512];
+        assert_eq!(sides(Some([128, 128, 896, 384])), [128, 128, 896, 384]);
+        assert_eq!(sides(Some([5, 201, 1019, 512])), [4, 200, 1016, 512]);
+        assert_eq!(sides(None), whole);
+        // The scenario file can name a larger size than the `.scmap` has.
+        assert_eq!(sides(Some([2000, 0, 3000, 1024])), whole);
     }
 
     #[test]

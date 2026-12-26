@@ -38,8 +38,8 @@
 //!   follows somebody else's process by.
 //! * **Files on disk**: `settings_file`, `paths`, `vault_install` (archives),
 //!   `game_updater` and `updater` (patching; `updater` holds the port impl,
-//!   `game_updater` its cache and manifest logic), `game_logs`, `scmap`,
-//!   `faf_content`, `notification_sounds`, `official_map_preview` (a
+//!   `game_updater` its cache and manifest logic), `game_logs`, `map_files`,
+//!   `scmap`, `faf_content`, `notification_sounds`, `official_map_preview` (a
 //!   base-game map's picture out of the original game). `registry` reads the Windows
 //!   registry values the original game's discovery needs, and `display_mode` the
 //!   desktop's resolution for a first `game.prefs` profile.
@@ -128,6 +128,7 @@ pub mod lobby_fake;
 #[cfg(not(target_os = "android"))]
 pub mod lobby_ws;
 pub mod map_analysis;
+mod map_files;
 pub mod map_generator;
 pub mod map_markers;
 pub mod map_scene;

@@ -1278,6 +1278,7 @@ mod tests {
             description: None,
             installed_at: None,
             map_type: None,
+            playable_bounds: None,
         }
     }
 

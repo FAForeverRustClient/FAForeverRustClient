@@ -6537,6 +6537,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -54012,6 +54013,7 @@
                     "installedAt": null,
                     "mapType": null,
                     "maxPlayers": 6,
+                    "playableBounds": null,
                     "version": "1.0",
                     "width": 512
                   }
@@ -54063,6 +54065,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 6,
+                "playableBounds": null,
                 "version": "1.0",
                 "width": 512
               }
@@ -70618,6 +70621,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -70950,6 +70954,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -71292,6 +71297,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -71638,6 +71644,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -71976,6 +71983,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -72325,6 +72333,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -72688,6 +72697,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -73043,6 +73053,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -73408,6 +73419,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -73852,6 +73864,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -74303,6 +74316,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -74707,6 +74721,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -75113,6 +75128,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -75688,6 +75704,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -80350,6 +80367,7 @@
                     "installedAt": null,
                     "mapType": null,
                     "maxPlayers": 8,
+                    "playableBounds": null,
                     "version": null,
                     "width": 512
                   }
@@ -80398,6 +80416,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -80480,6 +80499,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -80569,6 +80589,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -80657,6 +80678,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -80746,6 +80768,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -80795,6 +80818,7 @@
                     "installedAt": null,
                     "mapType": null,
                     "maxPlayers": 8,
+                    "playableBounds": null,
                     "version": null,
                     "width": 512
                   },
@@ -80806,6 +80830,7 @@
                     "installedAt": null,
                     "mapType": null,
                     "maxPlayers": 8,
+                    "playableBounds": null,
                     "version": null,
                     "width": 512
                   }
@@ -80854,6 +80879,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               },
@@ -80865,6 +80891,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -80943,6 +80970,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               },
@@ -80954,6 +80982,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -81037,6 +81066,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               },
@@ -81048,6 +81078,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -81092,6 +81123,7 @@
                     "installedAt": null,
                     "mapType": null,
                     "maxPlayers": 8,
+                    "playableBounds": null,
                     "version": null,
                     "width": 512
                   }
@@ -81140,6 +81172,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -81210,6 +81243,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -81283,6 +81317,7 @@
                 "installedAt": null,
                 "mapType": null,
                 "maxPlayers": 8,
+                "playableBounds": null,
                 "version": null,
                 "width": 512
               }
@@ -93376,6 +93411,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -93737,6 +93773,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -94137,6 +94174,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -94551,6 +94589,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -94746,6 +94785,7 @@
                   "allowMultipleInstances": false,
                   "autoGenerateMaps": true,
                   "autoUpdateMapAndMods": false,
+                  "borderlessAllScreens": false,
                   "borderlessWindow": false,
                   "cacheLifetimeDays": 30,
                   "cacheRollingBranches": false,
@@ -94930,6 +94970,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -95090,6 +95131,7 @@
                 "allowMultipleInstances": false,
                 "autoGenerateMaps": true,
                 "autoUpdateMapAndMods": false,
+                "borderlessAllScreens": false,
                 "borderlessWindow": false,
                 "cacheLifetimeDays": 30,
                 "cacheRollingBranches": false,
@@ -95288,6 +95330,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -95632,6 +95675,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -96002,6 +96046,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -96365,6 +96410,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -96717,6 +96763,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -97071,6 +97118,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -97401,6 +97449,7 @@
                     "allowMultipleInstances": false,
                     "autoGenerateMaps": true,
                     "autoUpdateMapAndMods": false,
+                    "borderlessAllScreens": false,
                     "borderlessWindow": false,
                     "cacheLifetimeDays": 30,
                     "cacheRollingBranches": false,
@@ -97720,6 +97769,7 @@
               "allowMultipleInstances": false,
               "autoGenerateMaps": true,
               "autoUpdateMapAndMods": false,
+              "borderlessAllScreens": false,
               "borderlessWindow": false,
               "cacheLifetimeDays": 30,
               "cacheRollingBranches": false,
@@ -98037,6 +98087,7 @@
                   "allowMultipleInstances": false,
                   "autoGenerateMaps": true,
                   "autoUpdateMapAndMods": false,
+                  "borderlessAllScreens": false,
                   "borderlessWindow": false,
                   "cacheLifetimeDays": 30,
                   "cacheRollingBranches": false,
@@ -140951,6 +141002,7 @@
         "allowMultipleInstances": false,
         "autoGenerateMaps": true,
         "autoUpdateMapAndMods": false,
+        "borderlessAllScreens": false,
         "borderlessWindow": false,
         "cacheLifetimeDays": 30,
         "cacheRollingBranches": false,

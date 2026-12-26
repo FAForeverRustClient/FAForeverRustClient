@@ -51,6 +51,7 @@ export function ReplayDetailHero({
           emptyClassName="replay-detail-hero-image-empty"
           iconSize={16}
           large
+          clipPlayableBounds={false}
         />
       </div>
       {/* A picture to recognise the map by, and a way to look at it

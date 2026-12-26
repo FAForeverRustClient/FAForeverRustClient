@@ -78,7 +78,7 @@ describe.each([
     seed(entry);
     const notification = { action: { type: "openGame", payload: { gameId: game.id } } } as ClientNotification;
     const tournamentMap = { name: entry.displayName, imageUrl: "" } as TourneyMap;
-    expect(notificationArtwork(notification, useAppStore.getState().state)).toBe(mapThumbnailUrl(entry));
+    expect(notificationArtwork(notification, useAppStore.getState().state).url).toBe(mapThumbnailUrl(entry));
     expect(tourneyMapImage(tournamentMap, "", [entry])).toBe(mapThumbnailUrl(entry));
   });
 });

@@ -136,13 +136,17 @@ pub(super) fn official_metadata(name: &str) -> Option<(i32, i32, i32)> {
     let (folder, _) = official_map(name)?;
     METADATA
         .get_or_init(|| {
-            // Read the same base-game catalogue the web client uses.
+            // Read the same base-game catalogue the web client uses. An
+            // entry is on one line or spread over several.
             let source = include_str!("../../../../ui/src/shared/mapPresentation.ts");
-            source
-                .lines()
-                .filter_map(|line| {
-                    let line = line.trim().strip_prefix("{ folderName: \"")?;
-                    let (folder, fields) = line.split_once('"')?;
+            let list = source
+                .split_once("OFFICIAL_BASE_MAPS: OfficialMapInfo[] = [")
+                .and_then(|(_, rest)| rest.split_once("\n];"))
+                .map_or("", |(list, _)| list);
+            list.split("folderName: \"")
+                .skip(1)
+                .filter_map(|entry| {
+                    let (folder, fields) = entry.split_once('"')?;
                     let field = |key| {
                         fields
                             .split_once(key)?

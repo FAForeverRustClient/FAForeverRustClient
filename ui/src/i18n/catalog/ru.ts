@@ -3374,6 +3374,8 @@ export const ru: Partial<Record<MessageKey, Message>> = {
 
   "settings.game.borderlessWindowHint": "Убирает рамку окна игры и растягивает его на весь экран, пока игра запущена. Сама Forged Alliance должна быть в оконном режиме.",
   "settings.game.borderlessWindow": "Окно без рамки",
+  "settings.game.borderlessAllScreens": "Растянуть на все экраны",
+  "settings.game.borderlessAllScreensHint": "Одно широкое окно игры на всех мониторах; лучше всего подходит для экранов одинаковой высоты, стоящих рядом. Действует со следующей игры.",
   "settings.game.multipleInstancesHint": "Открывает ещё один повтор рядом с уже открытым, а не закрывает его, и запускает «Играть офлайн» и обучение рядом с идущей игрой. Одна онлайн-игра за раз остаётся правилом сервера. Копии одной установки делят её файлы: повтор другой версии игры может не запуститься, пока открыт другой.",
   "settings.game.multipleInstances": "Разрешить несколько экземпляров",
   "settings.game.forceAffinity": "Не занимать первые ядра процессора",

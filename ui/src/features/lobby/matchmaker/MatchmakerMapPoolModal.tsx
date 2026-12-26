@@ -296,6 +296,7 @@ ${cardTitle}`}
                   <GameMapImage
                     mapName={map.folderName}
                     vault={vault}
+                    className="map-pool-card-image"
                     placeholderClassName="map-preview-placeholder"
                   />
                   {tokens > 0 && (

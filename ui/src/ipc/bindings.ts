@@ -3902,6 +3902,13 @@ export type GamePreferences = {
 	 */
 	borderlessWindow?: boolean,
 	/**
+	 *  Spread the borderless window over every monitor instead of one. Only
+	 *  with [`Self::borderless_window`]. Screens of different heights are used
+	 *  as far as they share it, and an arrangement that is neither a row, a
+	 *  stack nor a grid keeps the window on one. Off by default. Windows only.
+	 */
+	borderlessAllScreens?: boolean,
+	/**
 	 *  Let more than one Forged Alliance run from this client at once: a
 	 *  replay opened while another is still open starts beside it instead of
 	 *  replacing it, "Play offline" and tutorials start beside whatever game
@@ -3973,6 +3980,7 @@ export type GamePreferencesPatch = {
 	mapGeneratorInstances?: number,
 	steamPresence?: boolean,
 	borderlessWindow?: boolean,
+	borderlessAllScreens?: boolean,
 	allowMultipleInstances?: boolean,
 	companions?: CompanionProgram[],
 	autoUpdateMapAndMods?: boolean,
@@ -4686,6 +4694,11 @@ export type InstalledMap = {
 	 *  dialog leaves out (#599). `None` when the file does not say.
 	 */
 	mapType?: string | null,
+	/**
+	 *  Restricted playable rectangle in ogrids when a skirmish map's
+	 *  `_script.lua` actively restricts the map via `SetPlayableArea`.
+	 */
+	playableBounds?: PlayableBounds | null,
 };
 
 /**
@@ -6479,9 +6492,9 @@ export type MapsState = {
 /**  A map's clean picture and its markers, in map units. */
 export type MarkedMapPreview = {
 	/**
-	 *  The `.scmap`'s own preview, as `data:image/png;base64,...`. It covers the
-	 *  whole map, `width` by `height`, including any area outside the playable
-	 *  one.
+	 *  The `.scmap`'s own preview, as `data:image/png;base64,...`, sized `width`
+	 *  by `height` with pixels outside any active playable area cleared to
+	 *  transparent.
 	 */
 	image: string,
 	/**  The map's extent in map units, from the scenario's `size`. */
@@ -7511,6 +7524,7 @@ export type NotificationPopupCard = {
 	muteLabel?: string | null,
 	tone: string,
 	imageUrl?: string | null,
+	imagePlayableBounds?: [(number | null), (number | null), (number | null), (number | null)] | null,
 };
 
 export type NotificationPreferences = {
@@ -8209,6 +8223,14 @@ export type PlayMode = "custom" | "coop" | "matchmaking" |
  *  bar is not the place to advertise a second client.
  */
 "galacticWar";
+
+/**  A skirmish map's playable rectangle in ogrids (`[x0, z0]` to `[x1, z1]`). */
+export type PlayableBounds = {
+	x0: number,
+	z0: number,
+	x1: number,
+	z1: number,
+};
 
 /**  An authenticated FAF player. Grows later (country, avatar, ratings…). */
 export type Player = {

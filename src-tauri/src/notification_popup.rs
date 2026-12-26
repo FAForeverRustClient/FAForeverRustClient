@@ -465,6 +465,14 @@ pub(crate) async fn show_notification_popup(
         tracing::warn!("desktop popup refused: invalid artwork");
         return Err("Invalid notification artwork".into());
     }
+    if cards.iter().any(|card| {
+        card.image_playable_bounds.is_some_and(|bounds| {
+            !faf_domain::protocol::map_bounds::is_valid_normalized_bounds(bounds)
+        })
+    }) {
+        tracing::warn!("desktop popup refused: invalid artwork bounds");
+        return Err("Invalid notification artwork bounds".into());
+    }
     if cards.is_empty() {
         return Ok(());
     }
@@ -545,7 +553,7 @@ fn popup_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> 
         return Ok(window);
     }
     tracing::debug!("creating desktop popup window");
-    tauri::WebviewWindowBuilder::new(
+    let builder = tauri::WebviewWindowBuilder::new(
         app,
         LABEL,
         tauri::WebviewUrl::App("notifications.html".into()),
@@ -570,12 +578,13 @@ fn popup_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> 
         matches!(url.host_str(), Some("localhost" | "tauri.localhost"))
             && matches!(url.scheme(), "tauri" | "http" | "https")
             && url.path() == "/notifications.html"
-    })
-    .build()
-    .map_err(|e| {
-        tracing::warn!(error = %e, "desktop popup window creation failed");
-        e.to_string()
-    })
+    });
+    crate::window::on_client_profile(builder, app)
+        .build()
+        .map_err(|e| {
+            tracing::warn!(error = %e, "desktop popup window creation failed");
+            e.to_string()
+        })
 }
 
 /// Destroy the popup window and build a new one around a fresh page.
@@ -970,6 +979,7 @@ mod tests {
             mute_label: None,
             tone: String::new(),
             image_url: None,
+            image_playable_bounds: None,
         }
     }
     fn ids(queue: &PopupQueue) -> Vec<&str> {
