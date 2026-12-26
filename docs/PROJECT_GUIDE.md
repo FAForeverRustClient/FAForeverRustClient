@@ -248,6 +248,8 @@ pnpm test              # Frontend tests
 pnpm run build         # Build frontend to ui/dist
 ```
 
+A development build skips the single-instance check and has a web view profile of its own, so it can run beside an installed client. Settings and the sign-in are still shared, and two clients on one account compete for the lobby connection: set `FAF_FAKE_LOBBY=1` and `FAF_FAKE_CHAT=1` to keep the development build out of both. Two `tauri dev` runs at once still collide on port 5173.
+
 ---
 
 ## 8. What Gets Worked On, and What Gets Depended On

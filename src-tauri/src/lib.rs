@@ -74,20 +74,27 @@ pub fn run() {
     //
     // Desktop only: Android starts an app once and hands a second launch to
     // the running activity itself.
+    //
+    // Release builds only: a development build may run beside an installed
+    // client or another checkout.
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-        // Shown again (and so no longer closing after the game), the way
-        // the tray's Open does it, a window being rebuilt included.
-        // `set_focus` on a minimised window raises nothing on Windows,
-        // which is why that unminimises before it focuses.
-        tray::restore_main_window(app);
-        if let Some(path) = startup::replay_argument(&argv) {
-            startup::open_replay_from_argument(app, path);
-        }
-        if let Some(url) = faf_domain::protocol::deep_link::deep_link_argument(&argv) {
-            startup::open_link_from_argument(app, url);
-        }
-    }));
+    let builder = if cfg!(debug_assertions) {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            // Shown again (and so no longer closing after the game), the way
+            // the tray's Open does it, a window being rebuilt included.
+            // `set_focus` on a minimised window raises nothing on Windows,
+            // which is why that unminimises before it focuses.
+            tray::restore_main_window(app);
+            if let Some(path) = startup::replay_argument(&argv) {
+                startup::open_replay_from_argument(app, path);
+            }
+            if let Some(url) = faf_domain::protocol::deep_link::deep_link_argument(&argv) {
+                startup::open_link_from_argument(app, url);
+            }
+        }))
+    };
     let builder = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
