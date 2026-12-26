@@ -1,1 +1,1 @@
-- A "Connect through" choice (sign-in screen and Settings, General) with a Russia option, for players there whose sign-in, chat or downloads hang.
+- A "Connect through" choice (sign-in screen and Settings, General) with a FAF relay in Russia, for players there whose sign-in, chat or downloads hang. It is the same server, account and games.

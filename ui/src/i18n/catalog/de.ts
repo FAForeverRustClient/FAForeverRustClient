@@ -340,9 +340,9 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "auth.environmentHint": "Beim Wechsel startet der Client neu. Jeder hat eigene Konten.",
   "auth.environmentFailed": "Wechsel nicht möglich: {reason}",
   "region.label": "Verbinden über",
-  "region.default": "Übliche FAF-Server",
-  "region.russia": "Russland",
-  "region.hint": "Wähle Russland, wenn Anmeldung, Chat oder Downloads dort hängen bleiben. Gleiches Konto, gleiche Spiele.",
+  "region.default": "Direkt zu FAF",
+  "region.russia": "FAF-Relay in Russland",
+  "region.hint": "Derselbe FAF-Server, dasselbe Konto, dieselben Spiele, nur über ein Relay in Russland. Nutze es, wenn dort Anmeldung, Chat oder Downloads hängen bleiben.",
   "region.restart": "Zum Anwenden neu starten",
   "region.restartBusy": "Der Client wurde nicht neu gestartet, weil ein Spiel, eine Spielsuche oder ein Replay-Upload lief. Versuche es danach noch einmal.",
 

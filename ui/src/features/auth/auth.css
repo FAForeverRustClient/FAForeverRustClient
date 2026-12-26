@@ -155,6 +155,11 @@
   font: inherit;
 }
 
+.login-region-hint {
+  flex-basis: 100%;
+  text-align: center;
+}
+
 /* Separates the account-free options below from the primary sign-in block. */
 .login-divider {
   display: flex;

@@ -373,9 +373,9 @@ export const en = {
   "auth.environmentHint": "Switching restarts the client. Each has its own accounts.",
   "auth.environmentFailed": "Could not switch: {reason}",
   "region.label": "Connect through",
-  "region.default": "Usual FAF servers",
-  "region.russia": "Russia",
-  "region.hint": "Choose Russia if sign-in, chat or downloads hang there. Same account, same games.",
+  "region.default": "FAF directly",
+  "region.russia": "FAF relay in Russia",
+  "region.hint": "The same FAF server, account and games, reached through a relay in Russia. Use it if sign-in, chat or downloads hang there.",
   "region.restart": "Restart to apply",
   "region.restartBusy": "The client didn't restart, because a game, a search for one or a replay upload was under way. Try again once that is over.",
 

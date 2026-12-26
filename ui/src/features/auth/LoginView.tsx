@@ -205,9 +205,10 @@ export function LoginView() {
           <span>{t("auth.staySignedIn")}</span>
         </label>
 
-        <div className="login-region" title={t("region.hint")}>
+        <div className="login-region">
           <span>{t("region.label")}</span>
           <RegionChoice className="login-region-select" />
+          <small className="login-region-hint">{t("region.hint")}</small>
         </div>
 
         {/* Everything the client can do without FAF: skirmish against AI, and
