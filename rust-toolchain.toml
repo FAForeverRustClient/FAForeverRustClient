@@ -1,0 +1,5 @@
+# The same channel CI installs, with the two components `pnpm check` needs.
+[toolchain]
+channel = "stable"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

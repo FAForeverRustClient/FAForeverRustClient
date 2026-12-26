@@ -1,0 +1,133 @@
+.dev-inspector {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  height: 42vh;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border-strong);
+  color: var(--color-text);
+  font: 12px/1.5 var(--font-sans);
+}
+
+.dev-inspector :is(button, input, select),
+.dev-inspector-file {
+  padding: 2px var(--space-2);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: inherit;
+  font: inherit;
+}
+
+.dev-inspector :is(button, select),
+.dev-inspector-file {
+  cursor: pointer;
+}
+
+.dev-inspector-file input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.dev-inspector-file:focus-within {
+  outline: 2px solid var(--color-accent);
+}
+
+.dev-inspector-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dev-inspector-bar .is-recording,
+.dev-inspector-bar [role="alert"] {
+  color: var(--color-error-text);
+}
+
+.dev-inspector-hint {
+  color: var(--color-muted);
+}
+
+.dev-inspector-body {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) 2fr;
+  flex: 1;
+  min-height: 0;
+}
+
+.dev-inspector-list,
+.dev-inspector-detail {
+  margin: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.dev-inspector-list {
+  border-right: 1px solid var(--color-border);
+  list-style: none;
+}
+
+.dev-inspector-list button {
+  display: flex;
+  gap: var(--space-2);
+  width: 100%;
+  background: none;
+  border-color: transparent;
+  font-family: var(--font-mono);
+  text-align: left;
+}
+
+.dev-inspector-list button:hover,
+.dev-inspector-list button[aria-pressed="true"] {
+  background: var(--color-surface-hover);
+}
+
+.dev-inspector-list span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-inspector-list :is(time, em) {
+  color: var(--color-muted);
+}
+
+.dev-inspector-list .is-command span {
+  color: var(--color-warn-text);
+}
+
+.dev-inspector-detail :is(pre, table) {
+  font-family: var(--font-mono);
+  user-select: text;
+}
+
+.dev-inspector-detail pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dev-inspector-detail h3 {
+  margin: var(--space-2) 0 var(--space-1);
+  font-size: 12px;
+}
+
+.dev-inspector-detail :is(th, td) {
+  padding: 0 var(--space-3) 0 0;
+  font-weight: normal;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.dev-inspector-detail th {
+  color: var(--color-muted);
+}

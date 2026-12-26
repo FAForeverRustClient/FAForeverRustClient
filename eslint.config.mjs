@@ -8,7 +8,7 @@ const typescriptFiles = ["ui/src/**/*.{ts,tsx}", "*.config.ts"];
 
 export default defineConfig(
   {
-    ignores: ["node_modules/", "target/", "ui/dist/", "ui/src/ipc/bindings.ts"],
+    ignores: ["node_modules/", ".claude/", "target/", "ui/dist/", "ui/src/ipc/bindings.ts"],
   },
   {
     ...js.configs.recommended,

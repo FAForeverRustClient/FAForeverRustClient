@@ -71,7 +71,7 @@ ui/          ← depends only on the generated TS types
 | `docs/ARCHITECTURE.md` | The **architecture contract** (rules, rationale, phase plan). |
 | `docs/PROJECT_GUIDE.md` | **This document** (the map). |
 | `app-icon.svg` | Source icon from which Tauri icons are generated. |
-| `.gitignore` | Build output, local config, and anything that could carry a secret or a player identity. Also `AGENTS.md` and `docs/env.txt`, which are personal files by design. |
+| `.gitignore` | Build output, local config, and anything that could carry a secret or a player identity. Also `AGENTS.md` and `.env.local`, which are personal files by design. |
 | `docs/` | Documentation. [`docs/README.md`](README.md) says which documents are kept current and which are dated notes. |
 | `scripts/` | Build and check scripts run through pnpm, including the repository guardrails in §8. |
 | `natives/` | Where the `faf-uid` helper is downloaded at build time. Ignored except for its `.gitkeep`. |
@@ -301,14 +301,15 @@ everything after it skipped.
 
 | Rule | Where |
 |---|---|
-| No em dash (U+2014) in any `.css .html .js .json .md .mjs .rs .ts .tsx` file. Use the punctuation the sentence wants: a colon where the clause explains the one before it, a comma where it interrupts. | `check-architecture.mjs`, plus a second grep in the workflow over `crates ui/src src-tauri/src docs .github` |
+| No em dash (U+2014) in any `.css .html .js .json .md .mjs .rs .ts .tsx` file. Use the punctuation the sentence wants: a colon where the clause explains the one before it, a comma where it interrupts. | `check-architecture.mjs`, plus `check-text-rules.mjs` for every file in `crates ui/src src-tauri/src docs .github` |
 | No `font-size` below 11 px in `ui/src/**/*.css`. | `check-architecture.mjs` |
-| No hex colours in `ui/src/**/*.css` outside `design-system/tokens.css`. Components reference semantic tokens so a new theme never revisits a component. | workflow |
+| No hex colours in `ui/src/**/*.css` outside `design-system/tokens.css`. Components reference semantic tokens so a new theme never revisits a component. | `check-text-rules.mjs` |
 | Crate layering: the boundaries in [`ARCHITECTURE.md`](ARCHITECTURE.md). | `check-architecture.mjs` |
 | Integration tests do not discard awaited receiver events to count through setup; use completed setup commands and feature-filtered event assertions. | `check-architecture.mjs` |
 | Feature isolation: `ui/src/features/<a>` does not import from `features/<b>`. Shared code goes into `ui/src/shared/`; the few real dependencies are allow-listed in the script with their reason. `shell/` and `nav/` are exempt as the composition roots. | `check-architecture.mjs` |
 
-Reproduce the whole frontend gate locally, in the order CI runs it:
+`pnpm check` runs what a change needs of all this ([`dev-tools.md`](dev-tools.md)).
+The frontend gate by hand:
 
 ```bash
 pnpm run architecture && pnpm run typecheck && pnpm run lint && pnpm test && pnpm run build

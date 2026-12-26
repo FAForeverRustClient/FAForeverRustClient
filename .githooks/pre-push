@@ -1,0 +1,4 @@
+#!/bin/sh
+# Opt in once per clone:  git config core.hooksPath .githooks
+# Skip a single push:     git push --no-verify
+exec pnpm run -s check --quick
