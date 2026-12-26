@@ -1,0 +1,2 @@
+- On Windows, the native client's log records its processor and memory use, to help find the cause of slowdowns.
+- The client log says what an update is waiting for when it does not start right away.

@@ -1,0 +1,6 @@
+- Tab completes nicknames in the native client's chat; press it again for the next match, Shift+Tab for the previous one.
+- Chat messages and events show up again in the native client's Replay Insights.
+- "Generate map" and the download button on a map preview no longer open the large preview too.
+- Changing the interface scale in the native client takes effect at once.
+- In the native client's Replays, Maps and Mods tabs, only the results list scrolls, not the whole page with it.
+- Ticking UI or Sim mods in the native client's Mods tab no longer leaves an empty list while "Featured" is selected.
