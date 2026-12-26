@@ -461,7 +461,12 @@ impl AuthPort for OAuthAuth {
 
     async fn restore(&self) -> AuthResult<Option<Player>> {
         self.discard_pending_session();
-        let Some(stored) = self.load_refresh_token() else {
+        let credentials = self.credentials.clone();
+        let Some(stored) = tokio::task::spawn_blocking(move || credentials.load())
+            .await
+            .ok()
+            .flatten()
+        else {
             return Ok(None);
         };
 
@@ -478,17 +483,35 @@ impl AuthPort for OAuthAuth {
         // The rotated refresh token is persisted now rather than on commit.
         // Hydra invalidates the one it was just given, so withholding the
         // replacement would not roll anything back: it would silently forget a
-        // credential the user chose to keep before this attempt began.
-        if let Some(refresh) = &tokens.refresh_token {
-            self.store_refresh_token(&stored.rotated(refresh));
-        }
+        // credential the user chose to keep before this attempt began. Run the
+        // keyring write on the blocking pool in parallel with profile resolution.
+        let persist_rotated = tokens.refresh_token.as_ref().map(|refresh| {
+            let credentials = self.credentials.clone();
+            let rotated = stored.rotated(refresh);
+            tokio::task::spawn_blocking(move || credentials.store(&rotated))
+        });
 
-        // The access token and the renewal loop wait for the commit, like a
-        // login's do. A failed profile lookup therefore has nothing to undo.
+        // Hydra's OIDC identity token came over TLS directly from Hydra and
+        // already carries `sub` (user id) and `ext.username` (login). Reading
+        // the player from it avoids a second sequential TLS round trip to `/me`
+        // on every startup; fall back to `/me` when the token omits either.
+        let id_player = tokens.id_token.as_deref().and_then(player_from_id_token);
         let access_token = tokens.access_token.clone();
-        self.stage_session(tokens, true, Some(stored), self.fetch_me(&access_token))
+        let profile = async move {
+            match id_player {
+                Some(player) => Ok(player),
+                None => self.fetch_me(&access_token).await,
+            }
+        };
+
+        let staged = self
+            .stage_session(tokens, true, Some(stored), profile)
             .await
-            .map(Some)
+            .map(Some);
+        if let Some(handle) = persist_rotated {
+            let _ = handle.await;
+        }
+        staged
     }
 
     fn commit_session(&self) -> bool {
@@ -611,10 +634,6 @@ impl OAuthAuth {
 
     fn store_refresh_token(&self, stored: &StoredRefresh) {
         self.credentials.store(stored);
-    }
-
-    fn load_refresh_token(&self) -> Option<StoredRefresh> {
-        self.credentials.load()
     }
 
     fn clear_refresh_token(&self) {
@@ -1043,15 +1062,31 @@ fn session_roles(tokens: &TokenResponse) -> Vec<String> {
 ///
 /// Anything unreadable yields no roles, never an error: a login must not fail
 /// because a claim moved.
-fn roles_from_id_token(id_token: &str) -> Vec<String> {
-    let Some(payload) = id_token.split('.').nth(1) else {
-        return Vec::new();
-    };
+fn jwt_claims(token: &str) -> Option<Value> {
+    let payload = token.split('.').nth(1)?;
     // JWT payloads are base64url without padding, but some issuers pad anyway.
-    let Ok(decoded) = URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')) else {
-        return Vec::new();
-    };
-    let Ok(claims) = serde_json::from_slice::<Value>(&decoded) else {
+    let decoded = URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
+    serde_json::from_slice::<Value>(&decoded).ok()
+}
+
+/// Extract the player's numeric id and login from Hydra's OIDC identity token,
+/// avoiding an extra `/me` round trip during session restore when both are present.
+fn player_from_id_token(id_token: &str) -> Option<Player> {
+    let claims = jwt_claims(id_token)?;
+    let id = json_id(claims.get("sub")).filter(|&id| id > 0)?;
+    let name = claims
+        .get("ext")
+        .and_then(|ext| ext.get("username"))
+        .or_else(|| claims.get("preferred_username"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())?
+        .to_string();
+    Some(Player::new(id, name))
+}
+
+fn roles_from_id_token(id_token: &str) -> Vec<String> {
+    let Some(claims) = jwt_claims(id_token) else {
         return Vec::new();
     };
     // FAF nests them under `ext` (that is where Hydra puts a consent app's
@@ -1138,6 +1173,20 @@ mod tests {
             roles_from_id_token(&token),
             vec!["USER".to_string(), "TOURNAMENT_DIRECTOR".to_string()]
         );
+        let player = player_from_id_token(&token).expect("player from id_token");
+        assert_eq!(player.id, 42);
+        assert_eq!(player.name, "Commander");
+    }
+
+    #[test]
+    fn id_token_without_complete_identity_falls_back_to_me() {
+        let missing_name = id_token(serde_json::json!({ "sub": "42" }));
+        assert!(player_from_id_token(&missing_name).is_none());
+        let missing_sub = id_token(serde_json::json!({ "ext": { "username": "Commander" } }));
+        assert!(player_from_id_token(&missing_sub).is_none());
+        let zero_sub =
+            id_token(serde_json::json!({ "sub": "0", "ext": { "username": "Commander" } }));
+        assert!(player_from_id_token(&zero_sub).is_none());
     }
 
     #[test]

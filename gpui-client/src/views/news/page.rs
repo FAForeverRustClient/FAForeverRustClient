@@ -29,16 +29,22 @@ const TWITCH_LOGO: &str = "https://www.faforever.com/images/logos/twitch.png";
 const YOUTUBE_LOGO: &str = "https://www.faforever.com/images/logos/youtube.png";
 const PATREON_LOGO: &str = "https://www.faforever.com/images/logos/patreon.png";
 
-/// Public `faforever.com` raster pictures shown above the fold on the News tab,
-/// warmed into the disk and picture caches as soon as the feed is known.
-/// `DISCORD_LOGO` is bundled locally (`assets/news/discord.svg`) and skipped here.
-pub(super) fn preload_urls(feed: &Feed) -> Vec<String> {
-    let mut urls = vec![
-        BACKGROUND.to_owned(),
+/// Public `faforever.com` icons rendered at their native size via `img(url)`
+/// (no `#fit=` resize), safe to warm directly into GPUI's picture cache.
+/// `DISCORD_LOGO` is bundled locally (`assets/news/discord.svg`) and skipped.
+pub(super) fn preload_icon_urls() -> Vec<String> {
+    vec![
         TWITCH_LOGO.to_owned(),
         YOUTUBE_LOGO.to_owned(),
         PATREON_LOGO.to_owned(),
-    ];
+    ]
+}
+
+/// Public `faforever.com` raster pictures rendered via `img_within` (`#fit=`),
+/// warmed into the disk cache only so startup does not decode and retain a
+/// redundant full-resolution copy alongside the viewport-fitted texture.
+pub(super) fn preload_disk_urls(feed: &Feed) -> Vec<String> {
+    let mut urls = vec![BACKGROUND.to_owned()];
     for post in feed.posts.iter().take(6) {
         if let Some(url) = &post.picture {
             urls.push(url.clone());
@@ -174,6 +180,13 @@ impl Measures {
     }
 }
 
+/// Round the background target box up to 128 px buckets so dragging the window
+/// edge or toggling the sidebar does not re-decode the backdrop on every pixel.
+fn quantized_viewport(viewport: Size<Pixels>) -> Size<Pixels> {
+    let bucket = |side: Pixels| px(((f32::from(side) / 128.).ceil().max(1.)) * 128.);
+    size(bucket(viewport.width), bucket(viewport.height))
+}
+
 /// The picture behind the whole page.
 pub(super) fn background(viewport: Size<Pixels>) -> Div {
     div()
@@ -182,7 +195,7 @@ pub(super) fn background(viewport: Size<Pixels>) -> Div {
         .bg(rgb(BLACK))
         .overflow_hidden()
         .child(
-            crate::http::pictures::img_within(BACKGROUND, viewport)
+            crate::http::pictures::img_within(BACKGROUND, quantized_viewport(viewport))
                 .size_full()
                 .object_fit(ObjectFit::Cover)
                 .with_fallback(|| div().into_any_element()),
@@ -284,12 +297,18 @@ fn picture(url: Option<&str>, width: f32, height: f32) -> Div {
         .items_center()
         .justify_center()
         .map(|frame| match url {
-            Some(url) => frame.child(
-                crate::http::pictures::img_within(url.to_owned(), size(px(width), px(height)))
+            Some(url) => {
+                let bucket = |side: f32| px(((side / 64.).ceil().max(1.)) * 64.);
+                frame.child(
+                    crate::http::pictures::img_within(
+                        url.to_owned(),
+                        size(bucket(width), bucket(height)),
+                    )
                     .size_full()
                     .object_fit(ObjectFit::Cover)
                     .with_fallback(|| div().into_any_element()),
-            ),
+                )
+            }
             None => frame.child(icon("news").size(px(24.)).text_color(rgb(FAINT))),
         })
 }

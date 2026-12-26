@@ -64,7 +64,7 @@ where
     })
 }
 
-pub(crate) type ResourceIndex<'a> = HashMap<(String, String), &'a JsonApiResource>;
+pub(crate) type ResourceIndex<'a> = HashMap<(&'a str, &'a str), &'a JsonApiResource>;
 
 /// How long a vault search may be answered from the FAF API's own cache.
 const VAULT_CACHE_WINDOW_SECS: u64 = 5 * 60;
@@ -539,44 +539,37 @@ pub(crate) fn api_error_detail(body: &str) -> Option<String> {
 }
 
 pub(crate) fn resource_index(included: &[JsonApiResource]) -> ResourceIndex<'_> {
-    included
-        .iter()
-        .map(|resource| ((resource.kind.clone(), resource.id.clone()), resource))
-        .collect()
+    let mut index = HashMap::with_capacity(included.len());
+    for resource in included {
+        index.insert((resource.kind.as_str(), resource.id.as_str()), resource);
+    }
+    index
 }
 
 pub(crate) fn document_index(doc: &JsonApiDoc) -> ResourceIndex<'_> {
     resource_index(&doc.included)
 }
 
-pub(crate) fn rel_target(relationships: &Value, name: &str) -> Option<(String, String)> {
+pub(crate) fn rel_target<'a>(relationships: &'a Value, name: &str) -> Option<(&'a str, &'a str)> {
     let data = relationships.get(name)?.get("data")?;
     if data.is_null() {
         return None;
     }
-    Some((
-        data.get("type")?.as_str()?.to_string(),
-        data.get("id")?.as_str()?.to_string(),
-    ))
+    Some((data.get("type")?.as_str()?, data.get("id")?.as_str()?))
 }
 
-pub(crate) fn rel_targets(relationships: &Value, name: &str) -> Vec<(String, String)> {
+pub(crate) fn rel_targets<'a>(relationships: &'a Value, name: &str) -> Vec<(&'a str, &'a str)> {
     relationships
         .get(name)
         .and_then(|relationship| relationship.get("data"))
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|value| {
-            Some((
-                value.get("type")?.as_str()?.to_string(),
-                value.get("id")?.as_str()?.to_string(),
-            ))
-        })
+        .filter_map(|value| Some((value.get("type")?.as_str()?, value.get("id")?.as_str()?)))
         .collect()
 }
 
-pub(crate) fn rel_one(resource: &JsonApiResource, name: &str) -> Option<(String, String)> {
+pub(crate) fn rel_one<'a>(resource: &'a JsonApiResource, name: &str) -> Option<(&'a str, &'a str)> {
     rel_target(&resource.relationships, name)
 }
 
@@ -652,10 +645,10 @@ pub(crate) fn value_f64(attributes: &Value, name: &str) -> Option<f64> {
 pub(crate) fn find_rel_resource<'a>(
     doc: &'a JsonApiDoc,
     index: &ResourceIndex<'a>,
-    rel: Option<(String, String)>,
+    rel: Option<(&str, &str)>,
 ) -> Option<&'a JsonApiResource> {
     let (kind, id) = rel?;
-    if let Some(res) = index.get(&(kind, id.clone())) {
+    if let Some(res) = index.get(&(kind, id)) {
         return Some(*res);
     }
     doc.included.iter().find(|r| r.id == id)
@@ -674,7 +667,7 @@ pub(crate) fn linked_player<'a>(
     name: &str,
 ) -> (Option<i32>, Option<String>) {
     let rel = rel_target(relationships, name);
-    let id = rel.as_ref().and_then(|(_, id)| id.parse::<i32>().ok());
+    let id = rel.and_then(|(_, id)| id.parse::<i32>().ok());
     let login = find_rel_resource(doc, index, rel)
         .and_then(|player| player.attributes.get("login"))
         .and_then(Value::as_str)
@@ -682,7 +675,7 @@ pub(crate) fn linked_player<'a>(
     (id, login)
 }
 
-pub(crate) fn rel_many(resource: &JsonApiResource, name: &str) -> Vec<(String, String)> {
+pub(crate) fn rel_many<'a>(resource: &'a JsonApiResource, name: &str) -> Vec<(&'a str, &'a str)> {
     rel_targets(&resource.relationships, name)
 }
 
@@ -952,10 +945,8 @@ mod tests {
         .expect("valid document");
 
         let index = document_index(&doc);
-        let player = index
-            .get(&("player".to_string(), "7".to_string()))
-            .expect("player indexed");
-        assert_eq!(rel_one(player, "clan"), Some(("clan".into(), "2".into())));
+        let player = index.get(&("player", "7")).expect("player indexed");
+        assert_eq!(rel_one(player, "clan"), Some(("clan", "2")));
         assert_eq!(rel_many(player, "games").len(), 2);
     }
 

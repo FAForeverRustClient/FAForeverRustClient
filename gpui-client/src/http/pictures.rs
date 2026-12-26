@@ -676,6 +676,41 @@ fn predictable(raw: &str) -> bool {
     })
 }
 
+/// Populate the persistent disk cache for public `faforever.com` pictures
+/// whose final display size depends on the viewport (`img_within`). Avoids
+/// decoding and storing an unused full-resolution copy in GPUI's picture cache
+/// while still overlapping cold network downloads with startup.
+pub(crate) fn warm_disk(urls: impl IntoIterator<Item = String>, cx: &mut App) {
+    let urls: Vec<String> = urls
+        .into_iter()
+        .take(16)
+        .filter(|url| predictable(url))
+        .collect();
+    if urls.is_empty() {
+        return;
+    }
+    let client = cx.http_client();
+    let disk = cx.try_global::<super::DiskCache>().cloned();
+    for url in urls {
+        let client = client.clone();
+        let disk = disk.clone();
+        cx.background_executor()
+            .spawn(async move {
+                if let Some(disk) = &disk {
+                    if disk.has_fresh(&url).await {
+                        return;
+                    }
+                }
+                if let Ok(request) = gpui_kit::http_client::Request::get(&url)
+                    .body(gpui_kit::http_client::AsyncBody::empty())
+                {
+                    let _ = client.send(request).await;
+                }
+            })
+            .detach();
+    }
+}
+
 pub(crate) fn warm(urls: impl IntoIterator<Item = String>, cx: &mut App) {
     let cache = cx.default_global::<Pictures>();
     if cache.over_budget || cache.entries.len() >= MAX_ENTRIES {

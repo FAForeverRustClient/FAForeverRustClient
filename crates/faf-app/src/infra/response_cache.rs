@@ -94,7 +94,8 @@ fn read_at<T: DeserializeOwned>(dir: &Path, key: &str, api_base: &str) -> Option
         if metadata.len() > MAX_COMPRESSED_BYTES {
             return None;
         }
-        let mut bytes = Vec::new();
+        let capacity = (metadata.len().saturating_mul(5)).min(MAX_JSON_BYTES) as usize;
+        let mut bytes = Vec::with_capacity(capacity);
         zstd::stream::read::Decoder::new(file)
             .ok()?
             .take(MAX_JSON_BYTES + 1)

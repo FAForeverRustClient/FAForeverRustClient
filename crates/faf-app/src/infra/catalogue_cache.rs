@@ -63,7 +63,8 @@ fn read_at<T: DeserializeOwned>(path: &Path, api_base: &str) -> Option<CachedCat
             return None;
         }
         let file = file?;
-        let mut bytes = Vec::new();
+        let capacity = (metadata.len().saturating_mul(6)).min(MAX_JSON_BYTES) as usize;
+        let mut bytes = Vec::with_capacity(capacity);
         zstd::stream::read::Decoder::new(file)
             .ok()?
             .take(MAX_JSON_BYTES + 1)

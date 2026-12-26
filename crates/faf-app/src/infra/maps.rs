@@ -1457,7 +1457,7 @@ fn parse_vault_maps(doc: &JsonApiDoc) -> Vec<VaultMap> {
         .iter()
         .filter_map(|map_res| {
             let (_, version_id) = rel_target(&map_res.relationships, "latestVersion")?;
-            let version = index.get(&("mapVersion".to_string(), version_id))?;
+            let version = index.get(&("mapVersion", version_id))?;
 
             let (author_id, author) = linked_player(doc, &index, &map_res.relationships, "author");
             let (rating_tenths, reviews) =

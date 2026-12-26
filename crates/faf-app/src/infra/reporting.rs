@@ -140,7 +140,7 @@ fn parse_history_entry(
     resource: &JsonApiResource,
     index: &crate::infra::jsonapi::ResourceIndex<'_>,
 ) -> Option<ModerationReportSummary> {
-    let player_name = |key: &(String, String)| {
+    let player_name = |key: &(&str, &str)| {
         index
             .get(key)
             .map(|player| value_string(&player.attributes, "login"))

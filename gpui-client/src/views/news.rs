@@ -71,7 +71,8 @@ impl NewsLoader {
                 if let Some(stored) = stored.await {
                     let _ = this.update(cx, |loader, cx| {
                         if let State::Loading { previous: None } = loader.state {
-                            crate::http::pictures::warm(page::preload_urls(&stored), cx);
+                            crate::http::pictures::warm(page::preload_icon_urls(), cx);
+                            crate::http::pictures::warm_disk(page::preload_disk_urls(&stored), cx);
                             loader.state = State::Loading {
                                 previous: Some(stored),
                             };
@@ -88,7 +89,8 @@ impl NewsLoader {
                 };
                 loader.state = match (result, shown) {
                     (Ok(feed), _) => {
-                        crate::http::pictures::warm(page::preload_urls(&feed), cx);
+                        crate::http::pictures::warm(page::preload_icon_urls(), cx);
+                        crate::http::pictures::warm_disk(page::preload_disk_urls(&feed), cx);
                         State::Ready(feed)
                     }
                     // Older stories beat an error over an empty tab; the

@@ -1981,24 +1981,25 @@ mod tests {
             name: "Brick".into(),
             roles: Vec::new(),
         });
+        let directory = crate::directory::Directory::default();
         // Signed in but the lobby is not connected: offline, not online.
         assert_eq!(
-            ProfileLine::from_state(&state).presence,
+            ProfileLine::from_state(&state, &directory).presence,
             Some(Presence::Offline)
         );
         state.lobby.status = LobbyStatus::Connecting;
         assert_eq!(
-            ProfileLine::from_state(&state).presence,
+            ProfileLine::from_state(&state, &directory).presence,
             Some(Presence::Connecting)
         );
         state.lobby.status = LobbyStatus::Connected;
         assert_eq!(
-            ProfileLine::from_state(&state).presence,
+            ProfileLine::from_state(&state, &directory).presence,
             Some(Presence::Online)
         );
         state.auth.mode = AuthMode::Offline;
         assert_eq!(
-            ProfileLine::from_state(&state).presence,
+            ProfileLine::from_state(&state, &directory).presence,
             Some(Presence::Offline)
         );
 
@@ -2009,7 +2010,8 @@ mod tests {
             avatar_url: "https://example.invalid/a.png".into(),
             ..Default::default()
         });
-        let line = ProfileLine::from_state(&state);
+        let directory = crate::directory::Directory::default();
+        let line = ProfileLine::from_state(&state, &directory);
         assert_eq!(line.player, Some((7, "Brick".into())));
         assert_eq!(line.avatar_url, "https://example.invalid/a.png");
     }

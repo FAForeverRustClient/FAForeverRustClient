@@ -78,6 +78,25 @@ impl DiskCache {
         rx.await.ok()
     }
 
+    /// Cheap freshness check used by disk-only warming: checks only the file's
+    /// 8-byte expiry header without reading or hashing the whole image body.
+    pub(super) async fn has_fresh(&self, url: &str) -> bool {
+        let key = format!("{:x}.pic", Sha256::digest(url.as_bytes()));
+        let (tx, rx) = oneshot::channel();
+        if self
+            .jobs
+            .send(Box::new(move |store| {
+                if !tx.is_closed() {
+                    let _ = tx.send(store.has_fresh(&key));
+                }
+            }))
+            .is_err()
+        {
+            return false;
+        }
+        rx.await.unwrap_or(false)
+    }
+
     // Ordered with saves and lookups. A retry queued after this cannot read
     // the same corrupt file, even if its original save was still pending.
     pub(super) fn invalidate(&self, url: &str) {
@@ -313,6 +332,25 @@ impl Store {
             self.remove(&oldest.clone())?;
         }
         Ok(())
+    }
+
+    fn has_fresh(&self, key: &str) -> bool {
+        if matches!(self.index, IndexState::Ready) && !self.files.contains_key(key) {
+            return false;
+        }
+        let path = self.dir.join(key);
+        let Ok(mut file) = File::open(&path) else {
+            return false;
+        };
+        let Ok(meta) = file.metadata() else {
+            return false;
+        };
+        let size = meta.len();
+        if size <= HEADER as u64 || size > (MAX_BYTES + HEADER) as u64 {
+            return false;
+        }
+        let mut expiry = [0u8; 8];
+        file.read_exact(&mut expiry).is_ok() && u64::from_le_bytes(expiry) > now()
     }
 
     fn lookup(&mut self, key: String) -> Lookup {

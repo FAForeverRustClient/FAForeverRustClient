@@ -16,15 +16,31 @@ use std::io::Cursor;
 const MAX_DECODED_BYTES: u64 = 256 * 1024 * 1024;
 const BYTES_PER_PIXEL: u64 = 4;
 
-/// `body` once [`check`] has passed it, away from the thread that serves the
-/// downloads.
+/// `body` once its headers and decoded size have passed validation.
+///
+/// PNG, JPEG and WebP checks inspect only the container headers (microseconds),
+/// so they run inline on the dedicated image runtime without a blocking-pool
+/// hop. GIF validation decodes every frame and stays on `spawn_blocking`.
 pub(super) async fn checked(body: Vec<u8>) -> anyhow::Result<Vec<u8>> {
-    tokio::task::spawn_blocking(move || check(&body).map(|()| body)).await?
+    let format = check_headers(&body)?;
+    if format == ImageFormat::Gif {
+        return tokio::task::spawn_blocking(move || check_gif_frames(&body).map(|()| body)).await?;
+    }
+    Ok(body)
+}
+
+#[cfg(test)]
+fn check(body: &[u8]) -> anyhow::Result<()> {
+    let format = check_headers(body)?;
+    if format == ImageFormat::Gif {
+        check_gif_frames(body)?;
+    }
+    Ok(())
 }
 
 /// Refuse a picture that is not a PNG, JPEG, GIF or WebP of a bounded size.
-/// Only headers are read, except for a GIF, which is played through once.
-fn check(body: &[u8]) -> anyhow::Result<()> {
+/// Only container headers are read here.
+fn check_headers(body: &[u8]) -> anyhow::Result<ImageFormat> {
     let format = image::guess_format(body).context("not a known picture format")?;
     let decoded = match format {
         ImageFormat::Gif => gif_size(body).context("a malformed GIF")?,
@@ -40,13 +56,16 @@ fn check(body: &[u8]) -> anyhow::Result<()> {
         decoded <= MAX_DECODED_BYTES,
         "the picture would take {decoded} bytes unpacked"
     );
-    if format == ImageFormat::Gif {
-        // GPUI drops a frame that fails and asks for the next one, and after
-        // damaged data this decoder fails the same way for ever. One frame is
-        // held at a time here.
-        for frame in GifDecoder::new(Cursor::new(body))?.into_frames() {
-            frame.context("a damaged GIF")?;
-        }
+    Ok(format)
+}
+
+/// Play through a GIF once so a damaged stream is rejected before GPUI hands
+/// it to its frame decoder. One frame is held at a time.
+fn check_gif_frames(body: &[u8]) -> anyhow::Result<()> {
+    // GPUI drops a frame that fails and asks for the next one, and after
+    // damaged data this decoder fails the same way for ever.
+    for frame in GifDecoder::new(Cursor::new(body))?.into_frames() {
+        frame.context("a damaged GIF")?;
     }
     Ok(())
 }

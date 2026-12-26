@@ -354,7 +354,8 @@ impl PreviewRequests {
 pub(in crate::views) struct PreviewCache {
     requests: PreviewRequests,
     images: HashMap<(String, bool), CachedPng>,
-    url_cache: HashMap<(String, bool), Option<String>>,
+    small_urls: HashMap<String, Option<SharedString>>,
+    large_urls: HashMap<String, Option<SharedString>>,
     pending: Rc<RefCell<PendingPreviews>>,
     clock: u64,
 }
@@ -810,16 +811,20 @@ impl PreviewCache {
         }
     }
 
-    fn cached_preview_url(&mut self, folder: &str, large: bool) -> Option<String> {
-        let key = (folder.to_owned(), large);
-        if let Some(url) = self.url_cache.get(&key) {
+    fn cached_preview_url(&mut self, folder: &str, large: bool) -> Option<SharedString> {
+        let cache = if large {
+            &mut self.large_urls
+        } else {
+            &mut self.small_urls
+        };
+        if let Some(url) = cache.get(folder) {
             return url.clone();
         }
-        let url = preview_url(folder, large);
-        if self.url_cache.len() > 512 {
-            self.url_cache.clear();
+        let url = preview_url(folder, large).map(SharedString::from);
+        if cache.len() > 256 {
+            cache.clear();
         }
-        self.url_cache.insert(key, url.clone());
+        cache.insert(folder.to_owned(), url.clone());
         url
     }
 

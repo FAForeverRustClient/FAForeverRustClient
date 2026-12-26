@@ -132,59 +132,61 @@ pub async fn handle(cmd: SettingsCommand, ctx: &ServiceCtx, out: &EventSink) {
             if settings.general.filter_memory != domain::FilterMemory::Restart {
                 settings.browsing = settings.browsing.without_filters();
             }
-            let discovered = ctx.ports.process.discover_install_paths();
-            // Where FAF's copy of the game goes when there is no copy yet.
-            // Only reached when nothing else answers, and deliberately last:
-            // an install another client already downloaded is a real install,
-            // and a path this one has yet to create is a promise.
-            let defaults = ctx.ports.process.default_install_paths();
-            // A default only stands in for a path nobody has set. A path the
-            // user chose that has since gone missing stays on screen as their
-            // choice: replacing it would hide the move or uninstall that broke
-            // it behind a folder they never asked for.
-            let game_fallback = if settings.game_path.is_empty() {
-                discovered.game.or(defaults.game)
-            } else {
-                discovered.game
-            };
+            let game_present = ctx
+                .ports
+                .process
+                .install_path_is_present(&settings.game_path);
+            let replay_present = ctx
+                .ports
+                .process
+                .install_path_is_present(&settings.replay_game_path);
             let mut imported_reference_install = false;
-            if !ctx
-                .ports
-                .process
-                .install_path_is_present(&settings.game_path)
-            {
-                if let Some(path) = game_fallback {
-                    settings.game_path = path;
-                    imported_reference_install = true;
+            if !game_present || !replay_present {
+                let discovered = ctx.ports.process.discover_install_paths();
+                // Where FAF's copy of the game goes when there is no copy yet.
+                // Only reached when nothing else answers, and deliberately last:
+                // an install another client already downloaded is a real install,
+                // and a path this one has yet to create is a promise.
+                let defaults = ctx.ports.process.default_install_paths();
+                // A default only stands in for a path nobody has set. A path the
+                // user chose that has since gone missing stays on screen as their
+                // choice: replacing it would hide the move or uninstall that broke
+                // it behind a folder they never asked for.
+                let game_fallback = if settings.game_path.is_empty() {
+                    discovered.game.or(defaults.game)
+                } else {
+                    discovered.game
+                };
+                if !game_present {
+                    if let Some(path) = game_fallback {
+                        settings.game_path = path;
+                        imported_reference_install = true;
+                    }
                 }
-            }
-            // Deliberately after the game path is settled, because it is
-            // derived from it. A replay install is not a second thing to go
-            // and find: it is the `replaydata` half of the same FAF install,
-            // and the reported confusion was a field demanding a path that
-            // exists nowhere on the machine. Only the bare default is behind
-            // it, for the case where there is no game path to derive from
-            // either.
-            let replay_fallback = if settings.replay_game_path.is_empty() {
-                discovered
-                    .replay
-                    .or_else(|| {
-                        ctx.ports
-                            .process
-                            .replay_path_beside_game(&settings.game_path)
-                    })
-                    .or(defaults.replay)
-            } else {
-                discovered.replay
-            };
-            if !ctx
-                .ports
-                .process
-                .install_path_is_present(&settings.replay_game_path)
-            {
-                if let Some(path) = replay_fallback {
-                    settings.replay_game_path = path;
-                    imported_reference_install = true;
+                // Deliberately after the game path is settled, because it is
+                // derived from it. A replay install is not a second thing to go
+                // and find: it is the `replaydata` half of the same FAF install,
+                // and the reported confusion was a field demanding a path that
+                // exists nowhere on the machine. Only the bare default is behind
+                // it, for the case where there is no game path to derive from
+                // either.
+                let replay_fallback = if settings.replay_game_path.is_empty() {
+                    discovered
+                        .replay
+                        .or_else(|| {
+                            ctx.ports
+                                .process
+                                .replay_path_beside_game(&settings.game_path)
+                        })
+                        .or(defaults.replay)
+                } else {
+                    discovered.replay
+                };
+                if !replay_present {
+                    if let Some(path) = replay_fallback {
+                        settings.replay_game_path = path;
+                        imported_reference_install = true;
+                    }
                 }
             }
             // Persist the migration once. Explicit user choices always win, so

@@ -1,4 +1,4 @@
-- Faster native startup by preloading News in parallel, reading cached pictures directly, and deferring tray setup.
+- Faster startup by restoring sign-in in one request, preloading News, and deferring tray setup.
 - Switching back to News, Chat, Play, Leaderboard, Maps, Mods, and Replays is faster with less redundant redrawing.
 - Vault and leaderboard requests now use gzip compression for smaller, faster downloads.
 - Lower idle CPU use when the native client is open or minimised, and lower memory use across tabs.
