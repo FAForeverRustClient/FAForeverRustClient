@@ -1,0 +1,2 @@
+- The custom game list is up to date again when you return to Play after the game mode changed in the background.
+- The mod vault tries to load its catalogue again when you return to it after a failed attempt.
