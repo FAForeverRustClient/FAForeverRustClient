@@ -516,6 +516,7 @@ impl HostEditor {
  );
                                                     Some(
                                                         div()
+                                                            .id(("host-map-row", index))
                                                             .w_full()
                                                             .h(px(34.))
                                                             .bg(if selected {
