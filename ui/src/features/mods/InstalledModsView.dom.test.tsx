@@ -8,8 +8,9 @@
 // date", or a count) as if it had looked.
 
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { InstalledMod, VaultMod } from "../../ipc/bindings";
+import { resetFilterMemoryForTests } from "../../shared/filterMemory";
 import { failOnConsoleError } from "../../testing/consoleGuard";
 import { applyEvent, seedStore, sentCommands } from "../../testing/mounted";
 import { InstalledModsView } from "./InstalledModsView";
@@ -17,6 +18,10 @@ import { InstalledModsView } from "./InstalledModsView";
 vi.mock("../../ipc/client");
 
 failOnConsoleError();
+
+// A check that finds updates leaves the "updates" filter on, and the session
+// remembers it.
+beforeEach(resetFilterMemoryForTests);
 
 /** Version 11 on disk. */
 const installed: InstalledMod = {
