@@ -1,0 +1,1 @@
+- The News page of the native client no longer jumps once it has loaded.

@@ -1,0 +1,2 @@
+- The Maps and Mods tabs show your last results at once when you come back to them.
+- The native client signs you in sooner after it starts.
