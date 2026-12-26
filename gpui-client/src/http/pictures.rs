@@ -76,9 +76,26 @@ struct Entry {
     bytes: Option<usize>,
 }
 
+/// The one picture of the website that is an SVG, which are not taken from the
+/// network ([`super::guard`]), so the client brings its own copy.
+const DISCORD_LOGO: &str = "https://www.faforever.com/images/logos/discord.svg";
+
+fn discord_logo() -> Arc<Image> {
+    static LOGO: std::sync::LazyLock<Arc<Image>> = std::sync::LazyLock::new(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Svg,
+            include_bytes!("../../assets/news/discord.svg").to_vec(),
+        ))
+    });
+    LOGO.clone()
+}
+
 /// Leave local assets, generated pictures and custom sources with their owners.
 pub(crate) fn img(source: impl Into<ImageSource>) -> Img {
     match source.into() {
+        ImageSource::Resource(Resource::Uri(uri)) if uri.as_ref() == DISCORD_LOGO => {
+            gpui_kit::img(discord_logo())
+        }
         ImageSource::Resource(source @ Resource::Uri(_)) => {
             gpui_kit::img(move |window: &mut Window, cx: &mut App| load(&source, window, cx))
         }

@@ -4,7 +4,6 @@
 
 use faf_domain::state::guides::{GuideSubmission, GuidesAuthStatus, GuidesCommand, GuidesStatus};
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::text::TextView;
 use gpui_kit::component::Disableable;
 
 use super::model;
@@ -375,13 +374,10 @@ impl TrainingView {
             .pl(colors.space(4))
             .max_w(px(760.))
             .when(!submission.summary.is_empty(), |detail| {
-                detail.child(
-                    TextView::markdown(
-                        SharedString::from(format!("training-queue-summary-{number}")),
-                        submission.summary.clone(),
-                    )
-                    .selectable(true),
-                )
+                detail.child(crate::rich_text::markdown(
+                    SharedString::from(format!("training-queue-summary-{number}")),
+                    submission.summary.clone(),
+                ))
             })
             .when(!facts.is_empty(), |detail| {
                 detail.child(ui::facts(
@@ -425,17 +421,12 @@ impl TrainingView {
                                 .child(t("training.queue.readGuide")),
                         )
                         .child(
-                            TextView::markdown(
+                            // Anyone can submit a guide, so its pictures stay
+                            // out until somebody has accepted it.
+                            crate::rich_text::markdown(
                                 SharedString::from(format!("training-queue-guide-{number}")),
                                 guide,
-                            )
-                            .selectable(true)
-                            .image_source(|_| {
-                                ImageSource::from(std::sync::Arc::new(Image::from_bytes(
-                                    ImageFormat::Png,
-                                    Vec::new(),
-                                )))
-                            }),
+                            ),
                         ),
                 )
             })

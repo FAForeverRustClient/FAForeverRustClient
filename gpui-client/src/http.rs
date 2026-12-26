@@ -5,7 +5,8 @@
 //! fallback. This client is deliberately narrow: GET only, HTTPS only (also
 //! after redirects), a timeout, a redirect limit and a size cap, so a picture
 //! address in some catalogue cannot make the client fetch anything else or
-//! hold an unbounded body in memory. It runs on a small Tokio runtime of its
+//! hold an unbounded body in memory. What comes back has to be a picture of a
+//! known format and a bounded size ([`guard`]). It runs on a small Tokio runtime of its
 //! own, apart from the core's.
 //!
 //! Pictures share a limited number of download slots, so a long grid cannot
@@ -13,6 +14,7 @@
 //! the news hub's feed, skip those slots and never wait behind pictures.
 
 pub(crate) mod disk;
+mod guard;
 pub(crate) mod pictures;
 mod scheduler;
 pub(crate) use scheduler::Scheduler;
@@ -163,6 +165,8 @@ impl HttpClient for ImageClient {
                     match cache.lookup(&url).await {
                         Some(Lookup::Hit(body, mime)) => {
                             queue.disk_result(true);
+                            // It may have been saved before this was checked.
+                            let body = guard::checked(body).await?;
                             return picture_response(200, Some(mime), body);
                         }
                         Some(Lookup::Miss(miss)) => {
@@ -196,7 +200,12 @@ impl HttpClient for ImageClient {
                     let expires = disk::expiry(response.headers(), &original, disk::now())?;
                     Some((cache, miss, expires))
                 });
-                let body = read_capped(response).await?;
+                let mut body = read_capped(response).await?;
+                // Not the news feed, which is no picture, nor the text of an
+                // error, which is never decoded.
+                if downloads.is_some() && (200..300).contains(&status) {
+                    body = guard::checked(body).await?;
+                }
                 if let Some((cache, miss, expires)) = save {
                     cache.save(miss, expires, &body);
                 }
@@ -299,6 +308,18 @@ mod tests {
                 .and_then(|v| v.to_str().ok()),
             Some("image/png")
         );
+    }
+
+    // Reaches the network: `cargo test -- --ignored refuses_a_public_svg`.
+    #[test]
+    #[ignore]
+    fn refuses_a_public_svg() {
+        let client = ImageClient::new(None).unwrap();
+        let request = Request::get("https://www.faforever.com/images/logos/discord.svg")
+            .body(AsyncBody::empty())
+            .unwrap();
+        let refused = block_on(client.send(request)).err().unwrap();
+        assert!(refused.to_string().contains("format"), "{refused}");
     }
 
     fn block_on<T>(future: BoxFuture<T>) -> T {

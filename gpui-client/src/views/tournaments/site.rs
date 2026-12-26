@@ -2,7 +2,6 @@
 //! this module owns the fields and scroll positions used within those pages.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use crate::controls::Button;
 use faf_domain::state::tourney::{
@@ -11,7 +10,6 @@ use faf_domain::state::tourney::{
 use faf_domain::state::{FilterMemory, SettingsCommand};
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState, TextareaState};
-use gpui_kit::component::text::TextView;
 use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -405,20 +403,11 @@ pub(super) fn rich_document(id: impl Into<ElementId>, body: &str, base: &str) ->
         return div().into_any_element();
     }
     let base = base.to_owned();
-    TextView::markdown(id, body.to_owned())
-        .selectable(true)
-        .on_link_click(|href, _, _, cx| {
-            if let Some(url) = https_url(href.as_ref()) {
-                cx.open_url(&url);
-            }
-        })
+    crate::rich_text::markdown(id, body.to_owned())
         .image_source(move |uri| {
-            https_url(uri.as_ref())
-                .or_else(|| asset_url(&base, uri.as_ref()))
-                .map(ImageSource::from)
-                .unwrap_or_else(|| {
-                    ImageSource::from(Arc::new(Image::from_bytes(ImageFormat::Png, Vec::new())))
-                })
+            crate::rich_text::picture(
+                https_url(uri.as_ref()).or_else(|| asset_url(&base, uri.as_ref())),
+            )
         })
         .into_any_element()
 }
