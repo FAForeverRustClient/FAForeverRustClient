@@ -115,6 +115,40 @@ pub(crate) fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent
     }
 }
 
+/// The WebView2 profile folder of this build; WebView2 adds the `EBWebView`
+/// folder itself.
+///
+/// A release build uses the folder Tauri picks when none is given. A
+/// development build may run beside an installed client (`lib.rs` leaves out
+/// the single-instance check there) and gets a folder of its own: WebView2
+/// refuses to create a web view on a profile that a browser process started
+/// with other options already holds, and the client stood without a window.
+#[cfg(windows)]
+fn web_view_profile(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    let folder = app.path().app_local_data_dir().ok()?;
+    Some(if cfg!(debug_assertions) {
+        folder.join("dev")
+    } else {
+        folder
+    })
+}
+
+/// Put a window on this build's web view profile. Every window of the client
+/// has to be built through this, so that they share one browser process.
+#[cfg(desktop)]
+pub(crate) fn on_client_profile<'a>(
+    builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
+    app: &tauri::AppHandle,
+) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    #[cfg(windows)]
+    if let Some(profile) = web_view_profile(app) {
+        return builder.data_directory(profile);
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+    builder
+}
+
 /// Wait until no WebView2 browser process holds this client's profile.
 ///
 /// One browser process serves every webview that uses the same user data
@@ -129,12 +163,13 @@ pub(crate) fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent
 /// and an update or a quick restart does the same.
 ///
 /// The browser process holds `EBWebView\lockfile` in the profile exclusively
-/// for as long as it runs. Only one client runs at a time (the single-instance
-/// plugin hands a second start to the first), so a held lock at this point is
-/// a previous client's browser process, which exits within a second or two of
-/// losing its last webview. Waiting for it costs nothing on a normal start,
-/// where the lock is not there at all, and gives up after a few seconds
-/// rather than holding the window back for good.
+/// for as long as it runs. Only one client runs on a profile at a time (the
+/// single-instance plugin hands a second start to the first, and a development
+/// build has a profile of its own), so a held lock at this point is a previous
+/// client's browser process, which exits within a second or two of losing its
+/// last webview. Waiting for it costs nothing on a normal start, where the
+/// lock is not there at all, and gives up after a few seconds rather than
+/// holding the window back for good.
 #[cfg(windows)]
 fn wait_for_previous_browser_process(profile: &std::path::Path) {
     use std::os::windows::fs::OpenOptionsExt;
@@ -205,10 +240,8 @@ pub(crate) fn build_main(
     app: &tauri::AppHandle,
     build: Build,
 ) -> tauri::Result<tauri::WebviewWindow> {
-    // Where Tauri puts the profile when none is given (`LocalData` joined with
-    // the identifier); WebView2 adds the `EBWebView` folder itself.
     #[cfg(windows)]
-    if let Ok(profile) = app.path().app_local_data_dir() {
+    if let Some(profile) = web_view_profile(app) {
         wait_for_previous_browser_process(&profile);
     }
     let label = app.try_state::<MainWindow>().map_or_else(
@@ -243,7 +276,7 @@ pub(crate) fn build_main(
     // recovery shows it (`webview_recovery`). On Android the activity's
     // window is the only one and the system gives it the focus.
     #[cfg(desktop)]
-    let builder = builder.focused(build == Build::First);
+    let builder = on_client_profile(builder.focused(build == Build::First), app);
     builder
         .initialization_script_for_all_frames(NEWS_EXTERNAL_LINK_SCRIPT)
         .initialization_script_for_all_frames(UNIT_DATABASE_EMBED_SCRIPT)
