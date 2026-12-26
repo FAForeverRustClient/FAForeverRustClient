@@ -29,6 +29,24 @@ const TWITCH_LOGO: &str = "https://www.faforever.com/images/logos/twitch.png";
 const YOUTUBE_LOGO: &str = "https://www.faforever.com/images/logos/youtube.png";
 const PATREON_LOGO: &str = "https://www.faforever.com/images/logos/patreon.png";
 
+/// Public `faforever.com` raster pictures shown above the fold on the News tab,
+/// warmed into the disk and picture caches as soon as the feed is known.
+/// `DISCORD_LOGO` is bundled locally (`assets/news/discord.svg`) and skipped here.
+pub(super) fn preload_urls(feed: &Feed) -> Vec<String> {
+    let mut urls = vec![
+        BACKGROUND.to_owned(),
+        TWITCH_LOGO.to_owned(),
+        YOUTUBE_LOGO.to_owned(),
+        PATREON_LOGO.to_owned(),
+    ];
+    for post in feed.posts.iter().take(6) {
+        if let Some(url) = &post.picture {
+            urls.push(url.clone());
+        }
+    }
+    urls
+}
+
 const DISCORD: &str = "https://discord.gg/mXahVSKGVb";
 const TWITCH: &str =
     "https://www.twitch.tv/directory/game/Supreme%20Commander%3A%20Forged%20Alliance";

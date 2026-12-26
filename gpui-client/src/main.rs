@@ -131,6 +131,9 @@ fn main() {
         }
         http::pictures::install(cx);
         local_save::install(cx);
+        // News hub content is public: kick off disk + network preload right
+        // away so it runs in parallel with window creation and OAuth restore.
+        views::news::preload(cx);
         // After the kit, so its rem follows the web client's scale.
         text_scale::install(cx);
         // Held for the process lifetime so shutdown flushes the log.
@@ -151,9 +154,9 @@ fn main() {
         // The runtime lives as long as the application does.
         cx.set_global(RuntimeHolder(Some(runtime)));
         instance.run(core.clone(), arguments, cx);
-        tray::install(core.clone(), cx);
         exit::watch(core.clone(), cx);
         let core_for_close = core.clone();
+        let core_for_tray = core.clone();
 
         // Where the window was when the client last ran, if a display still
         // shows it.
@@ -185,6 +188,11 @@ fn main() {
             window.on_window_should_close(cx, move |_, cx| exit::on_window_close(&close_core, cx));
         });
         cx.activate(true);
+        // Register the system tray icon after the main window is shown so
+        // synchronous Explorer IPC (`Shell_NotifyIconW`) does not delay first paint.
+        cx.defer(move |cx| {
+            tray::install(core_for_tray, cx);
+        });
     });
 }
 

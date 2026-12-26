@@ -235,6 +235,7 @@ async fn fetch_document_within(
         .get(url.clone())
         .bearer_auth(token)
         .header(reqwest::header::ACCEPT, "application/vnd.api+json")
+        .header(reqwest::header::ACCEPT_ENCODING, "gzip")
         .timeout(deadline)
         .send()
         .await
@@ -467,7 +468,19 @@ pub(crate) async fn bounded_document_body(
         ));
     }
 
-    let mut bytes = Vec::new();
+    let is_gzip = response
+        .headers()
+        .get_all(reqwest::header::CONTENT_ENCODING)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|token| token.trim().eq_ignore_ascii_case("gzip"));
+
+    let capacity = response
+        .content_length()
+        .unwrap_or(0)
+        .min(MAX_DOCUMENT_BYTES) as usize;
+    let mut bytes = Vec::with_capacity(capacity);
     let mut received = 0_u64;
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
@@ -483,8 +496,29 @@ pub(crate) async fn bounded_document_body(
         bytes.extend_from_slice(&chunk);
     }
 
-    String::from_utf8(bytes)
+    let body_bytes = if is_gzip {
+        decompress_gzip_bounded(&bytes)?
+    } else {
+        bytes
+    };
+
+    String::from_utf8(body_bytes)
         .map_err(|_| RequestError::unexpected("FAF returned a response that was not valid UTF-8."))
+}
+
+fn decompress_gzip_bounded(compressed: &[u8]) -> Result<Vec<u8>, RequestError> {
+    use std::io::Read as _;
+    let mut decoder = flate2::read::GzDecoder::new(compressed).take(MAX_DOCUMENT_BYTES + 1);
+    let mut out = Vec::with_capacity(compressed.len().saturating_mul(4).min(1024 * 1024));
+    decoder.read_to_end(&mut out).map_err(|_| {
+        RequestError::unexpected("FAF returned a compressed response that could not be read.")
+    })?;
+    if out.len() as u64 > MAX_DOCUMENT_BYTES {
+        return Err(RequestError::unexpected(
+            "FAF returned a response that is too large to process safely.",
+        ));
+    }
+    Ok(out)
 }
 
 /// Pull the human-readable half out of a JSON:API error document.
@@ -1096,5 +1130,61 @@ mod tests {
         assert_eq!(error.kind(), RequestFailureKind::Unexpected);
         assert!(error.message().contains("too large"));
         server.await.expect("test server task");
+    }
+
+    #[tokio::test]
+    async fn gzip_encoded_documents_are_decompressed_and_size_capped() {
+        use flate2::write::GzEncoder;
+        use flate2::Compression;
+        use std::io::Write as _;
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let json = r#"{"data":[{"type":"game","id":"42","attributes":{"name":"Setons"}}]}"#;
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(json.as_bytes()).unwrap();
+        let compressed = encoder.finish().unwrap();
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind test server");
+        let address = listener.local_addr().expect("test server address");
+        let body = compressed.clone();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("accept request");
+            let mut request = [0_u8; 2048];
+            let read = socket.read(&mut request).await.expect("read request");
+            let req_text = String::from_utf8_lossy(&request[..read]).to_ascii_lowercase();
+            assert!(
+                req_text.contains("accept-encoding: gzip"),
+                "expected Accept-Encoding: gzip header, got:\n{req_text}"
+            );
+            let headers = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.api+json\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            socket.write_all(headers.as_bytes()).await.unwrap();
+            socket.write_all(&body).await.unwrap();
+        });
+
+        let doc = fetch_document_typed(
+            &reqwest::Client::new(),
+            url::Url::parse(&format!("http://{address}/data/game")).expect("test URL"),
+            "token",
+        )
+        .await
+        .expect("gzip document must parse");
+        assert_eq!(doc.data.len(), 1);
+        assert_eq!(doc.data[0].id, "42");
+        server.await.expect("test server task");
+
+        // Decompression still enforces MAX_DOCUMENT_BYTES.
+        let mut bomb = GzEncoder::new(Vec::new(), Compression::fast());
+        let zeros = vec![b' '; 1024 * 1024];
+        for _ in 0..33 {
+            bomb.write_all(&zeros).unwrap();
+        }
+        let bomb_bytes = bomb.finish().unwrap();
+        let err = decompress_gzip_bounded(&bomb_bytes).expect_err("gzip bomb must be rejected");
+        assert!(err.message().contains("too large"));
     }
 }

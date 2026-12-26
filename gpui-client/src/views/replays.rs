@@ -117,6 +117,10 @@ pub struct ReplaysView {
     art: PreviewCache,
     layout: CustomGameView,
     asked_maps: HashSet<i32>,
+    /// Whether the lobby player directory had entries the last time we rendered
+    /// Online replays (for `replay_flags`), so routine lobby social chatter does
+    /// not invalidate the cached Online replays frame on every tab revisit.
+    social_ready: bool,
     _subscriptions: [Subscription; 4],
 }
 
@@ -209,6 +213,7 @@ impl ReplaysView {
             art: PreviewCache::default(),
             layout: CustomGameView::Tiles,
             asked_maps: HashSet::new(),
+            social_ready: false,
             _subscriptions: [
                 live_subscription,
                 state_subscription,
@@ -285,10 +290,12 @@ impl ReplaysView {
         let local_lobby = lobby && next_active && self.source == ReplaysSection::Local;
         let live = self.source == ReplaysSection::Live && (lobby || social || mods);
         let roster_flags_changed = social
-            && self
-                .core
-                .read(cx)
-                .read(|state| state.settings.appearance.replay_flags);
+            && self.core.read(cx).read(|state| {
+                let has_players = !state.social.players.is_empty();
+                let newly_ready = has_players != self.social_ready;
+                self.social_ready = has_players;
+                state.settings.appearance.replay_flags && newly_ready
+            });
         if !(nav
             || became_active
             || replays
@@ -379,9 +386,18 @@ impl ReplaysView {
                 }
                 ReplaysSection::Online if nav && !self.online_started => {
                     self.online_started = true;
-                    // Navigation and a map/player search can arrive in the same
-                    // dispatch. Give the already-executed search first claim.
-                    cx.defer_in(window, |this, window, cx| this.start_online(window, cx));
+                    // Start the initial vault search right away when no
+                    // external replay request is pending, instead of waiting a
+                    // full frame via `cx.defer_in`.
+                    let has_request = cx
+                        .try_global::<ReplayRequest>()
+                        .and_then(|request| request.0)
+                        .is_some();
+                    if has_request {
+                        cx.defer_in(window, |this, window, cx| this.start_online(window, cx));
+                    } else {
+                        self.start_online(window, cx);
+                    }
                 }
                 ReplaysSection::Online if replays => self.resolve_online_maps(cx),
                 _ => {}
@@ -428,7 +444,17 @@ impl ReplaysView {
         if active && self.source == ReplaysSection::Online && (nav || replays) {
             self.open_requested(window, cx);
         }
-        if active || was_active {
+        let ui_changed = previous != self.source
+            || results_changed
+            || replays
+            || maps_changed
+            || settings
+            || live
+            || other_relevant
+            || flushed_other
+            || (self.source != ReplaysSection::Online && local_lobby)
+            || roster_flags_changed;
+        if ui_changed {
             cx.notify();
         }
     }

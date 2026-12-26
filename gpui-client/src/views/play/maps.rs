@@ -309,7 +309,7 @@ enum LocalPreview {
     Miss((String, bool), PngStamp, String),
 }
 
-const MAX_CACHED_PNGS: usize = 256;
+const MAX_CACHED_PNGS: usize = 64;
 
 /// Hashes up to 256 bytes from the middle of `data`: the start and end of a
 /// PNG are the same headers and trailer for every map.

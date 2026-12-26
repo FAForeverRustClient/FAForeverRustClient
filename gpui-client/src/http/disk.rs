@@ -317,7 +317,26 @@ impl Store {
 
     fn lookup(&mut self, key: String) -> Lookup {
         if matches!(self.index, IndexState::New) {
-            let _ = self.scan(false);
+            // Fast path during startup: open the requested cache file directly
+            // without stalling behind a full directory walk of up to 4,096
+            // cached files. The directory scan runs lazily before the first
+            // write or explicit inspect.
+            let path = self.dir.join(&key);
+            if let Ok(meta) = fs::symlink_metadata(&path) {
+                if meta.is_file() {
+                    let size = meta.len();
+                    if size > HEADER as u64 && size <= (MAX_BYTES + HEADER) as u64 {
+                        if let Some((body, mime)) = read_picture(path.clone(), size) {
+                            return Lookup::Hit(body, mime);
+                        }
+                    }
+                    let _ = fs::remove_file(path);
+                }
+            }
+            return Lookup::Miss(Miss {
+                key,
+                generation: self.generation,
+            });
         }
         if let Some(entry) = self.files.get_mut(&key) {
             if let Some((body, mime)) = read_picture(self.dir.join(&key), entry.size) {
@@ -333,6 +352,9 @@ impl Store {
     }
 
     fn write(&mut self, key: String, expires: u64, body: &[u8]) -> io::Result<()> {
+        if matches!(self.index, IndexState::New) {
+            let _ = self.scan(false);
+        }
         if !matches!(self.index, IndexState::Ready)
             || expires <= now()
             || self.files.contains_key(&key)
@@ -695,5 +717,21 @@ mod tests {
         assert_eq!(expiry(&headers, &raw, 0), None);
         headers.insert(header::CACHE_CONTROL, "no-cache".parse().unwrap());
         assert_eq!(expiry(&headers, &pages, 0), None);
+    }
+
+    #[test]
+    fn lookup_before_scan_serves_cached_file_without_indexing_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = format!("{:x}.pic", Sha256::digest(URL));
+        let mut writer = Store::new(dir.path().into());
+        writer.write(key.clone(), now() + DAY, PNG).unwrap();
+
+        let mut reader = Store::new(dir.path().into());
+        assert!(matches!(reader.index, IndexState::New));
+        assert!(matches!(reader.lookup(key), Lookup::Hit(bytes, "image/png") if bytes == PNG));
+        assert!(
+            matches!(reader.index, IndexState::New),
+            "startup lookup should bypass the full directory scan"
+        );
     }
 }

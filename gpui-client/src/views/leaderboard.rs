@@ -122,7 +122,19 @@ impl LeaderboardView {
         &mut self,
         players: &[PlayerProfile],
         directory: &crate::directory::Directory,
-    ) {
+    ) -> bool {
+        let missing = self
+            .state
+            .rating_page
+            .entries
+            .iter()
+            .chain(&self.state.season_entries)
+            .any(|entry| entry.avatar_url.is_none());
+        if !missing {
+            return false;
+        }
+        let ids = directory.ids(players);
+        let mut changed = false;
         let entries = self
             .state
             .rating_page
@@ -130,13 +142,15 @@ impl LeaderboardView {
             .iter_mut()
             .chain(&mut self.state.season_entries);
         for entry in entries.filter(|entry| entry.avatar_url.is_none()) {
-            if let Some(player) = directory.ids(players).avatar(players, entry.player_id) {
+            if let Some(player) = ids.avatar(players, entry.player_id) {
                 entry.avatar_url = Some(player.avatar_url.clone());
                 if entry.avatar_tooltip.is_none() && !player.avatar_tooltip.is_empty() {
                     entry.avatar_tooltip = Some(player.avatar_tooltip.clone());
                 }
+                changed = true;
             }
         }
+        changed
     }
 
     fn refresh(&mut self, event: &StateChanged, window: &mut Window, cx: &mut Context<Self>) {
@@ -170,6 +184,8 @@ impl LeaderboardView {
             return;
         }
         let mut former_names_changed = false;
+        let mut friends_changed = false;
+        let mut avatars_changed = false;
         self.core.read(cx).read(|state| {
             if leaderboard {
                 if self.state.cross_ratings != state.leaderboard.cross_ratings {
@@ -190,11 +206,13 @@ impl LeaderboardView {
                 }
                 self.filter_memory = state.settings.general.filter_memory;
             }
-            if social {
+            if social && self.friends != state.social.friends {
                 self.friends = state.social.friends.clone();
+                friends_changed = true;
             }
             if leaderboard || social {
-                self.fill_worn_avatars(&state.social.players, &self.core.read(cx).directory);
+                avatars_changed =
+                    self.fill_worn_avatars(&state.social.players, &self.core.read(cx).directory);
             }
             if auth {
                 self.me = state
@@ -217,7 +235,9 @@ impl LeaderboardView {
         if leaderboard || auth {
             self.league_changed(cx);
         }
-        cx.notify();
+        if leaderboard || settings || auth || friends_changed || avatars_changed {
+            cx.notify();
+        }
     }
 
     fn cached_ratings(&self) -> Option<u32> {

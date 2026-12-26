@@ -120,16 +120,18 @@ impl ProfileLine {
         }
     }
 
-    fn from_state(state: &AppState) -> Self {
+    fn from_state(state: &AppState, directory: &crate::directory::Directory) -> Self {
         let auth = &state.auth;
         let presence = Self::presence(state);
         let player = auth.player.as_ref().map(|p| (p.id, p.name.clone()));
-        let own = player.as_ref().and_then(|(_, name)| {
-            state
-                .social
-                .players
-                .iter()
-                .find(|profile| profile.login.eq_ignore_ascii_case(name))
+        let own = player.as_ref().and_then(|(id, name)| {
+            directory.player(&state.social.players, *id).or_else(|| {
+                state
+                    .social
+                    .players
+                    .iter()
+                    .find(|profile| profile.login.eq_ignore_ascii_case(name))
+            })
         });
         let names = &state.settings.chat.name_colors;
         let name_color = player.as_ref().and_then(|(_, name)| {
@@ -150,6 +152,49 @@ impl ProfileLine {
             avatar_url: own.map(|p| p.avatar_url.clone()).unwrap_or_default(),
             avatar_tooltip: own.map(|p| p.avatar_tooltip.clone()).unwrap_or_default(),
         }
+    }
+
+    fn matches_state(&self, state: &AppState, directory: &crate::directory::Directory) -> bool {
+        let auth = &state.auth;
+        if self.mode != auth.mode
+            || self.presence != Some(Self::presence(state))
+            || self.colored_names != state.settings.chat.colored_names
+        {
+            return false;
+        }
+        let player_matches = match (&self.player, &auth.player) {
+            (Some((id, name)), Some(p)) => *id == p.id && name == &p.name,
+            (None, None) => true,
+            _ => false,
+        };
+        if !player_matches {
+            return false;
+        }
+        let own = auth.player.as_ref().and_then(|p| {
+            directory.player(&state.social.players, p.id).or_else(|| {
+                state
+                    .social
+                    .players
+                    .iter()
+                    .find(|profile| profile.login.eq_ignore_ascii_case(&p.name))
+            })
+        });
+        let avatar_url = own.map_or("", |p| p.avatar_url.as_str());
+        let avatar_tooltip = own.map_or("", |p| p.avatar_tooltip.as_str());
+        if self.avatar_url != avatar_url || self.avatar_tooltip != avatar_tooltip {
+            return false;
+        }
+        let names = &state.settings.chat.name_colors;
+        let name_color = auth.player.as_ref().and_then(|p| {
+            names
+                .players
+                .iter()
+                .find(|(login, _)| login.eq_ignore_ascii_case(&p.name))
+                .map(|(_, color)| color.as_str())
+                .filter(|color| !color.is_empty())
+                .or_else(|| Some(names.self_color.as_str()).filter(|color| !color.is_empty()))
+        });
+        self.name_color.as_deref() == name_color
     }
 
     fn presence_label(&self) -> String {
@@ -345,6 +390,10 @@ pub struct Shell {
     rail_focus: Vec<FocusHandle>,
     hover_load: Option<(Tab, Task<()>)>,
     switch_started: Option<(Tab, std::time::Instant)>,
+    /// Deferred pointer focus transfer to the workspace so clicking a rail
+    /// entry does not schedule a redundant frame on the old tab before
+    /// `NavEvent::TabSelected` arrives.
+    pending_pointer_focus: bool,
     /// The workspace, focusable from code only and never a Tab stop. A tab
     /// chosen with the pointer hands focus here, as the web client's
     /// `TabBarProps.onPointerSelect`: a clicked entry that kept the focus
@@ -353,6 +402,7 @@ pub struct Shell {
     _subscription: Subscription,
     _startup_subscription: Subscription,
     _delivery_subscription: Subscription,
+    _activation_subscription: Subscription,
     _notifications_observation: Subscription,
     _join_progress_observation: Subscription,
     _reporting_observation: Subscription,
@@ -449,6 +499,11 @@ impl Shell {
                 shell.command_error = Some(event.0.clone());
                 cx.notify();
             });
+        let activation_subscription = cx.observe_window_activation(window, |_, window, cx| {
+            if !window.is_window_active() {
+                crate::http::pictures::trim_cold(cx);
+            }
+        });
         // After everything else has passed on a key: an open menu, dialog or
         // field takes Escape first.
         let navigation_keys = cx.observe_keystrokes(Self::navigation_key);
@@ -492,10 +547,12 @@ impl Shell {
             rail_focus: TAB_ORDER.iter().map(|_| cx.focus_handle()).collect(),
             hover_load: None,
             switch_started: None,
+            pending_pointer_focus: false,
             workspace_focus: cx.focus_handle(),
             _subscription: subscription,
             _startup_subscription: startup_subscription,
             _delivery_subscription: delivery_subscription,
+            _activation_subscription: activation_subscription,
             _notifications_observation: notifications_observation,
             _join_progress_observation: join_progress_observation,
             _reporting_observation: reporting_observation,
@@ -661,8 +718,15 @@ impl Shell {
     }
 
     fn refresh_profile(&mut self, cx: &mut Context<Self>) {
-        let profile = self.core.read(cx).read(ProfileLine::from_state);
-        if profile != self.profile {
+        let core = self.core.read(cx);
+        let next = core.read(|state| {
+            if self.profile.matches_state(state, &core.directory) {
+                None
+            } else {
+                Some(ProfileLine::from_state(state, &core.directory))
+            }
+        });
+        if let Some(profile) = next {
             self.profile = profile;
             cx.notify();
         }
@@ -757,9 +821,11 @@ impl Shell {
         // an entity-retained focus handle in the old view stays focused even
         // though it is no longer in the dispatch tree, stranding Tab. Hand
         // focus to the mounted workspace container unless the rail owns focus.
+        let pointer_focus = std::mem::take(&mut self.pending_pointer_focus);
         if view_changed
-            && window.focused(cx).is_some()
-            && !self.rail_focus.iter().any(|h| h.is_focused(window))
+            && (pointer_focus
+                || (window.focused(cx).is_some()
+                    && !self.rail_focus.iter().any(|h| h.is_focused(window))))
         {
             self.workspace_focus.focus(window, cx);
         }
@@ -896,7 +962,10 @@ impl Shell {
         self.hover_load = None;
         if !self.signed_in
             || self.active == tab
-            || !matches!(tab, Tab::Play | Tab::Maps | Tab::Mods | Tab::Leaderboard)
+            || !matches!(
+                tab,
+                Tab::Play | Tab::Replays | Tab::Maps | Tab::Mods | Tab::Leaderboard
+            )
         {
             return;
         }
@@ -904,7 +973,7 @@ impl Shell {
             tab,
             cx.spawn(async move |shell, cx| {
                 cx.background_executor()
-                    .timer(std::time::Duration::from_millis(100))
+                    .timer(std::time::Duration::from_millis(40))
                     .await;
                 let _ = shell.update(cx, |shell, cx| {
                     if shell.signed_in && shell.active != tab {
@@ -950,9 +1019,9 @@ impl Shell {
             let select = cx.listener(move |shell, event: &ClickEvent, window, cx| {
                 if shell.active != tab {
                     shell.switch_started = Some((tab, std::time::Instant::now()));
-                }
-                shell.core.read(cx).dispatch(NavCommand::Select { tab });
-                if matches!(event, ClickEvent::Mouse(_)) {
+                    shell.pending_pointer_focus = matches!(event, ClickEvent::Mouse(_));
+                    shell.core.read(cx).dispatch(NavCommand::Select { tab });
+                } else if matches!(event, ClickEvent::Mouse(_)) {
                     shell.workspace_focus.focus(window, cx);
                 }
             });

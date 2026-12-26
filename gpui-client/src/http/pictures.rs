@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::*;
 
-const MAX_BYTES: usize = 128 * 1024 * 1024;
-const MAX_ENTRIES: usize = 1024;
+const MAX_BYTES: usize = 48 * 1024 * 1024;
+const MAX_ENTRIES: usize = 512;
 
 #[derive(Default)]
 struct Pictures {
@@ -802,6 +802,39 @@ fn schedule_trim(cx: &mut App) {
             }
         })
         .detach();
+    }
+}
+
+/// Drop every decoded picture that is not currently shown in any window,
+/// releasing both RAM and GPU atlas tiles (e.g. when the main window is
+/// minimized).
+pub(crate) fn trim_cold(cx: &mut App) {
+    let released = cx.update_global::<Pictures, _>(|cache, cx| {
+        let mut released = Vec::new();
+        let cold: Vec<Resource> = cache
+            .entries
+            .iter()
+            .filter(|(key, entry)| {
+                entry.bytes.is_some()
+                    && !cache
+                        .frames
+                        .values()
+                        .any(|frame| frame.sources.contains(*key))
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in cold {
+            cache.entries.remove(&key);
+            if let Some(Ok(image)) = cx.fetch_asset::<Picture>(&key) {
+                released.push(image);
+            }
+            cx.remove_asset::<Picture>(&key);
+        }
+        cache.over_budget = false;
+        released
+    });
+    for image in released {
+        cx.drop_image(image, None);
     }
 }
 

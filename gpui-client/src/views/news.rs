@@ -34,39 +34,20 @@ enum State {
     Failed,
 }
 
-pub struct NewsView {
-    _navigation: Subscription,
-    active: bool,
+/// Shared news hub loader started at application boot so the public news
+/// files and their pictures load in parallel with OAuth session restore.
+struct NewsLoader {
     state: State,
-    /// Where the row of stories stands.
-    stories: ScrollHandle,
     _load: Option<Task<()>>,
 }
 
-impl NewsView {
-    pub fn new(core: Entity<Core>, _window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let active = |core: &Entity<Core>, cx: &App| {
-            core.read(cx)
-                .read(|state| state.nav.active_tab == faf_domain::state::Tab::News)
-        };
-        let navigation = cx.subscribe(&core, move |this, core, event: &StateChanged, cx| {
-            if !event.touches(Slice::Nav) {
-                return;
-            }
-            let was_active = this.active;
-            this.active = active(&core, cx);
-            if this.active
-                && !was_active
-                && matches!(&this.state, State::Ready(feed) if feed.cached)
-            {
-                this.load(cx);
-            }
-        });
+struct PreloadedNews(Entity<NewsLoader>);
+impl Global for PreloadedNews {}
+
+impl NewsLoader {
+    fn new() -> Self {
         Self {
-            _navigation: navigation,
-            active: active(&core, cx),
             state: State::Idle,
-            stories: ScrollHandle::new(),
             _load: None,
         }
     }
@@ -88,9 +69,10 @@ impl NewsView {
         self._load = Some(cx.spawn(async move |this, cx| {
             if let Some(stored) = stored {
                 if let Some(stored) = stored.await {
-                    let _ = this.update(cx, |view, cx| {
-                        if let State::Loading { previous: None } = view.state {
-                            view.state = State::Loading {
+                    let _ = this.update(cx, |loader, cx| {
+                        if let State::Loading { previous: None } = loader.state {
+                            crate::http::pictures::warm(page::preload_urls(&stored), cx);
+                            loader.state = State::Loading {
                                 previous: Some(stored),
                             };
                             cx.notify();
@@ -99,13 +81,16 @@ impl NewsView {
                 }
             }
             let result = feed.await;
-            this.update(cx, |view, cx| {
-                let shown = match std::mem::replace(&mut view.state, State::Idle) {
+            this.update(cx, |loader, cx| {
+                let shown = match std::mem::replace(&mut loader.state, State::Idle) {
                     State::Loading { previous } => previous,
                     _ => None,
                 };
-                view.state = match (result, shown) {
-                    (Ok(feed), _) => State::Ready(feed),
+                loader.state = match (result, shown) {
+                    (Ok(feed), _) => {
+                        crate::http::pictures::warm(page::preload_urls(&feed), cx);
+                        State::Ready(feed)
+                    }
                     // Older stories beat an error over an empty tab; the
                     // reload button stays to try again.
                     (Err(error), Some(mut shown)) => {
@@ -124,11 +109,76 @@ impl NewsView {
         }));
         cx.notify();
     }
+}
+
+/// Start loading the public news hub feed at application startup, in parallel
+/// with window creation and session restore.
+pub(crate) fn preload(cx: &mut App) {
+    if cx.try_global::<PreloadedNews>().is_some() {
+        return;
+    }
+    let loader = cx.new(|cx| {
+        let mut loader = NewsLoader::new();
+        loader.load(cx);
+        loader
+    });
+    cx.set_global(PreloadedNews(loader));
+}
+
+pub struct NewsView {
+    _navigation: Subscription,
+    _loader_observation: Subscription,
+    active: bool,
+    loader: Entity<NewsLoader>,
+    /// Where the row of stories stands.
+    stories: ScrollHandle,
+}
+
+impl NewsView {
+    pub fn new(core: Entity<Core>, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let loader = cx
+            .try_global::<PreloadedNews>()
+            .map(|preloaded| preloaded.0.clone())
+            .unwrap_or_else(|| {
+                let loader = cx.new(|_| NewsLoader::new());
+                cx.set_global(PreloadedNews(loader.clone()));
+                loader
+            });
+        let loader_observation = cx.observe(&loader, |_, _, cx| cx.notify());
+        let active = |core: &Entity<Core>, cx: &App| {
+            core.read(cx)
+                .read(|state| state.nav.active_tab == faf_domain::state::Tab::News)
+        };
+        let navigation = cx.subscribe(&core, move |this, core, event: &StateChanged, cx| {
+            if !event.touches(Slice::Nav) {
+                return;
+            }
+            let was_active = this.active;
+            this.active = active(&core, cx);
+            if this.active
+                && !was_active
+                && matches!(&this.loader.read(cx).state, State::Ready(feed) if feed.cached)
+            {
+                this.load(cx);
+            }
+        });
+        Self {
+            _navigation: navigation,
+            _loader_observation: loader_observation,
+            active: active(&core, cx),
+            loader,
+            stories: ScrollHandle::new(),
+        }
+    }
+
+    fn load(&mut self, cx: &mut Context<Self>) {
+        self.loader.update(cx, NewsLoader::load);
+    }
 
     /// What the tab shows below the strip: the feed, or why there is none.
     fn body(&self, measures: Measures, cx: &mut Context<Self>) -> AnyElement {
         let colors = tokens(cx).clone();
-        let feed = match &self.state {
+        let feed = match &self.loader.read(cx).state {
             State::Ready(feed) => feed,
             State::Loading {
                 previous: Some(feed),
@@ -157,11 +207,11 @@ impl NewsView {
 
 impl Render for NewsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if matches!(self.state, State::Idle) {
+        if matches!(self.loader.read(cx).state, State::Idle) {
             self.load(cx);
         }
         let colors = tokens(cx).clone();
-        let loading = matches!(self.state, State::Loading { .. });
+        let loading = matches!(self.loader.read(cx).state, State::Loading { .. });
         let workspace = (f32::from(window.viewport_size().width)
             - crate::shell::rail_width(window, cx))
         .max(200.);
@@ -182,7 +232,7 @@ impl Render for NewsView {
             .overflow_hidden()
             .child(toolbar(
                 NEWS_HUB_URL,
-                stored_since(&self.state).map(stored_note),
+                stored_since(&self.loader.read(cx).state).map(stored_note),
                 Some(reload.into_any_element()),
                 &colors,
             ))

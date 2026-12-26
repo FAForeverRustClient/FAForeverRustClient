@@ -27,7 +27,7 @@ use gpui_kit::component::slider::SliderEvent;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use crate::core::{Core, Slice, StateChanged};
+use crate::core::{Core, HeldChanges, Slice, StateChanged};
 use crate::i18n::{t, t_args, ActiveLanguage};
 use crate::views::map_zoom;
 use crate::views::play::maps::{MapIndex, PreviewCache};
@@ -55,6 +55,7 @@ pub(super) struct HoveredCard {
 pub struct ChatView {
     core: Entity<Core>,
     model: ChatModel,
+    held: HeldChanges,
     today: (i64, u32, u32),
     log: ListState,
     log_scrollbar: crate::scrollbars::ListScrollbar,
@@ -279,6 +280,7 @@ impl ChatView {
         let mut view = Self {
             core,
             model: ChatModel::default(),
+            held: HeldChanges::default(),
             today: today_key(),
             log_scrollbar: crate::scrollbars::ListScrollbar::new(log.clone()),
             log,
@@ -368,7 +370,49 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let touched = |slice| event.is_none_or(|event| event.touches(slice));
+        let mut combined_event = None;
+        if let Some(event) = event {
+            if !event.touches(Slice::Nav) && !self.model.showing {
+                self.held.hold(event);
+                return;
+            }
+            if event.touches(Slice::Nav) {
+                let showing = self
+                    .core
+                    .read(cx)
+                    .read(|state| state.nav.active_tab == faf_domain::state::Tab::Chat);
+                if !showing {
+                    self.held.hold(event);
+                    if self.model.showing {
+                        self.model.showing = false;
+                        self.set_typing(false, cx);
+                        self.close_hover_cards(cx);
+                        self.expiry_task = None;
+                    }
+                    return;
+                }
+                if !self.model.showing {
+                    let mut slices = event.0.clone();
+                    if let Some(held) = self.held.take() {
+                        slices.extend(held.0);
+                    }
+                    // Returning to Chat when nothing else changed while away:
+                    // keep the cached model and TabFrame untouched.
+                    let only_nav = slices.iter().all(|&slice| slice == Slice::Nav);
+                    if only_nav && !self.model.active.name.is_empty() && !self.maps_dirty {
+                        self.model.showing = true;
+                        self.mark_read(window, cx);
+                        self.schedule_expiry(window, cx);
+                        return;
+                    }
+                    slices.remove(&Slice::Nav);
+                    self.model.showing = true;
+                    combined_event = Some(StateChanged(slices));
+                }
+            }
+        }
+        let effective = combined_event.as_ref().or(event);
+        let touched = |slice| effective.is_none_or(|event| event.touches(slice));
         // The open games change many times a second in a busy lobby, and
         // they reach Chat only as who is in which game.
         let lobby_only = touched(Slice::Lobby)
@@ -383,7 +427,7 @@ impl ChatView {
             ]
             .into_iter()
             .any(touched);
-        if event.is_some() && lobby_only && self.model.showing {
+        if effective.is_some() && lobby_only && self.model.showing {
             let core = self.core.read(cx);
             let synced = core.read(|state| {
                 if state.nav.active_tab != faf_domain::state::Tab::Chat {
@@ -395,6 +439,9 @@ impl ChatView {
                 if changed {
                     self.schedule_expiry(window, cx);
                     cx.notify();
+                } else {
+                    self.mark_read(window, cx);
+                    self.schedule_expiry(window, cx);
                 }
                 return;
             }
@@ -412,7 +459,10 @@ impl ChatView {
             ]
             .into_iter()
             .any(touched);
-        if event.is_some() && chat_update && self.append_lines(touched(Slice::Lobby), window, cx) {
+        if effective.is_some()
+            && chat_update
+            && self.append_lines(touched(Slice::Lobby), window, cx)
+        {
             return;
         }
         let showing = self
@@ -431,7 +481,7 @@ impl ChatView {
         let refresh_maps = self.maps_dirty;
         // Parts of the last model still current: it was kept up to date
         // (built while showing) and nothing they come from changed.
-        let current = event.is_some() && self.model.showing;
+        let current = effective.is_some() && self.model.showing;
         let core = self.core.read(cx);
         let mut next = core.read(|state| {
             let reuse = Reuse {

@@ -23,7 +23,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Disableable, Selectable};
 use gpui_kit::*;
 
-use crate::core::{Core, Slice, StateChanged};
+use crate::core::{Core, HeldChanges, Slice, StateChanged};
 use crate::i18n::{t, t_args, t_count};
 use crate::theme::tokens;
 use crate::views::play::maps::{MapIndex, PreviewCache};
@@ -65,6 +65,10 @@ pub struct MapsView {
     core: Entity<Core>,
     section: MapsSection,
     active: bool,
+    held: HeldChanges,
+    vault_loaded: bool,
+    installed_loaded: bool,
+    reset_on_leave: bool,
     filter_memory: FilterMemory,
     forms: [FilterForm; 2],
     filters: [Filters; 2],
@@ -190,6 +194,10 @@ impl MapsView {
             core,
             section,
             active,
+            held: HeldChanges::default(),
+            vault_loaded: false,
+            installed_loaded: false,
+            reset_on_leave: false,
             filter_memory,
             forms,
             filters,
@@ -231,8 +239,10 @@ impl MapsView {
         view.refresh(&StateChanged([Slice::All].into()), window, cx);
         view.send(MapsCommand::LoadVault, cx);
         view.rescan(cx);
+        view.installed_loaded = true;
         if view.online() {
             view.visit(cx);
+            view.vault_loaded = true;
         }
         view
     }
@@ -294,11 +304,11 @@ impl MapsView {
 
     fn refresh(&mut self, event: &StateChanged, window: &mut Window, cx: &mut Context<Self>) {
         let nav = event.touches(Slice::Nav);
-        let maps = event.touches(Slice::Maps);
-        let settings = event.touches(Slice::Settings);
-        let generator = event.touches(Slice::MapGenerator);
-        let auth = event.touches(Slice::Auth);
-        let preview = event.touches(Slice::Install) || event.touches(Slice::Session);
+        let mut maps = event.touches(Slice::Maps);
+        let mut settings = event.touches(Slice::Settings);
+        let mut generator = event.touches(Slice::MapGenerator);
+        let mut auth = event.touches(Slice::Auth);
+        let mut preview = event.touches(Slice::Install) || event.touches(Slice::Session);
         if !(nav || maps || settings || generator || auth || preview) {
             return;
         }
@@ -312,16 +322,48 @@ impl MapsView {
             self.vault_request = Some(name);
         }
 
-        let mut changed = false;
-        let old_section = self.section;
         let was_active = self.active;
+        if !nav && !was_active {
+            self.held.hold(event);
+            return;
+        }
+        let old_section = self.section;
+        let next_active = if nav {
+            self.core.read(cx).read(|state| {
+                self.section = state.nav.maps_section;
+                state.nav.active_tab == Tab::Maps
+            })
+        } else {
+            was_active
+        };
+        if !next_active {
+            self.held.hold(event);
+            if was_active {
+                self.active = false;
+                if self.filter_memory == FilterMemory::Never {
+                    self.reset_unremembered_filters(window, cx);
+                    self.back_to_start();
+                    self.reset_on_leave = true;
+                }
+            }
+            return;
+        }
+        self.active = true;
+        let became_active = !was_active;
+        let section_changed = old_section != self.section;
+        if let Some(held) = became_active.then(|| self.held.take()).flatten() {
+            maps |= held.touches(Slice::Maps);
+            settings |= held.touches(Slice::Settings);
+            generator |= held.touches(Slice::MapGenerator);
+            auth |= held.touches(Slice::Auth);
+            preview |= held.touches(Slice::Install) || held.touches(Slice::Session);
+        }
+
+        let mut changed = false;
+        let mut ui_changed = section_changed || self.vault_request.is_some();
         let old_page_size = self.page_size;
         let old_player = self.player_id;
         self.core.read(cx).read(|state| {
-            if nav {
-                self.section = state.nav.maps_section;
-                self.active = state.nav.active_tab == Tab::Maps;
-            }
             if settings {
                 let browsing = &state.settings.browsing;
                 self.filter_memory = state.settings.general.filter_memory;
@@ -336,16 +378,21 @@ impl MapsView {
                     .collect();
                 changed |= self.favorites != favorites;
                 self.favorites = favorites;
+                ui_changed = true;
             }
             if auth {
                 self.player_id = state.auth.player.as_ref().map(|player| player.id);
+                ui_changed = true;
             }
             if generator {
                 generator::note_status_change(&state.map_generator.status);
                 if !matches!(state.map_generator.status, GeneratorStatus::Failed { .. }) {
                     self.dismissed_generator_failure = false;
                 }
-                self.generator = state.map_generator.status.clone();
+                if self.generator != state.map_generator.status {
+                    self.generator = state.map_generator.status.clone();
+                    ui_changed = true;
+                }
             }
             if maps {
                 let maps = &state.maps;
@@ -372,6 +419,12 @@ impl MapsView {
                     || self.browse_query != maps.browse_query
                     || self.browse_pages != maps.browse_total_pages
                     || self.browse_total != maps.browse_total_records;
+                let status_changed = self.browse_status != maps.browse_status
+                    || self.installed_status != maps.installed_status
+                    || self.catalogue_status != maps.vault_status
+                    || self.install != maps.install_status
+                    || self.visibility != maps.visibility_status;
+                ui_changed |= changed || status_changed;
                 self.browse_status = maps.browse_status.clone();
                 self.browse_query = maps.browse_query.clone();
                 self.browse_pages = maps.browse_total_pages;
@@ -381,42 +434,54 @@ impl MapsView {
                 self.install = maps.install_status.clone();
                 self.visibility = maps.visibility_status.clone();
             }
+            if preview {
+                ui_changed = true;
+            }
         });
-        if was_active && !self.active && self.filter_memory == FilterMemory::Never {
-            self.reset_unremembered_filters(window, cx);
-            self.back_to_start();
-        }
-        let section_changed = old_section != self.section;
-        if self.active && (section_changed || !was_active) {
-            // Coming back to the tab finds the page where it was left, as in
-            // the web client; the other section is a different list.
+        let was_reset = std::mem::take(&mut self.reset_on_leave);
+        let need_reload = section_changed
+            || was_reset
+            || (self.online() && !self.vault_loaded)
+            || (!self.online() && !self.installed_loaded);
+        if need_reload {
             if section_changed {
                 self.back_to_start();
             }
-            self.rescan(cx);
-            self.visit(cx);
+            if !self.installed_loaded || (!self.online() && section_changed) {
+                self.rescan(cx);
+                self.installed_loaded = true;
+            }
+            if self.online() && (!self.vault_loaded || section_changed || was_reset) {
+                self.visit(cx);
+                self.vault_loaded = true;
+            }
             changed = true;
+            ui_changed = true;
         } else if old_page_size != self.page_size || old_player != self.player_id {
             self.page = 1;
-            if self.active {
-                self.search(cx);
-            }
+            self.search(cx);
+            self.vault_loaded = true;
             changed = true;
+            ui_changed = true;
+        } else if became_active && self.online() {
+            // Let the backend keep the recent page when fresh, or refresh once
+            // its five-minute window expires or an upload/review invalidated it,
+            // without forcing a local redraw on a cache hit.
+            self.visit(cx);
         }
-        if self.active && self.section == MapsSection::Vault {
+        if self.section == MapsSection::Vault {
             if let Some(name) = self.vault_request.take() {
                 self.search_vault_for(name, window, cx);
+                self.vault_loaded = true;
+                ui_changed = true;
             }
         }
-        if changed || (self.active && self.results_dirty) {
-            if self.active {
-                self.refresh_results();
-                self.results_dirty = false;
-            } else {
-                self.results_dirty = true;
-            }
+        if changed || self.results_dirty {
+            self.refresh_results();
+            self.results_dirty = false;
+            ui_changed = true;
         }
-        if self.active || was_active {
+        if ui_changed {
             cx.notify();
         }
     }
