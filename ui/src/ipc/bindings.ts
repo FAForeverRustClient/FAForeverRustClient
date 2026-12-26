@@ -3885,6 +3885,13 @@ export type GamePreferences = {
 	 */
 	borderlessWindow?: boolean,
 	/**
+	 *  Spread the borderless window over every monitor instead of one. Only
+	 *  with [`Self::borderless_window`]. Screens of different heights are used
+	 *  as far as they share it, and an arrangement that is neither a row, a
+	 *  stack nor a grid keeps the window on one. Off by default. Windows only.
+	 */
+	borderlessAllScreens?: boolean,
+	/**
 	 *  Let more than one Forged Alliance run from this client at once: a
 	 *  replay opened while another is still open starts beside it instead of
 	 *  replacing it, "Play offline" and tutorials start beside whatever game
@@ -3956,6 +3963,7 @@ export type GamePreferencesPatch = {
 	mapGeneratorInstances?: number,
 	steamPresence?: boolean,
 	borderlessWindow?: boolean,
+	borderlessAllScreens?: boolean,
 	allowMultipleInstances?: boolean,
 	companions?: CompanionProgram[],
 	autoUpdateMapAndMods?: boolean,

@@ -1251,7 +1251,10 @@ fn sync_launch_preferences(ctx: &ServiceCtx, out: &EventSink) {
     ctx.ports.updater.set_force_affinity(force_affinity);
     ctx.ports.process.set_additional_arguments(arguments);
     ctx.ports.process.set_steam_presence(steam_presence);
-    ctx.ports.process.set_borderless_window(borderless_window);
+    let all_screens = out.with_state(|state| state.settings.game.borderless_all_screens);
+    ctx.ports
+        .process
+        .set_borderless_window(borderless_window, all_screens);
     ctx.ports.process.set_faf_debugger(faf_debugger);
     ctx.ports.process.set_multiple_instances(multiple_instances);
     ctx.ports.process.set_companions(companions);
