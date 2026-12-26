@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 use crate::WM_GPUI_INTERFACE_ZOOM_CHANGED;
 
@@ -27,15 +27,20 @@ pub fn set_interface_zoom(zoom: f32) {
     ZOOM.store(zoom.to_bits(), Ordering::Relaxed);
 }
 
-/// Re-read the zoom in an open window: it lays itself out again at once.
-/// `hwnd` is the window's raw handle. Call on the thread that owns it.
+/// Have an open window re-read the zoom and lay itself out again. `hwnd` is
+/// the window's raw handle.
+///
+/// Posted, not sent: the caller is inside a GPUI update, and the resize the
+/// message reports needs one of its own. Sent, it ran at once, GPUI refused
+/// the nested update, and the window kept drawing at the old scale while the
+/// pointer was already read at the new one, until something else resized it.
 pub fn apply_interface_zoom(hwnd: isize) {
     unsafe {
-        SendMessageW(
-            HWND(hwnd as *mut _),
+        let _ = PostMessageW(
+            Some(HWND(hwnd as *mut _)),
             WM_GPUI_INTERFACE_ZOOM_CHANGED,
-            Some(WPARAM(0)),
-            Some(LPARAM(0)),
+            WPARAM(0),
+            LPARAM(0),
         );
     }
 }

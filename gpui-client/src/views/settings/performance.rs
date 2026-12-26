@@ -8,6 +8,8 @@ use gpui_kit::*;
 use super::controls::{format_bytes, setting_block, setting_row, settings_group};
 use crate::http::{disk::DiskCache, pictures, Scheduler};
 use crate::i18n::{label, t};
+#[cfg(windows)]
+use crate::resource_log::{percent_of_machine, ProcessSample};
 
 #[derive(IntoElement)]
 pub(super) struct Performance;
@@ -121,34 +123,6 @@ struct Process {
     bytes: Option<usize>,
 }
 
-#[cfg(windows)]
-fn process_sample() -> (Option<u64>, Option<usize>) {
-    use windows::Win32::{
-        Foundation::FILETIME,
-        System::{
-            ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
-            Threading::{GetCurrentProcess, GetProcessTimes},
-        },
-    };
-    let ticks =
-        |value: FILETIME| (u64::from(value.dwHighDateTime) << 32) | u64::from(value.dwLowDateTime);
-    let [mut start, mut end, mut kernel, mut user] = [FILETIME::default(); 4];
-    let mut memory = PROCESS_MEMORY_COUNTERS::default();
-    let size = std::mem::size_of_val(&memory) as u32;
-    // SAFETY: the pseudo handle refers to this process. All output pointers
-    // are writable for the requested structure sizes and live across the calls.
-    unsafe {
-        let process = GetCurrentProcess();
-        let cpu = GetProcessTimes(process, &mut start, &mut end, &mut kernel, &mut user)
-            .ok()
-            .map(|_| ticks(kernel) + ticks(user));
-        let bytes = K32GetProcessMemoryInfo(process, &mut memory, size)
-            .as_bool()
-            .then_some(memory.WorkingSetSize);
-        (cpu, bytes)
-    }
-}
-
 impl Panel {
     fn busy(&self) -> bool {
         #[cfg(windows)]
@@ -165,21 +139,21 @@ impl Panel {
             self.frames.log();
             self.sampling = true;
             self.process = None;
-            let (before, _) = process_sample();
+            let before = ProcessSample::take();
             let start = std::time::Instant::now();
             cx.spawn(async move |panel, cx| {
                 cx.background_executor()
                     .timer(Duration::from_millis(500))
                     .await;
-                let (after, bytes) = process_sample();
-                let elapsed = start.elapsed().as_secs_f64();
-                let cpu = before.zip(after).and_then(|(a, b)| {
-                    // GetProcessTimes counts 100 ns units across all threads.
-                    let cpus = std::thread::available_parallelism().ok()?.get();
-                    Some(100.0 * b.checked_sub(a)? as f64 / (10_000_000.0 * elapsed * cpus as f64))
-                });
+                let after = ProcessSample::take();
+                let cpu = after
+                    .cores_since(&before, start.elapsed())
+                    .and_then(percent_of_machine);
                 let _ = panel.update(cx, |panel, cx| {
-                    panel.process = Some(Process { cpu, bytes });
+                    panel.process = Some(Process {
+                        cpu,
+                        bytes: after.working_set,
+                    });
                     panel.sampling = false;
                     cx.notify();
                 });

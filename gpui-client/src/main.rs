@@ -36,6 +36,8 @@ mod notice;
 mod notifications;
 mod register;
 mod reporting;
+#[cfg(windows)]
+mod resource_log;
 mod rich_text;
 mod scrollbars;
 mod shell;
@@ -131,6 +133,8 @@ fn main() {
             cx.set_global(cache);
         }
         http::pictures::install(cx);
+        #[cfg(windows)]
+        resource_log::start(cx);
         local_save::install(cx);
         // News hub content is public: kick off disk + network preload right
         // away so it runs in parallel with window creation and OAuth restore.
