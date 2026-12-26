@@ -1,0 +1,2 @@
+- Country flags and game status swords in the native client now stay sharp on scaled displays.
+- The native sign-in window now includes an Open in browser button, a collapsible full link view, and feedback when copying the sign-in link fails.
