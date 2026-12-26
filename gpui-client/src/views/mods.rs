@@ -399,8 +399,14 @@ impl ModsView {
     fn load_section(&self, cx: &App) {
         self.send(ModsCommand::LoadVault, cx);
         self.send(ModsCommand::LoadInstalled, cx);
-        if self.section == ModsSection::Vault {
-            self.request_page(cx);
+        if self.section == ModsSection::Vault && self.category != Category::Favorites {
+            // The page held is kept while it is recent.
+            self.send(
+                ModsCommand::VisitVault {
+                    query: self.query.clone(),
+                },
+                cx,
+            );
         }
     }
 

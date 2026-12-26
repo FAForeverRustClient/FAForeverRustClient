@@ -6255,6 +6255,14 @@ export type MapsCommand = { type: "cancelVaultLoad" } |
 { type: "searchVault"; payload: {
 	query: MapVaultQuery,
 } } |
+/**
+ *  The vault came on screen with this search. The page already held is
+ *  kept while it answers the same query and is recent; otherwise this is
+ *  `SearchVault`.
+ */
+{ type: "visitVault"; payload: {
+	query: MapVaultQuery,
+} } |
 /**  Scan the user's maps folder (mirrors `MapsManagerDialog::setup_maplist`). */
 { type: "loadInstalled" } |
 /**
@@ -6992,6 +7000,14 @@ export type ModsCommand = { type: "cancelVaultLoad" } |
  *  clients.
  */
 { type: "searchVault"; payload: {
+	query: ModVaultQuery,
+} } |
+/**
+ *  The vault came on screen with this search. The page already held is
+ *  kept while it answers the same query and is recent; otherwise this is
+ *  `SearchVault`.
+ */
+{ type: "visitVault"; payload: {
 	query: ModVaultQuery,
 } } |
 /**  Scan the user's mods folder (mirrors `MapsCommand::LoadInstalled`). */

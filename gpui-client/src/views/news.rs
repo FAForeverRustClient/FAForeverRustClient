@@ -150,18 +150,6 @@ impl NewsView {
         div()
             .flex()
             .flex_col()
-            .when(feed.cached, |body| {
-                let seconds = feed
-                    .updated
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs();
-                let text = crate::i18n::t_args(
-                    "cache.stored",
-                    &[("date", &crate::datetime::short_date_time(seconds as i64))],
-                );
-                body.child(quiet_line("news-cached", text, &colors))
-            })
             .child(page::page(feed, measures, &self.stories))
             .into_any_element()
     }
@@ -194,6 +182,7 @@ impl Render for NewsView {
             .overflow_hidden()
             .child(toolbar(
                 NEWS_HUB_URL,
+                stored_since(&self.state).map(stored_note),
                 Some(reload.into_any_element()),
                 &colors,
             ))
@@ -248,9 +237,37 @@ fn notice(id: &'static str, text: String, action: Option<Button>) -> AnyElement 
         .into_any_element()
 }
 
+/// When the stories on screen were fetched, once a refresh has failed and
+/// they are what stays. Not while one is still running: that is every
+/// start, and the line would come and go with it.
+fn stored_since(state: &State) -> Option<std::time::SystemTime> {
+    match state {
+        State::Ready(feed) if feed.cached => Some(feed.updated),
+        _ => None,
+    }
+}
+
+fn stored_note(since: std::time::SystemTime) -> String {
+    let seconds = since
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    crate::i18n::t_args(
+        "cache.stored",
+        &[("date", &crate::datetime::short_date_time(seconds as i64))],
+    )
+}
+
 /// The web embed's strip: the page's origin at the start, the way out at the
-/// end (after `extra`, such as Reload), a hairline under both.
-fn toolbar(url: &'static str, extra: Option<AnyElement>, colors: &Tokens) -> Div {
+/// end (after `extra`, such as Reload), a hairline under both. `note` says the
+/// page is not current; it stands in the strip, whose height is fixed, so it
+/// never moves the page.
+fn toolbar(
+    url: &'static str,
+    note: Option<String>,
+    extra: Option<AnyElement>,
+    colors: &Tokens,
+) -> Div {
     div()
         .flex_none()
         .flex()
@@ -270,6 +287,19 @@ fn toolbar(url: &'static str, extra: Option<AnyElement>, colors: &Tokens) -> Div
                 .text_color(colors.muted)
                 .child(host(url).to_string()),
         )
+        .children(note.map(|note| {
+            div()
+                .id("news-cached")
+                .role(Role::Status)
+                .aria_label(note.clone())
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(11.))
+                .line_height(relative(1.45))
+                .text_color(colors.muted)
+                .child(note)
+        }))
         .child(
             div()
                 .flex_none()
@@ -296,7 +326,35 @@ fn host(url: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::host;
+    use super::feed::{Feed, Post};
+    use super::{host, stored_since, State};
+
+    fn feed(cached: bool) -> Feed {
+        Feed {
+            updated: std::time::UNIX_EPOCH,
+            cached,
+            posts: vec![Post {
+                title: "Cup".into(),
+                text: String::new(),
+                link: None,
+                picture: None,
+            }],
+            invitations: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn stored_stories_are_marked_only_after_a_failed_refresh() {
+        // Every start: the stored stories stand in, then the new ones arrive.
+        // Neither step may add or take away a line.
+        assert!(stored_since(&State::Loading {
+            previous: Some(feed(true)),
+        })
+        .is_none());
+        assert!(stored_since(&State::Ready(feed(false))).is_none());
+        // The refresh failed and the stored ones stay.
+        assert!(stored_since(&State::Ready(feed(true))).is_some());
+    }
 
     #[test]
     fn host_is_the_address_without_scheme_or_path() {

@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use faf_app::App as CoreApp;
-use faf_domain::state::{AppState, AuthCommand, SessionCommand, SettingsCommand};
+use faf_domain::state::{AppState, AuthCommand, SessionCommand, SettingsCommand, SettingsEvent};
 use faf_domain::{AppCommand, AppEvent};
 use gpui_kit::*;
 use tokio::sync::broadcast::error::RecvError;
@@ -306,9 +306,33 @@ impl Core {
 /// The tokio runtime the core runs on. Kept alive for the life of the process.
 pub struct Runtime(#[allow(dead_code)] tokio::runtime::Runtime);
 
+/// Start the settings load and wait until the settings have been read: their
+/// `Loaded` event, or the end of the whole load where events were missed.
+///
+/// The load goes on past that point with the game cache's scan and the
+/// client update check, which can take minutes where GitHub does not answer.
+/// Sign-in needs neither, as in the Tauri shell (`startup.rs`); the core
+/// finishes the load whether or not anything still waits for it.
+async fn settings_read(app: &CoreApp) -> Result<(), String> {
+    // Subscribed before the load starts, so its `Loaded` cannot be missed.
+    let mut events = app.subscribe_shared();
+    let load = app.dispatch_and_wait(SettingsCommand::Load.into());
+    tokio::pin!(load);
+    loop {
+        tokio::select! {
+            result = &mut load => return result,
+            event = events.recv() => match event.as_deref() {
+                Ok(AppEvent::Settings(SettingsEvent::Loaded { .. })) => return Ok(()),
+                Ok(_) => {}
+                Err(_) => return load.await,
+            },
+        }
+    }
+}
+
 async fn bootstrap(app: &CoreApp) -> Result<(), String> {
     // Load persisted settings before restoring the session and announcing readiness.
-    app.dispatch_and_wait(SettingsCommand::Load.into()).await?;
+    settings_read(app).await?;
     app.try_dispatch(AuthCommand::Restore.into())?;
     app.dispatch_and_wait(SessionCommand::Hello.into()).await
 }
@@ -445,6 +469,75 @@ mod tests {
         task.abort();
         let _ = task.await;
         assert!(bootstrap(&app).await.is_err());
+    }
+
+    type Answer<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+
+    /// A first start whose settings load reads at once and then never ends:
+    /// writing the file stands in for the cache scan and the update check
+    /// that follow it. Written out rather than with `async_trait`, which this
+    /// crate does not depend on.
+    struct EndlessLoad(Arc<tokio::sync::Notify>);
+
+    impl faf_app::ports::SettingsPort for EndlessLoad {
+        fn load<'a, 'b>(&'a self) -> Answer<'b, Option<faf_domain::state::SettingsState>>
+        where
+            'a: 'b,
+            Self: 'b,
+        {
+            Box::pin(std::future::ready(None))
+        }
+
+        fn save<'a, 's, 'b>(
+            &'a self,
+            _: &'s faf_domain::state::SettingsState,
+        ) -> Answer<'b, Result<(), String>>
+        where
+            'a: 'b,
+            's: 'b,
+            Self: 'b,
+        {
+            self.0.notify_one();
+            Box::pin(std::future::pending())
+        }
+    }
+
+    #[tokio::test]
+    async fn sign_in_waits_for_the_settings_but_not_for_the_rest_of_their_load() {
+        let saving = Arc::new(tokio::sync::Notify::new());
+        let (app, app_loop) = CoreApp::new(
+            "1.0.0",
+            faf_app::Ports {
+                settings: Arc::new(EndlessLoad(saving.clone())),
+                ..faf_app::infra::fake_ports()
+            },
+        );
+        let task = tokio::spawn(app_loop.run());
+        let mut events = app.subscribe_shared();
+        let patience = std::time::Duration::from_secs(5);
+        tokio::time::timeout(patience, bootstrap(&app))
+            .await
+            .expect("startup waited for the whole settings load")
+            .expect("bootstrap");
+        assert_eq!(
+            app.with_state(|state| state.session.status),
+            ConnectionStatus::Connected
+        );
+        let mut loaded = false;
+        while let Ok(event) = events.try_recv() {
+            match &*event {
+                AppEvent::Settings(SettingsEvent::Loaded { .. }) => loaded = true,
+                AppEvent::Auth(_) | AppEvent::Session(_) => {
+                    assert!(loaded, "signed in before the settings were read")
+                }
+                _ => {}
+            }
+        }
+        assert!(loaded);
+        tokio::time::timeout(patience, saving.notified())
+            .await
+            .expect("the load goes on without anyone waiting for it");
+        task.abort();
     }
 
     #[test]

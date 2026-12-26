@@ -9,8 +9,10 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::sync::{Mutex, MutexGuard};
+use tokio::time::Instant;
 
 /// Allows one owner at a time.
 ///
@@ -515,6 +517,59 @@ impl LatestRequest {
 
     pub fn is_current(&self, generation: u64) -> bool {
         self.0.load(Ordering::Acquire) == generation
+    }
+}
+
+/// How long a vault page may be shown again without asking the server.
+const HELD_ANSWER_LIFETIME: Duration = Duration::from_secs(5 * 60);
+
+/// When the vault page in state was answered, so coming back to a tab can
+/// show it again instead of repeating the search.
+///
+/// Holds only the time and the account; that the page answers the wanted
+/// query is for the caller to compare. A change made through this client that
+/// the server's next answer would show calls [`HeldAnswer::forget`].
+#[derive(Debug, Default)]
+pub struct HeldAnswer(std::sync::Mutex<HeldSince>);
+
+#[derive(Debug, Default)]
+struct HeldSince {
+    /// Counts `forget`, so a search already running when a change was made
+    /// does not count as recent once it answers.
+    changes: u64,
+    answered: Option<(Instant, Option<i32>)>,
+}
+
+impl HeldAnswer {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HeldSince> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Before a search: what [`HeldAnswer::answered`] needs afterwards.
+    pub fn asking(&self) -> u64 {
+        self.lock().changes
+    }
+
+    /// The search that began at `asked` put its page into state.
+    pub fn answered(&self, asked: u64, player: Option<i32>) {
+        let mut held = self.lock();
+        held.answered = (held.changes == asked).then(|| (Instant::now(), player));
+    }
+
+    /// The vault changed: the next visit asks again.
+    pub fn forget(&self) {
+        let mut held = self.lock();
+        held.changes += 1;
+        held.answered = None;
+    }
+
+    /// Whether the page is recent and was answered for this account.
+    pub fn is_recent(&self, player: Option<i32>) -> bool {
+        self.lock()
+            .answered
+            .is_some_and(|(at, asked_as)| asked_as == player && at.elapsed() < HELD_ANSWER_LIFETIME)
     }
 }
 

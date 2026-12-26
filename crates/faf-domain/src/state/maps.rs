@@ -404,6 +404,12 @@ pub enum MapsCommand {
     SearchVault {
         query: MapVaultQuery,
     },
+    /// The vault came on screen with this search. The page already held is
+    /// kept while it answers the same query and is recent; otherwise this is
+    /// `SearchVault`.
+    VisitVault {
+        query: MapVaultQuery,
+    },
     /// Scan the user's maps folder (mirrors `MapsManagerDialog::setup_maplist`).
     LoadInstalled,
     /// Look maps up by folder name that the catalogue does not hold (#323).

@@ -70,7 +70,9 @@ pub async fn fetch(client: Arc<dyn HttpClient>) -> anyhow::Result<Feed> {
                 }
                 parse_invitations(&body)
             }
-            Err(_) => Vec::new(),
+            // The boxes already on screen stay, instead of the page getting
+            // shorter under the reader.
+            Err(_) => dir.as_deref().map(stored_invitations).unwrap_or_default(),
         })
     };
     // A story failure still returns immediately. The optional file cannot
@@ -134,9 +136,7 @@ fn stored_in(dir: &Path) -> Option<Feed> {
     if posts.is_empty() {
         return None;
     }
-    let invitations = std::fs::read(dir.join(COMMUNITY_FILE))
-        .map(|body| parse_invitations(&body))
-        .unwrap_or_default();
+    let invitations = stored_invitations(dir);
     let updated = dir.join(POSTS_FILE).metadata().ok()?.modified().ok()?;
     Some(Feed {
         posts,
@@ -144,6 +144,12 @@ fn stored_in(dir: &Path) -> Option<Feed> {
         updated,
         cached: true,
     })
+}
+
+fn stored_invitations(dir: &Path) -> Vec<Invitation> {
+    std::fs::read(dir.join(COMMUNITY_FILE))
+        .map(|body| parse_invitations(&body))
+        .unwrap_or_default()
 }
 
 /// Best effort: a file that cannot be written is fetched again next time.

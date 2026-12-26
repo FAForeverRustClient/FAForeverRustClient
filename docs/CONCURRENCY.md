@@ -69,7 +69,7 @@ Generated from `command_policy.rs`. Regenerate with `cargo test -p faf-app --lib
 
 | Lane | Policy patterns |
 |---|---|
-| `Ordinary` | 252 |
+| `Ordinary` | 254 |
 | `Priority` | 34 |
 
 ### Priority commands
@@ -97,7 +97,7 @@ Generated from `command_policy.rs`. Regenerate with `cargo test -p faf-app --lib
 | `Concurrent` | 193 |
 | `SingleFlight` | 24 |
 | `Serial` | 20 |
-| `Latest` | 5 |
+| `Latest` | 7 |
 | `ServiceGuarded` | 44 |
 
 ### Keys
@@ -107,8 +107,8 @@ Generated from `command_policy.rs`. Regenerate with `cargo test -p faf-app --lib
 | `Contacts` | `SingleFlight` | `Social::ResolveContacts` |
 | `ContactWrite` | `Serial` | `Social::SetRelation` |
 | `ReplaySearch` | `Latest` | `Replays::SearchVault` |
-| `MapSearch` | `Latest` | `Maps::SearchVault` |
-| `ModSearch` | `Latest` | `Mods::SearchVault` |
+| `MapSearch` | `Latest` | `Maps::SearchVault`, `Maps::VisitVault` |
+| `ModSearch` | `Latest` | `Mods::SearchVault`, `Mods::VisitVault` |
 | `RatingSearch` | `Latest` | `Leaderboard::LoadRatings` |
 | `AccountLookup` | `Latest` | `PlayerCard::LookUpAccounts` |
 | `EventQuery` | `Serial` | `Events::SetQuery` |

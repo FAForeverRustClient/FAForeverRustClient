@@ -57,6 +57,7 @@ import {
 
 type SubView = ModsSection;
 const searchVault = (query: ModVaultQuery) => ipc.send({ kind: "Mods", command: { type: "searchVault", payload: { query } } });
+const visitVault = (query: ModVaultQuery) => ipc.send({ kind: "Mods", command: { type: "visitVault", payload: { query } } });
 const loadVault = () => ipc.send({ kind: "Mods", command: { type: "loadVault" } });
 const loadInstalled = () => ipc.send({ kind: "Mods", command: { type: "loadInstalled" } });
 const installMod = (uid: string, downloadUrl: string) => ipc.send({ kind: "Mods", command: { type: "installMod", payload: { uid, downloadUrl } } });
@@ -261,7 +262,7 @@ function VaultView({ busy }: { busy: boolean }) {
     [applied, preset, page, playerId, pageSize],
   );
 
-  useVaultSearch(query, localFavorites, searchVault);
+  useVaultSearch(query, localFavorites, searchVault, visitVault);
 
   // The query the server would have been sent, answered from the index: the
   // search, creator, type, ranking, ratings, dates and sort apply here too,

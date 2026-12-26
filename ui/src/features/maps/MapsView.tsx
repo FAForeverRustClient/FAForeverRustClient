@@ -74,6 +74,7 @@ const MAP_SIZES = [64, 128, 256, 512, 1024, 2048, 4096];
 const INSTALLED_MAP_CARD_PX = 76;
 
 const searchVault = (query: MapVaultQuery) => ipc.send({ kind: "Maps", command: { type: "searchVault", payload: { query } } });
+const visitVault = (query: MapVaultQuery) => ipc.send({ kind: "Maps", command: { type: "visitVault", payload: { query } } });
 const loadVault = () => ipc.send({ kind: "Maps", command: { type: "loadVault" } });
 const loadInstalled = () => ipc.send({ kind: "Maps", command: { type: "loadInstalled" } });
 
@@ -311,7 +312,7 @@ function VaultView({ busy }: { busy: boolean }) {
   const localDownloaded = applied.sort === "downloaded";
   const localList = localFavorites || localDownloaded;
 
-  useVaultSearch(query, localList, searchVault);
+  useVaultSearch(query, localList, searchVault, visitVault);
 
   // The same query the server would have been sent, answered locally: the
   // search, author, ratings, slots, sizes, dates and sort all apply here too,

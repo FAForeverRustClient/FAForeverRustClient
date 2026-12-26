@@ -53,9 +53,17 @@ export function useVaultFilters<F extends { sort: string }, P extends string>({
   return { draft, setFilter, patchDraft, applied, setApplied, page, setPage, applySearch, applySort, reset, restore };
 }
 
-/** Local catalogue presets never send a server search. Callers supply stable search functions. */
-export function useVaultSearch<Q>(query: Q, local: boolean, search: (query: Q) => void) {
+/**
+ * Local catalogue presets never send a server search. Callers supply stable search functions.
+ *
+ * The query a tab opens with is a visit, which may keep the page already held; every query
+ * after it was asked for by the player and always searches.
+ */
+export function useVaultSearch<Q>(query: Q, local: boolean, search: (query: Q) => void, visit: (query: Q) => void) {
+  const [opening] = useState(query);
   useEffect(() => {
-    if (!local) search(query);
-  }, [local, query, search]);
+    if (local) return;
+    if (query === opening) visit(query);
+    else search(query);
+  }, [local, opening, query, search, visit]);
 }

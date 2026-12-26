@@ -42,10 +42,24 @@ describe("shared vault filter ownership", () => {
     expect(result.current.page).toBe(1);
   });
 
+  it("visits with the opening query and searches for every later one", () => {
+    const search = vi.fn();
+    const visit = vi.fn();
+    const { rerender } = renderHook(({ query }) => useVaultSearch(query, false, search, visit), {
+      initialProps: { query: { page: 1 } },
+    });
+    expect(visit).toHaveBeenCalledExactlyOnceWith({ page: 1 });
+    expect(search).not.toHaveBeenCalled();
+    // Equal, but a new query object: asked for again.
+    rerender({ query: { page: 1 } });
+    expect(search).toHaveBeenCalledExactlyOnceWith({ page: 1 });
+    expect(visit).toHaveBeenCalledTimes(1);
+  });
+
   it("sends only changed server queries, with local presets answering from the catalogue", () => {
     const search = vi.fn();
     const query = { page: 1 };
-    const { rerender } = renderHook(({ local, query }) => useVaultSearch(query, local, search), {
+    const { rerender } = renderHook(({ local, query }) => useVaultSearch(query, local, search, search), {
       initialProps: { local: true, query },
     });
     expect(search).not.toHaveBeenCalled();

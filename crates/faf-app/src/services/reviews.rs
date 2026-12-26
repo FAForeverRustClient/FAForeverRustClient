@@ -5,7 +5,7 @@
 //! makes on `id == null`. Every write is followed by a re-read, so the list
 //! and the histogram always describe the same set.
 
-use faf_domain::state::{clamp_score, own_review, ReviewsCommand, ReviewsEvent};
+use faf_domain::state::{clamp_score, own_review, ReviewKind, ReviewsCommand, ReviewsEvent};
 
 use crate::runtime::{EventSink, LatestRequest, ServiceCtx};
 
@@ -110,6 +110,9 @@ async fn submit(score: i32, text: String, ctx: &ServiceCtx, out: &EventSink) {
         }
     };
 
+    if written.is_ok() {
+        rating_changed(ctx, &target);
+    }
     if !is_current(ctx, generation) {
         return;
     }
@@ -139,6 +142,9 @@ async fn delete(ctx: &ServiceCtx, out: &EventSink) {
 
     out.emit(ReviewsEvent::Saving);
     let result = ctx.ports.reviews.delete(target.kind, review_id).await;
+    if result.is_ok() {
+        rating_changed(ctx, &target);
+    }
     if !is_current(ctx, generation) {
         return;
     }
@@ -172,6 +178,15 @@ async fn refresh(
         Err(reason) => out.emit(ReviewsEvent::LoadFailed {
             reason: format!("your review was saved, but the list could not be refreshed: {reason}"),
         }),
+    }
+}
+
+/// The vault's cards show the rating, and can be sorted by it.
+fn rating_changed(ctx: &ServiceCtx, target: &faf_domain::state::ReviewTarget) {
+    match target.kind {
+        ReviewKind::Map => ctx.maps.vault_changed(),
+        ReviewKind::Mod => ctx.mods.vault_changed(),
+        ReviewKind::Game => {}
     }
 }
 

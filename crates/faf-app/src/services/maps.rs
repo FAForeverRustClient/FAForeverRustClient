@@ -4,9 +4,12 @@
 //! work, then emits the corresponding events. The actual API calls, folder
 //! scan and zip extraction live entirely behind the port: see `infra/maps.rs`.
 
+use faf_domain::protocol::vault_query::MapVaultQuery;
 use faf_domain::state::{MapListStatus, MapsCommand, MapsEvent};
 
-use crate::runtime::{Cancellable, CancellationSlot, EventSink, LatestRequest, ServiceCtx};
+use crate::runtime::{
+    Cancellable, CancellationSlot, EventSink, HeldAnswer, LatestRequest, ServiceCtx,
+};
 
 mod catalogue;
 
@@ -18,37 +21,65 @@ pub struct MapsContext {
     /// after a fast later one would otherwise replace its page, its totals or
     /// its error with results for filters no longer on screen.
     search_generation: LatestRequest,
+    /// How old the page on screen is, for `VisitVault`.
+    held: HeldAnswer,
     catalogue: CancellationSlot,
     /// The install running, by folder, so `CancelInstall` can reach it. One
     /// at most: installs are serial on `Key::MapFiles`.
     installs: Cancellable<String>,
 }
 
+impl MapsContext {
+    /// The vault changed through this client: the next visit searches again.
+    pub(crate) fn vault_changed(&self) {
+        self.held.forget();
+    }
+}
+
+async fn search_vault(query: MapVaultQuery, ctx: &ServiceCtx, out: &EventSink) {
+    // No guard and no dedupe beyond the generation check: this is a
+    // user-driven search, and asking again is exactly what the search
+    // button means. Commands run concurrently, so a slow earlier query
+    // can answer after a fast later one; whichever started last owns
+    // the results, the totals and the error line, and anything older
+    // is dropped whether it succeeded or failed.
+    let generation = ctx.maps.search_generation.begin();
+    let asked = ctx.maps.held.asking();
+    let player = player_id(out);
+    out.emit(MapsEvent::VaultSearching);
+    let result = ctx.ports.maps.search_vault(query.clone()).await;
+    if !ctx.maps.search_generation.is_current(generation) {
+        return;
+    }
+    match result {
+        Ok(page) => {
+            out.emit(MapsEvent::VaultSearched {
+                maps: page.maps,
+                query,
+                total_pages: page.total_pages,
+                total_records: page.total_records,
+            });
+            ctx.maps.held.answered(asked, player);
+        }
+        Err(reason) => out.emit(MapsEvent::VaultSearchFailed { reason }),
+    }
+}
+
+fn player_id(out: &EventSink) -> Option<i32> {
+    out.with_state(|state| state.auth.player.as_ref().map(|player| player.id))
+}
+
 pub async fn handle(cmd: MapsCommand, ctx: &ServiceCtx, out: &EventSink) {
     match cmd {
         MapsCommand::CancelVaultLoad => ctx.maps.catalogue.cancel(),
         MapsCommand::LoadVault => catalogue::load(ctx, out).await,
-        MapsCommand::SearchVault { query } => {
-            // No guard and no dedupe beyond the generation check: this is a
-            // user-driven search, and asking again is exactly what the search
-            // button means. Commands run concurrently, so a slow earlier query
-            // can answer after a fast later one; whichever started last owns
-            // the results, the totals and the error line, and anything older
-            // is dropped whether it succeeded or failed.
-            let generation = ctx.maps.search_generation.begin();
-            out.emit(MapsEvent::VaultSearching);
-            let result = ctx.ports.maps.search_vault(query.clone()).await;
-            if !ctx.maps.search_generation.is_current(generation) {
-                return;
-            }
-            match result {
-                Ok(page) => out.emit(MapsEvent::VaultSearched {
-                    maps: page.maps,
-                    query,
-                    total_pages: page.total_pages,
-                    total_records: page.total_records,
-                }),
-                Err(reason) => out.emit(MapsEvent::VaultSearchFailed { reason }),
+        MapsCommand::SearchVault { query } => search_vault(query, ctx, out).await,
+        MapsCommand::VisitVault { query } => {
+            let answered = out.with_state(|state| {
+                state.maps.browse_status == MapListStatus::Ready && state.maps.browse_query == query
+            });
+            if !(answered && ctx.maps.held.is_recent(player_id(out))) {
+                search_vault(query, ctx, out).await;
             }
         }
         MapsCommand::LoadInstalled => {
@@ -278,7 +309,10 @@ pub async fn handle(cmd: MapsCommand, ctx: &ServiceCtx, out: &EventSink) {
                 .set_map_version_hidden(version_id, hidden)
                 .await
             {
-                Ok(()) => out.emit(MapsEvent::MapVisibilityChanged { version_id, hidden }),
+                Ok(()) => {
+                    ctx.maps.vault_changed();
+                    out.emit(MapsEvent::MapVisibilityChanged { version_id, hidden });
+                }
                 Err(reason) => out.emit(MapsEvent::MapVisibilityFailed { reason }),
             }
         }

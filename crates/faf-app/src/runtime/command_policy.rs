@@ -525,7 +525,7 @@ fn maps(command: &MapsCommand) -> CommandPolicy {
     match command {
         MapsCommand::CancelVaultLoad => release(Pair::MapVault),
         MapsCommand::LoadVault => single_flight(Key::MapVault).starts(Pair::MapVault),
-        MapsCommand::SearchVault { .. } => latest(Key::MapSearch),
+        MapsCommand::SearchVault { .. } | MapsCommand::VisitVault { .. } => latest(Key::MapSearch),
         MapsCommand::LoadInstalled
         | MapsCommand::ResolveVaultFolders { .. }
         | MapsCommand::ResolveVaultNames { .. }
@@ -566,7 +566,7 @@ fn map_generator(command: &MapGeneratorCommand) -> CommandPolicy {
 
 fn mods(command: &ModsCommand) -> CommandPolicy {
     match command {
-        ModsCommand::SearchVault { .. } => latest(Key::ModSearch),
+        ModsCommand::SearchVault { .. } | ModsCommand::VisitVault { .. } => latest(Key::ModSearch),
         ModsCommand::CancelVaultLoad => release(Pair::ModVault),
         // A second load while one runs is dropped: every tab that shows mods
         // asks on mount, and queued they each ran a crawl of their own. A
@@ -1794,7 +1794,21 @@ mod tests {
                 Key::MapSearch,
             ),
             (
+                MapsCommand::VisitVault {
+                    query: Default::default(),
+                }
+                .into(),
+                Key::MapSearch,
+            ),
+            (
                 ModsCommand::SearchVault {
+                    query: Default::default(),
+                }
+                .into(),
+                Key::ModSearch,
+            ),
+            (
+                ModsCommand::VisitVault {
                     query: Default::default(),
                 }
                 .into(),
