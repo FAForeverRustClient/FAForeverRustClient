@@ -1,0 +1,1 @@
+- In the native client, the login screen no longer flashes briefly while restoring a saved sign-in.
