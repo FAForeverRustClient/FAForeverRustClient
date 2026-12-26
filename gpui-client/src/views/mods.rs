@@ -18,7 +18,7 @@ use faf_domain::state::{
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 
-use crate::core::{Core, Slice, StateChanged};
+use crate::core::{Core, HeldChanges, Slice, StateChanged};
 use crate::views::maps::vault;
 
 use self::filters::{Category, Installation, LibraryCategory, LibraryFilters, LibrarySort, Scope};
@@ -40,6 +40,8 @@ pub struct ModsView {
     core: Entity<Core>,
     section: ModsSection,
     active: bool,
+    held: HeldChanges,
+    reset_on_leave: bool,
     offline: bool,
     player: Option<i32>,
     memory: FilterMemory,
@@ -238,6 +240,8 @@ impl ModsView {
             core,
             section,
             active,
+            held: HeldChanges::default(),
+            reset_on_leave: false,
             offline: false,
             player,
             memory,
@@ -308,44 +312,13 @@ impl ModsView {
         cx: &mut Context<Self>,
     ) {
         let nav = event.touches(Slice::Nav);
-        let mods = event.touches(Slice::Mods);
-        let settings = event.touches(Slice::Settings);
-        let auth = event.touches(Slice::Auth);
-        let session = event.touches(Slice::Session);
+        let mut mods = event.touches(Slice::Mods);
+        let mut settings = event.touches(Slice::Settings);
+        let mut auth = event.touches(Slice::Auth);
+        let mut session = event.touches(Slice::Session);
         if !(nav || mods || settings || auth || session) {
             return;
         }
-        let (active, section, memory, page_size, player, offline) =
-            self.core.read(cx).read(|state| {
-                (
-                    state.nav.active_tab == Tab::Mods,
-                    state.nav.mods_section,
-                    state.settings.general.filter_memory,
-                    page_size(state.settings.browsing.vault_page_size),
-                    state.auth.player.as_ref().map(|player| player.id),
-                    state.session.offline_auth,
-                )
-            });
-        let entering = active && (!self.active || self.section != section);
-        let leaving = self.active && (!active || self.section != section);
-        let page_size_changed = self.page_size != page_size;
-        let player_changed = self.player != player;
-        let mine_changed = player_changed && self.category == Category::Mine;
-        self.memory = memory;
-        self.page_size = page_size;
-        self.player = player;
-        self.offline = offline;
-        if leaving {
-            self.compact_detail = false;
-        }
-        if leaving && self.memory == FilterMemory::Never {
-            match self.section {
-                ModsSection::Vault => self.reset_vault(window, cx, false),
-                ModsSection::Installed => self.reset_library(window, cx),
-            }
-        }
-        self.active = active;
-        self.section = section;
         // Another view asked for one exact mod (`show_in_vault`).
         if let Some(name) = cx
             .try_global::<VaultRequest>()
@@ -354,13 +327,75 @@ impl ModsView {
             cx.set_global(VaultRequest(None));
             self.open_vault_search = Some(name);
         }
-        if active && !entering && self.section == ModsSection::Vault {
-            if let Some(search) = self.open_vault_search.take() {
-                self.focus_vault(search, window, cx);
+
+        let was_active = self.active;
+        if !nav && !was_active {
+            self.held.hold(event);
+            return;
+        }
+        let old_section = self.section;
+        let (active, section) = if nav {
+            self.core
+                .read(cx)
+                .read(|state| (state.nav.active_tab == Tab::Mods, state.nav.mods_section))
+        } else {
+            (was_active, old_section)
+        };
+        if !active {
+            self.held.hold(event);
+            if was_active {
+                self.active = false;
+                self.compact_detail = false;
+                if self.memory == FilterMemory::Never {
+                    match self.section {
+                        ModsSection::Vault => self.reset_vault(window, cx, false),
+                        ModsSection::Installed => self.reset_library(window, cx),
+                    }
+                    self.reset_on_leave = true;
+                }
+            }
+            return;
+        }
+        let became_active = !was_active;
+        let section_changed = old_section != section;
+        if let Some(held) = became_active.then(|| self.held.take()).flatten() {
+            mods |= held.touches(Slice::Mods);
+            settings |= held.touches(Slice::Settings);
+            auth |= held.touches(Slice::Auth);
+            session |= held.touches(Slice::Session);
+        }
+        if section_changed {
+            self.compact_detail = false;
+            if self.memory == FilterMemory::Never {
+                match old_section {
+                    ModsSection::Vault => self.reset_vault(window, cx, false),
+                    ModsSection::Installed => self.reset_library(window, cx),
+                }
             }
         }
+        self.active = true;
+        self.section = section;
+
+        let (memory, page_size, player, offline) = self.core.read(cx).read(|state| {
+            (
+                state.settings.general.filter_memory,
+                page_size(state.settings.browsing.vault_page_size),
+                state.auth.player.as_ref().map(|player| player.id),
+                state.session.offline_auth,
+            )
+        });
+        let page_size_changed = self.page_size != page_size;
+        let player_changed = self.player != player;
+        let mine_changed = player_changed && self.category == Category::Mine;
+        self.memory = memory;
+        self.page_size = page_size;
+        self.player = player;
+        self.offline = offline;
+
+        let mut ui_changed = section_changed || self.open_vault_search.is_some();
         if mods {
             self.refresh_status(cx);
+            ui_changed = true;
         }
         if mine_changed {
             if player.is_none() {
@@ -369,25 +404,31 @@ impl ModsView {
             }
             self.query.uploader_id = player;
             self.query.page = 1;
+            ui_changed = true;
         }
         if page_size_changed {
             self.query.page_size = page_size;
             self.query.page = 1;
+            ui_changed = true;
         }
-        if entering {
-            if self.section == ModsSection::Vault {
-                if let Some(search) = self.open_vault_search.take() {
-                    self.focus_vault(search, window, cx);
-                }
+        // Recheck local files on return, even if the cached vault page is fresh.
+        if became_active || section_changed {
+            self.send(ModsCommand::LoadInstalled, cx);
+        }
+        ui_changed |= std::mem::take(&mut self.reset_on_leave);
+        if self.section == ModsSection::Vault {
+            if section_changed {
+                self.send(ModsCommand::LoadVault, cx);
             }
-            self.load_section(cx);
-        } else if active
-            && self.section == ModsSection::Vault
-            && (page_size_changed || mine_changed)
-        {
-            self.request_page(cx);
+            if let Some(search) = self.open_vault_search.take() {
+                self.focus_vault(search, window, cx);
+            } else if page_size_changed || mine_changed {
+                self.request_page(cx);
+            } else if became_active || section_changed {
+                self.visit_page(cx);
+            }
         }
-        if active {
+        if ui_changed || settings || auth || session {
             self.refresh_rows(cx);
             if mods {
                 self.finish_update_check(false, cx);
@@ -396,11 +437,8 @@ impl ModsView {
         }
     }
 
-    fn load_section(&self, cx: &App) {
-        self.send(ModsCommand::LoadVault, cx);
-        self.send(ModsCommand::LoadInstalled, cx);
+    fn visit_page(&self, cx: &App) {
         if self.section == ModsSection::Vault && self.category != Category::Favorites {
-            // The page held is kept while it is recent.
             self.send(
                 ModsCommand::VisitVault {
                     query: self.query.clone(),
@@ -408,6 +446,12 @@ impl ModsView {
                 cx,
             );
         }
+    }
+
+    fn load_section(&self, cx: &App) {
+        self.send(ModsCommand::LoadVault, cx);
+        self.send(ModsCommand::LoadInstalled, cx);
+        self.visit_page(cx);
     }
 
     fn refresh_status(&mut self, cx: &App) {

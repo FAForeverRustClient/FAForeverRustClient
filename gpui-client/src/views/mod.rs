@@ -34,47 +34,98 @@ pub mod units;
 /// Reuse only data the client already has. Hover never mounts a view,
 /// changes a selection, or runs a catalogue search.
 pub(crate) fn warm_tab(tab: Tab, core: &Entity<Core>, cx: &mut App) {
-    use faf_domain::state::{LeaderboardMode, MapsSection, ModsSection};
-    let urls: Vec<_> = core.read(cx).read(|state| {
-        if state.session.offline_auth {
-            return Vec::new();
-        }
-        match tab {
-            Tab::Maps if state.nav.maps_section == MapsSection::Vault => state
-                .maps
-                .browse
-                .iter()
-                .take(16)
-                .filter_map(|map| play::maps::predicted_url(&map.folder_name, &map.thumbnail_url))
-                .collect(),
-            Tab::Mods if state.nav.mods_section == ModsSection::Vault => state
-                .mods
-                .browse
-                .iter()
-                .take(16)
-                .filter_map(|item| crate::urls::upgraded_https(&item.thumbnail_url))
-                .collect(),
-            Tab::Leaderboard => {
-                let board = &state.leaderboard;
-                let rows = match board.mode {
-                    LeaderboardMode::Ratings => &board.rating_page.entries,
-                    LeaderboardMode::Leagues => &board.season_entries,
-                };
-                rows.iter()
-                    .take(28)
-                    .filter_map(|row| row.avatar_url.clone())
-                    .collect()
+    use faf_domain::state::{
+        LeaderboardCommand, LeaderboardMode, LeaderboardStatus, MapListStatus, MapsCommand,
+        MapsSection, ModListStatus, ModsCommand, ModsSection, ReplayCommand, ReplaysSection,
+    };
+    let (urls, prefetch): (Vec<String>, Vec<faf_domain::AppCommand>) =
+        core.read(cx).read(|state| {
+            if state.session.offline_auth {
+                return (Vec::new(), Vec::new());
             }
-            Tab::Play => state
-                .lobby
-                .games
-                .iter()
-                .take(16)
-                .filter_map(|game| play::maps::predicted_url(&game.map, ""))
-                .collect(),
-            _ => Vec::new(),
-        }
-    });
+            let mut prefetch = Vec::new();
+            let urls = match tab {
+                Tab::Maps if state.nav.maps_section == MapsSection::Vault => {
+                    if state.maps.vault_status == MapListStatus::Idle {
+                        prefetch.push(MapsCommand::LoadVault.into());
+                    }
+                    state
+                        .maps
+                        .browse
+                        .iter()
+                        .take(16)
+                        .filter_map(|map| {
+                            play::maps::predicted_url(&map.folder_name, &map.thumbnail_url)
+                        })
+                        .collect()
+                }
+                Tab::Mods if state.nav.mods_section == ModsSection::Vault => {
+                    if state.mods.vault_status == ModListStatus::Idle {
+                        prefetch.push(ModsCommand::LoadVault.into());
+                    }
+                    state
+                        .mods
+                        .browse
+                        .iter()
+                        .take(16)
+                        .filter_map(|item| crate::urls::upgraded_https(&item.thumbnail_url))
+                        .collect()
+                }
+                Tab::Leaderboard => {
+                    if state.leaderboard.catalog_status == LeaderboardStatus::Idle {
+                        prefetch.push(LeaderboardCommand::LoadCatalog.into());
+                    }
+                    let board = &state.leaderboard;
+                    let rows = match board.mode {
+                        LeaderboardMode::Ratings => &board.rating_page.entries,
+                        LeaderboardMode::Leagues => &board.season_entries,
+                    };
+                    rows.iter()
+                        .take(28)
+                        .filter_map(|row| row.avatar_url.clone())
+                        .collect()
+                }
+                Tab::Replays => {
+                    if state.maps.vault_status == MapListStatus::Idle {
+                        prefetch.push(MapsCommand::LoadVault.into());
+                    }
+                    if state.replays.featured_mods.is_empty() {
+                        prefetch.push(ReplayCommand::LoadFeaturedMods.into());
+                    }
+                    match state.nav.replays_section {
+                        ReplaysSection::Online => state
+                            .replays
+                            .vault
+                            .iter()
+                            .take(16)
+                            .filter_map(|replay| {
+                                play::maps::predicted_url(&replay.map, &replay.map_thumbnail_url)
+                            })
+                            .collect(),
+                        ReplaysSection::Live => state
+                            .lobby
+                            .live_games
+                            .iter()
+                            .take(16)
+                            .filter_map(|game| play::maps::predicted_url(&game.map, ""))
+                            .collect(),
+                        ReplaysSection::Local => Vec::new(),
+                    }
+                }
+                Tab::Play => state
+                    .lobby
+                    .games
+                    .iter()
+                    .take(16)
+                    .filter_map(|game| play::maps::predicted_url(&game.map, ""))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            (urls, prefetch)
+        });
+    for command in prefetch {
+        core.read(cx).dispatch(command);
+    }
     crate::http::pictures::warm(urls, cx);
 }
 

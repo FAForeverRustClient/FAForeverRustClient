@@ -429,6 +429,7 @@ impl WindowsPlatform {
             // Not joined: the thread can be sending this thread a message. It exits after its
             // next vsync, and drops its reference to the devices then.
             stop.store(true, Ordering::Release);
+            crate::frame_demand::wake_vsync();
         }
         self.inner.state.directx_devices.borrow_mut().take();
     }
@@ -458,28 +459,46 @@ impl WindowsPlatform {
                     let Some(windows) = all_windows.upgrade() else {
                         break;
                     };
-                    let wanted = windows
-                        .read()
-                        .iter()
-                        .any(|window| window.frame_demand.is_wanted() && window.drawable());
+                    let (any_drawable, wanted) = {
+                        let windows = windows.read();
+                        let mut any_drawable = false;
+                        let mut wanted = false;
+                        for window in windows.iter() {
+                            if window.drawable() {
+                                any_drawable = true;
+                                if window.frame_demand.is_wanted() {
+                                    wanted = true;
+                                    break;
+                                }
+                            }
+                        }
+                        (any_drawable, wanted)
+                    };
                     drop(windows);
                     let (signal_source, signal_at) = if wanted {
                         let signal_source = vsync_provider.wait_for_vsync();
                         let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
                         (signal_source, signal_at)
                     } else {
-                        crate::frame_demand::wait_for_demand(crate::frame_demand::IDLE_CHECK);
+                        let timeout = if any_drawable {
+                            crate::frame_demand::IDLE_CHECK
+                        } else {
+                            crate::frame_demand::HIDDEN_IDLE_CHECK
+                        };
+                        crate::frame_demand::wait_for_demand(timeout);
                         (FrameRequestSource::LocalSchedule, None)
                     };
-                    let refresh = last_refresh.elapsed() >= crate::frame_demand::REFRESH;
+                    let refresh =
+                        any_drawable && last_refresh.elapsed() >= crate::frame_demand::REFRESH;
                     if refresh {
                         last_refresh = std::time::Instant::now();
                     }
                     if stop.load(Ordering::Acquire) {
                         break;
                     }
-                    if check_device_lost(&directx_device.device)
-                        || invalidate_devices.fetch_and(false, Ordering::Acquire)
+                    if any_drawable
+                        && (check_device_lost(&directx_device.device)
+                            || invalidate_devices.fetch_and(false, Ordering::Acquire))
                     {
                         if let Err(err) = handle_gpu_device_lost(
                             &mut directx_device,
@@ -489,6 +508,9 @@ impl WindowsPlatform {
                         ) {
                             panic!("Device lost: {err}");
                         }
+                    }
+                    if !any_drawable {
+                        continue;
                     }
                     let Some(all_windows) = all_windows.upgrade() else {
                         break;
@@ -1489,6 +1511,7 @@ impl Drop for WindowsPlatform {
     fn drop(&mut self) {
         if let Some(stop) = self.vsync_stop.borrow_mut().take() {
             stop.store(true, Ordering::Release);
+            crate::frame_demand::wake_vsync();
         }
         unsafe {
             if let Some(notification) = self.suspend_resume_notification.borrow_mut().take() {

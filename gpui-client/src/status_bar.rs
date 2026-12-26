@@ -470,6 +470,86 @@ fn task(state: &AppState) -> Task {
     }
 }
 
+/// Fast, zero-allocation check for whether any background activity is active.
+fn has_any_activity(state: &AppState) -> bool {
+    matches!(state.replays.status, ReplayStatus::Connecting { .. })
+        || state.auth.offline_game.is_some()
+        || matches!(
+            state.replays.download_status,
+            ReplayDownloadStatus::Downloading { .. }
+        )
+        || (state.uploads.request.is_none() && state.uploads.status.is_busy())
+        || matches!(
+            state.maps.install_status,
+            MapInstallStatus::Installing { .. }
+        )
+        || matches!(
+            state.mods.install_status,
+            ModInstallStatus::Installing { .. }
+        )
+        || matches!(state.mods.toggle_status, ModToggleStatus::Toggling { .. })
+        || matches!(
+            state.client_update.status,
+            ClientUpdateStatus::Downloading { .. }
+        )
+        || matches!(
+            state.galactic_war.status,
+            GalacticWarStatus::Downloading { .. } | GalacticWarStatus::Installing { .. }
+        )
+        || linux_runtime_install_step(&state.linux_runtime.status).is_some()
+        || matches!(
+            state.tutorials.launch,
+            TutorialLaunchStatus::Preparing { .. }
+        )
+        || matches!(
+            state.map_generator.status,
+            GeneratorStatus::Preparing
+                | GeneratorStatus::ResolvingVersion
+                | GeneratorStatus::Downloading { .. }
+                | GeneratorStatus::Generating { .. }
+        )
+        || matches!(state.coop.catalog_status, CoopStatus::Loading)
+        || matches!(state.maps.browse_status, MapListStatus::Loading)
+        || matches!(state.maps.vault_status, MapListStatus::Loading)
+        || matches!(state.mods.browse_status, ModListStatus::Loading)
+        || matches!(state.mods.vault_status, ModListStatus::Loading)
+        || matches!(state.replays.vault_status, VaultStatus::Loading)
+        || matches!(state.maps.installed_status, MapListStatus::Loading)
+        || matches!(state.mods.installed_status, ModListStatus::Loading)
+        || matches!(state.leaderboard.catalog_status, LeaderboardStatus::Loading)
+        || matches!(state.leaderboard.ratings_status, LeaderboardStatus::Loading)
+        || matches!(state.leaderboard.season_status, LeaderboardStatus::Loading)
+        || matches!(state.events.status, EventsStatus::Loading)
+        || matches!(
+            state.tourney.status,
+            faf_domain::state::tourney::TourneyLoadStatus::Loading
+        )
+        || matches!(state.changelog.status, ChangelogStatus::Loading)
+}
+
+fn task_is_none(state: &AppState) -> bool {
+    matches!(state.lobby.join, JoinState::Idle | JoinState::InGame)
+        && matches!(
+            state.lobby.matchmaking,
+            MatchmakingState::Idle | MatchmakingState::Cancelled { .. }
+        )
+        && !has_any_activity(state)
+}
+
+fn model_unchanged(current: &Model, state: &AppState) -> bool {
+    current.lobby == state.lobby.status
+        && current.chat == state.chat.status
+        && current.version == state.session.backend_version
+        && current.player_name.as_deref()
+            == state
+                .auth
+                .player
+                .as_ref()
+                .map(|player| player.name.as_str())
+        && current.task == Task::None
+        && task_is_none(state)
+}
+
 fn model(state: &AppState) -> Model {
     Model {
         version: state.session.backend_version.clone(),
@@ -513,10 +593,18 @@ impl StatusBar {
             {
                 return;
             }
-            let next = core.read(cx).read(model);
-            if next != this.model {
-                this.model = next;
-                cx.notify();
+            let next = core.read(cx).read(|state| {
+                if model_unchanged(&this.model, state) {
+                    None
+                } else {
+                    Some(model(state))
+                }
+            });
+            if let Some(next) = next {
+                if next != this.model {
+                    this.model = next;
+                    cx.notify();
+                }
             }
         });
         // The labels are translated when copied, so a language switch copies

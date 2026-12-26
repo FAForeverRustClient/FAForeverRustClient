@@ -2338,7 +2338,7 @@ export const en = {
   "settings.game.experimentalBadge": "Experimental",
   "cache.stored": "Showing cached data · Last updated {date}",
   "settings.responses.title": "Public data cache",
-  "settings.responses.hint": "Stores leaderboard pages, tutorial lists and achievement descriptions. Clearing it leaves game files and personal settings untouched.",
+  "settings.responses.hint": "Stores public map pages, leaderboard pages, tutorial lists and achievement descriptions. Clearing it leaves game files and personal settings untouched.",
   "settings.responses.clear": "Clear public data cache",
   "settings.newsCache.title": "News cache",
   "settings.newsCache.hint": "Keeps the latest stories and community links between sessions. News images are stored in the image cache.",

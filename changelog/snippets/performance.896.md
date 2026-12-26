@@ -1,0 +1,5 @@
+- Faster startup by restoring sign-in in one request, preloading News, and deferring tray setup.
+- Switching back to News, Chat, Play, Leaderboard, Maps, Mods, and Replays is faster with less redundant redrawing.
+- Vault and leaderboard requests now use gzip compression for smaller, faster downloads.
+- Lower idle CPU use when the native client is open or minimised, and lower memory use across tabs.
+- The native map vault displays a saved public page while it checks for updates. Clear saved pages in Settings alongside leaderboard results.

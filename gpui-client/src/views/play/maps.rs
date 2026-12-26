@@ -81,6 +81,10 @@ impl MapIndex {
         true
     }
 
+    pub fn records(&self) -> &[CatalogueMap] {
+        &self.0.records
+    }
+
     pub fn find(&self, map: &str) -> Option<&VaultMap> {
         let name = normalized_folder(map);
         self.0
@@ -309,7 +313,7 @@ enum LocalPreview {
     Miss((String, bool), PngStamp, String),
 }
 
-const MAX_CACHED_PNGS: usize = 256;
+const MAX_CACHED_PNGS: usize = 64;
 
 /// Hashes up to 256 bytes from the middle of `data`: the start and end of a
 /// PNG are the same headers and trailer for every map.
@@ -354,7 +358,8 @@ impl PreviewRequests {
 pub(in crate::views) struct PreviewCache {
     requests: PreviewRequests,
     images: HashMap<(String, bool), CachedPng>,
-    url_cache: HashMap<(String, bool), Option<String>>,
+    small_urls: HashMap<String, Option<SharedString>>,
+    large_urls: HashMap<String, Option<SharedString>>,
     pending: Rc<RefCell<PendingPreviews>>,
     clock: u64,
 }
@@ -810,16 +815,20 @@ impl PreviewCache {
         }
     }
 
-    fn cached_preview_url(&mut self, folder: &str, large: bool) -> Option<String> {
-        let key = (folder.to_owned(), large);
-        if let Some(url) = self.url_cache.get(&key) {
+    fn cached_preview_url(&mut self, folder: &str, large: bool) -> Option<SharedString> {
+        let cache = if large {
+            &mut self.large_urls
+        } else {
+            &mut self.small_urls
+        };
+        if let Some(url) = cache.get(folder) {
             return url.clone();
         }
-        let url = preview_url(folder, large);
-        if self.url_cache.len() > 512 {
-            self.url_cache.clear();
+        let url = preview_url(folder, large).map(SharedString::from);
+        if cache.len() > 256 {
+            cache.clear();
         }
-        self.url_cache.insert(key, url.clone());
+        cache.insert(folder.to_owned(), url.clone());
         url
     }
 

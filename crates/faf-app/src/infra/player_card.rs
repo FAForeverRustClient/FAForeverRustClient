@@ -1177,7 +1177,7 @@ fn rating_change(journal: &Resource, included: &Index<'_>) -> RatingChange {
                 .get(&key)
                 .map(|board| value_string(&board.attributes, "technicalName"))
                 .filter(|name| !name.is_empty())
-                .unwrap_or(key.1)
+                .unwrap_or_else(|| key.1.to_string())
         })
         .unwrap_or_default();
     RatingChange {
@@ -1409,7 +1409,7 @@ fn parse_events(doc: &JsonApiDoc) -> Vec<PlayerEventCount> {
         .filter_map(|player_event| {
             let event_id = rel_one(player_event, "event")?.1;
             Some(PlayerEventCount {
-                event_id,
+                event_id: event_id.to_string(),
                 count: integer(player_event, "currentCount"),
             })
         })
@@ -1420,7 +1420,7 @@ fn parse_achievements(
     definitions: &JsonApiDoc,
     progress: Option<&JsonApiDoc>,
 ) -> Vec<PlayerAchievement> {
-    let progress_index: HashMap<String, &Resource> = progress
+    let progress_index: HashMap<&str, &Resource> = progress
         .into_iter()
         .flat_map(|doc| doc.data.iter())
         .filter_map(|item| Some((rel_one(item, "achievement")?.1, item)))
@@ -1429,7 +1429,7 @@ fn parse_achievements(
         .data
         .iter()
         .map(|definition| {
-            let player_value = progress_index.get(&definition.id).copied();
+            let player_value = progress_index.get(definition.id.as_str()).copied();
             PlayerAchievement {
                 id: definition.id.clone(),
                 name: text(definition, "name"),

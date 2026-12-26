@@ -1910,7 +1910,7 @@ export const pl: Partial<Record<MessageKey, Message>> = {
   "settings.game.experimentalBadge": "Eksperymentalne",
   "cache.stored": "Dane z pamięci podręcznej · Ostatnia aktualizacja {date}",
   "settings.responses.title": "Pamięć podręczna danych publicznych",
-  "settings.responses.hint": "Przechowuje rankingi, listy samouczków i opisy osiągnięć. Wyczyszczenie jej zachowuje pliki gry i ustawienia osobiste.",
+  "settings.responses.hint": "Przechowuje listy publicznych map, rankingi, listy samouczków i opisy osiągnięć. Wyczyszczenie jej zachowuje pliki gry i ustawienia osobiste.",
   "settings.responses.clear": "Wyczyść pamięć danych publicznych",
   "settings.newsCache.title": "Pamięć podręczna aktualności",
   "settings.newsCache.hint": "Zachowuje najnowsze wiadomości i odnośniki społeczności między sesjami. Obrazy znajdują się w pamięci podręcznej obrazów.",

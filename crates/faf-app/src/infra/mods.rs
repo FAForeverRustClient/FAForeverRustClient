@@ -344,9 +344,9 @@ fn parse_latest_mod_version(doc: &JsonApiDoc) -> Option<LatestModVersion> {
     let index = resource_index(&doc.included);
     let version = doc.data.first()?;
     let (_, mod_id) = rel_target(&version.relationships, "mod")?;
-    let owner = index.get(&("mod".to_string(), mod_id))?;
+    let owner = index.get(&("mod", mod_id))?;
     let (_, latest_id) = rel_target(&owner.relationships, "latestVersion")?;
-    let latest = index.get(&("modVersion".to_string(), latest_id))?;
+    let latest = index.get(&("modVersion", latest_id))?;
     let text = |name: &str| match latest.attributes.get(name) {
         Some(Value::String(text)) => text.clone(),
         Some(Value::Number(number)) => number.to_string(),
@@ -1992,7 +1992,7 @@ fn parse_vault_mods(doc: &JsonApiDoc) -> Vec<VaultMod> {
         .iter()
         .filter_map(|mod_res| {
             let (_, version_id) = rel_target(&mod_res.relationships, "latestVersion")?;
-            let version = index.get(&("modVersion".to_string(), version_id))?;
+            let version = index.get(&("modVersion", version_id))?;
             let (uploader_id, uploader) =
                 linked_player(doc, &index, &mod_res.relationships, "uploader");
             let uploader = uploader.unwrap_or_default();

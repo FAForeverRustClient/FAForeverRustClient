@@ -23,7 +23,7 @@ use disk::{DiskCache, Lookup};
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use gpui_kit::http_client::http::HeaderValue;
@@ -46,7 +46,10 @@ pub struct Unqueued;
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
 pub struct ImageClient {
-    client: reqwest::Client,
+    /// Built lazily on the background image runtime on the first actual
+    /// network download, so startup never blocks on TLS/root-certificate setup
+    /// before the main window opens, and disk-cached pictures never need it.
+    client: Arc<OnceLock<Result<reqwest::Client, String>>>,
     cache: Option<DiskCache>,
     pub(crate) scheduler: Scheduler,
     runtime: tokio::runtime::Runtime,
@@ -55,25 +58,29 @@ pub struct ImageClient {
 
 impl ImageClient {
     pub fn new(cache: Option<DiskCache>) -> anyhow::Result<Self> {
-        let client = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .https_only(true)
-            .timeout(TIMEOUT)
-            .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
-            .build()?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .thread_name("faf-gpui-images")
             .enable_all()
             .build()?;
         Ok(Self {
-            client,
+            client: Arc::new(OnceLock::new()),
             cache,
             scheduler: Scheduler::new(Arc::new(tokio::sync::Semaphore::new(PICTURE_SLOTS))),
             runtime,
             user_agent: HeaderValue::from_static(USER_AGENT),
         })
     }
+}
+
+fn build_http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .https_only(true)
+        .timeout(TIMEOUT)
+        .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
+        .build()
+        .map_err(|error| error.to_string())
 }
 
 /// Why a request is refused before it is sent, if it is.
@@ -183,6 +190,10 @@ impl HttpClient for ImageClient {
                 let _permit = match &downloads {
                     Some(queue) => Some(queue.acquire(&url).await?),
                     None => None,
+                };
+                let client = match client.get_or_init(build_http_client) {
+                    Ok(client) => client.clone(),
+                    Err(error) => anyhow::bail!("{error}"),
                 };
                 let response = client.get(&url).send().await?;
                 let status = response.status().as_u16();

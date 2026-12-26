@@ -284,6 +284,7 @@ impl ReplaysView {
 
         let local_lobby = lobby && next_active && self.source == ReplaysSection::Local;
         let live = self.source == ReplaysSection::Live && (lobby || social || mods);
+        // Players can join or change country without the directory becoming empty.
         let roster_flags_changed = social
             && self
                 .core
@@ -379,8 +380,8 @@ impl ReplaysView {
                 }
                 ReplaysSection::Online if nav && !self.online_started => {
                     self.online_started = true;
-                    // Navigation and a map/player search can arrive in the same
-                    // dispatch. Give the already-executed search first claim.
+                    // Player and map searches can arrive with navigation without
+                    // setting ReplayRequest, which only tracks opening a detail.
                     cx.defer_in(window, |this, window, cx| this.start_online(window, cx));
                 }
                 ReplaysSection::Online if replays => self.resolve_online_maps(cx),
@@ -428,7 +429,17 @@ impl ReplaysView {
         if active && self.source == ReplaysSection::Online && (nav || replays) {
             self.open_requested(window, cx);
         }
-        if active || was_active {
+        let ui_changed = previous != self.source
+            || results_changed
+            || replays
+            || maps_changed
+            || settings
+            || live
+            || other_relevant
+            || flushed_other
+            || (self.source != ReplaysSection::Online && local_lobby)
+            || roster_flags_changed;
+        if ui_changed {
             cx.notify();
         }
     }

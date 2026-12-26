@@ -59,6 +59,8 @@ pub struct LeaderboardView {
     core: Entity<Core>,
     /// The leaderboard slice, copied on every change to it.
     state: LeaderboardState,
+    /// Once every row has an avatar, social updates cannot fill any more.
+    avatars_complete: bool,
     /// What the other boards say about the players on the page, by player.
     cross: CrossRatings,
     /// The rating table's optional columns that are shown.
@@ -93,6 +95,7 @@ impl LeaderboardView {
         let mut view = Self {
             core,
             state: LeaderboardState::default(),
+            avatars_complete: false,
             cross: CrossRatings::new(),
             columns: Vec::new(),
             saved_former_names: false,
@@ -122,21 +125,32 @@ impl LeaderboardView {
         &mut self,
         players: &[PlayerProfile],
         directory: &crate::directory::Directory,
-    ) {
+    ) -> bool {
+        if self.avatars_complete || players.is_empty() {
+            return false;
+        }
+        let mut changed = false;
+        self.avatars_complete = true;
         let entries = self
             .state
             .rating_page
             .entries
             .iter_mut()
             .chain(&mut self.state.season_entries);
+        let mut ids = None;
         for entry in entries.filter(|entry| entry.avatar_url.is_none()) {
-            if let Some(player) = directory.ids(players).avatar(players, entry.player_id) {
+            let ids = ids.get_or_insert_with(|| directory.ids(players));
+            if let Some(player) = ids.avatar(players, entry.player_id) {
                 entry.avatar_url = Some(player.avatar_url.clone());
                 if entry.avatar_tooltip.is_none() && !player.avatar_tooltip.is_empty() {
                     entry.avatar_tooltip = Some(player.avatar_tooltip.clone());
                 }
+                changed = true;
+            } else {
+                self.avatars_complete = false;
             }
         }
+        changed
     }
 
     fn refresh(&mut self, event: &StateChanged, window: &mut Window, cx: &mut Context<Self>) {
@@ -169,32 +183,42 @@ impl LeaderboardView {
         if !(became_active || leaderboard || settings || social || auth) {
             return;
         }
+        let mut columns_changed = false;
         let mut former_names_changed = false;
+        let old_memory = self.filter_memory;
+        let mut friends_changed = false;
+        let mut avatars_changed = false;
         self.core.read(cx).read(|state| {
             if leaderboard {
                 if self.state.cross_ratings != state.leaderboard.cross_ratings {
                     self.cross = table::cross_rating_index(&state.leaderboard.cross_ratings);
                 }
                 self.state = state.leaderboard.clone();
+                self.avatars_complete = false;
             }
             if settings {
                 let browsing = &state.settings.browsing;
-                self.columns = browsing
+                let columns = browsing
                     .leaderboard_rating_columns
                     .iter()
-                    .filter_map(|key| Field::from_key(key))
-                    .collect();
+                    .filter_map(|key| Field::from_key(key));
+                if !columns.clone().eq(self.columns.iter().copied()) {
+                    self.columns = columns.collect();
+                    columns_changed = true;
+                }
                 if self.saved_former_names != browsing.leaderboard_include_former_names {
                     self.saved_former_names = browsing.leaderboard_include_former_names;
                     former_names_changed = true;
                 }
                 self.filter_memory = state.settings.general.filter_memory;
             }
-            if social {
+            if social && self.friends != state.social.friends {
                 self.friends = state.social.friends.clone();
+                friends_changed = true;
             }
             if leaderboard || social {
-                self.fill_worn_avatars(&state.social.players, &self.core.read(cx).directory);
+                avatars_changed =
+                    self.fill_worn_avatars(&state.social.players, &self.core.read(cx).directory);
             }
             if auth {
                 self.me = state
@@ -211,13 +235,21 @@ impl LeaderboardView {
             self.ratings.include_former_names = self.saved_former_names;
             self.update_player_placeholder(window, cx);
         }
-        if leaderboard || settings {
+        if leaderboard || former_names_changed || old_memory != self.filter_memory {
             self.ratings_changed(window, cx);
         }
         if leaderboard || auth {
             self.league_changed(cx);
         }
-        cx.notify();
+        if leaderboard
+            || columns_changed
+            || former_names_changed
+            || auth
+            || friends_changed
+            || avatars_changed
+        {
+            cx.notify();
+        }
     }
 
     fn cached_ratings(&self) -> Option<u32> {

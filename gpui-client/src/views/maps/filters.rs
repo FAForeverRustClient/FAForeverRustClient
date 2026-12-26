@@ -1197,7 +1197,7 @@ mod tests {
     #[test]
     #[ignore = "opens a native window using only in-memory services"]
     fn populated_map_vault_renders_on_desktop() {
-        use super::super::{MapItem, MapsView};
+        use super::super::{MapsView, PagePreview};
         use faf_domain::state::{MapListStatus, MapsSection};
         use gpui_kit::*;
         gpui_kit::application()
@@ -1220,8 +1220,8 @@ mod tests {
                             let mut view = MapsView::new(core, window, cx);
                             view._subscriptions.clear();
                             view.section = MapsSection::Vault;
-                            view.browse_status = MapListStatus::Ready;
-                            view.results = (1..=36)
+                            view.browse_status = MapListStatus::Loading;
+                            let rows = (1..=36)
                                 .map(|id| {
                                     let mut record =
                                         vault_map(id, &format!("Adaptive example {id}"));
@@ -1230,9 +1230,21 @@ mod tests {
                                             .into();
                                     record.recommended = true;
                                     view.installed_folders.insert(record.folder_name.clone());
-                                    MapItem::Vault(record.into())
+                                    record.into()
                                 })
                                 .collect();
+                            view.preview = Some(PagePreview {
+                                query: view.query(),
+                                rows,
+                                _read: Task::ready(()),
+                            });
+                            view.refresh_results();
+                            assert_eq!(view.results.len(), 36);
+                            view.page += 1;
+                            view.refresh_results();
+                            assert!(view.results.is_empty(), "never preview another page");
+                            view.page -= 1;
+                            view.refresh_results();
                             view.results_dirty = false;
                             view
                         })
@@ -1249,6 +1261,14 @@ mod tests {
                             .update(cx, |_, _, cx| {
                                 view.update(cx, |view, cx| {
                                     assert_eq!(view.results.len(), 36);
+                                    if i == 0 {
+                                        view.browse = view.preview.as_ref().unwrap().rows.clone();
+                                        view.browse[0].display_name = "Live map".into();
+                                        view.browse_status = MapListStatus::Ready;
+                                        assert!(view.sync_preview(cx));
+                                        view.refresh_results();
+                                        assert_eq!(view.results[0].name(), "Live map");
+                                    }
                                     view.selected = Some(view.results[i].folder().into());
                                     view.advanced = i == 1;
                                     cx.notify();

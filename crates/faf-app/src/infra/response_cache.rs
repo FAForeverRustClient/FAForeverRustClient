@@ -94,7 +94,8 @@ fn read_at<T: DeserializeOwned>(dir: &Path, key: &str, api_base: &str) -> Option
         if metadata.len() > MAX_COMPRESSED_BYTES {
             return None;
         }
-        let mut bytes = Vec::new();
+        let capacity = (metadata.len().saturating_mul(5)).min(MAX_JSON_BYTES) as usize;
+        let mut bytes = Vec::with_capacity(capacity);
         zstd::stream::read::Decoder::new(file)
             .ok()?
             .take(MAX_JSON_BYTES + 1)
@@ -190,6 +191,15 @@ fn prune(dir: &Path, kept: &Path, limit: usize) {
     }
 }
 
+/// For callers already running on a blocking worker outside Tokio.
+pub(super) fn read_blocking<T: DeserializeOwned>(
+    kind: &str,
+    key: &str,
+    api_base: &str,
+) -> Option<Cached<T>> {
+    read_at(&kind_dir(kind).ok()?, key, api_base)
+}
+
 /// The stored answer for `key`, or `None` on any miss.
 pub(crate) async fn read<T: DeserializeOwned + Send + 'static>(
     kind: &'static str,
@@ -255,7 +265,7 @@ fn owned(name: &str) -> bool {
 
 fn inspect_at(root: &Path, clear: bool) -> std::io::Result<(u64, usize)> {
     let mut usage = (0, 0);
-    for kind in ["leaderboard", "tutorials", "achievements"] {
+    for kind in ["leaderboard", "tutorials", "achievements", "map-pages"] {
         let dir = root.join(kind);
         match dir.symlink_metadata() {
             Ok(meta) if !meta.is_dir() => continue,
@@ -301,14 +311,67 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("leaderboard");
         write_at(&dir, "page", API, &42, 100, 8).unwrap();
+        let maps = root.path().join("map-pages");
+        write_at(&maps, "vault", API, &42, 100, 8).unwrap();
         let unrelated = dir.join("other.json.zst");
         std::fs::write(&unrelated, b"keep").unwrap();
         let (size, count) = inspect_at(root.path(), false).unwrap();
-        assert_eq!(count, 1);
+        assert_eq!(count, 2);
         assert!(size > 0);
         assert_eq!(inspect_at(root.path(), true).unwrap(), (0, 0));
         assert!(unrelated.exists());
+        assert!(!maps.join(file_name("vault")).exists());
         assert!(!dir.join(file_name("page")).exists());
+    }
+
+    #[test]
+    fn public_map_grid_round_trip() {
+        use faf_domain::state::VaultMap;
+        let dir = tempfile::tempdir().unwrap();
+        let rows: Vec<_> = (1..=36)
+            .map(|id| {
+                let name = format!("Example map {id}");
+                VaultMap {
+                    map_id: id,
+                    version_id: id,
+                    display_name: name,
+                    author: Some("Mapper".into()),
+                    author_id: Some(7),
+                    folder_name: format!("example_{id}.v0001"),
+                    version: "1".into(),
+                    description: "A map for four players. ".repeat(20),
+                    map_type: "skirmish".into(),
+                    max_players: 4,
+                    width: 512,
+                    height: 512,
+                    games_played: 20,
+                    version_games_played: 5,
+                    ranked: true,
+                    hidden: false,
+                    recommended: true,
+                    rating_tenths: 42,
+                    reviews: 10,
+                    created_at: "2024-05-01T12:00:00Z".into(),
+                    download_url: format!("https://example.invalid/{id}.zip"),
+                    thumbnail_url: format!("https://example.invalid/{id}.png"),
+                    thumbnail_url_large: format!("https://example.invalid/large/{id}.png"),
+                }
+            })
+            .collect();
+        write_at(dir.path(), "grid", API, &rows, 100, 8).unwrap();
+        let mut samples = Vec::new();
+        for _ in 0..30 {
+            let start = std::time::Instant::now();
+            let saved = read_at::<Vec<VaultMap>>(dir.path(), "grid", API).unwrap();
+            samples.push(start.elapsed());
+            assert_eq!(saved.value, rows);
+        }
+        samples.sort_unstable();
+        println!(
+            "36 cached maps, disk read and decode: median {:?}, p95 {:?}",
+            (samples[14] + samples[15]) / 2,
+            samples[28]
+        );
     }
 
     const API: &str = "https://api.example.invalid";

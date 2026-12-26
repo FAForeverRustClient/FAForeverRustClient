@@ -14,6 +14,7 @@ use serde_json::Value;
 use crate::infra::env_or;
 use crate::infra::jsonapi::{
     fetch_document, rel_target, rel_targets, resource_index, JsonApiDoc, JsonApiResource,
+    ResourceIndex,
 };
 use crate::infra::league_keys::{division_key, subdivision_key};
 use crate::ports::LeaderboardPort;
@@ -558,7 +559,7 @@ fn bool_attr(resource: &JsonApiResource, name: &str) -> Option<bool> {
 
 fn avatar_info(
     resource: Option<&JsonApiResource>,
-    index: &HashMap<(String, String), &JsonApiResource>,
+    index: &ResourceIndex<'_>,
 ) -> (Option<String>, Option<String>) {
     let Some(resource) = resource else {
         return (None, None);
@@ -821,10 +822,7 @@ fn meta_i32(meta: &Value, key: &str) -> Option<i32> {
         .and_then(|value| i32::try_from(value).ok())
 }
 
-fn resolve_tier(
-    resource: &JsonApiResource,
-    index: &HashMap<(String, String), &JsonApiResource>,
-) -> Option<LeaderboardTier> {
+fn resolve_tier(resource: &JsonApiResource, index: &ResourceIndex<'_>) -> Option<LeaderboardTier> {
     let division =
         rel_target(&resource.relationships, "leagueSeasonDivision").and_then(|key| index.get(&key));
     // Identifiers, not labels: the UI names a division from its catalogue,

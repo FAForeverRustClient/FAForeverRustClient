@@ -90,19 +90,22 @@ impl FrameDemand {
     }
 }
 
-/// How long the vsync thread sleeps at most while no shown window wants a
-/// frame, so it still notices a device loss or a window shown without a
-/// message.
-pub(crate) const IDLE_CHECK: Duration = Duration::from_millis(250);
+/// How long the vsync thread sleeps at most while a shown window is idle, so
+/// it still notices a device loss.
+pub(crate) const IDLE_CHECK: Duration = Duration::from_secs(2);
 
-/// Every shown window is invalidated this often even without a request, so a
-/// change that asked for no frame shows within a second.
-pub(crate) const REFRESH: Duration = Duration::from_secs(1);
+/// How long the vsync thread sleeps while every window is hidden or minimized.
+/// Restoring or showing a window wakes it immediately via `wake_vsync`.
+pub(crate) const HIDDEN_IDLE_CHECK: Duration = Duration::from_secs(10);
+
+/// Every shown window is invalidated this often even without a request, as a
+/// slow safety net for any change that asked for no frame.
+pub(crate) const REFRESH: Duration = Duration::from_secs(10);
 
 static VSYNC_WAKE: Mutex<bool> = Mutex::new(false);
 static VSYNC_WAKE_SIGNAL: Condvar = Condvar::new();
 
-fn wake_vsync() {
+pub(crate) fn wake_vsync() {
     if let Ok(mut woken) = VSYNC_WAKE.lock() {
         *woken = true;
         VSYNC_WAKE_SIGNAL.notify_all();

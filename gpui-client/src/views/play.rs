@@ -259,14 +259,13 @@ impl PlayView {
             }
             // Keep lightweight join-state transitions working even when off-tab.
             if lobby {
-                let previous_join = self.join.clone();
-                let next_join = self.core.read(cx).read(|state| {
+                let join_changed = self.core.read(cx).read(|state| {
                     self.mode = state.lobby.play_mode;
                     self.status = state.lobby.status;
-                    state.lobby.join.clone()
+                    (self.join != state.lobby.join).then(|| state.lobby.join.clone())
                 });
-                if previous_join != next_join {
-                    self.join = next_join;
+                if let Some(next_join) = join_changed {
+                    let previous_join = std::mem::replace(&mut self.join, next_join);
                     if let JoinState::Failed { id, .. } = self.join {
                         self.selected = Some(id);
                     }
@@ -303,14 +302,31 @@ impl PlayView {
 
         let was_custom = self.mode == PlayMode::Custom;
         let mut custom_changed = false;
+        let mut maps_changed = false;
+        let mut mods_changed = false;
+        let mut social_changed = false;
+        let mut settings_changed = false;
+        let mut ui_changed = preview;
         let previous_join = self.join.clone();
         let old_prefill = self.host_prefill.clone();
         self.core.read(cx).read(|state| {
             if lobby {
-                self.mode = state.lobby.play_mode;
-                self.status = state.lobby.status;
-                self.join = state.lobby.join.clone();
-                self.host_prefill = state.lobby.host_prefill.clone();
+                if self.mode != state.lobby.play_mode {
+                    self.mode = state.lobby.play_mode;
+                    ui_changed = true;
+                }
+                if self.status != state.lobby.status {
+                    self.status = state.lobby.status;
+                    ui_changed = true;
+                }
+                if self.join != state.lobby.join {
+                    self.join = state.lobby.join.clone();
+                    ui_changed = true;
+                }
+                if self.host_prefill != state.lobby.host_prefill {
+                    self.host_prefill = state.lobby.host_prefill.clone();
+                    ui_changed = true;
+                }
                 // Most lobby broadcasts only change presences or queues.
                 // Keep both lists current for joins, including in other modes.
                 let mut custom = 0;
@@ -330,60 +346,95 @@ impl PlayView {
                 custom_changed |= custom != self.games.len();
                 self.games.truncate(custom);
                 self.coop_games.truncate(coop);
-                self.counts[0] = self.games.len();
-                self.counts[2] = self.coop_games.len();
-                self.counts[1] = state
-                    .lobby
-                    .matchmaker_queues
-                    .iter()
-                    .map(|queue| queue.num_players.max(0) as usize)
-                    .sum();
+                let next_counts = [
+                    self.games.len(),
+                    state
+                        .lobby
+                        .matchmaker_queues
+                        .iter()
+                        .map(|queue| queue.num_players.max(0) as usize)
+                        .sum(),
+                    self.coop_games.len(),
+                ];
+                if self.counts[..3] != next_counts {
+                    self.counts[..3].copy_from_slice(&next_counts);
+                    ui_changed = true;
+                }
             }
             if maps {
-                self.maps.refresh(&state.maps.vault);
+                maps_changed = self.maps.refresh(&state.maps.vault);
+                ui_changed |= maps_changed;
             }
             if mods {
-                self.mod_ranks = state
+                let next_ranks: HashMap<String, bool> = state
                     .mods
                     .vault
                     .iter()
                     .map(|entry| (entry.uid.to_ascii_lowercase(), entry.ranked))
                     .collect();
+                if self.mod_ranks != next_ranks {
+                    self.mod_ranks = next_ranks;
+                    mods_changed = true;
+                    ui_changed = true;
+                }
             }
             if social || auth {
-                self.friends = state
-                    .social
-                    .friends
-                    .iter()
-                    .map(|name| name.to_lowercase())
-                    .collect();
-                self.foes = state
-                    .social
-                    .foes
-                    .iter()
-                    .map(|name| name.to_lowercase())
-                    .collect();
-                self.own_name = state
+                let friends_changed = self.friends.len() != state.social.friends.len()
+                    || state
+                        .social
+                        .friends
+                        .iter()
+                        .any(|name| !self.friends.contains(&name.to_lowercase()));
+                if friends_changed {
+                    self.friends = state
+                        .social
+                        .friends
+                        .iter()
+                        .map(|name| name.to_lowercase())
+                        .collect();
+                    social_changed = true;
+                }
+                let foes_changed = self.foes.len() != state.social.foes.len()
+                    || state
+                        .social
+                        .foes
+                        .iter()
+                        .any(|name| !self.foes.contains(&name.to_lowercase()));
+                if foes_changed {
+                    self.foes = state
+                        .social
+                        .foes
+                        .iter()
+                        .map(|name| name.to_lowercase())
+                        .collect();
+                    social_changed = true;
+                }
+                let next_own_name = state
                     .auth
                     .player
                     .as_ref()
-                    .map(|p| p.name.clone())
+                    .map(|p| p.name.as_str())
                     .unwrap_or_default();
-                self.own_profile = state
-                    .auth
-                    .player
-                    .as_ref()
-                    .and_then(|player| {
-                        self.core
-                            .read(cx)
-                            .directory
-                            .player(&state.social.players, player.id)
-                    })
-                    .cloned();
+                if self.own_name != next_own_name {
+                    self.own_name = next_own_name.to_owned();
+                    social_changed = true;
+                }
+                let next_profile = state.auth.player.as_ref().and_then(|player| {
+                    self.core
+                        .read(cx)
+                        .directory
+                        .player(&state.social.players, player.id)
+                });
+                if self.own_profile.as_ref() != next_profile {
+                    self.own_profile = next_profile.cloned();
+                    social_changed = true;
+                }
+                ui_changed |= social_changed;
             }
             if settings {
                 if self.layout != state.settings.browsing.custom_games_view {
                     self.list.remeasure();
+                    settings_changed = true;
                 }
                 let prefs = &state.settings.browsing.custom_games_browser;
                 if self.preferences.column_widths != prefs.column_widths
@@ -393,20 +444,33 @@ impl PlayView {
                 {
                     self.column_drag = None;
                 }
-                self.preferences = state.settings.browsing.custom_games_browser.clone();
-                self.layout = state.settings.browsing.custom_games_view;
-                self.preferred_columns = state.settings.appearance.game_tile_columns;
-                self.name_colors = state.settings.chat.name_colors.clone();
-                self.colored_names = state.settings.chat.colored_names;
+                if self.preferences != *prefs
+                    || self.layout != state.settings.browsing.custom_games_view
+                    || self.preferred_columns != state.settings.appearance.game_tile_columns
+                    || self.name_colors != state.settings.chat.name_colors
+                    || self.colored_names != state.settings.chat.colored_names
+                {
+                    self.preferences = state.settings.browsing.custom_games_browser.clone();
+                    self.layout = state.settings.browsing.custom_games_view;
+                    self.preferred_columns = state.settings.appearance.game_tile_columns;
+                    self.name_colors = state.settings.chat.name_colors.clone();
+                    self.colored_names = state.settings.chat.colored_names;
+                    settings_changed = true;
+                }
+                ui_changed |= settings_changed;
             }
             if galactic {
-                self.counts[3] = state.galactic_war.statistics.as_ref().map_or(0, |stats| {
+                let next_galactic = state.galactic_war.statistics.as_ref().map_or(0, |stats| {
                     stats
                         .factions
                         .iter()
                         .map(|faction| faction.num_online_avatars as usize)
                         .sum()
                 });
+                if self.counts[3] != next_galactic {
+                    self.counts[3] = next_galactic;
+                    ui_changed = true;
+                }
             }
         });
         if lobby && previous_join != self.join {
@@ -443,17 +507,19 @@ impl PlayView {
         }
         if self.mode == PlayMode::Custom
             && (!was_custom
-                || became_visible
                 || custom_changed
-                || maps
-                || mods
-                || settings
-                || social
+                || maps_changed
+                || mods_changed
+                || settings_changed
+                || social_changed
                 || auth)
         {
             self.filter(cx);
+            ui_changed = true;
         }
-        cx.notify();
+        if ui_changed || custom_changed {
+            cx.notify();
+        }
     }
 
     fn send(&self, command: impl Into<faf_domain::AppCommand>, cx: &App) {

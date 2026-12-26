@@ -13,7 +13,7 @@ use faf_domain::state::{ReplayPlayer, ReplayTeam, VaultReplay};
 use serde_json::Value;
 
 use crate::infra::jsonapi::{
-    rel_target, rel_targets, resource_index, value_i32, JsonApiDoc, JsonApiResource,
+    rel_target, rel_targets, resource_index, value_i32, JsonApiDoc, JsonApiResource, ResourceIndex,
 };
 use crate::infra::GENERATED_MAP_PLACEHOLDER_URL;
 
@@ -24,7 +24,7 @@ use crate::infra::GENERATED_MAP_PLACEHOLDER_URL;
 fn resolve_map_name(
     game_attributes: &Value,
     relationships: &Value,
-    index: &HashMap<(String, String), &JsonApiResource>,
+    index: &ResourceIndex<'_>,
     mod_name: &str,
 ) -> String {
     if let Some(mv) = rel_target(relationships, "mapVersion").and_then(|k| index.get(&k)) {
@@ -127,10 +127,7 @@ fn resolve_map_name(
 }
 
 /// `game.relationships.featuredMod -> featuredMod.attributes.technicalName`.
-fn resolve_mod_name(
-    relationships: &Value,
-    index: &HashMap<(String, String), &JsonApiResource>,
-) -> String {
+fn resolve_mod_name(relationships: &Value, index: &ResourceIndex<'_>) -> String {
     rel_target(relationships, "featuredMod")
         .and_then(|k| index.get(&k))
         .and_then(|m| m.attributes.get("technicalName"))
@@ -143,10 +140,7 @@ fn resolve_mod_name(
 /// Same relationship chain as [`resolve_map_name`], but reads straight off
 /// the `mapVersion` resource rather than following into `map`: mirrors
 /// `infra::maps`'s exact attribute name for map thumbnails.
-fn resolve_map_thumbnail(
-    relationships: &Value,
-    index: &HashMap<(String, String), &JsonApiResource>,
-) -> String {
+fn resolve_map_thumbnail(relationships: &Value, index: &ResourceIndex<'_>) -> String {
     rel_target(relationships, "mapVersion")
         .and_then(|k| index.get(&k))
         .and_then(|mv| mv.attributes.get("thumbnailUrlSmall"))
@@ -165,7 +159,7 @@ fn resolve_map_thumbnail(
 /// `avatarUrl` attribute carries no name.
 fn resolve_player_avatar(
     player: Option<&JsonApiResource>,
-    index: &HashMap<(String, String), &JsonApiResource>,
+    index: &ResourceIndex<'_>,
 ) -> (Option<String>, Option<String>) {
     let Some(player) = player else {
         return (None, None);
@@ -198,10 +192,7 @@ fn resolve_player_avatar(
     (text(player, "avatarUrl"), None)
 }
 
-fn resolve_teams(
-    relationships: &Value,
-    index: &HashMap<(String, String), &JsonApiResource>,
-) -> Vec<ReplayTeam> {
+fn resolve_teams(relationships: &Value, index: &ResourceIndex<'_>) -> Vec<ReplayTeam> {
     let mut by_team: HashMap<i32, Vec<ReplayPlayer>> = HashMap::new();
     for key in rel_targets(relationships, "playerStats") {
         let Some(stat) = index.get(&key) else {
@@ -269,10 +260,7 @@ fn resolve_teams(
 /// `VaultReplay::leaderboard`). Every journal of one game names the same
 /// board in practice; one that is not `global` wins over one that is, since
 /// it is the matchmaker board that has to be found.
-fn resolve_leaderboard(
-    relationships: &Value,
-    index: &HashMap<(String, String), &JsonApiResource>,
-) -> String {
+fn resolve_leaderboard(relationships: &Value, index: &ResourceIndex<'_>) -> String {
     let mut found = String::new();
     let journals = rel_targets(relationships, "playerStats")
         .into_iter()
@@ -298,10 +286,7 @@ fn resolve_leaderboard(
 /// Match quality uses the same TrueSkill parameters as the Java client. The
 /// result is meaningful only for two competitive teams whose first rating
 /// journal contains both the mean and deviation.
-fn resolve_match_quality(
-    relationships: &Value,
-    index: &HashMap<(String, String), &JsonApiResource>,
-) -> Option<i32> {
+fn resolve_match_quality(relationships: &Value, index: &ResourceIndex<'_>) -> Option<i32> {
     let mut by_team: HashMap<i32, Vec<(f64, f64)>> = HashMap::new();
     for key in rel_targets(relationships, "playerStats") {
         let stat = index.get(&key)?;
@@ -447,10 +432,7 @@ fn displayed_rating_with_fields(
 }
 
 /// `game.relationships.reviewsSummary -> reviewsSummary.attributes`.
-fn resolve_reviews(
-    relationships: &Value,
-    index: &HashMap<(String, String), &JsonApiResource>,
-) -> (Option<f32>, Option<i32>) {
+fn resolve_reviews(relationships: &Value, index: &ResourceIndex<'_>) -> (Option<f32>, Option<i32>) {
     let Some(summary) = rel_target(relationships, "reviewsSummary").and_then(|k| index.get(&k))
     else {
         return (None, None);

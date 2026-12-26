@@ -248,6 +248,7 @@ impl WindowsWindowInner {
                 .callbacks
                 .request_frame
                 .set(Some(restore_from_minimized));
+            self.state.frame_demand.wake();
         } else {
             should_resize_renderer = true;
         }
@@ -1321,6 +1322,7 @@ impl WindowsWindowInner {
     ) -> Option<isize> {
         self.report_visibility();
         if wparam.0 == 1 {
+            self.state.frame_demand.wake();
             self.draw_window(handle, false);
         }
         None

@@ -2027,7 +2027,7 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "settings.game.experimentalBadge": "Experimentell",
   "cache.stored": "Gespeicherte Daten · Stand {date}",
   "settings.responses.title": "Cache für öffentliche Daten",
-  "settings.responses.hint": "Speichert Ranglistenseiten, Tutoriallisten und Beschreibungen von Erfolgen. Beim Leeren bleiben Spieldateien und persönliche Einstellungen erhalten.",
+  "settings.responses.hint": "Speichert öffentliche Kartenlisten, Ranglistenseiten, Tutoriallisten und Beschreibungen von Erfolgen. Beim Leeren bleiben Spieldateien und persönliche Einstellungen erhalten.",
   "settings.responses.clear": "Cache für öffentliche Daten leeren",
   "settings.newsCache.title": "Nachrichten-Cache",
   "settings.newsCache.hint": "Speichert aktuelle Meldungen und Community-Links. Bilder liegen im Bildercache.",
