@@ -1,0 +1,1 @@
+- The project page on GitHub has a link to support the client's developers on Ko-fi. The client itself does not change.
