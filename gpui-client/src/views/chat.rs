@@ -646,6 +646,7 @@ impl ChatView {
             return false;
         }
         let board = self.roster.board;
+        let previous_visible = self.model.visible_messages.len();
         let core = self.core.read(cx);
         let synced = core.read(|state| {
             if state.nav.active_tab == faf_domain::state::Tab::Chat {
@@ -681,21 +682,35 @@ impl ChatView {
                 self.shown = self.shown.max(visible.len() - at);
             }
         }
-        let rows = if self.is_filtered() {
-            self.model.visible_messages.clone()
+        let visible = &self.model.visible_messages;
+        let start = if self.is_filtered() {
+            0
         } else {
-            recent_rows(&self.model, self.shown)
+            visible.len().saturating_sub(self.shown)
         };
-        splice_appended(
-            &self.rows,
-            &rows,
-            synced.retained.as_deref(),
-            |range, count| {
-                self.log.splice(range, count);
-            },
-        );
-        self.rows = rows;
-        self.update_matches(false);
+        // Typing and roster updates often leave every row in place. Evictions
+        // can reuse indices for different messages, so always splice those.
+        if synced.retained.is_some()
+            || previous_visible != visible.len()
+            || self.rows.len() != visible.len() - start
+        {
+            let rows = &visible[start..];
+            splice_appended(
+                &self.rows,
+                rows,
+                synced.retained.as_deref(),
+                |range, count| {
+                    self.log.splice(range, count);
+                },
+            );
+            self.rows.clear();
+            self.rows.extend_from_slice(rows);
+        }
+        if synced.retained.is_some() {
+            self.update_matches(false);
+        } else {
+            self.extend_matches(previous_visible);
+        }
         self.mark_read(window, cx);
         self.schedule_expiry(window, cx);
         cx.notify();
@@ -958,15 +973,26 @@ impl ChatView {
         if self.query.is_empty() {
             return;
         }
-        self.matches
-            .extend(self.model.visible_messages.iter().copied().filter(|ix| {
-                let message = &self.model.active.messages[*ix];
-                self.model.prepared[*ix].matches(message, &self.query)
-            }));
-        self.match_index = self.match_index.min(self.matches.len().saturating_sub(1));
+        self.extend_matches(0);
         if reveal {
             self.reveal_match();
         }
+    }
+
+    fn extend_matches(&mut self, start: usize) {
+        if self.query.is_empty() {
+            return;
+        }
+        self.matches.extend(
+            self.model.visible_messages[start..]
+                .iter()
+                .copied()
+                .filter(|ix| {
+                    let message = &self.model.active.messages[*ix];
+                    self.model.prepared[*ix].matches(message, &self.query)
+                }),
+        );
+        self.match_index = self.match_index.min(self.matches.len().saturating_sub(1));
     }
 
     fn reveal_match(&mut self) {

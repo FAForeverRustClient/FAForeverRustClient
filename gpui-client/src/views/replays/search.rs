@@ -1718,8 +1718,7 @@ impl LocalFilters {
         let title = query.title.to_lowercase();
         let players = query.player_names();
         let after = valid_date(&query.after);
-        let before = valid_date(&query.before);
-        let date_matters = after.is_some() || before.is_some();
+        let until = valid_date(&query.before).map(|start| start + DAY);
         let filter_notes = self.uses_notes();
         let mut game_notes = HashMap::new();
         let mut file_notes = HashMap::new();
@@ -1737,7 +1736,16 @@ impl LocalFilters {
             .iter()
             .enumerate()
             .filter_map(|(index, replay)| {
-                let date = date_matters.then(|| local_iso_date(local_timestamp(replay).into()));
+                if (after.is_some() || until.is_some())
+                    && !in_local_dates(
+                        local_timestamp(replay).into(),
+                        after,
+                        until,
+                        crate::datetime::local_offset,
+                    )
+                {
+                    return None;
+                }
                 let matches_note = !filter_notes
                     || (match replay.uid {
                         Some(uid) if uid > 0 => game_notes.get(&uid),
@@ -1801,10 +1809,6 @@ impl LocalFilters {
                         replay
                             .duration_seconds
                             .is_none_or(|duration| duration >= min * 60)
-                    })
-                    && date.is_none_or(|date| {
-                        after.is_none_or(|after| date.as_str() >= after)
-                            && before.is_none_or(|before| date.as_str() <= before)
                     });
                 matches.then_some(index)
             })
@@ -1936,12 +1940,32 @@ pub(super) fn local_player_count(replay: &LocalReplay) -> i32 {
     }
 }
 
-fn valid_date(value: &str) -> Option<&str> {
+const DAY: i64 = 86_400;
+
+// Compare calendar labels on a common scale. Only instants within a day of
+// a boundary can change sides in a real time zone. Use the offset at the
+// replay itself there, so a change of daylight saving time stays correct.
+fn in_local_dates(
+    timestamp: i64,
+    after: Option<i64>,
+    until: Option<i64>,
+    offset: impl FnOnce(i64) -> i64,
+) -> bool {
+    let near = |bound: i64| timestamp.abs_diff(bound) <= DAY as u64;
+    let local = if after.is_some_and(near) || until.is_some_and(near) {
+        timestamp + offset(timestamp)
+    } else {
+        timestamp
+    };
+    after.is_none_or(|start| local >= start) && until.is_none_or(|end| local < end)
+}
+
+fn valid_date(value: &str) -> Option<i64> {
     if value.len() != 10 {
         return None;
     }
     let seconds = crate::datetime::parse_instant(&format!("{value}T00:00:00Z"))?;
-    (iso_date(seconds.try_into().ok()?) == value).then_some(value)
+    (iso_date(seconds.try_into().ok()?) == value).then_some(seconds)
 }
 
 pub(super) fn local_iso_date(timestamp: i64) -> String {
@@ -1953,6 +1977,10 @@ pub(super) fn iso_date(timestamp: u64) -> String {
     let (year, month, day) = crate::datetime::civil_from_days((timestamp / 86_400) as i64);
     format!("{year:04}-{month:02}-{day:02}")
 }
+
+#[cfg(test)]
+#[path = "search_benchmark.rs"]
+mod search_benchmark;
 
 #[cfg(test)]
 mod tests {
@@ -2074,9 +2102,36 @@ mod tests {
 
     #[test]
     fn local_replay_dates_require_real_calendar_days() {
-        assert_eq!(valid_date("2024-02-29"), Some("2024-02-29"));
+        assert_eq!(valid_date("2024-02-29"), Some(1_709_164_800));
         assert_eq!(valid_date("2026-02-29"), None);
         assert_eq!(valid_date("2026-11-28T00:00:00Z"), None);
         assert_eq!(valid_date(""), None);
+    }
+
+    #[test]
+    fn replay_filter_agrees_with_local_calendar_at_date_boundaries() {
+        use super::{in_local_dates, DAY};
+        let first = valid_date("2024-02-29").unwrap();
+        for offset in [-43200, -3600, 0, 19800, 50400] {
+            for delta in [-2 * DAY, -DAY, -1, 0, 1, DAY - 1, DAY, 2 * DAY] {
+                let at = first + delta - offset;
+                let local = crate::datetime::LocalTime::at(at, offset);
+                let date = format!("{:04}-{:02}-{:02}", local.year, local.month, local.day);
+                for (after, until) in [
+                    (Some(first), Some(first + DAY)),
+                    (None, Some(first + DAY)),
+                    (Some(first), None),
+                ] {
+                    assert_eq!(
+                        in_local_dates(at, after, until, |t| {
+                            assert_eq!(t, at);
+                            offset
+                        }),
+                        (after.is_none() || date.as_str() >= "2024-02-29")
+                            && (until.is_none() || date.as_str() <= "2024-02-29")
+                    );
+                }
+            }
+        }
     }
 }

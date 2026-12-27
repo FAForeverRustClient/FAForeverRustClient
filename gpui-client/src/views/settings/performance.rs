@@ -122,7 +122,7 @@ struct Process {
 }
 
 #[cfg(windows)]
-fn process_sample() -> (Option<u64>, Option<usize>) {
+pub(crate) fn process_sample() -> (Option<u64>, Option<usize>) {
     use windows::Win32::{
         Foundation::FILETIME,
         System::{

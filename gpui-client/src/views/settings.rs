@@ -21,6 +21,8 @@ mod general;
 mod notifications;
 mod paths;
 mod performance;
+#[cfg(all(test, windows))]
+pub(crate) use performance::process_sample;
 mod sections;
 
 pub(crate) use appearance::TileGridMeasurement;
