@@ -160,6 +160,23 @@ impl HostMap {
     }
 }
 
+struct CatalogEntry {
+    map: HostMap,
+    title_lower: String,
+    folder_lower: String,
+}
+
+impl CatalogEntry {
+    fn new(map: HostMap, folder_lower: String) -> Self {
+        let title_lower = map.title.to_lowercase();
+        Self {
+            map,
+            title_lower,
+            folder_lower,
+        }
+    }
+}
+
 struct HostEditor {
     parent: WeakEntity<PlayView>,
     core: Entity<Core>,
@@ -180,7 +197,7 @@ struct HostEditor {
     enforce: bool,
     featured: &'static str,
     map: String,
-    catalog: Vec<HostMap>,
+    catalog: Vec<CatalogEntry>,
     art: PreviewCache,
     map_index: MapIndex,
     favorites: HashSet<String>,
@@ -331,20 +348,25 @@ impl HostEditor {
                 self.map_index.refresh(&state.maps.vault);
                 let mut catalog: Vec<_> = OFFICIAL_MAPS
                     .into_iter()
-                    .map(|(folder, title)| HostMap {
-                        folder: folder.into(),
-                        title: title.into(),
-                        meta: maps::official_metadata(folder),
-                        description: t("lobby.host.mapOfficialDescription"),
-                        author: None,
-                        version: Some("1.0".into()),
-                        ranked: true,
-                        installed: false,
+                    .map(|(folder, title)| {
+                        CatalogEntry::new(
+                            HostMap {
+                                folder: folder.into(),
+                                title: title.into(),
+                                meta: maps::official_metadata(folder),
+                                description: t("lobby.host.mapOfficialDescription"),
+                                author: None,
+                                version: Some("1.0".into()),
+                                ranked: true,
+                                installed: false,
+                            },
+                            folder.to_lowercase(),
+                        )
                     })
                     .collect();
                 let mut seen: HashSet<_> = catalog
                     .iter()
-                    .map(|map| map.folder.to_lowercase())
+                    .map(|entry| entry.folder_lower.clone())
                     .collect();
                 let mut hidden = HashSet::new();
                 for map in &state.maps.installed {
@@ -361,7 +383,7 @@ impl HostEditor {
                         hidden.insert(key);
                         continue;
                     }
-                    if !seen.insert(key) {
+                    if !seen.insert(key.clone()) {
                         continue;
                     }
                     let max = if map.max_players > 0 {
@@ -379,36 +401,40 @@ impl HostEditor {
                     } else {
                         vault.map_or(0, |map| map.height)
                     };
-                    catalog.push(HostMap {
-                        folder: map.folder_name.clone(),
-                        title: vault.map_or_else(
-                            || map.display_name.clone(),
-                            |map| map.display_name.clone(),
-                        ),
-                        meta: (max > 0 || width > 0 || height > 0).then_some((max, width, height)),
-                        author: vault.and_then(|map| map.author.clone()),
-                        version: map
-                            .version
-                            .clone()
-                            .filter(|version| !version.is_empty())
-                            .or_else(|| {
-                                maps::folder_version(&map.folder_name)
-                                    .map(|version| version.to_string())
-                            })
-                            .or_else(|| vault.map(|map| map.version.clone())),
-                        ranked: vault.map_or(
-                            is_generated_map(&map.folder_name)
-                                || maps::official_map(&map.folder_name).is_some(),
-                            |map| map.ranked,
-                        ),
-                        installed: true,
-                        description: map
-                            .description
-                            .clone()
-                            .filter(|value| !value.is_empty())
-                            .or_else(|| vault.map(|map| map.description.clone()))
-                            .unwrap_or_default(),
-                    });
+                    catalog.push(CatalogEntry::new(
+                        HostMap {
+                            folder: map.folder_name.clone(),
+                            title: vault.map_or_else(
+                                || map.display_name.clone(),
+                                |map| map.display_name.clone(),
+                            ),
+                            meta: (max > 0 || width > 0 || height > 0)
+                                .then_some((max, width, height)),
+                            author: vault.and_then(|map| map.author.clone()),
+                            version: map
+                                .version
+                                .clone()
+                                .filter(|version| !version.is_empty())
+                                .or_else(|| {
+                                    maps::folder_version(&map.folder_name)
+                                        .map(|version| version.to_string())
+                                })
+                                .or_else(|| vault.map(|map| map.version.clone())),
+                            ranked: vault.map_or(
+                                is_generated_map(&map.folder_name)
+                                    || maps::official_map(&map.folder_name).is_some(),
+                                |map| map.ranked,
+                            ),
+                            installed: true,
+                            description: map
+                                .description
+                                .clone()
+                                .filter(|value| !value.is_empty())
+                                .or_else(|| vault.map(|map| map.description.clone()))
+                                .unwrap_or_default(),
+                        },
+                        key,
+                    ));
                 }
                 for folder in self
                     .favorites
@@ -417,15 +443,18 @@ impl HostEditor {
                     .chain(self.uncatalogued.iter())
                 {
                     let key = folder.to_lowercase();
-                    if folder.is_empty() || hidden.contains(&key) || !seen.insert(key) {
+                    if folder.is_empty() || hidden.contains(&key) || !seen.insert(key.clone()) {
                         continue;
                     }
-                    catalog.push(HostMap::uncatalogued(folder, &self.map_index));
+                    catalog.push(CatalogEntry::new(
+                        HostMap::uncatalogued(folder, &self.map_index),
+                        key,
+                    ));
                 }
-                catalog.sort_by_cached_key(|map| map.title.to_lowercase());
+                catalog.sort_by(|a, b| a.title_lower.cmp(&b.title_lower));
                 if !catalog
                     .iter()
-                    .any(|map| map.folder.eq_ignore_ascii_case(&self.map))
+                    .any(|entry| entry.map.folder.eq_ignore_ascii_case(&self.map))
                 {
                     self.map.clear();
                 }
@@ -435,7 +464,7 @@ impl HostEditor {
         cx.notify();
     }
 
-    fn admission(&self, cx: &App) -> Result<HostGameConfig, String> {
+    fn admission(&self, map: Option<&str>, cx: &App) -> Result<HostGameConfig, String> {
         let read_rating = |input: &Entity<InputState>| {
             let value = input.read(cx).value();
             match value.trim() {
@@ -448,10 +477,7 @@ impl HostEditor {
             title: self.title.read(cx).value().to_string(),
             mod_name: self.featured.into(),
             visibility: if self.friends { "friends" } else { "public" }.into(),
-            map: self
-                .chosen_map(cx)
-                .map(|map| map.folder.clone())
-                .unwrap_or_default(),
+            map: map.unwrap_or_default().into(),
             password: (!password.is_empty()).then_some(password),
             enforce_rating_range: self.enforce,
             rating_min: self
@@ -500,9 +526,10 @@ impl HostEditor {
             featured_mod: Some(self.featured.into()),
             visibility: Some(if self.friends { "friends" } else { "public" }.into()),
             map: Some(
-                self.chosen_map(cx)
-                    .map(|map| map.folder.clone())
-                    .unwrap_or_default(),
+                self.map_selection(cx)
+                    .chosen_folder(&self.catalog)
+                    .unwrap_or_default()
+                    .to_owned(),
             ),
             password_enabled: Some(!password.is_empty()),
             password: Some(password),
@@ -531,7 +558,8 @@ impl HostEditor {
         if self.remembered || !self.connected {
             return;
         }
-        if let Ok(config) = self.admission(cx) {
+        let selection = self.map_selection(cx);
+        if let Ok(config) = self.admission(selection.chosen_folder(&self.catalog), cx) {
             self.persist_filters(cx);
             self.remembered = true;
             let core = self.core.read(cx);
@@ -674,9 +702,13 @@ impl Render for HostEditor {
             (middle / 2.).max(280.)
         };
         let mods_width = if narrow { left } else { middle - maps_width };
-        let error = self.admission(cx).err();
-        let selected = self.chosen_map(cx).cloned();
+        let selection = self.map_selection(cx);
+        let error = self
+            .admission(selection.chosen_folder(&self.catalog), cx)
+            .err();
+        let selected = selection.chosen_map(&self.catalog).cloned();
         let details = self.map_details(selected, right, cx);
+        let maps = self.maps(selection, cx);
         div()
             .flex()
             .flex_col()
@@ -805,12 +837,7 @@ impl Render for HostEditor {
                                     .h(px(column_height))
                                     .child(self.mods.clone()),
                             )
-                            .child(
-                                div()
-                                    .w(px(maps_width))
-                                    .h(px(column_height))
-                                    .child(self.maps(cx)),
-                            )
+                            .child(div().w(px(maps_width)).h(px(column_height)).child(maps))
                             .child(div().w(px(right)).h(px(column_height)).child(details)),
                     ),
             )

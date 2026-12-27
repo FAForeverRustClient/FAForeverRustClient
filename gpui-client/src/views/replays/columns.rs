@@ -649,6 +649,7 @@ impl ReplaysView {
                             .cursor_col_resize()
                             .child(
                                 div()
+                                    .id("replay-column-divider-line")
                                     .w(px(1.))
                                     .h(px(14.))
                                     .bg(colors.border)

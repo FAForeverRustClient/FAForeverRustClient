@@ -1150,6 +1150,7 @@ impl MapsView {
             .child(art)
             .child(
                 div()
+                    .id("map-detail-preview-hint")
                     .absolute()
                     .bottom(px(4.))
                     .right(px(4.))

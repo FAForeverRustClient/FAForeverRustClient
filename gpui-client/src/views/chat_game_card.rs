@@ -985,6 +985,7 @@ impl ChatView {
                             }))
                             .child(
                                 div()
+                                    .id("text")
                                     .truncate()
                                     .when(interactive_players, |name| name.hover(|s| s.underline()))
                                     .child(login),
