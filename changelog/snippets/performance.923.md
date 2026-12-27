@@ -1,0 +1,4 @@
+- The native client searches local replays faster by player name and date.
+- Chat searches in the native client check only new messages as they arrive.
+- Moving the pointer over replay activity charts uses less memory in the native client.
+- The native client skips unnecessary updates to map search results.
