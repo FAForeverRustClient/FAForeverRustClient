@@ -19,7 +19,7 @@ import { Icon } from "../../design-system/Icon";
 import { useTranslation } from "../../i18n/useTranslation";
 import { ipc } from "../../ipc/client";
 import { useAppStore } from "../../store/store";
-import { GROUP_START, SECTIONS, SECTION_ORDER, type SectionKey } from "./sections";
+import { SECTIONS, SECTION_ORDER, type SectionKey } from "./sections";
 import { SettingsSectionScope, useSettingsIndexEntry } from "./SettingControls";
 import {
   clearSettingsRequest,
@@ -164,13 +164,11 @@ export function SettingsView() {
         <ul className="settings-sidebar-list">
           {SECTION_ORDER.map((key) => {
             const section = SECTIONS[key];
-            const group = GROUP_START[key];
             // Dimmed rather than removed: a list that reorders itself while
             // somebody types loses the shape they were navigating by.
             const dimmed = query !== "" && !matches.has(key);
             return (
               <li key={key}>
-                {group && <div className="settings-category">{t(group)}</div>}
                 <button
                   type="button"
                   className={`settings-sidebar-item${active === key ? " is-active" : ""}${dimmed ? " is-dimmed" : ""}`}

@@ -885,85 +885,67 @@ impl SettingsView {
                 let text_color = if active { colors.text } else { colors.muted };
                 let icon_color = if active { colors.accent } else { colors.subtle };
 
-                let button =
-                    base::Button::new(SharedString::from(format!("settings-sec-{}", meta.id)))
-                        .accessibility_label(label.clone())
-                        .when(narrow, |btn| {
-                            btn.tooltip(move |window, cx| {
-                                Tooltip::new(tooltip.clone()).build(window, cx)
-                            })
+                base::Button::new(SharedString::from(format!("settings-sec-{}", meta.id)))
+                    .accessibility_label(label.clone())
+                    .when(narrow, |btn| {
+                        btn.tooltip(move |window, cx| {
+                            Tooltip::new(tooltip.clone()).build(window, cx)
                         })
-                        .when(active, |btn| {
-                            btn.a11y_synthetic_children(|builder| {
-                                builder.parent_node().set_aria_current(AriaCurrent::Page);
-                            })
-                        })
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if dimmed {
-                                this.clear_search(window, cx);
-                            }
-                            this.select_section(section, cx);
-                        }))
-                        .flex_row()
-                        .justify_start()
-                        .items_center()
-                        .gap(px(10.))
-                        .w_full()
-                        .min_h(px(34.))
-                        .px(px(9.))
-                        .py(px(7.))
-                        .rounded(colors.radius("md"))
-                        .cursor_pointer()
-                        .text_size(px(13.))
-                        // The shell rail's 450, as `.settings-sidebar-item`.
-                        .font_weight(FontWeight(450.))
-                        .text_color(text_color)
-                        .when(active, |btn| {
-                            btn.bg(colors.surface_raised)
-                                .font_weight(FontWeight::SEMIBOLD)
-                        })
-                        .when(dimmed, |btn| btn.opacity(0.4))
-                        .hover(|btn| {
-                            btn.bg(if active {
-                                colors.surface_raised
-                            } else {
-                                colors.surface
-                            })
-                            .text_color(colors.text)
-                        })
-                        .child(
-                            div()
-                                .flex_none()
-                                .text_color(icon_color)
-                                .child(icon(meta.icon).size(px(16.))),
-                        )
-                        // The body's 1.45, as on the web; the kit button's own 1
-                        // would cut the descenders off the truncated label.
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .line_height(relative(1.45))
-                                .child(label),
-                        );
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .when_some(sections::category(section), |d, title| {
-                        d.child(
-                            div()
-                                .pt(px(10.))
-                                .pb(px(4.))
-                                .px(px(9.))
-                                .text_size(px(11.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(colors.muted)
-                                .child(t(title)),
-                        )
                     })
-                    .child(button)
+                    .when(active, |btn| {
+                        btn.a11y_synthetic_children(|builder| {
+                            builder.parent_node().set_aria_current(AriaCurrent::Page);
+                        })
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if dimmed {
+                            this.clear_search(window, cx);
+                        }
+                        this.select_section(section, cx);
+                    }))
+                    .flex_row()
+                    .justify_start()
+                    .items_center()
+                    .gap(px(10.))
+                    .w_full()
+                    .min_h(px(34.))
+                    .px(px(9.))
+                    .py(px(7.))
+                    .rounded(colors.radius("md"))
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    // The shell rail's 450, as `.settings-sidebar-item`.
+                    .font_weight(FontWeight(450.))
+                    .text_color(text_color)
+                    .when(active, |btn| {
+                        btn.bg(colors.surface_raised)
+                            .font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .when(dimmed, |btn| btn.opacity(0.4))
+                    .hover(|btn| {
+                        btn.bg(if active {
+                            colors.surface_raised
+                        } else {
+                            colors.surface
+                        })
+                        .text_color(colors.text)
+                    })
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(icon_color)
+                            .child(icon(meta.icon).size(px(16.))),
+                    )
+                    // The body's 1.45, as on the web; the kit button's own 1
+                    // would cut the descenders off the truncated label.
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .line_height(relative(1.45))
+                            .child(label),
+                    )
             }));
 
         div()

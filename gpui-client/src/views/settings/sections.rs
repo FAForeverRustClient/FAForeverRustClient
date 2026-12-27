@@ -24,16 +24,6 @@ pub const SECTION_ORDER: [SettingsSection; 11] = [
     SettingsSection::Diagnostics,
 ];
 
-pub fn category(section: SettingsSection) -> Option<&'static str> {
-    match section {
-        SettingsSection::General => Some("settings.updates.client"),
-        SettingsSection::Chat => Some("settings.category.social"),
-        SettingsSection::Game => Some("settings.page.game.title"),
-        SettingsSection::Diagnostics => Some("settings.category.advanced"),
-        _ => None,
-    }
-}
-
 /// Metadata for one Settings sidebar section.
 #[derive(Clone, Copy)]
 pub struct SectionMeta {

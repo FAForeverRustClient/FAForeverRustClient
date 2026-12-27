@@ -1638,7 +1638,6 @@ export const ru: Partial<Record<MessageKey, Message>> = {
 
   "settings.title": "Настройки",
   "settings.intro": "Автоматически сохранять и синхронизировать настройки клиента через бэкенд.",
-  "settings.category.social": "Общение",
   "settings.category.advanced": "Дополнительно",
   "settings.category.region": "Язык и регион",
   "settings.category.events": "События",

@@ -2123,7 +2123,6 @@ export const en = {
   // Settings shell.
   "settings.title": "Settings",
   "settings.intro": "Client preferences are saved automatically and synchronized through the backend.",
-  "settings.category.social": "Social",
   "settings.category.advanced": "Advanced",
   "settings.category.region": "Language and region",
   "settings.category.events": "Events",

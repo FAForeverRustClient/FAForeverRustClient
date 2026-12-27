@@ -1608,7 +1608,6 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   "settings.page.game.title": "Jeu",
   "settings.page.paths.title": "Fichiers et dossiers",
   "settings.page.cache.title": "Stockage",
-  "settings.category.social": "Communauté",
   "settings.category.advanced": "Avancé",
   "settings.category.region": "Langue et région",
   "settings.category.events": "Événements",

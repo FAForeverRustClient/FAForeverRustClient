@@ -148,10 +148,3 @@ export const SECTION_ORDER: readonly SectionKey[] = [
   "game", "paths", "cache", "connectivity",
   "diagnostics",
 ];
-
-export const GROUP_START: Partial<Record<SectionKey, MessageKey>> = {
-  general: "settings.updates.client",
-  chat: "settings.category.social",
-  game: "settings.page.game.title",
-  diagnostics: "settings.category.advanced",
-};
