@@ -24,11 +24,8 @@ function initialize(window: DatabaseFrame): void {
 }
 
 describe("the embedded unit database's author link", () => {
-  it.each([
-    "https://unitdb.faforever.com/#/",
-    "https://unitdb.ru.faforever.com/#/",
-  ])("sets the override before the database creates its support component: %s", (url) => {
-    const window = frame(url);
+  it("sets the override before the database creates its support component", () => {
+    const window = frame();
     initialize(window);
     expect(window.authorLinkOverride).toBe(forumLink);
     // The database still creates and owns its reactive reference.

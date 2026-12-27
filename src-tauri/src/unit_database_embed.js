@@ -2,8 +2,7 @@
 (() => {
   if (
     window.top === window ||
-    (window.location.origin !== "https://unitdb.faforever.com" &&
-      window.location.origin !== "https://unitdb.ru.faforever.com")
+    window.location.origin !== "https://unitdb.faforever.com"
   ) return;
 
   const forumLink = "https://forum.faforever.com/post/72705";

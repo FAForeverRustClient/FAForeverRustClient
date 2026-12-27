@@ -530,9 +530,8 @@ mod tests {
         for frame in [
             "https://www.faforever.com",
             "https://unitdb.faforever.com",
-            // The same two pages in the Russia region.
+            // The News page in the Russia region; the database has one address.
             "https://www.ru.faforever.com",
-            "https://unitdb.ru.faforever.com",
         ] {
             assert!(frames.split(' ').any(|allowed| allowed == frame), "{frame}");
         }
@@ -583,10 +582,9 @@ mod tests {
             // as well as the window's, so with the root missing here the
             // frame's own page went to the browser (PR 463).
             "https://unitdb.faforever.com/#/",
-            // The same pages in the Russia region.
+            // The News page in the Russia region.
             "https://www.ru.faforever.com/newshub",
             "https://www.ru.faforever.com/dist/main.js",
-            "https://unitdb.ru.faforever.com/#/",
             // A training video frame, for the same reason.
             "https://www.youtube-nocookie.com/embed/abc?rel=0",
         ] {

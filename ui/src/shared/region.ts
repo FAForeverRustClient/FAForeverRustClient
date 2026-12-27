@@ -11,9 +11,9 @@ import type { Region } from "../ipc/bindings";
 import { useAppStore } from "../store/store";
 
 const SERVED = new Set([
-  "hydra", "user", "api", "ice", "ws", "content", "replay", "replay-ws", "chat", "www",
+  "hydra", "user", "api", "ws", "content", "replay", "replay-ws", "chat", "www",
   "downloads", "direct", "forum", "forums", "wiki", "tournaments", "clans", "voting",
-  "daily", "status", "league", "unitdb", "patchnotes",
+  "daily", "webclient",
 ]);
 
 const FAF_ADDRESS = /^(https:\/\/)([a-z0-9-]+)(\.faforever\.(?:com|xyz))(?=[/?#:]|$)/i;

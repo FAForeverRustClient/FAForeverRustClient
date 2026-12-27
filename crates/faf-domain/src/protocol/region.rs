@@ -16,14 +16,14 @@ use specta::Type;
 
 /// The names that exist in both sets.
 ///
-/// FAF has other names under the same domain, its TURN servers among them, and
-/// those have no second name: a client must keep reaching them as they are.
+/// FAF has other names under the same domain, and those have no second name: a
+/// client must keep reaching them as they are. Its TURN servers are among them,
+/// and the unit database and the patch notes, which GitHub serves.
 /// So a name outside this list is never changed.
 pub const SERVED: &[&str] = &[
     "hydra",
     "user",
     "api",
-    "ice",
     "ws",
     "content",
     "replay",
@@ -39,10 +39,7 @@ pub const SERVED: &[&str] = &[
     "clans",
     "voting",
     "daily",
-    "status",
-    "league",
-    "unitdb",
-    "patchnotes",
+    "webclient",
 ];
 
 /// FAF's production and test domains. Each has the same names.
@@ -194,6 +191,10 @@ mod tests {
             russia("wss://ws.faforever.com:443/?verify=abc"),
             "wss://ws.ru.faforever.com:443/?verify=abc"
         );
+        assert_eq!(
+            russia("wss://webclient.faforever.com/api/link"),
+            "wss://webclient.ru.faforever.com/api/link"
+        );
         assert_eq!(russia("chat.faforever.com"), "chat.ru.faforever.com");
         assert_eq!(
             russia("chat.faforever.com:443"),
@@ -208,10 +209,11 @@ mod tests {
     #[test]
     fn names_without_a_second_name_are_left_alone() {
         for address in [
-            // FAF's TURN servers and the web client: reached as they are.
+            // FAF's TURN servers and the pages GitHub serves: reached as they are.
             "coturn-eu-1.faforever.com",
             "turn:coturn-eu-1.faforever.com:3478?transport=udp",
-            "wss://webclient.faforever.com/api/link",
+            "https://unitdb.faforever.com/#/",
+            "https://patchnotes.faforever.com/3840",
             // The bare domain is not a served name.
             "https://faforever.com/newshub",
             // Already the second name.
@@ -238,7 +240,7 @@ mod tests {
             assert_eq!(canonical(address), address);
         }
         for other in [
-            "https://webclient.ru.faforever.com/",
+            "https://unitdb.ru.faforever.com/",
             "https://content.ru.example.org/a.png",
             "https://example.org/?next=https://api.ru.faforever.com/",
             "",

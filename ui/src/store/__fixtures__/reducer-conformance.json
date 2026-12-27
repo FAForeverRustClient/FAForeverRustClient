@@ -108386,10 +108386,6 @@
         "expected": "https://api.ru.faforever.com/path?x=1"
       },
       {
-        "address": "https://ice.faforever.com/path?x=1",
-        "expected": "https://ice.ru.faforever.com/path?x=1"
-      },
-      {
         "address": "https://ws.faforever.com/path?x=1",
         "expected": "https://ws.ru.faforever.com/path?x=1"
       },
@@ -108450,28 +108446,16 @@
         "expected": "https://daily.ru.faforever.com/path?x=1"
       },
       {
-        "address": "https://status.faforever.com/path?x=1",
-        "expected": "https://status.ru.faforever.com/path?x=1"
-      },
-      {
-        "address": "https://league.faforever.com/path?x=1",
-        "expected": "https://league.ru.faforever.com/path?x=1"
-      },
-      {
-        "address": "https://unitdb.faforever.com/path?x=1",
-        "expected": "https://unitdb.ru.faforever.com/path?x=1"
-      },
-      {
-        "address": "https://patchnotes.faforever.com/path?x=1",
-        "expected": "https://patchnotes.ru.faforever.com/path?x=1"
+        "address": "https://webclient.faforever.com/path?x=1",
+        "expected": "https://webclient.ru.faforever.com/path?x=1"
       },
       {
         "address": "https://content.faforever.xyz/a.png",
         "expected": "https://content.ru.faforever.xyz/a.png"
       },
       {
-        "address": "https://webclient.faforever.com/",
-        "expected": "https://webclient.faforever.com/"
+        "address": "https://unitdb.faforever.com/",
+        "expected": "https://unitdb.faforever.com/"
       },
       {
         "address": "https://faforever.com/rules",

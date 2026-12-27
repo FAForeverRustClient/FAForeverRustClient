@@ -113,7 +113,7 @@ fn regional_address_cases() -> Vec<RegionalAddressCase> {
         .chain(
             [
                 "https://content.faforever.xyz/a.png",
-                "https://webclient.faforever.com/",
+                "https://unitdb.faforever.com/",
                 "https://faforever.com/rules",
                 "https://content.ru.faforever.com/a.png",
                 "https://content.faforever.com.example.org/a.png",
