@@ -274,3 +274,26 @@ it("does not overwrite a newer sound choice when an older file import finishes l
   });
   expect(sentCommands()).toEqual([]);
 });
+
+it("explains disabled draft channels and preserves overrides when draft alerts are switched on", async () => {
+  await mountNotifications();
+  const label = en["settings.notifications.draftTurn"];
+  const channel = label + ": " + en["settings.notifications.delivery.sound"];
+  const reason = en["settings.notifications.enableEvent"];
+  const input = screen.getByRole<HTMLInputElement>("checkbox", { name: channel + " (" + reason + ")" });
+  expect(input.disabled).toBe(true);
+  const preferences = useAppStore.getState().state.settings.notifications;
+  applyEvent({ kind: "Settings", event: { field: "notifications", value: {
+    ...preferences, draftTurn: true, delivery: { draftTurn: { sound: false, popup: null, desktop: null } },
+  } } });
+  const sound = screen.getByRole<HTMLInputElement>("checkbox", { name: channel });
+  expect(sound.disabled).toBe(false);
+  expect(sound.checked).toBe(false);
+  const picker = screen.getByRole<HTMLSelectElement>("combobox", {
+    name: en["settings.notifications.soundFor"].replace("{what}", label),
+  });
+  expect(picker.disabled).toBe(true);
+  await userEvent.setup().click(sound);
+  expect(sentCommands()).toEqual([{ kind: "Settings", command: { type: "patchNotifications",
+    payload: { patch: { delivery: { events: { draftTurn: { sound: true } } } } } } }]);
+});

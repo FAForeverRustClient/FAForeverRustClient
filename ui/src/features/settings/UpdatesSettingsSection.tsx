@@ -29,7 +29,7 @@ export function UpdatesSettingsSection() {
   const size = update.release && formatSize(update.release.sizeBytes);
 
   return (
-    <SettingsGroup title={t("settings.section.updates.title")}>
+    <SettingsGroup>
       <SettingRow label={t("settings.updates.checkUpdatesAt")}>
         <SettingsSwitch
           checked={preferences.automatic}
@@ -91,7 +91,7 @@ function NativeClientRow() {
   }, []);
   if (!available) return null;
   return (
-    <SettingRow label={t("settings.updates.client")} hint={t("settings.updates.clientHintClassic")} warning={failure}>
+    <SettingRow label={t("settings.updates.client")} badge={<span className="setting-restart-badge">{t("settings.category.restart")}</span>} hint={t("settings.updates.clientHintClassic")} warning={failure}>
       <Button onClick={() => {
         setFailure(null);
         native.chooseClient("native").catch((reason) => setFailure(plainError(String(reason))));

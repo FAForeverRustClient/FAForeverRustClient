@@ -696,6 +696,7 @@ async fn install_featured_mod(
         .collect();
 
     let manifest_entry = CacheManifestEntry {
+        protected: false,
         featured_mod: featured_mod.to_string(),
         version,
         resolved_version: resolved,

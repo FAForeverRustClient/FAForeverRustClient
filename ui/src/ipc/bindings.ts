@@ -728,6 +728,10 @@ export type BrowsingPreferencesPatch = {
 };
 
 export type CachedGameVersion = {
+	/**  None for installed or legacy builds outside the managed archive. */
+	protected?: boolean | null,
+	/**  A protected overlay that needs this base, independent of its own pin. */
+	requiredBy?: string | null,
 	name: string,
 	version: number,
 	fileCount: number,
@@ -11333,7 +11337,14 @@ export type SettingsCommand = { type: "load" } | { type: "setTheme"; payload: {
 { type: "deleteSearchPreset"; payload: {
 	list: string,
 	name: string,
-} } | { type: "checkInstalls" } | { type: "refreshGameCache" } | { type: "clearGameCache" } |
+} } | { type: "checkInstalls" } | { type: "refreshGameCache" } | { type: "clearGameCache" } | { type: "clearTemporaryGameFiles" } | { type: "protectGameVersion"; payload: {
+	name: string,
+	version: number,
+	protect: boolean,
+} } | { type: "removeGameVersion"; payload: {
+	name: string,
+	version: number,
+} } |
 /**
  *  Add one companion program to the end of the list. It starts without
  *  anything to run: the program is set afterwards, with
@@ -11469,7 +11480,7 @@ export type SettingsEvent = { type: "loaded"; payload: {
  *  can use this type as its key and a new section cannot be added on one side
  *  only.
  */
-export type SettingsSection = "general" | "appearance" | "chat" | "notifications" | "account" | "game" | "paths" | "cache" | "connectivity" | "diagnostics";
+export type SettingsSection = "general" | "appearance" | "chat" | "notifications" | "account" | "game" | "paths" | "cache" | "connectivity" | "diagnostics" | "updates";
 
 /**
  *  Persisted preferences. `#[serde(default)]` is essential for forward

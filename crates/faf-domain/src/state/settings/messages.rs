@@ -245,6 +245,16 @@ pub enum SettingsCommand {
     CheckInstalls,
     RefreshGameCache,
     ClearGameCache,
+    ClearTemporaryGameFiles,
+    ProtectGameVersion {
+        name: String,
+        version: i32,
+        protect: bool,
+    },
+    RemoveGameVersion {
+        name: String,
+        version: i32,
+    },
     /// Add one companion program to the end of the list. It starts without
     /// anything to run: the program is set afterwards, with
     /// `PatchCompanion`, which is confirmed.

@@ -27,6 +27,8 @@ pub(super) struct CacheManifest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CacheManifestEntry {
+    #[serde(default)]
+    pub protected: bool,
     pub featured_mod: String,
     pub version: Option<i32>,
     pub resolved_version: i32,
@@ -73,14 +75,15 @@ fn sync_version_folder(cache_dir: &Path, entry: &CacheManifestEntry) {
     let versions_dir = parent.join("versions");
     let folder_name = crate::infra::sanitize_folder_name(&entry.name);
     let version_dir = versions_dir.join(folder_name);
-    let store = ContentStore::new(cache_dir);
-
+    if versions_dir.is_symlink() || version_dir.is_symlink() || cache_dir.is_symlink() {
+        return;
+    }
     for f in &entry.files {
         let file_name = match &f.name {
             Some(n) => n.as_str(),
             None => continue,
         };
-        let Ok(src) = store.entry_path(&f.group, &f.md5) else {
+        let Some(src) = stored_path(cache_dir, f) else {
             continue;
         };
         if !src.is_file() {
@@ -120,42 +123,106 @@ fn lock_manifest() -> std::sync::MutexGuard<'static, ()> {
 
 /// Replace the manifest whole, so a crash or a full disk mid-write leaves the
 /// previous one rather than half of a new one.
-fn write_cache_manifest(cache_dir: &Path, manifest: &CacheManifest) {
+fn write_cache_manifest(cache_dir: &Path, manifest: &CacheManifest) -> bool {
     let manifest_path = cache_dir.join("cache_manifest.json");
     if let Ok(json) = serde_json::to_string_pretty(manifest) {
         if let Err(error) =
             crate::infra::settings_file::write_atomically(&manifest_path, json.as_bytes())
         {
             tracing::warn!(%error, "could not write the game cache manifest");
+            return false;
         }
+        return true;
     }
+    false
 }
 
-pub(super) fn save_cache_manifest_entry(cache_dir: &Path, entry: CacheManifestEntry) {
+pub(super) fn save_cache_manifest_entry(cache_dir: &Path, mut entry: CacheManifestEntry) {
     if !cache_dir.is_dir() {
         let _ = std::fs::create_dir_all(cache_dir);
     }
-    sync_version_folder(cache_dir, &entry);
     let _manifest = lock_manifest();
+    sync_version_folder(cache_dir, &entry);
     let mut manifest = load_cache_manifest(cache_dir);
     manifest.entries.retain(|e| {
-        !(e.featured_mod == entry.featured_mod
+        let same = e.featured_mod == entry.featured_mod
             && e.resolved_version == entry.resolved_version
             && e.git_short_sha == entry.git_short_sha
-            && e.name == entry.name)
+            && e.name == entry.name;
+        entry.protected |= same && e.protected;
+        !same
     });
     manifest.entries.push(entry);
     write_cache_manifest(cache_dir, &manifest);
 }
 
+/// Normalized store key so case-insensitive filesystems (Windows/macOS) match
+/// manifest entries and directory scans regardless of hex or folder casing.
+fn normalized_file_key(group: &str, md5: &str) -> (String, String) {
+    (group.to_ascii_lowercase(), md5.to_ascii_lowercase())
+}
+
+/// Normalized path key for set membership checks on case-insensitive platforms.
+fn normalized_path_key(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        text.to_ascii_lowercase()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        text.into_owned()
+    }
+}
+
+fn required_by<'a>(
+    entry: &CacheManifestEntry,
+    entries: &'a [CacheManifestEntry],
+) -> Option<&'a str> {
+    if entry.featured_mod != "faf" {
+        return None;
+    }
+    entries
+        .iter()
+        .find(|overlay| overlay.protected && overlay.base_version == Some(entry.resolved_version))
+        .map(|overlay| overlay.name.as_str())
+}
+
+fn is_entry_protected(entry: &CacheManifestEntry, entries: &[CacheManifestEntry]) -> bool {
+    entry.protected || required_by(entry, entries).is_some()
+}
+
+fn remove_version_mirror(versions_dir: &Path, folder_name: &str) {
+    if versions_dir.is_symlink() {
+        return;
+    }
+    let target = versions_dir.join(folder_name);
+    if target.is_symlink() {
+        return;
+    }
+    if let (Ok(canonical_root), Ok(canonical_target)) =
+        (versions_dir.canonicalize(), target.canonicalize())
+    {
+        if canonical_target.starts_with(&canonical_root) && canonical_target != canonical_root {
+            let _ = std::fs::remove_dir_all(canonical_target);
+        }
+    }
+}
+
+#[cfg(test)]
 fn prune_cache_manifest(cache_dir: &Path) {
-    let _manifest = lock_manifest();
+    let _guard = lock_manifest();
+    prune_cache_manifest_locked(cache_dir);
+}
+
+fn prune_cache_manifest_locked(cache_dir: &Path) {
     let mut manifest = load_cache_manifest(cache_dir);
     if manifest.entries.is_empty() {
         return;
     }
     let parent = cache_dir.parent();
     let versions_dir = parent.map(|p| p.join("versions"));
+    let mut dropped_folders = Vec::new();
 
     // An entry is a whole build or nothing. Shrinking it to the files still
     // stored made it a partial build that staged "successfully": a replay of
@@ -166,16 +233,217 @@ fn prune_cache_manifest(cache_dir: &Path) {
         let keep = entry
             .files
             .iter()
-            .all(|f| cache_dir.join(&f.group).join(&f.md5).is_file());
+            .all(|f| stored_path(cache_dir, f).is_some_and(|p| p.is_file()));
         if !keep {
-            if let Some(v_dir) = &versions_dir {
-                let folder_name = crate::infra::sanitize_folder_name(&entry.name);
-                let _ = std::fs::remove_dir_all(v_dir.join(folder_name));
-            }
+            dropped_folders.push(crate::infra::sanitize_folder_name(&entry.name));
         }
         keep
     });
+    if let Some(v_dir) = &versions_dir {
+        for folder_name in dropped_folders {
+            let still_used = manifest.entries.iter().any(|entry| {
+                crate::infra::sanitize_folder_name(&entry.name).eq_ignore_ascii_case(&folder_name)
+            });
+            if !still_used {
+                remove_version_mirror(v_dir, &folder_name);
+            }
+        }
+    }
     write_cache_manifest(cache_dir, &manifest);
+}
+
+/// Resolve only manifest entries in the store, never paths supplied by a view.
+fn build_files<'a>(
+    root: &'a Path,
+    entry: &'a CacheManifestEntry,
+) -> impl Iterator<Item = PathBuf> + 'a {
+    entry
+        .files
+        .iter()
+        .filter_map(move |file| stored_path(root, file))
+}
+
+// Older manifests may use uppercase hex for a lowercase file on Linux.
+fn stored_path(root: &Path, file: &CachedFileInfo) -> Option<PathBuf> {
+    let store = ContentStore::new(root);
+    let path = store.entry_path(&file.group, &file.md5).ok()?;
+    if file.md5.bytes().any(|b| b.is_ascii_uppercase()) && !path.exists() {
+        return store
+            .entry_path(&file.group, &file.md5.to_ascii_lowercase())
+            .ok();
+    }
+    Some(path)
+}
+
+pub(crate) fn manage_version(root: &Path, name: &str, version: i32, protect: Option<bool>) {
+    if root.is_symlink() {
+        return;
+    }
+    let _guard = lock_manifest();
+    let mut manifest = load_cache_manifest(root);
+    let matched: Vec<usize> = manifest
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.name == name && entry.resolved_version == version)
+        .map(|(index, _)| index)
+        .collect();
+    if matched.is_empty() {
+        return;
+    }
+    if let Some(value) = protect {
+        for index in matched {
+            manifest.entries[index].protected = value;
+        }
+        write_cache_manifest(root, &manifest);
+        return;
+    }
+    if matched
+        .iter()
+        .any(|&index| is_entry_protected(&manifest.entries[index], &manifest.entries))
+    {
+        return;
+    }
+
+    let retained_keys: std::collections::HashSet<(String, String)> = manifest
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !matched.contains(index))
+        .flat_map(|(_, entry)| {
+            entry
+                .files
+                .iter()
+                .map(|file| normalized_file_key(&file.group, &file.md5))
+        })
+        .collect();
+
+    let Ok(canonical) = root.canonicalize() else {
+        return;
+    };
+    let mut seen_remove = std::collections::HashSet::new();
+    let mut unshared_paths = Vec::new();
+    for &index in &matched {
+        for file in &manifest.entries[index].files {
+            let key = normalized_file_key(&file.group, &file.md5);
+            if !retained_keys.contains(&key) && seen_remove.insert(key) {
+                if let Some(path) = stored_path(root, file) {
+                    unshared_paths.push(path);
+                }
+            }
+        }
+    }
+
+    // Attempt to remove unshared files before dropping the manifest entry so a
+    // file locked by a running game does not leave orphaned disk usage with no
+    // manifest row left to manage it.
+    let mut any_locked = false;
+    for file in unshared_paths {
+        if file.is_symlink() {
+            continue;
+        }
+        if file.canonicalize().is_ok_and(|p| p.starts_with(&canonical)) {
+            if let Err(err) = std::fs::remove_file(&file) {
+                if file.exists() {
+                    tracing::warn!(
+                        path = %file.display(),
+                        error = %err,
+                        "could not remove cached game file; keeping version in manifest"
+                    );
+                    any_locked = true;
+                }
+            }
+        }
+    }
+    if any_locked {
+        return;
+    }
+
+    for index in matched.into_iter().rev() {
+        manifest.entries.remove(index);
+    }
+    if !write_cache_manifest(root, &manifest) {
+        return;
+    }
+    let folder = crate::infra::sanitize_folder_name(name);
+    if !manifest
+        .entries
+        .iter()
+        .any(|e| crate::infra::sanitize_folder_name(&e.name).eq_ignore_ascii_case(&folder))
+    {
+        if let Some(parent) = root.parent() {
+            remove_version_mirror(&parent.join("versions"), &folder);
+        }
+    }
+}
+
+// Only the names created by Partial::beside and the checksum writer belong
+// to us. A mirror can also contain ordinary game files ending in .partial.
+fn store_partial(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".partial") else {
+        return false;
+    };
+    stem == super::checksums::FILE_NAME
+        || stem
+            .strip_prefix('.')
+            .and_then(|s| s.rsplit_once('.'))
+            .is_some_and(|(file, nonce)| {
+                !file.is_empty()
+                    && nonce.len() == 16
+                    && nonce.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+}
+
+fn remove_stale_temp_files(root: &Path, recursive: bool, matches: fn(&str) -> bool) {
+    if root.is_symlink() {
+        return;
+    }
+    let Ok(root) = root.canonicalize() else {
+        return;
+    };
+    let mut dirs = vec![root.clone()];
+    while let Some(dir) = dirs.pop() {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else { continue };
+            if recursive && ft.is_dir() {
+                dirs.push(entry.path());
+            } else if ft.is_file() && matches(&entry.file_name().to_string_lossy()) {
+                let path = entry.path();
+                if entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|time| time.elapsed().ok())
+                    .is_some_and(|age| age.as_secs() > 86400)
+                    && path.canonicalize().is_ok_and(|p| p.starts_with(&root))
+                {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+    }
+}
+
+fn clean_interrupted_files(root: &Path, downloads: &Path) {
+    remove_stale_temp_files(root, true, store_partial);
+    if let Some(parent) = root.parent() {
+        remove_stale_temp_files(&parent.join("versions"), true, store_partial);
+    }
+    remove_stale_temp_files(
+        downloads,
+        false,
+        crate::infra::interrupted_work::is_vault_download,
+    );
+}
+
+/// Only abandoned store/mirror/download writes older than 24 hours.
+pub(crate) async fn clear_temporary(root: &Path) {
+    let root = root.to_owned();
+    let downloads = std::env::temp_dir().join(crate::infra::APP_SLUG);
+    let _ = tokio::task::spawn_blocking(move || clean_interrupted_files(&root, &downloads)).await;
 }
 
 /// Prune files in `cache_dir` older than `max_age_days`. If `max_age_days == 0`, no files are removed.
@@ -183,12 +451,12 @@ pub async fn clean_expired_cache_files(
     cache_dir: &Path,
     max_age_days: u32,
 ) -> Result<usize, String> {
-    if max_age_days == 0 || !cache_dir.is_dir() {
+    if max_age_days == 0 || cache_dir.is_symlink() || !cache_dir.is_dir() {
         return Ok(0);
     }
     let max_age = std::time::Duration::from_secs(max_age_days as u64 * 86400);
     let now = std::time::SystemTime::now();
-    let mut removed = 0;
+    let mut candidates = Vec::new();
 
     let mut stack = vec![cache_dir.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -197,14 +465,16 @@ pub async fn clean_expired_cache_files(
             Err(_) => continue,
         };
         while let Ok(Some(entry)) = entries.next_entry().await {
-            let path = entry.path();
-            let metadata = match entry.metadata().await {
-                Ok(m) => m,
-                Err(_) => continue,
+            let Ok(ft) = entry.file_type().await else {
+                continue;
             };
-            if metadata.is_dir() {
+            if ft.is_symlink() {
+                continue;
+            }
+            let path = entry.path();
+            if ft.is_dir() {
                 stack.push(path);
-            } else if metadata.is_file() {
+            } else if ft.is_file() {
                 // The index of what is stored, not a stored file: expiring it
                 // forgot every build still on disk after a month without a
                 // launch, and left their files to age out unused.
@@ -214,19 +484,52 @@ pub async fn clean_expired_cache_files(
                 {
                     continue;
                 }
+                let Ok(metadata) = entry.metadata().await else {
+                    continue;
+                };
                 let mtime = metadata.modified().unwrap_or(now);
                 if let Ok(age) = now.duration_since(mtime) {
-                    if age > max_age && tokio::fs::remove_file(&path).await.is_ok() {
-                        removed += 1;
+                    if age > max_age {
+                        candidates.push(path);
                     }
                 }
             }
         }
     }
-    if removed > 0 {
-        prune_cache_manifest(cache_dir);
+    if candidates.is_empty() {
+        return Ok(0);
     }
-    Ok(removed)
+    let root = cache_dir.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let _guard = lock_manifest();
+        let manifest = load_cache_manifest(&root);
+        let protected: std::collections::HashSet<String> = manifest
+            .entries
+            .iter()
+            .filter(|entry| is_entry_protected(entry, &manifest.entries))
+            .flat_map(|entry| build_files(&root, entry))
+            .map(|path| normalized_path_key(&path))
+            .collect();
+        let removed = candidates
+            .into_iter()
+            .filter(|file| {
+                !protected.contains(&normalized_path_key(file))
+                    && std::fs::symlink_metadata(file).is_ok_and(|m| {
+                        m.is_file()
+                            && m.modified().is_ok_and(|modified| {
+                                now.duration_since(modified).is_ok_and(|age| age > max_age)
+                            })
+                    })
+                    && std::fs::remove_file(file).is_ok()
+            })
+            .count();
+        if removed > 0 {
+            prune_cache_manifest_locked(&root);
+        }
+        removed
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Remove all files from the game files cache and clear in-memory caches.
@@ -236,28 +539,36 @@ pub async fn clear_game_cache(cache_dir: &Path) -> Result<(), String> {
     // below; this is the copy in memory. Clearing the cache is also how a
     // player asks for every file to be read again on the next launch.
     super::checksums::forget(cache_dir);
-    if let Some(parent) = cache_dir.parent() {
-        let versions_dir = parent.join("versions");
-        if versions_dir.is_dir() {
-            let _ = tokio::fs::remove_dir_all(&versions_dir).await;
+    let root = cache_dir.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let _guard = lock_manifest();
+        if let Some(parent) = root.parent() {
+            let versions_dir = parent.join("versions");
+            if versions_dir.is_dir() && !versions_dir.is_symlink() {
+                let _ = std::fs::remove_dir_all(&versions_dir);
+            }
         }
-    }
-    if cache_dir.is_dir() {
-        let mut entries = tokio::fs::read_dir(cache_dir)
-            .await
-            .map_err(|e| format!("could not read cache directory: {e}"))?;
-        while let Ok(Some(entry)) = entries.next_entry().await {
-            let path = entry.path();
-            if let Ok(file_type) = entry.file_type().await {
-                if file_type.is_dir() {
-                    let _ = tokio::fs::remove_dir_all(&path).await;
-                } else {
-                    let _ = tokio::fs::remove_file(&path).await;
+        if root.is_dir() && !root.is_symlink() {
+            let entries = std::fs::read_dir(&root)
+                .map_err(|e| format!("could not read cache directory: {e}"))?;
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if let Ok(file_type) = entry.file_type() {
+                    if file_type.is_symlink() {
+                        continue;
+                    }
+                    if file_type.is_dir() {
+                        let _ = std::fs::remove_dir_all(&path);
+                    } else {
+                        let _ = std::fs::remove_file(&path);
+                    }
                 }
             }
         }
-    }
-    Ok(())
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn read_game_type_from_fa_path(dir: &Path) -> Option<String> {
@@ -385,7 +696,7 @@ pub async fn inspect_game_cache(
                         (path.file_name().and_then(|n| n.to_str()), path.parent())
                     {
                         if let Some(group) = group_dir.file_name().and_then(|n| n.to_str()) {
-                            existing_cache_files.insert((group.to_string(), md5.to_string()), len);
+                            existing_cache_files.insert(normalized_file_key(group, md5), len);
                         }
                     }
 
@@ -401,31 +712,61 @@ pub async fn inspect_game_cache(
         }
     }
 
-    let manifest = load_cache_manifest(cache_dir);
-    let mut versions: Vec<faf_domain::state::CachedGameVersion> = Vec::new();
-    let mut recorded_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let root = cache_dir.to_owned();
+    let (mut versions, mut recorded_names) = tokio::task::spawn_blocking(move || {
+        let _guard = lock_manifest();
+        let manifest = load_cache_manifest(&root);
+        let mut versions: Vec<faf_domain::state::CachedGameVersion> = Vec::new();
+        let mut recorded_names: std::collections::HashSet<String> =
+            std::collections::HashSet::new();
 
-    for entry in manifest.entries {
-        let mut count = 0usize;
-        let mut size = 0u64;
-        for f in &entry.files {
-            if let Some(&file_len) = existing_cache_files.get(&(f.group.clone(), f.md5.clone())) {
-                count += 1;
-                size += file_len;
+        for entry in &manifest.entries {
+            let mut count = 0usize;
+            let mut size = 0u64;
+            for f in &entry.files {
+                if let Some(&file_len) =
+                    existing_cache_files.get(&normalized_file_key(&f.group, &f.md5))
+                {
+                    count += 1;
+                    size += file_len;
+                }
+            }
+            if count > 0 {
+                sync_version_folder(&root, entry);
+                let dependency = required_by(entry, &manifest.entries).map(str::to_owned);
+                recorded_names.insert(entry.name.clone());
+                if let Some(existing) = versions
+                    .iter_mut()
+                    .find(|v| v.name == entry.name && v.version == entry.resolved_version)
+                {
+                    // `faf` and `ladder1v1` share a build name and version;
+                    // keep one row and preserve protection across both.
+                    existing.required_by = existing.required_by.take().or(dependency);
+                    existing.protected =
+                        Some(existing.protected.unwrap_or(false) || entry.protected);
+                    existing.file_count =
+                        existing.file_count.max(count.min(u32::MAX as usize) as u32);
+                    existing.size_bytes = existing.size_bytes.max(size as f64);
+                    if existing.url.is_none() {
+                        existing.url = entry.url.clone();
+                    }
+                } else {
+                    versions.push(faf_domain::state::CachedGameVersion {
+                        protected: Some(entry.protected),
+                        required_by: dependency,
+                        name: entry.name.clone(),
+                        version: entry.resolved_version,
+                        file_count: count.min(u32::MAX as usize) as u32,
+                        size_bytes: size as f64,
+                        url: entry.url.clone(),
+                    });
+                }
             }
         }
-        if count > 0 {
-            sync_version_folder(cache_dir, &entry);
-            recorded_names.insert(entry.name.clone());
-            versions.push(faf_domain::state::CachedGameVersion {
-                name: entry.name,
-                version: entry.resolved_version,
-                file_count: count.min(u32::MAX as usize) as u32,
-                size_bytes: size as f64,
-                url: entry.url,
-            });
-        }
-    }
+        (versions, recorded_names)
+    })
+    .await
+    .unwrap_or_default();
 
     // Settings stores paths to bin/ForgedAlliance.exe. Other callers can
     // supply install roots. The build stamp and fa_path.lua live at the root.
@@ -509,6 +850,8 @@ pub async fn inspect_game_cache(
                 if !recorded_names.contains(&name) {
                     recorded_names.insert(name.clone());
                     versions.push(faf_domain::state::CachedGameVersion {
+                        required_by: None,
+                        protected: None,
                         name,
                         version: 0,
                         file_count: f_count.min(u32::MAX as usize) as u32,
@@ -527,6 +870,8 @@ pub async fn inspect_game_cache(
                         if !recorded_names.contains(&name) {
                             recorded_names.insert(name.clone());
                             versions.push(faf_domain::state::CachedGameVersion {
+                                required_by: None,
+                                protected: None,
                                 name,
                                 version: v,
                                 file_count: f_count.min(u32::MAX as usize) as u32,
@@ -548,6 +893,8 @@ pub async fn inspect_game_cache(
         if !recorded_names.contains(&name) {
             recorded_names.insert(name.clone());
             versions.push(faf_domain::state::CachedGameVersion {
+                required_by: None,
+                protected: None,
                 name,
                 version,
                 file_count: file_count.min(u32::MAX as usize) as u32,
@@ -572,6 +919,61 @@ pub async fn inspect_game_cache(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn cache_actions_preserve_shared_files_and_pinned_builds() {
+        use super::super::test_support::{build_entry, put_in_store};
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("game_files");
+        let shared = put_in_store(&root, "bin", b"shared");
+        let unique = put_in_store(&root, "bin", b"unique");
+        let common = ("bin", "shared.dll", shared.as_str());
+        save_cache_manifest_entry(
+            &root,
+            build_entry(1, &[common, ("bin", "one.dll", &unique)]),
+        );
+        save_cache_manifest_entry(&root, build_entry(2, &[common]));
+        manage_version(&root, "FAF Build 2", 2, Some(true));
+        save_cache_manifest_entry(&root, build_entry(2, &[common]));
+        manage_version(&root, "FAF Build 2", 2, None);
+        manage_version(&root, "FAF Build 1", 1, None);
+        assert!(!root.join("bin").join(unique).exists());
+        let path = root.join("bin").join(shared);
+        let age = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 86400);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(age)
+            .unwrap();
+        let partial = root.join("bin/.old.0123456789abcdef.partial");
+        let other = root.join("bin/unrelated.partial");
+        let fresh = root.join("bin/.new.0123456789abcdef.partial");
+        let downloads = temp.path().join("downloads");
+        std::fs::create_dir_all(downloads.join("nested")).unwrap();
+        let stale = downloads.join(".faf-download-0123456789abcdef");
+        let nested = downloads.join("nested/.faf-download-0123456789abcdef");
+        let keep = downloads.join(".faf-download-keep");
+        for file in [&partial, &other, &stale, &nested, &keep] {
+            std::fs::File::create(file)
+                .unwrap()
+                .set_modified(age)
+                .unwrap();
+        }
+        std::fs::File::create(&fresh).unwrap();
+        clean_interrupted_files(&root, &downloads);
+        assert!(!partial.exists() && !stale.exists());
+        assert!(other.exists() && fresh.exists() && nested.exists() && keep.exists());
+        clean_expired_cache_files(&root, 1).await.unwrap();
+        assert!(path.exists());
+        assert_eq!(
+            inspect_game_cache(&root, &[]).await.versions[0].protected,
+            Some(true)
+        );
+        manage_version(&root, "FAF Build 2", 2, Some(false));
+        clean_expired_cache_files(&root, 1).await.unwrap();
+        assert!(!path.exists());
+    }
 
     #[test]
     fn the_installed_build_stamp_is_read_back_and_its_absence_is_not_an_error() {
@@ -634,6 +1036,7 @@ mod tests {
         save_cache_manifest_entry(
             &cache_dir,
             CacheManifestEntry {
+                protected: false,
                 featured_mod: "faf".to_string(),
                 version: Some(3837),
                 resolved_version: 3837,
@@ -780,6 +1183,7 @@ mod tests {
         .unwrap();
 
         let entry_3837 = CacheManifestEntry {
+            protected: false,
             featured_mod: "faf".to_string(),
             version: Some(3837),
             resolved_version: 3837,
@@ -805,6 +1209,7 @@ mod tests {
         save_cache_manifest_entry(&temp_dir, entry_3837);
 
         let entry_dev = CacheManifestEntry {
+            protected: false,
             featured_mod: "fafdevelop".to_string(),
             version: None,
             resolved_version: 0,
@@ -852,6 +1257,104 @@ mod tests {
             v_dev.url.as_deref(),
             Some("https://github.com/FAForever/fa/commits/abcdef1")
         );
+
+        let _ = tokio::fs::remove_dir_all(&root).await;
+    }
+
+    #[tokio::test]
+    async fn manage_version_protects_overlay_base_and_handles_faf_ladder_pair() {
+        let root =
+            std::env::temp_dir().join(format!("faf-test-cache-manage-{}", std::process::id()));
+        let cache = root.join("game_files");
+        let _ = tokio::fs::remove_dir_all(&root).await;
+        tokio::fs::create_dir_all(cache.join("bin")).await.unwrap();
+        tokio::fs::create_dir_all(cache.join("gamedata"))
+            .await
+            .unwrap();
+        let base_md5 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let overlay_md5 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        tokio::fs::write(cache.join("bin").join(base_md5), b"base-exe")
+            .await
+            .unwrap();
+        tokio::fs::write(cache.join("gamedata").join(overlay_md5), b"overlay-data")
+            .await
+            .unwrap();
+
+        let faf_entry = CacheManifestEntry {
+            protected: false,
+            featured_mod: "faf".into(),
+            version: Some(3837),
+            resolved_version: 3837,
+            name: "FAF Build 3837".into(),
+            url: None,
+            git_short_sha: None,
+            signature: None,
+            files: vec![CachedFileInfo {
+                group: "bin".into(),
+                md5: base_md5.to_ascii_uppercase(),
+                name: Some("ForgedAlliance.exe".into()),
+            }],
+            updated_at: 100,
+            base_version: None,
+        };
+        let ladder_entry = CacheManifestEntry {
+            featured_mod: "ladder1v1".into(),
+            ..faf_entry.clone()
+        };
+        let overlay_entry = CacheManifestEntry {
+            protected: true,
+            featured_mod: "fafdevelop".into(),
+            version: Some(9001),
+            resolved_version: 9001,
+            name: "FAF Develop 9001".into(),
+            url: None,
+            git_short_sha: None,
+            signature: None,
+            files: vec![CachedFileInfo {
+                group: "gamedata".into(),
+                md5: overlay_md5.into(),
+                name: Some("lua.nx2".into()),
+            }],
+            updated_at: 101,
+            base_version: Some(3837),
+        };
+        save_cache_manifest_entry(&cache, faf_entry);
+        save_cache_manifest_entry(&cache, ladder_entry);
+        save_cache_manifest_entry(&cache, overlay_entry);
+
+        // Removing the faf base while a protected overlay depends on it must be refused.
+        manage_version(&cache, "FAF Build 3837", 3837, None);
+        assert!(cache.join("bin").join(base_md5).is_file());
+
+        // Inspect deduplicates faf + ladder1v1 into one UI row.
+        let info = inspect_game_cache(&cache, &[]).await;
+        assert_eq!(
+            info.versions
+                .iter()
+                .filter(|v| v.name == "FAF Build 3837")
+                .count(),
+            1
+        );
+
+        let base = info.versions.iter().find(|v| v.version == 3837).unwrap();
+        assert_eq!(base.protected, Some(false));
+        assert_eq!(base.required_by.as_deref(), Some("FAF Develop 9001"));
+
+        // Protecting and unprotecting both faf + ladder1v1 works cleanly.
+        manage_version(&cache, "FAF Build 3837", 3837, Some(true));
+        let manifest = load_cache_manifest(&cache);
+        assert!(manifest
+            .entries
+            .iter()
+            .filter(|e| e.name == "FAF Build 3837")
+            .all(|e| e.protected));
+
+        // Unprotect overlay and base, then remove the faf + ladder1v1 pair.
+        manage_version(&cache, "FAF Develop 9001", 9001, Some(false));
+        manage_version(&cache, "FAF Build 3837", 3837, Some(false));
+        manage_version(&cache, "FAF Build 3837", 3837, None);
+        assert!(!cache.join("bin").join(base_md5).exists());
+        assert!(cache.join("gamedata").join(overlay_md5).is_file());
 
         let _ = tokio::fs::remove_dir_all(&root).await;
     }

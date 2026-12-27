@@ -1,4 +1,4 @@
-//! The Settings tab, a port of `ui/src/features/settings/`: a sidebar of ten
+//! The Settings tab, a port of `ui/src/features/settings/`: a sidebar of eleven
 //! sections with live search and one active section on the page.
 //!
 //! Every preference change goes through the existing `SettingsCommand`s (and
@@ -85,7 +85,11 @@ pub struct SettingsView {
     search_input: Entity<InputState>,
     search_query: String,
     search_index: SettingsSearchIndex,
+    storage: Option<cache::Storage>,
     page_scroll: ScrollHandle,
+    last_search: Option<(SettingsSection, String)>,
+    expanded: [bool; 3],
+    collapsed_hits: [bool; 3],
     requested_changelog_dates: bool,
     relay_poll_task: Option<Task<()>>,
     automatic_instances_task: Option<Task<()>>,
@@ -164,6 +168,7 @@ impl SettingsView {
             |this, input, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.search_query = input.read(cx).value().to_string();
+                    this.collapsed_hits.fill(false);
                     this.ensure_matching_section_active(cx);
                     cx.notify();
                 }
@@ -207,7 +212,11 @@ impl SettingsView {
             search_input,
             search_query: String::new(),
             search_index: SettingsSearchIndex::build_for_current_language(),
+            storage: None,
             page_scroll: ScrollHandle::new(),
+            last_search: None,
+            expanded: [false; 3],
+            collapsed_hits: [false; 3],
             requested_changelog_dates: false,
             relay_poll_task: None,
             automatic_instances_task: None,
@@ -389,6 +398,14 @@ impl SettingsView {
                     cx.notify();
                 });
             }));
+        }
+
+        if self.active_tab == Tab::Settings && self.active_section == SettingsSection::Cache {
+            self.storage.get_or_insert_with(|| {
+                cache::Storage::new(self.install.resolved.maps_dir.clone(), cx)
+            });
+        } else {
+            self.storage = None;
         }
 
         // Fetch shared changelog release index once when cached numbered builds
@@ -718,6 +735,15 @@ impl SettingsView {
 
     pub(crate) fn refresh_game_cache(&mut self, cx: &mut Context<Self>) {
         self.requested_changelog_dates = false;
+        if self.active_section == SettingsSection::Cache {
+            let maps_dir = self
+                .core
+                .read(cx)
+                .read(|state| state.install.resolved.maps_dir.clone());
+            if let Some(storage) = &mut self.storage {
+                storage.remeasure_maps(maps_dir, cx);
+            }
+        }
         self.core
             .read(cx)
             .dispatch(SettingsCommand::RefreshGameCache);
@@ -859,64 +885,85 @@ impl SettingsView {
                 let text_color = if active { colors.text } else { colors.muted };
                 let icon_color = if active { colors.accent } else { colors.subtle };
 
-                base::Button::new(SharedString::from(format!("settings-sec-{}", meta.id)))
-                    .accessibility_label(label.clone())
-                    .when(narrow, |btn| {
-                        btn.tooltip(move |window, cx| {
-                            Tooltip::new(tooltip.clone()).build(window, cx)
+                let button =
+                    base::Button::new(SharedString::from(format!("settings-sec-{}", meta.id)))
+                        .accessibility_label(label.clone())
+                        .when(narrow, |btn| {
+                            btn.tooltip(move |window, cx| {
+                                Tooltip::new(tooltip.clone()).build(window, cx)
+                            })
                         })
-                    })
-                    .when(active, |btn| {
-                        btn.a11y_synthetic_children(|builder| {
-                            builder.parent_node().set_aria_current(AriaCurrent::Page);
+                        .when(active, |btn| {
+                            btn.a11y_synthetic_children(|builder| {
+                                builder.parent_node().set_aria_current(AriaCurrent::Page);
+                            })
                         })
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.select_section(section, cx);
-                    }))
-                    .flex_row()
-                    .justify_start()
-                    .items_center()
-                    .gap(px(10.))
-                    .w_full()
-                    .min_h(px(34.))
-                    .px(px(9.))
-                    .py(px(7.))
-                    .rounded(colors.radius("md"))
-                    .cursor_pointer()
-                    .text_size(px(13.))
-                    // The shell rail's 450, as `.settings-sidebar-item`.
-                    .font_weight(FontWeight(450.))
-                    .text_color(text_color)
-                    .when(active, |btn| {
-                        btn.bg(colors.surface_raised)
-                            .font_weight(FontWeight::SEMIBOLD)
-                    })
-                    .when(dimmed, |btn| btn.opacity(0.4))
-                    .hover(|btn| {
-                        btn.bg(if active {
-                            colors.surface_raised
-                        } else {
-                            colors.surface
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if dimmed {
+                                this.clear_search(window, cx);
+                            }
+                            this.select_section(section, cx);
+                        }))
+                        .flex_row()
+                        .justify_start()
+                        .items_center()
+                        .gap(px(10.))
+                        .w_full()
+                        .min_h(px(34.))
+                        .px(px(9.))
+                        .py(px(7.))
+                        .rounded(colors.radius("md"))
+                        .cursor_pointer()
+                        .text_size(px(13.))
+                        // The shell rail's 450, as `.settings-sidebar-item`.
+                        .font_weight(FontWeight(450.))
+                        .text_color(text_color)
+                        .when(active, |btn| {
+                            btn.bg(colors.surface_raised)
+                                .font_weight(FontWeight::SEMIBOLD)
                         })
-                        .text_color(colors.text)
+                        .when(dimmed, |btn| btn.opacity(0.4))
+                        .hover(|btn| {
+                            btn.bg(if active {
+                                colors.surface_raised
+                            } else {
+                                colors.surface
+                            })
+                            .text_color(colors.text)
+                        })
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(icon_color)
+                                .child(icon(meta.icon).size(px(16.))),
+                        )
+                        // The body's 1.45, as on the web; the kit button's own 1
+                        // would cut the descenders off the truncated label.
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .line_height(relative(1.45))
+                                .child(label),
+                        );
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .when_some(sections::category(section), |d, title| {
+                        d.child(
+                            div()
+                                .pt(px(10.))
+                                .pb(px(4.))
+                                .px(px(9.))
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(colors.muted)
+                                .child(t(title)),
+                        )
                     })
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_color(icon_color)
-                            .child(icon(meta.icon).size(px(16.))),
-                    )
-                    // The body's 1.45, as on the web; the kit button's own 1
-                    // would cut the descenders off the truncated label.
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .line_height(relative(1.45))
-                            .child(label),
-                    )
+                    .child(button)
             }));
 
         div()
@@ -936,29 +983,73 @@ impl SettingsView {
             .child(list)
     }
 
+    fn expanded(&self, index: usize, search_hit: bool) -> bool {
+        self.expanded[index] || (search_hit && !self.collapsed_hits[index])
+    }
+
+    fn fold(
+        &self,
+        index: usize,
+        title: &str,
+        search_hit: bool,
+        colors: &crate::theme::Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let open = self.expanded(index, search_hit);
+        base::Button::new(("settings-fold", index))
+            .accessibility_label(t(title))
+            .aria_expanded(open)
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(6.))
+            .py(px(8.))
+            .rounded(colors.radius("sm"))
+            .text_size(px(13.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colors.text)
+            .cursor_pointer()
+            .hover(|b| b.bg(colors.surface_hover))
+            .child(
+                icon(if open { "chevronDown" } else { "chevronRight" })
+                    .size(px(14.))
+                    .text_color(colors.muted),
+            )
+            .child(t(title))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if search_hit {
+                    this.collapsed_hits[index] = open;
+                    this.expanded[index] = false;
+                } else {
+                    this.expanded[index] = !open;
+                }
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
     fn render_active_panels(
         &self,
         colors: &crate::theme::Tokens,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         match self.active_section {
-            SettingsSection::General => vec![
-                general::render_general_panel(
-                    &self.core,
-                    &self.settings.general,
-                    &self.settings.events,
-                    colors,
-                )
-                .into_any_element(),
-                general::render_updates_panel(
-                    &self.core,
-                    &self.settings.updates,
-                    &self.client_update,
-                    self.settings.chat.use_24_hour_time,
-                    colors,
-                )
-                .into_any_element(),
-            ],
+            SettingsSection::General => vec![general::render_general_panel(
+                &self.core,
+                &self.settings.general,
+                &self.settings.events,
+                self.settings.chat.use_24_hour_time,
+                colors,
+            )
+            .into_any_element()],
+            SettingsSection::Updates => vec![general::render_updates_panel(
+                &self.core,
+                &self.settings.updates,
+                &self.client_update,
+                self.settings.chat.use_24_hour_time,
+                colors,
+            )
+            .into_any_element()],
             SettingsSection::Appearance => appearance::render_appearance_panels(self, colors, cx),
             SettingsSection::Chat => chat::render_chat_panels(self, colors, cx),
             SettingsSection::Notifications => {
@@ -983,6 +1074,7 @@ impl SettingsView {
             SettingsSection::Game => game::render_game_panels(self, colors, cx),
             SettingsSection::Paths => paths::render_paths_panels(self, colors, cx),
             SettingsSection::Cache => cache::render_cache_panels(
+                self.storage.as_ref(),
                 &self.core,
                 &self.settings.game,
                 &self.settings.cache_info,
@@ -1008,6 +1100,9 @@ impl Render for SettingsView {
         let matches = self.search_index.matching_sections(query);
         let nothing_found = !query.is_empty() && matches.is_empty();
 
+        if nothing_found || query.is_empty() {
+            self.last_search = None;
+        }
         let page_content: AnyElement = if nothing_found {
             div()
                 .flex()
@@ -1031,7 +1126,24 @@ impl Render for SettingsView {
                 .into_any_element()
         } else {
             let meta = section_meta(self.active_section);
-            let panels = self.render_active_panels(&colors, cx);
+            let jump = !query.is_empty()
+                && !self
+                    .last_search
+                    .as_ref()
+                    .is_some_and(|(section, old)| *section == self.active_section && old == query);
+            if jump {
+                self.last_search = Some((self.active_section, query.to_owned()));
+                self.page_scroll.set_offset(point(px(0.), px(0.)));
+            }
+            let anchor = jump.then(|| ScrollAnchor::for_handle(self.page_scroll.clone()));
+            let (panels, claimed) = controls::search_rows(query, anchor.clone(), || {
+                self.render_active_panels(&colors, cx)
+            });
+            if claimed {
+                if let Some(anchor) = anchor {
+                    anchor.scroll_to(window, cx);
+                }
+            }
             div()
                 .flex()
                 .flex_col()
@@ -1063,7 +1175,14 @@ impl Render for SettingsView {
                                 .child(t(meta.description)),
                         ),
                 )
-                .child(div().flex().flex_col().gap(px(28.)).children(panels))
+                .child(div().flex().flex_col().gap(px(20.)).children(panels))
+                .child(
+                    div()
+                        .pt(px(16.))
+                        .text_size(px(12.))
+                        .text_color(colors.muted)
+                        .child(t("settings.category.saving")),
+                )
                 .into_any_element()
         };
 

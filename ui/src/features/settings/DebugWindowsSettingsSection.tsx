@@ -19,19 +19,11 @@ function useDebugPreferences() {
 }
 
 /**
- * The adapter's own three windows.
- *
- * All three are off, which is why they exist at all: the client suppresses
- * every console window its helpers would otherwise raise, and these hand them
- * back to whoever is debugging a connection. They take effect on the next game,
- * not the one in flight.
- *
- * Drawn under Connectivity rather than with the logs, and the difference is
- * when you reach for them. These are switched on *before* a game so you can
- * watch the adapter work, which makes them part of configuring it; a log is
- * read afterwards, once something has already gone wrong.
+ * Debug windows for the ICE adapter and map generator, grouped together under
+ * Diagnostics. All four are off by default so console windows stay suppressed
+ * during normal play; changes take effect on the next launch.
  */
-export function IceDebugWindowsSection() {
+export function DebugWindowsSettingsSection() {
   const { t } = useTranslation();
   const { preferences, set } = useDebugPreferences();
 
@@ -67,23 +59,6 @@ export function IceDebugWindowsSection() {
           label={t("settings.debug.iceAdapterConsoleWindow")}
         />
       </SettingRow>
-    </SettingsGroup>
-  );
-}
-
-/**
- * The generator's console window, beside the logs.
- *
- * The one debug window that is opened after the fact: a generator run either
- * produced a map or it did not, and this is how you find out why. That is
- * reading a log by another name, which is the register it belongs to.
- */
-export function MapGeneratorWindowSection() {
-  const { t } = useTranslation();
-  const { preferences, set } = useDebugPreferences();
-
-  return (
-    <SettingsGroup title={t("settings.section.debugWindows.title")}>
       <SettingRow
         label={t("settings.debug.mapGeneratorWindow")}
         hint={t("settings.debug.mapGeneratorWindowHint")}

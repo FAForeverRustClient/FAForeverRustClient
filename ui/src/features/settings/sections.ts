@@ -25,7 +25,7 @@ import { ChatSettingsSection } from "./ChatSettingsSection";
 import { ConnectivityDiagnosticsSection } from "./ConnectivityDiagnosticsSection";
 import { ConnectivitySettingsSection } from "./ConnectivitySettingsSection";
 import { DiagnosticsSettingsSection } from "./DiagnosticsSettingsSection";
-import { IceDebugWindowsSection, MapGeneratorWindowSection } from "./DebugWindowsSettingsSection";
+import { DebugWindowsSettingsSection } from "./DebugWindowsSettingsSection";
 import { DiscordSettingsSection } from "./DiscordSettingsSection";
 import { FoldersSettingsSection } from "./FoldersSettingsSection";
 import { GameCacheSettingsSection } from "./GameCacheSettingsSection";
@@ -66,7 +66,14 @@ export const SECTIONS: Record<SectionKey, SectionDef> = {
     description: "settings.page.general.description",
     keywords: "settings.section.general.keywords",
     icon: "settings",
-    panels: [GeneralSettingsSection, UpdatesSettingsSection],
+    panels: [GeneralSettingsSection],
+  },
+  updates: {
+    title: "settings.section.updates.title",
+    description: "settings.section.updates.description",
+    keywords: "settings.section.updates.keywords",
+    icon: "download",
+    panels: [UpdatesSettingsSection],
   },
   appearance: {
     title: "settings.page.appearance.title",
@@ -124,26 +131,27 @@ export const SECTIONS: Record<SectionKey, SectionDef> = {
     icon: "globe",
     // The check last: it diagnoses the choices above it, and is reached for
     // after them.
-    panels: [ConnectivitySettingsSection, IceDebugWindowsSection, ConnectivityDiagnosticsSection],
+    panels: [ConnectivitySettingsSection, ConnectivityDiagnosticsSection],
   },
   diagnostics: {
     title: "settings.page.diagnostics.title",
     description: "settings.page.diagnostics.description",
     keywords: "settings.section.diagnostics.keywords",
     icon: "activity",
-    panels: [DiagnosticsSettingsSection, MapGeneratorWindowSection],
+    panels: [DiagnosticsSettingsSection, DebugWindowsSettingsSection],
   },
 };
 
 export const SECTION_ORDER: readonly SectionKey[] = [
-  "general",
-  "appearance",
-  "chat",
-  "notifications",
-  "account",
-  "game",
-  "paths",
-  "cache",
-  "connectivity",
+  "general", "appearance", "account", "updates",
+  "chat", "notifications",
+  "game", "paths", "cache", "connectivity",
   "diagnostics",
 ];
+
+export const GROUP_START: Partial<Record<SectionKey, MessageKey>> = {
+  general: "settings.updates.client",
+  chat: "settings.category.social",
+  game: "settings.page.game.title",
+  diagnostics: "settings.category.advanced",
+};

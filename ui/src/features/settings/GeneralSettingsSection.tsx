@@ -51,6 +51,7 @@ const saveEvents = (patch: EventsPreferencesPatch) =>
 const BACK_KEYS: NavigationBackKey[] = ["escape", "backspace", "none"];
 
 export function GeneralSettingsSection() {
+  const clock24 = useAppStore(state => state.state.settings.chat.use24HourTime);
   const preferences = useAppStore((state) => state.state.settings.general);
   // Saved whole: the group is one value in the patch (issue 840).
   const navigation = resolveNavigation(preferences.navigation);
@@ -60,6 +61,7 @@ export function GeneralSettingsSection() {
   const { t, locale, setLocale } = useTranslation();
 
   return (
+    <>
     <SettingsGroup>
       <SettingRow label={t("region.label")} hint={t("region.hint")}>
         <RegionChoice />
@@ -159,6 +161,13 @@ export function GeneralSettingsSection() {
         </select>
       </SettingRow>
 
+      <div className="setting-block setting-block-actions">
+        <Button onClick={() => saveNavigation(resolveNavigation(undefined))}>
+          {t("settings.category.reset")}
+        </Button>
+      </div>
+    </SettingsGroup>
+    <SettingsGroup title={t("settings.category.region")}>
       <SettingRow label={t("settings.events.weekStart.label")}>
         <select
           className="settings-select"
@@ -173,20 +182,13 @@ export function GeneralSettingsSection() {
         </select>
       </SettingRow>
 
-      <SettingRow label={t("settings.events.reminders.label")}>
-        {events.reminders.length === 0 ? (
-          <span className="muted">{t("settings.events.reminders.none")}</span>
-        ) : (
-          <div className="settings-diagnostic-actions">
-            <span className="muted">
-              {t("settings.events.reminders.count", { count: events.reminders.length })}
-            </span>
-            <Button onClick={() => void saveEvents({ reminders: [] })}>
-              {t("settings.events.reminders.clear")}
-            </Button>
-          </div>
-        )}
-      </SettingRow>
+        <SettingRow label={t("settings.chat.24HourTime")} hint={t("settings.category.clockHint")}>
+          <SettingsSwitch
+            checked={clock24}
+            onChange={(use24HourTime) => void ipc.send({ kind: "Settings", command: { type: "patchChat", payload: { patch: { use24HourTime } } } })}
+            label={t("settings.chat.24HourTime")}
+          />
+        </SettingRow>
 
       {/* Frontend-only for now: the language is read back from localStorage on
           the next start. It moves into the backend Settings slice when the
@@ -204,5 +206,27 @@ export function GeneralSettingsSection() {
         </select>
       </SettingRow>
     </SettingsGroup>
+    </>
+  );
+}
+
+export function EventReminders() {
+  const events = useAppStore(state => state.state.settings.events);
+  const { t } = useTranslation();
+  return (
+      <SettingRow label={t("settings.events.reminders.label")}>
+        {events.reminders.length === 0 ? (
+          <span className="muted">{t("settings.events.reminders.none")}</span>
+        ) : (
+          <div className="settings-diagnostic-actions">
+            <span className="muted">
+              {t("settings.events.reminders.count", { count: events.reminders.length })}
+            </span>
+            <Button onClick={() => void saveEvents({ reminders: [] })}>
+              {t("settings.events.reminders.clear")}
+            </Button>
+          </div>
+        )}
+      </SettingRow>
   );
 }

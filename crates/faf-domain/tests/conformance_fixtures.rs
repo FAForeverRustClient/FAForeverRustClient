@@ -9739,6 +9739,8 @@ fn transition_cases() -> Vec<Case> {
                         total_size_bytes: 1_500_000_000.0,
                         total_files: 3,
                         versions: vec![CachedGameVersion {
+                            required_by: None,
+                            protected: None,
                             name: "faf".into(),
                             version: 3_810,
                             file_count: 3,

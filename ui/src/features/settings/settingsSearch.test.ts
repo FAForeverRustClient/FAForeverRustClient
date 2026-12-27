@@ -69,3 +69,11 @@ describe("the settings search index", () => {
     expect(sectionMatches("game", "anything")).toBe(false);
   });
 });
+
+it("finds partial words while typing and avoids unrelated matches for RAM", () => {
+  addSettingsIndexEntry("notifications", "Your turn to draft");
+  addSettingsIndexEntry("game", "Companion programs");
+  expect(sectionMatches("notifications", "dra")).toBe(true);
+  expect(sectionMatches("game", "pr")).toBe(true);
+  expect(sectionMatches("game", "ram")).toBe(false);
+});

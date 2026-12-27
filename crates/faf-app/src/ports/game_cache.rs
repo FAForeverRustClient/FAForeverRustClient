@@ -20,6 +20,12 @@ pub trait GameCachePort: Send + Sync {
     /// Delete every cached file. Best-effort.
     async fn clear(&self);
 
+    /// Only stale, interrupted downloads. Complete builds stay intact.
+    async fn clear_temporary(&self) {}
+
+    /// None removes a single unprotected cached version.
+    async fn manage_version(&self, _name: String, _version: i32, _protect: Option<bool>) {}
+
     /// How large the cache is and what it holds, measured against the given
     /// installs. `None` when there is no cache directory to measure.
     async fn inspect(&self, install_dirs: &[PathBuf]) -> Option<GameCacheInfo>;

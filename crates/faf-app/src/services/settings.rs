@@ -37,6 +37,9 @@ pub struct SettingsContext {
     persist: SerialMutation,
     /// Prevent a favourite or keep-list update from landing during a sweep.
     pub(crate) generated_map_protection: SerialMutation,
+    /// Serialize game cache inspections and mutations so cache events never
+    /// overtake one another on disk or in state.
+    game_cache: SerialMutation,
     /// Held across one settings command's read, merge and emit. Commands run
     /// on their own tasks, so two patches could both read the group before
     /// either emitted, and the second would carry the first's field back to
@@ -346,6 +349,9 @@ pub async fn handle(cmd: SettingsCommand, ctx: &ServiceCtx, out: &EventSink) {
             persist(ctx, out).await;
         }
         SettingsCommand::PatchNotifications { patch } => {
+            let affects_offers = patch.enabled.is_some()
+                || patch.queue_opponent.is_some()
+                || patch.queue_opponent_queues.is_some();
             merge(ctx, out, |settings| {
                 let mut next = settings.clone();
                 next.notifications = patch.apply_to(next.notifications);
@@ -374,6 +380,13 @@ pub async fn handle(cmd: SettingsCommand, ctx: &ServiceCtx, out: &EventSink) {
                     (),
                 )
             });
+            // An existing offer can outlive the last lobby update. Withdraw it
+            // as soon as its queue is muted, before waiting for disk I/O.
+            if affects_offers {
+                notifications::retire_search_offers(out, |state, name| {
+                    !state.settings.notifications.wants_queue_opponent(name)
+                });
+            }
             persist(ctx, out).await;
         }
         SettingsCommand::RemoveNotificationSound { name } => {
@@ -564,6 +577,7 @@ pub async fn handle(cmd: SettingsCommand, ctx: &ServiceCtx, out: &EventSink) {
             sync_generator_instances(ctx, out);
             if old_lifetime != new_lifetime {
                 if let Some(days) = new_lifetime {
+                    let _cache = ctx.settings.game_cache.acquire().await;
                     ctx.ports.game_cache.expire(days).await;
                     sync_game_cache(ctx, out).await;
                 }
@@ -572,8 +586,37 @@ pub async fn handle(cmd: SettingsCommand, ctx: &ServiceCtx, out: &EventSink) {
         // Re-stat without changing anything: for the banner's "Check again"
         // after the user installs or restores the game outside the client.
         SettingsCommand::CheckInstalls => sync_installs(ctx, out),
-        SettingsCommand::RefreshGameCache => sync_game_cache(ctx, out).await,
+        SettingsCommand::RefreshGameCache => {
+            let _cache = ctx.settings.game_cache.acquire().await;
+            sync_game_cache(ctx, out).await;
+        }
+        SettingsCommand::ClearTemporaryGameFiles => {
+            let _cache = ctx.settings.game_cache.acquire().await;
+            ctx.ports.game_cache.clear_temporary().await;
+            sync_game_cache(ctx, out).await;
+        }
+        SettingsCommand::ProtectGameVersion {
+            name,
+            version,
+            protect,
+        } => {
+            let _cache = ctx.settings.game_cache.acquire().await;
+            ctx.ports
+                .game_cache
+                .manage_version(name, version, Some(protect))
+                .await;
+            sync_game_cache(ctx, out).await;
+        }
+        SettingsCommand::RemoveGameVersion { name, version } => {
+            let _cache = ctx.settings.game_cache.acquire().await;
+            ctx.ports
+                .game_cache
+                .manage_version(name, version, None)
+                .await;
+            sync_game_cache(ctx, out).await;
+        }
         SettingsCommand::ClearGameCache => {
+            let _cache = ctx.settings.game_cache.acquire().await;
             ctx.ports.game_cache.clear().await;
             sync_game_cache(ctx, out).await;
         }
@@ -1323,6 +1366,7 @@ pub(crate) fn sync_installs(ctx: &ServiceCtx, out: &EventSink) {
 /// and stat every file they find, and doing that in front of the emit is what
 /// made startup settings a several-second race rather than a file read.
 async fn expire_and_measure_game_cache(ctx: &ServiceCtx, out: &EventSink) {
+    let _cache = ctx.settings.game_cache.acquire().await;
     let lifetime_days = out.with_state(|state| state.settings.game.cache_lifetime_days);
     if let Some(days) = lifetime_days {
         ctx.ports.game_cache.expire(days).await;
