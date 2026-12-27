@@ -617,14 +617,13 @@ impl ModsColumn {
             if first.replace(false) {
                 modal.read(cx).name.focus_handle(cx).focus(window, cx);
             }
-            dialog::surface(
+            let dialog = dialog::surface(
                 dialog,
                 (f32::from(window.viewport_size().width) - 48.).clamp(240., 760.),
                 24.,
                 cx,
-            )
-            .title(dialog::title(t("lobby.preset.title"), 20.))
-            .child(modal.clone())
+            );
+            dialog::titled(dialog, t("lobby.preset.title"), 20., cx).child(modal.clone())
         });
     }
 }

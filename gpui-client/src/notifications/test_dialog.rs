@@ -1099,6 +1099,7 @@ impl Render for NotificationTestDialogView {
             .child(
                 Switch::new("notif-test-hold")
                     .checked(self.hold)
+                    .cursor_pointer()
                     .accessibility_label(t("notifications.test.hold"))
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.hold = *checked;

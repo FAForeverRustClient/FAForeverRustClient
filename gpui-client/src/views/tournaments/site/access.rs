@@ -202,6 +202,7 @@ impl Render for AccessDialog {
                                 cell.child(
                                     Radio::new(("tournament-access-kind", index))
                                         .checked(active)
+                                        .cursor_pointer()
                                         .accessibility_label(label.clone())
                                         .on_change(cx.listener(move |this, _, _, cx| {
                                             this.chosen = Some(kind);
