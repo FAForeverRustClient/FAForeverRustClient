@@ -699,6 +699,7 @@ impl ChatView {
                 wrap.child(
                     div()
                         .id(SharedString::from(format!("chat-game-gen-{game_id}")))
+                        .occlude()
                         .role(Role::Button)
                         .aria_label(gen_label)
                         .absolute()

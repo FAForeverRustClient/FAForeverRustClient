@@ -906,9 +906,6 @@ impl HostEditor {
                 "lobby.details.generateMap"
             });
             crate::controls::button("host-regenerate-map")
-                .absolute()
-                .right(px(8.))
-                .bottom(px(8.))
                 .h(px(28.))
                 .px(px(9.))
                 .rounded(colors.radius("sm"))
@@ -959,7 +956,16 @@ impl HostEditor {
                     .border_color(colors.border)
                     .focus_visible(|s| s.border_color(colors.accent))
                     .child(art)
-                    .children(generate)
+                    // Occluded: while it is disabled a click on it would
+                    // otherwise open the picture it lies on.
+                    .children(generate.map(|button| {
+                        div()
+                            .occlude()
+                            .absolute()
+                            .right(px(8.))
+                            .bottom(px(8.))
+                            .child(button)
+                    }))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_map_zoom(&zoom_map, window, cx)
                     }))

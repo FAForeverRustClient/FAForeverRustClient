@@ -74,6 +74,8 @@ impl SitePages {
                 .id("tournament-hall-header")
                 .role(Role::Row)
                 .h(px(32.))
+                // The rows end before the scrollbar (#912).
+                .pr(colors.space(2) + crate::scrollbars::GUTTER)
                 .bg(colors.surface_raised)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_size(px(12.));
@@ -102,7 +104,8 @@ impl SitePages {
                     .flex_1()
                     .min_h_0(),
                     Some(&self.hall_scroll),
-                );
+                )
+                .with_gutter();
                 column(&colors)
                     .id("tournament-hall-table")
                     .role(Role::Table)
