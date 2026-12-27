@@ -30,9 +30,24 @@ pub(super) struct SessionState {
     own_player_id: Option<i64>,
     matchmaking: MatchmakingState,
     authenticated: bool,
+    /// The last join and the last host request sent, by request id, so a
+    /// refusal that names only the id can be told to whoever is waiting.
+    sent_join: Option<(String, i32)>,
+    sent_host: Option<String>,
 }
 
 impl SessionState {
+    /// Remember a request that is about to go out under `request_id`.
+    pub(super) fn sending(&mut self, frame: &ClientMessage, request_id: &str) {
+        match frame {
+            ClientMessage::GameJoin { uid, .. } => {
+                self.sent_join = Some((request_id.to_string(), *uid));
+            }
+            ClientMessage::GameHost(_) => self.sent_host = Some(request_id.to_string()),
+            _ => {}
+        }
+    }
+
     pub(super) fn authenticated(&self) -> bool {
         self.authenticated
     }
@@ -132,6 +147,9 @@ impl SessionState {
                     tracing::warn!("game launch message was missing required fields");
                 }
             }
+            ServerMessage::GameHostFailed { reason } => {
+                effects.push(Effect::Emit(LobbyUpdate::HostFailed { reason }))
+            }
             ServerMessage::GameJoinFailed { id, reason } => {
                 effects.push(Effect::Emit(LobbyUpdate::JoinFailed { id, reason }))
             }
@@ -195,7 +213,19 @@ impl SessionState {
                 key,
                 request,
             } => {
-                tracing::warn!(%reason, %key, %request, "the message broker refused a frame from this client")
+                tracing::warn!(%reason, %key, %request, "the message broker refused a frame from this client");
+                // The broker answers in place of the server, so no launch
+                // order and no other refusal follows. Unreported, the join
+                // stayed at 100% for good.
+                let refused = format!("the FAF server did not accept the request ({key})");
+                if let Some((_, id)) = self.sent_join.take_if(|(sent, _)| *sent == request) {
+                    effects.push(Effect::Emit(LobbyUpdate::JoinFailed {
+                        id,
+                        reason: refused,
+                    }));
+                } else if self.sent_host.take_if(|sent| *sent == request).is_some() {
+                    effects.push(Effect::Emit(LobbyUpdate::HostFailed { reason: refused }));
+                }
             }
             ServerMessage::Other { .. } => {}
         }
@@ -828,6 +858,52 @@ mod tests {
             state.directory.relations(),
             (vec![], vec!["Renamed".to_string()])
         );
+    }
+
+    #[test]
+    fn a_refused_request_fails_the_join_or_host_it_belongs_to() {
+        let refusal = |request: &str| {
+            json!({
+                "command": "failed_message",
+                "message": "Invalid message received",
+                "message_key": "message.invalid",
+                "request_id": request,
+            })
+        };
+        let mut state = SessionState::default();
+        state.sending(
+            &ClientMessage::GameJoin {
+                uid: 42,
+                password: None,
+            },
+            "join-1",
+        );
+        state.sending(
+            &ClientMessage::GameHost(faf_domain::state::HostGameConfig {
+                title: "Test Game".into(),
+                mod_name: "faf".into(),
+                visibility: "public".into(),
+                map: "scmp_007".into(),
+                password: None,
+                enforce_rating_range: false,
+                rating_min: None,
+                rating_max: None,
+            }),
+            "host-1",
+        );
+
+        // A refusal of something else fails neither.
+        assert!(feed(&mut state, refusal("other")).is_empty());
+        assert!(matches!(
+            feed(&mut state, refusal("join-1")).as_slice(),
+            [Effect::Emit(LobbyUpdate::JoinFailed { id: 42, .. })]
+        ));
+        assert!(matches!(
+            feed(&mut state, refusal("host-1")).as_slice(),
+            [Effect::Emit(LobbyUpdate::HostFailed { .. })]
+        ));
+        // Each is answered once.
+        assert!(feed(&mut state, refusal("join-1")).is_empty());
     }
 
     #[test]

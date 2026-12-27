@@ -204,7 +204,7 @@ struct RawGameLaunch {
     expected_players: Option<i32>,
     #[serde(default)]
     team: Option<i32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "faction_index")]
     faction: Option<i32>,
     #[serde(default)]
     map_position: Option<i32>,
@@ -212,6 +212,29 @@ struct RawGameLaunch {
     game_options: std::collections::BTreeMap<String, Value>,
     #[serde(default)]
     args: Vec<Value>,
+}
+
+/// A faction by its number or by its name: the server used to send the number
+/// and now sends `"cybran"`. Anything else is no faction rather than an error,
+/// which would drop the whole launch order.
+fn faction_index<'de, D>(deserializer: D) -> Result<Option<i32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(match value {
+        Some(Value::Number(index)) => index.as_i64().and_then(|index| i32::try_from(index).ok()),
+        Some(Value::String(name)) => match name.to_ascii_lowercase().as_str() {
+            "uef" => Some(1),
+            "aeon" => Some(2),
+            "cybran" => Some(3),
+            "seraphim" => Some(4),
+            "random" => Some(5),
+            "civilian" => Some(6),
+            _ => None,
+        },
+        _ => None,
+    })
 }
 
 impl RawGameLaunch {
