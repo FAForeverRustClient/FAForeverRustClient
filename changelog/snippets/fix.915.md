@@ -8,3 +8,4 @@
 - Enter in a text field no longer closes the native client's dialogs.
 - Going back or forward with the mouse or Alt+arrows closes open popups in the native client.
 - The scrollbar no longer covers the "Entered" column in the native client's tournament Hall of Fame.
+- Hovering a game in the native client shows names and ratings again when everyone is in one team.
