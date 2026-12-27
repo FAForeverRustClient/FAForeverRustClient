@@ -1,0 +1,1 @@
+- No visible changes: the dependency check in CI skips a zbus advisory that has no usable fix yet.
