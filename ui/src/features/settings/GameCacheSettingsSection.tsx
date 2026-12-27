@@ -89,7 +89,7 @@ export function GameCacheSettingsSection() {
             it is filed with the rest of the disk the client spends rather than
             beside the switch that generates them. Same slice of settings either
             way: only the register it is drawn in has changed. */}
-        <SettingRow label={t("settings.game.keepGeneratedMaps")}>
+        <SettingRow label={t("settings.game.keepGeneratedMaps")} hint={t("settings.game.keepGeneratedMapsLimitHint")}>
           <div className="settings-inline-pair">
             <SettingsSwitch
               checked={preferences.keepGeneratedMaps ?? false}
@@ -107,7 +107,6 @@ export function GameCacheSettingsSection() {
               max={MAX_KEPT_GENERATED_MAPS}
               disabled={!(preferences.keepGeneratedMaps ?? false)}
               aria-label={t("settings.game.keepGeneratedMapsLimit")}
-              title={t("settings.game.keepGeneratedMapsLimitHint")}
               onChange={setKeepGeneratedMapsLimit}
             />
           </div>
@@ -164,7 +163,7 @@ export function GameCacheSettingsSection() {
       <SettingsGroup title={t("settings.game.cacheStorage")}>
         <SettingRow
           label={t("settings.game.cacheUsed", { size: formatBytes(cacheInfo?.totalSizeBytes ?? 0) })}
-          hint={t("settings.game.cacheContents", { count: cacheInfo?.totalFiles ?? 0 })}
+          detail={t("settings.game.cacheContents", { count: cacheInfo?.totalFiles ?? 0 })}
         >
           <Button onClick={handleOpenCacheFolder}>{t("settings.game.openCacheFolder")}</Button>
           <Button onClick={handleRefreshCache}>{t("settings.game.refreshCache")}</Button>

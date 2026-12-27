@@ -27,7 +27,7 @@ import { useTranslation } from "../../i18n/useTranslation";
 import type { MessageKey } from "../../i18n/catalog/en";
 import { formatShortDateTime } from "../../shared/format/dates";
 import { runsOnWindows } from "../../shared/platform";
-import { SettingsGroup, SettingsSwitch, useSettingsIndexEntry } from "./SettingControls";
+import { SettingsGroup, SettingsSwitch } from "./SettingControls";
 
 /** Mirrors `faf_domain::state::settings::MAX_COMPANION_PROGRAMS`. */
 const MAX_COMPANION_PROGRAMS = 16;
@@ -76,7 +76,6 @@ export function CompanionProgramsSettings() {
   const { t } = useTranslation();
   const companions = useAppStore((state) => state.state.settings.game.companions ?? []);
   const runs = useAppStore((state) => state.state.install.companions);
-  useSettingsIndexEntry(t("settings.game.companions.hint"));
 
   const add = () =>
     ipc.run(
@@ -87,10 +86,7 @@ export function CompanionProgramsSettings() {
     );
 
   return (
-    <SettingsGroup title={t("settings.game.group.companions")}>
-      <div className="setting-block">
-        <span className="muted">{t("settings.game.companions.hint")}</span>
-      </div>
+    <SettingsGroup title={t("settings.game.group.companions")} hint={t("settings.game.companions.hint")}>
       {companions.map((entry) => (
         <CompanionEntry
           key={entry.id}

@@ -5,7 +5,7 @@ import { native } from "../../ipc/native";
 import { Button } from "../../design-system/Button";
 import { useAppStore } from "../../store/store";
 import { useTranslation } from "../../i18n/useTranslation";
-import { SettingRow, SettingsGroup, SettingsSwitch } from "./SettingControls";
+import { SettingLabel, SettingRow, SettingsGroup, SettingsSwitch } from "./SettingControls";
 import { gameNeedsALaunchWrapper, runsOnWindows } from "../../shared/platform";
 import { LinuxRuntimeSettings } from "./LinuxRuntimeSettings";
 import { CompanionProgramsSettings } from "./CompanionProgramsSettings";
@@ -277,10 +277,13 @@ export function GameSettingsSection() {
         {gameNeedsALaunchWrapper() && <LinuxRuntimeSettings />}
 
         <div className="setting-block">
-          <span className="setting-label">{t("settings.game.launchWrapperLabel")}</span>
-          <span className="muted">
-            {t(gameNeedsALaunchWrapper() ? "settings.game.launchWrapperHint" : "settings.game.launchWrapperHintWindows")}
-          </span>
+          <SettingLabel
+            label={t("settings.game.launchWrapperLabel")}
+            hint={[
+              t(gameNeedsALaunchWrapper() ? "settings.game.launchWrapperHint" : "settings.game.launchWrapperHintWindows"),
+              t(gameNeedsALaunchWrapper() ? "settings.game.launchWrapperNote" : "settings.game.launchWrapperNoteWindows"),
+            ].join(" ")}
+          />
           <input
             className="settings-input"
             type="text"
@@ -290,9 +293,6 @@ export function GameSettingsSection() {
             aria-label={t("settings.game.launchWrapperLabel")}
           />
           <div className="settings-save-line">
-            <span className="muted">
-              {t(gameNeedsALaunchWrapper() ? "settings.game.launchWrapperNote" : "settings.game.launchWrapperNoteWindows")}
-            </span>
             <Button onClick={commitWrapper} disabled={wrapperText.trim() === persistedWrapper}>
               {t("settings.game.saveArguments")}
             </Button>
@@ -300,10 +300,10 @@ export function GameSettingsSection() {
         </div>
 
         <div className="setting-block">
-          <span className="setting-label">{t("settings.game.argumentsLabel")}</span>
-          <span className="muted">
-            {t("settings.game.argumentsHint")}
-          </span>
+          <SettingLabel
+            label={t("settings.game.argumentsLabel")}
+            hint={`${t("settings.game.argumentsHint")} ${t("settings.game.argumentsNote")}`}
+          />
           <textarea
             className="settings-textarea"
             value={argumentsText}
@@ -314,7 +314,6 @@ export function GameSettingsSection() {
             aria-label={t("settings.game.additionalGameLaunch")}
           />
           <div className="settings-save-line">
-            <span className="muted">{t("settings.game.argumentsNote")}</span>
             <Button onClick={commitArguments} disabled={argumentsText === persistedText}>{t("settings.game.saveArguments")}</Button>
           </div>
         </div>

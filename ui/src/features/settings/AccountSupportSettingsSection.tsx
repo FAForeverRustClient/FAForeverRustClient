@@ -39,10 +39,11 @@ export function AccountSupportSettingsSection() {
     <SettingsGroup>
       <SettingRow
         label={t("settings.account.session")}
-        hint={
+        hint={!player && auth.mode !== "offline" ? t("settings.account.sessionHint") : undefined}
+        detail={
           player
             ? t("settings.account.signedInAs", { name: player.name, id: player.id })
-            : t(auth.mode === "offline" ? "settings.account.offlineHint" : "settings.account.sessionHint")
+            : auth.mode === "offline" ? t("settings.account.offlineHint") : undefined
         }
       >
         <Button

@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useId, useRef } from "react";
-import type { ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import type { CSSProperties, ReactNode, SyntheticEvent } from "react";
+import { createPortal } from "react-dom";
 
 import { Icon } from "../../design-system/Icon";
 import { Switch } from "../../design-system/Switch";
@@ -86,6 +87,72 @@ export function useSettingsIndexEntry(...text: (ReactNode | undefined)[]): void 
   }, [section, key]);
 }
 
+/** Only the info button opens the hint. A portal keeps it clear of the scroll pane. */
+export function SettingHint({ label, hint }: { label: string; hint: string }) {
+  useSettingsIndexEntry(hint);
+  const id = useId();
+  const [position, setPosition] = useState<CSSProperties | null>(null);
+  const hide = () => setPosition(null);
+  const show = ({ currentTarget }: SyntheticEvent<HTMLButtonElement>) => {
+    const rect = currentTarget.getBoundingClientRect();
+    const left = Math.max(12, rect.left - 12);
+    setPosition({
+      left,
+      // Shift only the part that would overflow, using the rendered text width.
+      transform: `translateX(min(0px, calc(100vw - ${left + 12}px - 100%)))`,
+      ...(rect.bottom < window.innerHeight / 2
+        ? { top: rect.bottom + 6 }
+        : { bottom: window.innerHeight - rect.top + 6 }),
+    });
+  };
+
+  useEffect(() => {
+    if (!position) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape") hide();
+    };
+    window.addEventListener("keydown", dismiss);
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("resize", hide);
+    return () => {
+      window.removeEventListener("keydown", dismiss);
+      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("resize", hide);
+    };
+  }, [position]);
+
+  return (
+    <>
+      <button
+        type="button"
+        className="setting-hint-icon"
+        aria-label={`ⓘ ${label}`}
+        aria-describedby={position ? id : undefined}
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+        // Inside a disclosure summary, help must not toggle the table.
+        onClickCapture={(event) => {
+          event.preventDefault();
+          show(event);
+        }}
+      >
+        <Icon name="info" size={14} />
+      </button>
+      {position && createPortal(
+        <span id={id} role="tooltip" className="setting-hint" style={position}>{hint}</span>,
+        document.body,
+      )}
+    </>
+  );
+}
+
+export function SettingLabel({ label, hint }: { label: string; hint: string }) {
+  useSettingsIndexEntry(label);
+  return <span className="setting-label">{label}<SettingHint label={label} hint={hint} /></span>;
+}
+
 /**
  * A group of related rows on a settings page: a short heading over one
  * surface that holds the rows, divided by hairlines.
@@ -95,12 +162,16 @@ export function useSettingsIndexEntry(...text: (ReactNode | undefined)[]): void 
  * group of a page usually goes without a title: the page heading already says
  * what it is about, and repeating it under itself would be noise.
  */
-export function SettingsGroup({ title, children }: { title?: string; children: ReactNode }) {
+export function SettingsGroup({ title, hint, children }: { title?: string; hint?: string; children: ReactNode }) {
   useSettingsIndexEntry(title);
   const id = useId();
   return (
     <section className="settings-group" aria-labelledby={title ? id : undefined}>
-      {title && <h4 className="settings-group-title" id={id}>{title}</h4>}
+      {title && (
+        <h4 className="settings-group-title" id={id} aria-label={title}>
+          {title}{hint && <SettingHint label={title} hint={hint} />}
+        </h4>
+      )}
       <div className="settings-group-body">{children}</div>
     </section>
   );
@@ -109,20 +180,23 @@ export function SettingsGroup({ title, children }: { title?: string; children: R
 export function SettingRow({
   label,
   hint,
+  detail,
   warning,
   className,
   badge,
   children,
 }: {
-  label: ReactNode;
+  label: string;
   /**
    * Only for what the label and the control do not already say: a limit, a
    * default, an edge case (#306). A self-explanatory setting has none, and
    * the settings search then finds its row by the label alone.
    */
-  hint?: ReactNode;
+  hint?: string;
+  /** Keep current values and status visible below the label. */
+  detail?: string;
   /**
-   * What the current choice costs, under the hint, in the warning colour:
+   * What the current choice costs, under the label, in the warning colour:
    * there only while it applies, and kept out of the settings search, which
    * should not find a row by a sentence that comes and goes.
    */
@@ -131,15 +205,16 @@ export function SettingRow({
   badge?: ReactNode;
   children: ReactNode;
 }) {
-  useSettingsIndexEntry(label, hint);
+  useSettingsIndexEntry(label, detail);
   return (
     <div className={`setting-row${className ? ` ${className}` : ""}`}>
       <div className="setting-copy">
         <span className="setting-label">
           {label}
           {badge}
+          {hint && <SettingHint label={label} hint={hint} />}
         </span>
-        {hint && <span className="muted">{hint}</span>}
+        {detail && <span className="muted">{detail}</span>}
         {warning && (
           <span className="setting-warning" role="status">
             <Icon name="alert" size={14} />

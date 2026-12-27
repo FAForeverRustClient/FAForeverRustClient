@@ -2,6 +2,7 @@ import { ipc } from "../../ipc/client";
 import { StatusNotice } from "../../design-system/StatusNotice";
 import { useAppStore } from "../../store/store";
 import { useTranslation } from "../../i18n/useTranslation";
+import { SettingLabel } from "./SettingControls";
 import {
   PREREQUISITE_KEYS,
   USER_NAMESPACES_COMMAND,
@@ -27,8 +28,7 @@ export function LinuxRuntimeSettings() {
 
   return (
     <div className="setting-block">
-      <span className="setting-label">{t("settings.game.linuxRuntime.label")}</span>
-      <span className="muted">{t("settings.game.linuxRuntime.hint")}</span>
+      <SettingLabel label={t("settings.game.linuxRuntime.label")} hint={t("settings.game.linuxRuntime.hint")} />
 
       {status.type === "notNeeded" && ownCommand && (
         <StatusNotice tone="info">{t("settings.game.linuxRuntime.ownCommand")}</StatusNotice>

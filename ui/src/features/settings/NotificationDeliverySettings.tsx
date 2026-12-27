@@ -5,7 +5,7 @@ import { useAppStore } from "../../store/store";
 import { useTranslation } from "../../i18n/useTranslation";
 import type { MessageKey } from "../../i18n";
 import { Icon } from "../../design-system/Icon";
-import { SettingRow, SettingsSwitch, useSettingsIndexEntry } from "./SettingControls";
+import { SettingLabel, SettingRow, SettingsSwitch } from "./SettingControls";
 import { NumberInput } from "../../design-system/NumberInput";
 import { deliveryFor } from "../notifications/notificationDelivery";
 
@@ -116,13 +116,9 @@ export function MentionAtSetting({ update }: { update: Update }) {
 export function EventDeliverySettings({ update }: { update: Update }) {
   const { t } = useTranslation();
   const preferences = usePreferences();
-  useSettingsIndexEntry(t("settings.notifications.delivery"), t("settings.notifications.deliveryHint"));
   return <details className="notification-delivery">
-    <summary>
-      <span className="setting-copy">
-        <span className="setting-label">{t("settings.notifications.delivery")}</span>
-        <span className="muted">{t("settings.notifications.deliveryHint")}</span>
-      </span>
+    <summary aria-label={t("settings.notifications.delivery")}>
+      <SettingLabel label={t("settings.notifications.delivery")} hint={t("settings.notifications.deliveryHint")} />
       <Icon name="chevronDown" size={16} />
     </summary>
     <table className="notification-delivery-table">

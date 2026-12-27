@@ -17,6 +17,7 @@ import {
   useGameAppStatus,
 } from "../../shared/gameApp";
 import { GameAppPicker } from "../../shared/components/GameAppPicker";
+import { SettingHint } from "./SettingControls";
 
 export function GameAppSettings() {
   const { t } = useTranslation();
@@ -46,15 +47,15 @@ export function GameAppSettings() {
   return (
     <div className="settings-path-row">
       <div className="settings-path-info">
-        <span className="settings-path-label">{t("gameApp.title")}</span>
-        <span className="settings-path-value">
-          {chosen
-            ? t("gameApp.chosen", {
-                app: status.label || status.packageName,
-                package: status.packageName,
-              })
-            : t("gameApp.installHint")}
+        <span className="settings-path-label">
+          {t("gameApp.title")}
+          {!chosen && <SettingHint label={t("gameApp.title")} hint={t("gameApp.installHint")} />}
         </span>
+        {chosen && (
+          <span className="settings-path-value">
+            {t("gameApp.chosen", { app: status.label || status.packageName, package: status.packageName })}
+          </span>
+        )}
         {status?.versionName && (
           <span className="settings-path-value">
             {t("gameApp.version", { version: status.versionName })}
