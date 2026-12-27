@@ -1,0 +1,1 @@
+- Changing the interface scale in the Windows native client now resizes buttons and their clickable areas together.
