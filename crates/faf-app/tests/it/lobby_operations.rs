@@ -888,3 +888,67 @@ async fn a_party_is_not_joined_while_a_game_runs() {
         assert!(refusal.body.contains("is running"), "{}", refusal.body);
     });
 }
+
+/// The server's refusal to host reaches the player, and only while they still
+/// wait for it. Without an answer the client stayed on "launching" for good.
+#[tokio::test]
+async fn a_refused_host_request_is_reported_once() {
+    let lobby = FakeLobby::default();
+    let ports = Ports {
+        auth: Arc::new(FakeAuth {
+            player: Player::new(7, "Ada"),
+            delay: Duration::ZERO,
+            fail_with: None,
+        }),
+        lobby: Arc::new(lobby.clone()),
+        ..fake_ports()
+    };
+    let app = support::start(ports);
+    let mut log = Log {
+        events: app.subscribe(),
+        seen: Vec::new(),
+    };
+    app.dispatch_and_wait(AuthCommand::Login { remember: false }.into())
+        .await
+        .unwrap();
+    app.dispatch(LobbyCommand::Connect.into()).await.unwrap();
+    log.until("the lobby connecting", |event| {
+        matches!(event, LobbyEvent::GamesUpdated { .. })
+    })
+    .await;
+
+    let refusal = || faf_app::ports::LobbyUpdate::HostFailed {
+        reason: "player_not_ready".into(),
+    };
+    // Nothing was asked for, so there is nothing to report.
+    assert!(lobby.push_update(refusal()));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    log.drain();
+    assert!(!log
+        .seen
+        .iter()
+        .any(|event| matches!(event, LobbyEvent::LaunchFailed { .. })));
+
+    app.dispatch_and_wait(
+        LobbyCommand::Host {
+            config: faf_domain::state::HostGameConfig {
+                title: "Friday game".into(),
+                mod_name: "faf".into(),
+                visibility: "public".into(),
+                map: "scmp_009".into(),
+                password: None,
+                enforce_rating_range: false,
+                rating_min: None,
+                rating_max: None,
+            },
+        }
+        .into(),
+    )
+    .await
+    .unwrap();
+    assert!(lobby.push_update(refusal()));
+    log.until("the refusal", |event| {
+        matches!(event, LobbyEvent::LaunchFailed { reason } if reason == "player_not_ready")
+    })
+    .await;
+}
