@@ -1,4 +1,4 @@
-//! Avatars drawn pixel-sharp.
+//! Avatars and bundled pixel art drawn at the device resolution.
 //!
 //! FAF avatars are small pixel art, 40 by 20. GPUI samples a picture smoothly
 //! whenever it draws it larger than it is, so on a scaled screen every avatar
@@ -15,24 +15,24 @@ use gpui_kit::*;
 /// Enlarged copies kept at once.
 const MAX_CACHED: usize = 512;
 
-type AvatarKey = (ImageId, u32, u32);
+type PixelKey = (ImageId, u32, u32);
 
 /// Track recency on hits. Only look for a victim on a miss at capacity.
 #[derive(Default)]
 struct Sharpened {
-    images: HashMap<AvatarKey, (u64, Arc<RenderImage>)>,
+    images: HashMap<PixelKey, (u64, Arc<RenderImage>)>,
     clock: u64,
 }
 
 impl Sharpened {
-    fn get(&mut self, key: AvatarKey) -> Option<Arc<RenderImage>> {
+    fn get(&mut self, key: PixelKey) -> Option<Arc<RenderImage>> {
         let (used, image) = self.images.get_mut(&key)?;
         self.clock += 1;
         *used = self.clock;
         Some(image.clone())
     }
 
-    fn insert(&mut self, key: AvatarKey, image: Arc<RenderImage>) -> Option<Arc<RenderImage>> {
+    fn insert(&mut self, key: PixelKey, image: Arc<RenderImage>) -> Option<Arc<RenderImage>> {
         self.clock += 1;
         self.images.insert(key, (self.clock, image));
         if self.images.len() <= MAX_CACHED {
@@ -64,7 +64,7 @@ pub fn avatar(url: impl Into<SharedString>, width: f32, height: f32) -> Img {
     .object_fit(ObjectFit::Contain)
 }
 
-fn sharpen(
+pub(crate) fn sharpen(
     base: Arc<RenderImage>,
     width: f32,
     height: f32,
@@ -188,6 +188,34 @@ mod tests {
         // A picture larger than its box is left to smooth sampling.
         assert_eq!(target_size(80, 40, 40., 20., 1.5), None);
         assert_eq!(target_size(0, 20, 40., 20., 2.), None);
+    }
+
+    #[test]
+    fn small_icons_follow_display_scale_and_preserve_transparency() {
+        assert_eq!(target_size(16, 16, 16., 16., 1.), None);
+        assert_eq!(target_size(16, 15, 16., 16., 2.), Some((32, 30)));
+        assert_eq!(target_size(24, 24, 16., 16., 1.5), None);
+        assert_eq!(target_size(24, 24, 16., 16., 2.), Some((32, 32)));
+
+        let icons: [&[u8]; 2] = [
+            include_bytes!("../../ui/src/features/chat/assets/status/host.png"),
+            include_bytes!("../../ui/public/flags/de.png"),
+        ];
+        for png in icons {
+            let original = image::load_from_memory(png).unwrap().into_rgba8();
+            assert_eq!(original.dimensions(), (16, 16));
+            for (scale, side) in [(1.25, 20), (1.5, 24), (2., 32)] {
+                assert_eq!(target_size(16, 16, 16., 16., scale), Some((side, side)));
+                let pixels = nearest(&original, 16, 16, side, side);
+                let scaled = image::RgbaImage::from_raw(side, side, pixels).unwrap();
+                // No blended outline below the flag or stray pixel above the sword.
+                for x in 0..side {
+                    assert_eq!(scaled.get_pixel(x, side - 1)[3], 0);
+                }
+                assert_eq!(scaled.get_pixel(side - 1, 0)[3], 0);
+                assert!(scaled.pixels().any(|pixel| pixel[3] == 255));
+            }
+        }
     }
 
     #[test]

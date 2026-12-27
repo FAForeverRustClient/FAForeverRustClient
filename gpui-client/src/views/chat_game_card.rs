@@ -6,7 +6,7 @@
 //! `gameSummary.ts`, `GameSummaryCard.tsx`, `GameSummaryPopover.tsx`,
 //! `PlayerRatingCard.tsx`, and `ratingRows.ts`.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use faf_domain::protocol::map_generator::is_generated_map;
 use faf_domain::state::lobby::{EXP_JAVA_ADAPTER_TITLE_TAG, GO_ADAPTER_TITLE_TAG};
@@ -90,48 +90,22 @@ pub(super) struct GameSummaryTeam {
     pub players: Vec<GameSummaryPlayer>,
 }
 
-fn sword_image(status: GamePresenceStatus) -> Arc<Image> {
-    static HOST: OnceLock<Arc<Image>> = OnceLock::new();
-    static LOBBY: OnceLock<Arc<Image>> = OnceLock::new();
-    static PLAYING: OnceLock<Arc<Image>> = OnceLock::new();
-    static PLAYING5: OnceLock<Arc<Image>> = OnceLock::new();
-    match status {
-        GamePresenceStatus::Hosting => HOST
-            .get_or_init(|| {
-                Arc::new(Image::from_bytes(
-                    ImageFormat::Png,
-                    include_bytes!("../../../ui/src/features/chat/assets/status/host.png").to_vec(),
-                ))
-            })
-            .clone(),
-        GamePresenceStatus::Lobbying => LOBBY
-            .get_or_init(|| {
-                Arc::new(Image::from_bytes(
-                    ImageFormat::Png,
-                    include_bytes!("../../../ui/src/features/chat/assets/status/lobby.png")
-                        .to_vec(),
-                ))
-            })
-            .clone(),
-        GamePresenceStatus::Playing => PLAYING
-            .get_or_init(|| {
-                Arc::new(Image::from_bytes(
-                    ImageFormat::Png,
-                    include_bytes!("../../../ui/src/features/chat/assets/status/playing.png")
-                        .to_vec(),
-                ))
-            })
-            .clone(),
-        GamePresenceStatus::PlayingDelayed => PLAYING5
-            .get_or_init(|| {
-                Arc::new(Image::from_bytes(
-                    ImageFormat::Png,
-                    include_bytes!("../../../ui/src/features/chat/assets/status/playing5.png")
-                        .to_vec(),
-                ))
-            })
-            .clone(),
-    }
+fn sword_image(status: GamePresenceStatus) -> ImageSource {
+    let bytes: &'static [u8] = match status {
+        GamePresenceStatus::Hosting => {
+            include_bytes!("../../../ui/src/features/chat/assets/status/host.png")
+        }
+        GamePresenceStatus::Lobbying => {
+            include_bytes!("../../../ui/src/features/chat/assets/status/lobby.png")
+        }
+        GamePresenceStatus::Playing => {
+            include_bytes!("../../../ui/src/features/chat/assets/status/playing.png")
+        }
+        GamePresenceStatus::PlayingDelayed => {
+            include_bytes!("../../../ui/src/features/chat/assets/status/playing5.png")
+        }
+    };
+    crate::http::pictures::pixel_icon(bytes)
 }
 
 /// Authentic FAF sword status indicator matching `GameStatusSword.tsx`.

@@ -1,10 +1,7 @@
 //! Country flags as the web client draws them (`ui/public/flags`), embedded
 //! at build time and decoded once each.
 
-use std::collections::HashMap;
-use std::sync::{Arc, OnceLock, RwLock};
-
-use gpui_kit::{Image, ImageFormat};
+use gpui_kit::ImageSource;
 
 include!(concat!(env!("OUT_DIR"), "/flags.rs"));
 
@@ -25,37 +22,22 @@ fn flag_key(country: &str) -> Option<[u8; 2]> {
     }
 }
 
-type FlagCache = HashMap<Option<[u8; 2]>, Arc<Image>>;
-
-/// The flag for a two-letter country code, or the globe the web client shows
-/// for an unknown or anonymous one (`countryFlags.ts`). None only when the
-/// table is empty.
-pub fn flag(country: &str) -> Option<Arc<Image>> {
-    let key = flag_key(country);
-    static CACHE: OnceLock<RwLock<FlagCache>> = OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
-    {
-        let guard = cache
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(image) = guard.get(&key) {
-            return Some(image.clone());
-        }
-    }
-    let lookup_name = match &key {
-        Some(code) => std::str::from_utf8(code).unwrap_or("earth"),
-        None => "earth",
+/// The build script sorts the embedded PNGs by lowercase country code.
+fn flag_bytes(country: &str) -> Option<&'static [u8]> {
+    let lookup = |code: &[u8]| {
+        let index = FLAGS
+            .binary_search_by(|(name, _)| name.as_bytes().cmp(code))
+            .ok()?;
+        Some(FLAGS[index].1)
     };
-    let bytes = FLAGS
-        .iter()
-        .find(|(name, _)| *name == lookup_name)
-        .or_else(|| FLAGS.iter().find(|(name, _)| *name == "earth"))?
-        .1;
-    let image = Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()));
-    let mut guard = cache
-        .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    Some(guard.entry(key).or_insert(image).clone())
+    flag_key(country)
+        .and_then(|code| lookup(&code))
+        .or_else(|| lookup(b"earth"))
+}
+
+/// Unknown and anonymous countries share the globe, including its scaled copies.
+pub fn flag(country: &str) -> Option<ImageSource> {
+    flag_bytes(country).map(crate::http::pictures::pixel_icon)
 }
 
 /// A flag that says which country it is, as the web's
@@ -65,7 +47,7 @@ pub fn flag(country: &str) -> Option<Arc<Image>> {
 pub fn labelled(
     id: impl Into<gpui_kit::ElementId>,
     country: &str,
-    image: Arc<Image>,
+    image: ImageSource,
     hover: bool,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     use gpui_kit::prelude::*;
@@ -86,13 +68,15 @@ pub fn labelled(
 
 #[cfg(test)]
 mod tests {
-    use super::{flag, FLAGS};
+    use super::{flag_bytes, FLAGS};
 
     #[test]
     fn known_codes_and_the_globe_are_embedded() {
-        assert!(FLAGS.iter().any(|(code, _)| *code == "de"));
-        assert!(FLAGS.iter().any(|(code, _)| *code == "earth"));
-        assert!(flag(" DE ").is_some());
-        assert!(flag("A1").is_some());
+        let embedded = |name| FLAGS.iter().find(|(code, _)| *code == name).unwrap().1;
+        assert!(FLAGS.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        assert_eq!(flag_bytes(" DE "), Some(embedded("de")));
+        for country in ["A1", "a2", "", "??", "00"] {
+            assert_eq!(flag_bytes(country), Some(embedded("earth")));
+        }
     }
 }
