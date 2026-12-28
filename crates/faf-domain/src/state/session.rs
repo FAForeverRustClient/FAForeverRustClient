@@ -6,6 +6,8 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::protocol::region::Region;
+
 /// Connection state of the backend session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -47,6 +49,9 @@ pub struct SessionState {
     pub offline_auth: bool,
     /// Which FAF deployment this process talks to. Fixed for its lifetime.
     pub environment: FafEnvironment,
+    /// Which set of FAF's addresses this process talks to. Fixed at startup:
+    /// `GeneralPreferences::region` is the choice for the next start.
+    pub region: Region,
 }
 
 /// Things that have happened to the session. The only way [`SessionState`] changes.
@@ -59,6 +64,7 @@ pub enum SessionEvent {
         version: String,
         offline_auth: bool,
         environment: FafEnvironment,
+        region: Region,
     },
     Disconnected,
 }
@@ -81,11 +87,13 @@ pub fn reduce(state: &mut SessionState, event: &SessionEvent) {
             version,
             offline_auth,
             environment,
+            region,
         } => {
             state.status = ConnectionStatus::Connected;
             state.backend_version = version.clone();
             state.offline_auth = *offline_auth;
             state.environment = *environment;
+            state.region = *region;
         }
         SessionEvent::Disconnected => {
             state.status = ConnectionStatus::Disconnected;
@@ -118,11 +126,13 @@ mod tests {
                 version: "1.2.3".into(),
                 offline_auth: false,
                 environment: FafEnvironment::Production,
+                region: Region::Russia,
             },
         );
         assert_eq!(s.status, ConnectionStatus::Connected);
         assert_eq!(s.backend_version, "1.2.3");
         assert!(!s.offline_auth);
+        assert_eq!(s.region, Region::Russia);
     }
 
     #[test]
@@ -137,6 +147,7 @@ mod tests {
                 version: "1.2.3".into(),
                 offline_auth: true,
                 environment: FafEnvironment::Production,
+                region: Region::Default,
             },
         );
         assert!(s.offline_auth);
@@ -149,6 +160,7 @@ mod tests {
             status: ConnectionStatus::Connected,
             offline_auth: true,
             environment: FafEnvironment::Test,
+            region: Region::Russia,
         };
         reduce(&mut s, &SessionEvent::Disconnected);
         assert_eq!(s.status, ConnectionStatus::Disconnected);
@@ -158,5 +170,6 @@ mod tests {
             "which ports were built does not change when a socket drops"
         );
         assert_eq!(s.environment, FafEnvironment::Test);
+        assert_eq!(s.region, Region::Russia, "nor do the addresses in use");
     }
 }

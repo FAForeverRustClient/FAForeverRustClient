@@ -12,6 +12,13 @@ use std::time::Duration;
 pub(super) struct Samples(pub Vec<(Tab, Duration, Duration, Duration)>);
 impl Global for Samples {}
 
+fn resources(round: usize) {
+    let sample = crate::resource_log::ProcessSample::take();
+    if let (Some(ticks), Some(bytes)) = (sample.cpu_ticks, sample.working_set) {
+        println!("resources {round} {ticks} {bytes}");
+    }
+}
+
 async fn wait(cx: &mut AsyncApp, mut ready: impl FnMut(&mut App) -> bool) {
     for _ in 0..500 {
         if cx.update(&mut ready) {
@@ -75,6 +82,7 @@ fn offline_tab_tour() {
                     Tab::Replays,
                     Tab::News,
                 ];
+                resources(0);
                 for round in 0..=30 {
                     for tab in tabs {
                         cx.update(|cx| {
@@ -93,6 +101,7 @@ fn offline_tab_tour() {
                             .timer(Duration::from_millis(if round == 0 { 500 } else { 100 }))
                             .await;
                     }
+                    resources(round + 1);
                 }
                 cx.update(|cx| {
                     let samples = &cx.global::<Samples>().0;

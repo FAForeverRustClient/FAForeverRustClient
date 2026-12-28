@@ -17,6 +17,7 @@ import {
   type NormalizedBounds,
   type PlayableBoundsImgProps,
 } from "./playableBounds";
+import { regional } from "./region";
 
 /** Preview used when a generated map has no rendered map image yet. */
 export const GENERATED_MAP_PLACEHOLDER_URL = "/assets/mapgen-placeholder.png";
@@ -463,7 +464,7 @@ export function mapThumbnailCandidates(
     ...vaultPreviewUrls,
     ...(!canonicalFirst ? canonicalPreviewUrls : []),
     ...(large ? [customUrl] : []),
-  ]);
+  ].map((url) => url && regional(url)));
 }
 
 export function inferCoopFaction(mapName: string): CoopFaction {
@@ -624,31 +625,36 @@ export function mapSizeOf(width: number, height: number): MapSize | null {
   };
 }
 
-/**
- * How big the map a game is on is, from whichever source knows it.
- *
- * A generated map's own name first, since it encodes the size and
- * `decodedSize` is that number once the map generator slice has read it. Then
- * the built-in catalogue of base-game maps, which is also where the name comes
- * from, so the two describe the same map. Then the vault, the authority for
- * everything anybody uploaded.
- *
- * `null` where none of the three knows, which is honest: a badge saying
- * nothing is better than one guessing 10 km because that is the common case.
- */
+/** Dimensions of the starting area, excluding any padding in the scenario. */
+export function playableCells(map: InstalledMap) {
+  const b = map.playableBounds;
+  if (!b || !map.width || !map.height || b.x0 < 0 || b.z0 < 0 ||
+      b.x1 > map.width || b.z1 > map.height || b.x1 <= b.x0 || b.z1 <= b.z0) return null;
+  return { width: b.x1 - b.x0, height: b.z1 - b.z0 };
+}
+
+/** Prefer a generator recipe and official metadata over the padded file size. */
 export function mapSize(
   vault: MapSummary[],
   mapName: string,
   decodedSize?: number,
+  installed?: InstalledMap,
 ): MapSize | null {
-  if (isGeneratedMap(mapName)) {
-    return decodedSize ? mapSizeOf(decodedSize, decodedSize) : null;
-  }
+  const generated = isGeneratedMap(mapName);
+  if (generated && decodedSize) return mapSizeOf(decodedSize, decodedSize);
   // The catalogue first, because the name already comes from it: a size read
   // off a colliding vault record described a different map from the one named
   // directly above it.
   const official = officialMapFor(mapName);
   if (official) return mapSizeOf(official.width, official.height);
+  if (installed) {
+    const area = playableCells(installed);
+    if (area) return mapSizeOf(area.width, area.height);
+    if (!generated && installed.width && installed.height) {
+      return mapSizeOf(installed.width, installed.height);
+    }
+  }
+  if (generated) return null;
   const vaultMap = findVaultMap(vault, mapName);
   return vaultMap ? mapSizeOf(vaultMap.width, vaultMap.height) : null;
 }

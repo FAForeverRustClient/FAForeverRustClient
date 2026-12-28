@@ -2,6 +2,7 @@ import type { AppState, ClientNotification } from "../../ipc/bindings";
 import { mapPresentation, playableBoundsFor, playableBoundsImgProps } from "../../shared/mapPresentation";
 import type { NormalizedBounds } from "../../shared/playableBounds";
 import { PlayableBoundsImage } from "../../shared/components/PlayableBoundsImage";
+import { regional } from "../../shared/region";
 import { isOfficialMapPreviewUrl } from "../../ipc/native";
 
 function notificationMapName(item: ClientNotification, state: AppState): string | undefined {
@@ -19,7 +20,8 @@ function sanitizeArtworkUrl(image: string | undefined): string | null {
   if (!image) return null;
   if (image.startsWith("/assets/") && !image.includes("\\")) return image;
   try {
-    const url = new URL(image);
+    // Here and not at the picture: the desktop card is drawn by a window without this one's state.
+    const url = new URL(regional(image));
     return url.protocol === "https:" && !url.username && !url.password ? url.href : null;
   } catch { return null; }
 }

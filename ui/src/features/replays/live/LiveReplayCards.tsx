@@ -28,6 +28,8 @@ import type { PlayerMenuOpener } from "../../../shared/hooks/usePlayerMenu";
 import { liveReplayAgeLabel, LiveWatchButton } from "./LiveReplayRow";
 import { liveLineupCount, prettyGameType, replayDelayRemaining } from "../../../shared/liveReplayModel";
 import { isCoopGame } from "../../../shared/gameRules";
+import { displayedRating, gameLeaderboard } from "../../../shared/playerRatings";
+import { findPlayer } from "../../../store/reducer";
 import "../online-replays.css";
 import { useTranslation } from "../../../i18n/useTranslation";
 
@@ -56,6 +58,25 @@ export function liveReplayTeams(game: Game): ReplayTeam[] {
       })),
     }))
     .sort((left, right) => left.team - right.team);
+}
+
+/**
+ * The lineup with the ratings the lobby knows, on the board the game is played
+ * for. The vault records them only once the game is over (#920). A co-op
+ * mission rates nobody.
+ */
+export function useLiveRatings(game: Game, teams: ReplayTeam[]): ReplayTeam[] {
+  const board = gameLeaderboard(game.ratingType);
+  const coop = isCoopGame(game);
+  // One string for the whole lineup, so a card redraws when a rating in it
+  // changes and not whenever anybody comes online.
+  const known = useAppStore((state) => JSON.stringify(teams.map((team) => team.players.map((player) =>
+    coop ? null : player.rating ?? displayedRating(findPlayer(state.state.social, player.name), board)))));
+  const ratings = JSON.parse(known) as Array<Array<number | null>>;
+  return teams.map((team, teamIndex) => ({
+    ...team,
+    players: team.players.map((player, index) => ({ ...player, rating: ratings[teamIndex][index] })),
+  }));
 }
 
 interface Props {
@@ -166,11 +187,7 @@ const LiveReplayCard = memo(function LiveReplayCard({
   const title = replayCardTitle(game.title, presentation.displayName || game.map);
   const vaultTeams = lookup?.type === "found" ? lookup.payload.teams : [];
   const lineup = vaultTeams.length > 0 ? vaultTeams : liveReplayTeams(game);
-  // A co-op mission rates nobody, and the vault's row says 0 for every
-  // player in it: a column of zeros down every co-op card (#434).
-  const teams = isCoopGame(game)
-    ? lineup.map((team) => ({ ...team, players: team.players.map((player) => ({ ...player, rating: null })) }))
-    : lineup;
+  const teams = useLiveRatings(game, lineup);
   const simMods = Object.values(game.simMods);
 
   // A click that did not land on a control opens the game, which is what the

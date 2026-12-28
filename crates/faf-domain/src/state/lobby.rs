@@ -144,6 +144,10 @@ impl HostGameConfig {
     pub const MIN_RATING: i32 = -9_999;
     pub const MAX_RATING: i32 = 9_999;
 
+    pub fn validate_title(title: &str) -> Result<(), String> {
+        validate_host_text("Game title", title.trim(), Self::MAX_TITLE_CHARS, false)
+    }
+
     /// Normalize harmless form differences and reject values the reference
     /// clients refuse before they can cross the lobby protocol boundary.
     pub fn validated(mut self) -> Result<Self, String> {
@@ -153,7 +157,7 @@ impl HostGameConfig {
         self.map = self.map.trim().to_owned();
         self.password = self.password.filter(|password| !password.is_empty());
 
-        validate_host_text("Game title", &self.title, Self::MAX_TITLE_CHARS, false)?;
+        Self::validate_title(&self.title)?;
         validate_host_text("Featured mod", &self.mod_name, 128, false)?;
         validate_host_text("Map", &self.map, 256, false)?;
         if let Some(password) = &self.password {

@@ -18,6 +18,7 @@ import { factionRecords, openStatisticsOn } from "./PlayerStatistics";
 import { playedHours } from "./playerActivity";
 import { requestFullHistory, wholeHistoryAskedFor } from "./usePlayerHistory";
 import { RecoverableImage } from "../../shared/components/RecoverableImage";
+import { regional } from "../../shared/region";
 
 function displayDate(value: string): string {
   return formatDate(value, t("common.notAvailable"));
@@ -429,7 +430,7 @@ function Avatars({ profile, selectable }: { profile: PlayerCardProfile; selectab
             ? `${name}\n${t("playerCard.overview.avatarExpires", { date: displayDate(avatar.expiresAt) })}`
             : name;
           const picture = avatar.url
-            ? <img src={avatar.url} alt="" width={40} height={20} loading="lazy" decoding="async" draggable={false} />
+            ? <img src={regional(avatar.url)} alt="" width={40} height={20} loading="lazy" decoding="async" draggable={false} />
             : <span className="player-avatar-empty" aria-hidden />;
           const className = `player-avatar-tile${avatar.selected ? " is-selected" : ""}`;
           // On your own card each one is a button that puts it on; the one
@@ -531,17 +532,18 @@ export function PlayerOverview({ profile, note, isMe = false, onOpenHistory, onO
         <section className="player-overview-card surface-panel is-facts">
           <CardHead>{t("playerCard.overview.accountEyebrow")}</CardHead>
           <FactsStrip
-            columns={4}
+            columns={profile.userAgent.trim() ? 4 : 3}
             groups={[{
               facts: [
                 { id: "id", label: t("playerCard.overview.playerId"), value: profile.playerId },
                 { id: "registered", label: t("playerCard.overview.registered"), value: displayDate(profile.registeredAt), unknown: !profile.registeredAt },
-                {
+                // Left out while the server has none on record, which since
+                // its move to the message broker is everybody (#625).
+                ...(profile.userAgent.trim() ? [{
                   id: "client",
                   label: t("playerCard.overview.client"),
-                  value: <span title={profile.userAgent || undefined}>{formatUserAgent(profile.userAgent)}</span>,
-                  unknown: !profile.userAgent.trim(),
-                },
+                  value: <span title={profile.userAgent}>{formatUserAgent(profile.userAgent)}</span>,
+                }] : []),
                 {
                   id: "timePlayed",
                   label: t("playerCard.stats.timePlayed"),

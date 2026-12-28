@@ -53,8 +53,17 @@ impl DiskCache {
             .name("faf-picture-cache".into())
             .spawn(move || {
                 let mut store = Store::new(dir);
-                for job in receiver {
-                    job(&mut store);
+                loop {
+                    if store.age_checks.is_empty() {
+                        let Ok(job) = receiver.recv() else { break };
+                        job(&mut store);
+                    } else {
+                        match receiver.try_recv() {
+                            Ok(job) => job(&mut store),
+                            Err(mpsc::TryRecvError::Disconnected) => break,
+                            Err(mpsc::TryRecvError::Empty) => store.check_one_old_file(),
+                        }
+                    }
                 }
             })?;
         Ok(Self {
@@ -131,7 +140,8 @@ impl DiskCache {
                 if clear {
                     store.generation = store.generation.wrapping_add(1);
                 }
-                let _ = tx.send(store.scan(clear).ok());
+                let mode = if clear { Scan::Clear } else { Scan::Inspect };
+                let _ = tx.send(store.scan(mode).ok());
             }))
             .ok()?;
         rx.await.ok().flatten()
@@ -237,9 +247,17 @@ enum IndexState {
     Unavailable,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scan {
+    FirstWrite,
+    Inspect,
+    Clear,
+}
+
 struct Store {
     dir: PathBuf,
     files: HashMap<String, Entry>,
+    age_checks: Vec<String>,
     bytes: u64,
     index: IndexState,
     generation: u64,
@@ -250,6 +268,7 @@ impl Store {
         Self {
             dir,
             files: HashMap::new(),
+            age_checks: Vec::new(),
             bytes: 0,
             index: IndexState::New,
             generation: 0,
@@ -258,9 +277,10 @@ impl Store {
 
     // Only touch files owned by this format. A crash can leave one unfinished
     // write. No game files or other cache directories are traversed.
-    fn scan(&mut self, clear: bool) -> io::Result<Usage> {
+    fn scan(&mut self, mode: Scan) -> io::Result<Usage> {
         self.index = IndexState::Unavailable;
         self.files.clear();
+        self.age_checks.clear();
         self.bytes = 0;
         fs::create_dir_all(&self.dir)?;
         if !fs::symlink_metadata(&self.dir)?.is_dir() {
@@ -288,12 +308,18 @@ impl Store {
             let metadata = item.metadata()?;
             let used = metadata.modified()?;
             let size = metadata.len();
-            if clear
-                || size <= HEADER as u64
-                || size > (MAX_BYTES + HEADER) as u64
-                || (used.elapsed().unwrap_or_default().as_secs() >= MAX_AGE
-                    && !kept_across_restarts(&item.path()))
-            {
+            let mut discard =
+                mode == Scan::Clear || size <= HEADER as u64 || size > (MAX_BYTES + HEADER) as u64;
+            if !discard && used.elapsed().unwrap_or_default().as_secs() >= MAX_AGE {
+                // Inspect needs exact post-cleanup counts. During the first
+                // write, let waiting image reads go ahead of header checks.
+                if mode == Scan::FirstWrite {
+                    self.age_checks.push(key.clone());
+                } else {
+                    discard = !kept_across_restarts(&item.path());
+                }
+            }
+            if discard {
                 if fs::remove_file(item.path()).is_ok() {
                     continue;
                 }
@@ -311,6 +337,22 @@ impl Store {
             bytes: self.bytes,
             files: self.files.len(),
         })
+    }
+
+    fn check_one_old_file(&mut self) {
+        let Some(key) = self.age_checks.pop() else {
+            return;
+        };
+        // A hit, eviction or replacement may have intervened. Lookups still
+        // validate the full file, including its expiry, before returning it.
+        if self
+            .files
+            .get(&key)
+            .is_some_and(|entry| entry.used.elapsed().unwrap_or_default().as_secs() >= MAX_AGE)
+            && !kept_across_restarts(&self.dir.join(&key))
+        {
+            let _ = self.remove(&key);
+        }
     }
 
     fn remove(&mut self, key: &str) -> io::Result<()> {
@@ -399,7 +441,7 @@ impl Store {
 
     fn write(&mut self, key: String, expires: u64, body: &[u8]) -> io::Result<()> {
         if matches!(self.index, IndexState::New) {
-            let _ = self.scan(false);
+            let _ = self.scan(Scan::FirstWrite);
         }
         if !matches!(self.index, IndexState::Ready)
             || expires <= now()
@@ -599,7 +641,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::new(dir.path().into());
         let key = format!("{:x}.pic", Sha256::digest(URL));
-        store.scan(false).unwrap();
+        store.scan(Scan::Inspect).unwrap();
         store.write(key.clone(), now() + DAY, &PNG[..8]).unwrap();
         assert!(!dir.path().join(&key).exists());
         store.write(key.clone(), now() - 1, PNG).unwrap();
@@ -645,7 +687,7 @@ mod tests {
     fn disk_limits_evict_cold_entries_before_writing() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = Store::new(dir.path().into());
-        store.scan(false).unwrap();
+        store.scan(Scan::Inspect).unwrap();
         for key in ["old", "new", "hot"] {
             store.write(key.to_string(), now() + DAY, PNG).unwrap();
         }
@@ -697,11 +739,56 @@ mod tests {
     }
 
     #[test]
+    fn first_write_defers_age_checks_without_serving_expired_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::new(dir.path().into());
+        let key = |n: u32| format!("{n:064x}.pic");
+        store.write(key(0), UNTIL_EVICTED, PNG).unwrap();
+        for n in 1..=2 {
+            let expiry = 0u64.to_le_bytes();
+            let digest = Sha256::new()
+                .chain_update(expiry)
+                .chain_update(PNG)
+                .finalize();
+            fs::write(
+                dir.path().join(key(n)),
+                [&expiry[..], &digest[..], PNG].concat(),
+            )
+            .unwrap();
+        }
+        for n in 0..=2 {
+            File::options()
+                .write(true)
+                .open(dir.path().join(key(n)))
+                .unwrap()
+                .set_modified(UNIX_EPOCH + std::time::Duration::from_secs(DAY))
+                .unwrap();
+        }
+        let mut reopened = Store::new(dir.path().into());
+        reopened.write(key(3), now() + DAY, PNG).unwrap();
+        assert_eq!(reopened.age_checks.len(), 3);
+        assert!(matches!(reopened.lookup(key(1)), Lookup::Miss(_)));
+        reopened.write(key(1), now() + DAY, PNG).unwrap();
+        while !reopened.age_checks.is_empty() {
+            reopened.check_one_old_file();
+        }
+        assert!(!dir.path().join(key(2)).exists());
+        assert_eq!(reopened.bytes, 3 * (HEADER + PNG.len()) as u64);
+        for n in [0, 1, 3] {
+            assert!(matches!(reopened.lookup(key(n)), Lookup::Hit(bytes, _) if bytes == PNG));
+        }
+        reopened.scan(Scan::FirstWrite).unwrap();
+        assert_eq!(reopened.age_checks.len(), 1);
+        assert_eq!(reopened.scan(Scan::Clear).unwrap(), Usage::default());
+        assert!(reopened.age_checks.is_empty());
+    }
+
+    #[test]
     fn stable_icons_survive_age_scan_restart_and_clear() {
         let dir = tempfile::tempdir().unwrap();
         let key = format!("{:x}.pic", Sha256::digest(URL));
         let mut store = Store::new(dir.path().into());
-        store.scan(false).unwrap();
+        store.scan(Scan::Inspect).unwrap();
         store.write(key.clone(), UNTIL_EVICTED, PNG).unwrap();
         File::options()
             .write(true)
@@ -711,7 +798,7 @@ mod tests {
             .unwrap();
         let mut reopened = Store::new(dir.path().into());
         assert!(matches!(reopened.lookup(key.clone()), Lookup::Hit(bytes, _) if bytes == PNG));
-        assert_eq!(reopened.scan(true).unwrap(), Usage::default());
+        assert_eq!(reopened.scan(Scan::Clear).unwrap(), Usage::default());
         assert!(matches!(reopened.lookup(key), Lookup::Miss(_)));
     }
 

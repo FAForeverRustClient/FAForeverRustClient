@@ -34,7 +34,7 @@ const FALLBACK_WIDTH: f32 = 860.;
 pub(super) struct ActivityChartState {
     source_key: Option<(String, u32, usize, usize)>,
     players: Vec<AnalysedPlayer>,
-    series: BTreeMap<i32, ActivitySeries>,
+    series: Rc<BTreeMap<i32, ActivitySeries>>,
     peak: u32,
     indexed_orders: Vec<ReplayOrder>,
     hidden: HashSet<i32>,
@@ -54,7 +54,7 @@ impl ActivityChartState {
             return;
         }
         self.players = chart_players(analysis);
-        self.series = activity_series(&analysis.activity, analysis.ticks);
+        self.series = Rc::new(activity_series(&analysis.activity, analysis.ticks));
         self.peak = peak_of(self.series.values());
         self.indexed_orders = index_orders(&analysis.orders);
         self.hidden.clear();
@@ -119,20 +119,12 @@ impl ActivityChartState {
             format_game_time(analysis.ticks),
         );
 
-        let lines_data: Vec<(Hsla, u32, Vec<u32>)> = self
-            .players
+        // A cursor move repaints the chart. Retain the immutable series for
+        // that paint instead of copying every player's samples into the canvas.
+        let series = self.series.clone();
+        let lines_data: Vec<_> = visible_players
             .iter()
-            .filter(|player| !self.hidden.contains(&player.source))
-            .filter_map(|player| {
-                let own = self.series.get(&player.source)?;
-                (!own.values.is_empty()).then(|| {
-                    (
-                        player_color_hsla(player.color_index),
-                        own.step,
-                        own.values.clone(),
-                    )
-                })
-            })
+            .map(|player| (player_color_hsla(player.color_index), player.source))
             .collect();
 
         let hover_tick = self.hover_tick;
@@ -158,7 +150,13 @@ impl ActivityChartState {
                     ));
                 }
 
-                for (stroke_color, step, values) in &lines_data {
+                for (stroke_color, source) in &lines_data {
+                    let Some(ActivitySeries { step, values }) = series.get(source) else {
+                        continue;
+                    };
+                    if values.is_empty() {
+                        continue;
+                    }
                     let mut builder = PathBuilder::stroke(px(1.5));
                     for (ix, &value) in values.iter().enumerate() {
                         let pt = at(x_of((ix as u32).saturating_mul(*step)), y_of(value));

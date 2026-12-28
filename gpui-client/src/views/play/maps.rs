@@ -150,21 +150,37 @@ pub(in crate::views) fn compact_map_size(
     })
 }
 
-/// A map's width and height in generator units, from the first source that
-/// knows them.
+/// The scenario can be padded to a power of two. Use the actual starting
+/// rectangle for display without changing the coordinate space of previews.
+pub(super) fn playable_cells(map: &InstalledMap) -> Option<(i32, i32)> {
+    let b = map.playable_bounds?;
+    if b.x0 < 0 || b.z0 < 0 || b.x1 > map.width || b.z1 > map.height || b.x1 <= b.x0 || b.z1 <= b.z0
+    {
+        return None;
+    }
+    Some((b.x1 - b.x0, b.z1 - b.z0))
+}
+
 fn map_cells(index: &MapIndex, name: &str, state: &AppState) -> Option<(i32, i32)> {
     let known = |width: i32, height: i32| (width > 0 && height > 0).then_some((width, height));
+    // The recipe is available even before installation and stays authoritative
+    // when the installed scenario reports the padded terrain size.
+    if let Some(decoded) = state.map_generator.decoded.get(name) {
+        let size = decoded.map_size as i32;
+        if size > 0 {
+            return Some((size, size));
+        }
+    }
     official_metadata(name)
         .and_then(|(_, width, height)| known(width, height))
-        .or_else(|| installed_map(&state.maps, name).and_then(|map| known(map.width, map.height)))
+        .or_else(|| {
+            let map = installed_map(&state.maps, name)?;
+            playable_cells(map).or_else(|| known(map.width, map.height))
+        })
         .or_else(|| {
             index
                 .find(name)
                 .and_then(|map| known(map.width, map.height))
-        })
-        .or_else(|| {
-            let size = state.map_generator.decoded.get(name)?.map_size as i32;
-            known(size, size)
         })
 }
 
@@ -1056,6 +1072,46 @@ pub(in crate::views) fn png_data_bytes(data: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::{folder_version, official_metadata, OFFICIAL_MAPS};
     use super::{normalized_folder, official_map, png_data_bytes, preview_url};
+
+    #[test]
+    fn installing_a_generated_map_keeps_its_recipe_size() {
+        use super::{map_size, AppState, MapIndex};
+        let name = "neroxis_map_generator_1.23.0_rsg7toq2e6rfo_bygqf7yibecqo737";
+        let mut state = AppState::default();
+        let index = MapIndex::default();
+        let decoded = faf_domain::protocol::map_generator_name::decode(name).unwrap();
+        assert_eq!(decoded.map_size, 832);
+        state.map_generator.decoded.insert(name.into(), decoded);
+        assert_eq!(
+            map_size(&index, name, &state).as_deref(),
+            Some("16 × 16 km")
+        );
+        state.maps.installed.push(
+            serde_json::from_value(serde_json::json!({
+                "folderName": name, "displayName": name, "width": 1024, "height": 1024
+            }))
+            .unwrap(),
+        );
+        assert_eq!(
+            map_size(&index, name, &state).as_deref(),
+            Some("16 × 16 km")
+        );
+    }
+
+    #[test]
+    fn installed_map_size_uses_the_starting_rectangle() {
+        use super::{map_cells, AppState, MapIndex};
+        let mut state = AppState::default();
+        let index = MapIndex::default();
+        let name = "dualgap_adaptive.v0014";
+        state.maps.installed.push(serde_json::from_value(serde_json::json!({
+            "folderName": name, "displayName": "DualGap Adaptive", "width": 1024, "height": 1024,
+            "playableBounds": {"x0": 0, "z0": 201, "x1": 1024, "z1": 831}
+        })).unwrap());
+        assert_eq!(map_cells(&index, name, &state), Some((1024, 630)));
+        state.maps.installed[0].playable_bounds = None;
+        assert_eq!(map_cells(&index, name, &state), Some((1024, 1024)));
+    }
 
     #[test]
     fn preview_requests_keep_hot_folders_across_rotations() {

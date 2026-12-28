@@ -148,6 +148,8 @@ impl HttpClient for ImageClient {
         if let Some(reason) = refusal(request.method(), &url) {
             return Box::pin(async move { Err(anyhow::anyhow!(reason)) });
         }
+        // Here and not where a picture is named: its name is also its key.
+        let url = faf_app::infra::region::regional(&url).into_owned();
         let client = self.client.clone();
         let downloads = request
             .extensions()

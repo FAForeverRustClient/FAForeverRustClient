@@ -22,9 +22,9 @@ use crate::theme::{icon, tokens};
 
 use super::coop::model::plain_error;
 use model::{
-    cycle_age_in_days, faction_color_token, faction_number, galactic_war_faction_label, megabytes,
-    now_unix_seconds, online_commanders, planets_total, ring_segments, sky, RingSegment, NO_VALUE,
-    SKY_HEIGHT, SKY_WIDTH, UNKNOWN_FACTION,
+    by_share, cycle_age_in_days, faction_color_token, faction_number, galactic_war_faction_label,
+    megabytes, now_unix_seconds, online_commanders, planets_total, ring_segments, sky, RingSegment,
+    NO_VALUE, SKY_HEIGHT, SKY_WIDTH, UNKNOWN_FACTION,
 };
 
 const POLL_INTERVAL: Duration = Duration::from_secs(60);
@@ -1377,7 +1377,8 @@ fn render_faction_card(
                         ),
                 )
                 .child(div().flex().gap(px(2.)).h(px(10.)).children(
-                    all_segments.iter().enumerate().map(|(seg_idx, seg)| {
+                    by_share(all_segments).into_iter().map(|seg_idx| {
+                        let seg = &all_segments[seg_idx];
                         let seg_color = colors.color(seg.color_token);
                         let lit = seg_idx == index;
                         div()

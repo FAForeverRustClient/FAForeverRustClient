@@ -290,6 +290,12 @@ pub(crate) fn start_core(app: &tauri::App, backend_version: String) -> Arc<App> 
     // The environment first: the ports read their addresses as they are built.
     let environment = faf_app::infra::environment::load();
     tracing::info!(?environment, "FAF environment");
+    // The player's region too, so its setting is read before the loop loads
+    // the settings.
+    let settings =
+        faf_app::infra::settings_file::load_sync(&faf_app::infra::settings_file::resolve_path());
+    let region = faf_app::infra::region::choose(settings.general.region);
+    tracing::info!(?region, "FAF addresses");
     let ports = faf_app::infra::ports_from_env();
     let cleanup_files = !ports.offline_auth;
     let (core, app_loop) = App::new(backend_version, ports);

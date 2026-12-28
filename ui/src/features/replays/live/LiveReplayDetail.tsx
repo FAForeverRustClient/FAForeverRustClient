@@ -36,7 +36,7 @@ import { MapPreviewFrame } from "../../../shared/components/MapPreviewZoom";
 import { GeneratorFailure } from "../../../shared/components/GeneratorFailure";
 import { isObserverTeam, playerCount, ReplayDetailRoster, type KnownAvatar } from "../ReplayRoster";
 import type { PlayerMenuOpener } from "../../../shared/hooks/usePlayerMenu";
-import { liveReplayTeams } from "./LiveReplayCards";
+import { liveReplayTeams, useLiveRatings } from "./LiveReplayCards";
 import { LiveWatchButton } from "./LiveReplayRow";
 import { gameStartedAt, liveLineupCount, prettyGameType, replayDelayRemaining } from "../../../shared/liveReplayModel";
 import { hourCycleOptions } from "../../../shared/format/clock";
@@ -96,10 +96,10 @@ export function LiveReplayDetail({
   const mapLabel = presentation.displayName || game.map;
   const title = game.title || mapLabel;
   // The vault's lineup when it has one, the lobby's otherwise. The API knows
-  // factions and ratings; the lobby knows who is in the game. They are the same
-  // lineup, recorded at the same moment.
+  // factions; the lobby knows who is in the game and how they are rated. They
+  // are the same lineup, recorded at the same moment.
   const vaultTeams = lookup?.type === "found" ? lookup.payload.teams : [];
-  const teams = vaultTeams.length > 0 ? vaultTeams : liveReplayTeams(game);
+  const teams = useLiveRatings(game, vaultTeams.length > 0 ? vaultTeams : liveReplayTeams(game));
   const competingTeams = teams.filter((team) => !isObserverTeam(team.team)).length;
   const lineupCount = playerCount(teams);
   const players = t("replays.detail.playerCount", { count: lineupCount });

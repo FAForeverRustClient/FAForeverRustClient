@@ -423,6 +423,16 @@ impl Render for LeaderboardView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
         let ready = self.state.catalog_status == LeaderboardStatus::Ready;
+        if ready
+            && self.state.mode == LeaderboardMode::Ratings
+            && self.state.ratings_status == LeaderboardStatus::Ready
+        {
+            crate::shell::results_drawn(
+                faf_domain::state::Tab::Leaderboard,
+                self.cached_ratings().is_some(),
+                cx,
+            );
+        }
         let body = match (&self.state.catalog_status, self.state.mode) {
             (LeaderboardStatus::Failed { reason }, _) => {
                 let sentence = t_args(

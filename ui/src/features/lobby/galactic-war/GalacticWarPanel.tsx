@@ -26,7 +26,7 @@ import { plainError } from "../../../shared/plainError";
 import { canLaunch, installTarget, isBusy, updateAvailable } from "../../../shared/rules/galacticWarActions";
 import { onlineCommanders } from "./galacticWarOnline";
 import { GalacticWarStarfield } from "./GalacticWarStarfield";
-import { factionNumber, ringSegments, type RingSegment } from "./galacticWarRing";
+import { byShare, factionNumber, ringSegments, type RingSegment } from "./galacticWarRing";
 import type { PlayModePanelProps } from "../PlayModeTabs";
 import "./galactic-war.css";
 
@@ -119,17 +119,17 @@ function RingArc({ className, color, length, offset = 0, round = false }: ArcPro
 }
 
 /**
- * The galaxy as one bar, every faction's share in the gateway's order, with
- * the card's own faction lit and the others dimmed: the share, and where it
- * stands against the rest, in one line.
+ * The galaxy as one bar, every faction's share from the largest to the
+ * smallest, with the card's own faction lit and the others dimmed: the share,
+ * and where it stands against the rest, in one line.
  */
-function TerritoryShare({ segments, own }: { segments: RingSegment[]; own: number }) {
+function TerritoryShare({ segments, own }: { segments: RingSegment[]; own: RingSegment }) {
   return (
     <span className="gw-share-bar" aria-hidden="true">
-      {segments.map((segment, index) => (
+      {byShare(segments).map((segment) => (
         <span
           key={segment.name}
-          className={index === own ? "is-own" : undefined}
+          className={segment === own ? "is-own" : undefined}
           style={{ flexGrow: segment.share, background: segment.color }}
         />
       ))}
@@ -504,7 +504,7 @@ export function GalacticWarPanel({
                           {t("lobby.galacticWar.faction.territory")}
                         </span>
                       </p>
-                      <TerritoryShare segments={segments} own={index} />
+                      <TerritoryShare segments={segments} own={segment} />
                     </div>
 
                     <dl className="gw-faction-figures">
