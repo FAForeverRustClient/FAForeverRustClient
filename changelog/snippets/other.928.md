@@ -1,0 +1,1 @@
+- The share bars on the Galactic War faction cards start with the largest faction.

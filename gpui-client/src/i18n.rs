@@ -217,7 +217,6 @@ pub fn label(key: &'static str) -> gpui_kit::SharedString {
 /// key itself. `{name}` placeholders are filled from `args`. For plural
 /// entries (`{ one, other }`), the form is chosen from the `"count"` argument
 /// (defaulting to `0`, matching `ui/src/i18n/index.ts`).
-#[cfg(test)]
 pub fn t_in(language: &str, key: &str, args: &[(&str, &str)]) -> String {
     let index = locale_index(language).unwrap_or(0);
     t_at(index, key, args)
@@ -265,7 +264,7 @@ pub fn t(key: &str) -> String {
 }
 
 /// The text for `key` in the current language, with `{name}` placeholders
-/// filled from `args`. Use this, not `t_in`, in views.
+/// filled from `args`.
 pub fn t_args(key: &str, args: &[(&str, &str)]) -> String {
     t_at(LANGUAGE_INDEX.load(Ordering::Relaxed), key, args)
 }

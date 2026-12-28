@@ -315,11 +315,10 @@
   font-weight: 500;
 }
 
-/* The hint under a label: one step smaller, and held to a short measure so
+/* The current value under a label: one step smaller, and held to a short measure so
    a long explanation wraps into a few readable lines instead of running the
    width of the page. 18 px lines keep the row an even number of pixels tall
-   (see above). The same for the explanations in a block (a launch command,
-   the Steam note), which used to run the full width at body size. */
+   (see above). The same for notes and status messages in a block. */
 .setting-copy > .muted,
 .setting-block > .muted,
 .settings-save-line > .muted {
@@ -422,6 +421,65 @@
 
 .settings-sound-remove:hover {
   color: var(--color-error-text);
+}
+
+/* A small target beside the label, independent of the setting's own control. */
+.setting-hint-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-inline-start: 3px;
+  padding: 0;
+  vertical-align: middle;
+  color: var(--color-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: help;
+}
+
+.setting-hint-icon:hover,
+.setting-hint-icon:focus-visible {
+  color: var(--color-accent);
+  background: var(--color-surface-hover);
+}
+
+.setting-hint-icon:focus-visible {
+  outline: 2px solid var(--color-accent);
+}
+
+.setting-hint {
+  position: fixed;
+  z-index: 90;
+  width: max-content;
+  max-width: min(440px, 100vw - 24px);
+  padding: var(--space-2) var(--space-3);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced-motion="true"]) .setting-hint-icon {
+    transition: color 120ms ease-out, background-color 120ms ease-out;
+  }
+
+  :root:not([data-reduced-motion="true"]) .setting-hint {
+    animation: setting-hint-appear 120ms ease-out;
+  }
+}
+
+@keyframes setting-hint-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .setting-row-update-status {
@@ -730,6 +788,10 @@
   margin-top: var(--space-2);
 }
 
+.settings-save-line > :only-child {
+  margin-inline-start: auto;
+}
+
 .settings-slider,
 .settings-volume {
   display: grid;
@@ -817,12 +879,23 @@
   color: var(--color-warn-text);
 }
 
+.theme-option {
+  position: relative;
+  display: grid;
+}
+
+.theme-option .setting-hint-icon {
+  position: absolute;
+  inset-inline-end: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
 .theme-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-height: 76px;
-  padding: 14px;
+  min-height: 48px;
+  padding: 12px 14px;
+  padding-inline-end: 36px;
+  text-align: start;
   background: var(--color-surface-raised);
   transition: border-color 120ms ease, background 120ms ease;
 }
@@ -844,10 +917,6 @@
 .theme-card-label {
   font-weight: 600;
   color: var(--color-text);
-}
-
-.theme-card-hint {
-  font-size: 12px;
 }
 
 .settings-diagnostic-actions {

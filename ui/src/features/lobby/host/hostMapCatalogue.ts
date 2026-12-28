@@ -10,6 +10,7 @@ import {
   isOfficialMap,
   kilometresArea,
   OFFICIAL_BASE_MAPS,
+  playableCells,
 } from "../../../shared/mapPresentation";
 
 /** Map cells per kilometre, the engine's scale. */
@@ -187,7 +188,9 @@ export function buildHostCatalogue(
       existing?.maxPlayers ||
       0;
 
+    const area = playableCells(installed);
     const width =
+      area?.width ||
       (installed.width && installed.width > 0 ? installed.width : 0) ||
       vaultMeta?.width ||
       officialMeta?.width ||
@@ -195,6 +198,7 @@ export function buildHostCatalogue(
       0;
 
     const height =
+      area?.height ||
       (installed.height && installed.height > 0 ? installed.height : 0) ||
       vaultMeta?.height ||
       officialMeta?.height ||

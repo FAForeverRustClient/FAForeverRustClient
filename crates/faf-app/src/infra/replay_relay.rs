@@ -67,6 +67,12 @@ const FINAL_FLUSH_ATTEMPTS: u32 = 5;
 /// window is short and a game's stream is time-sensitive.
 const RETRY_DELAY: Duration = Duration::from_secs(3);
 
+/// How long one connection attempt may take, the access request included.
+/// Without a limit an attempt that got no answer used up the whole final flush:
+/// the replay was given up without a second try, and a client update waited a
+/// minute for it (#906).
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Largest frame the catch-up send puts on the wire. Comfortably under the
 /// 16 MiB a tungstenite peer accepts by default, and large enough that even a
 /// long game is only a handful of frames.
@@ -85,6 +91,7 @@ pub(crate) struct ReplayRelayConfig {
     /// The two numbers above, as fields rather than constants, so a test can
     /// walk the whole give-up path in milliseconds instead of half a minute.
     retry_delay: Duration,
+    connect_timeout: Duration,
     final_flush_attempts: u32,
 }
 
@@ -96,6 +103,7 @@ impl ReplayRelayConfig {
             user_api_base: env_or("FAF_USER_API_BASE", "https://user.faforever.com"),
             tokens,
             retry_delay: RETRY_DELAY,
+            connect_timeout: CONNECT_TIMEOUT,
             final_flush_attempts: FINAL_FLUSH_ATTEMPTS,
         }
     }
@@ -111,6 +119,7 @@ impl ReplayRelayConfig {
             user_api_base: user_api_base.to_string(),
             tokens,
             retry_delay: Duration::from_millis(1),
+            connect_timeout: Duration::from_secs(5),
             final_flush_attempts: 2,
         }
     }
@@ -156,7 +165,10 @@ enum Pumped {
 async fn relay(config: ReplayRelayConfig, game_id: i32, mut spool: ReplaySpool) {
     let mut attempts_after_game = 0u32;
     loop {
-        match connect(&config).await {
+        let connected = tokio::time::timeout(config.connect_timeout, connect(&config))
+            .await
+            .unwrap_or_else(|_| Err("the connection attempt timed out".into()));
+        match connected {
             Ok(ws) => match pump(ws, &mut spool).await {
                 Pumped::Finished => {
                     tracing::info!(
@@ -307,6 +319,28 @@ mod tests {
         )
         .await
         .expect("the relay should stop trying once the game is over");
+    }
+
+    #[tokio::test]
+    async fn a_service_that_never_answers_does_not_hold_the_relay() {
+        // Accepted by the system's backlog and never answered, which is what
+        // an attempt hangs on.
+        let silent = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let tokens = TokenStore::new();
+        tokens.set("token");
+        let base = format!("http://{}", silent.local_addr().unwrap());
+        let mut config = ReplayRelayConfig::for_test(&base, tokens);
+        config.connect_timeout = Duration::from_millis(20);
+        let (spool, writer) = ReplaySpool::create().await.unwrap();
+        drop(writer);
+        let mut relay = ReplayRelay::start(config, 4711, spool);
+        // Well under the HTTP client's own five seconds.
+        tokio::time::timeout(Duration::from_secs(3), &mut relay.task)
+            .await
+            .expect("each attempt should end by itself")
+            .unwrap();
     }
 
     /// A stand-in for `/replay/access` and the replay service behind it.

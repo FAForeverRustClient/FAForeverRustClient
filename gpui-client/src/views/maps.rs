@@ -416,7 +416,10 @@ impl MapsView {
                         .map(|map| map.folder_name.to_lowercase())
                         .collect();
                 }
-                changed |= catalogue_changed
+                // Online pages use the server's rows. A catalogue refresh can
+                // change details and previews without changing these results.
+                ui_changed |= catalogue_changed;
+                changed |= (catalogue_changed && self.local_results())
                     || browse_changed
                     || installed_changed
                     || self.browse_query != maps.browse_query
@@ -560,9 +563,10 @@ impl MapsView {
                 .iter()
                 .filter(|map| query.include_hidden || !map.hidden)
                 .filter(|map| {
-                    current
-                        .install_filter
-                        .matches(is_installed(&map.folder_name, &self.installed_folders))
+                    current.install_filter.is_any()
+                        || current
+                            .install_filter
+                            .matches(is_installed(&map.folder_name, &self.installed_folders))
                 })
                 .cloned()
                 .map(MapItem::Vault)

@@ -8,7 +8,8 @@ export const INITIAL_STATE: AppState = {
     "backendVersion": "",
     "status": "disconnected",
     "offlineAuth": false,
-    "environment": "production"
+    "environment": "production",
+    "region": "default"
   },
   "install": {
     "gameReady": false,
@@ -843,7 +844,8 @@ export const INITIAL_STATE: AppState = {
         "mouseGestures": true,
         "cycleTabs": true,
         "backKey": "escape"
-      }
+      },
+      "region": "default"
     },
     "appearance": {
       "density": "comfortable",

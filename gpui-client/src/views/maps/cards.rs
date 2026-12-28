@@ -43,7 +43,6 @@ impl Render for MapsView {
             source,
             search,
             body,
-            self.online() && Self::wide(window) && !self.results.is_empty(),
             &self.page_scroll,
             vault::uniform_at_top(&self.scroll),
             cx,
@@ -87,6 +86,12 @@ impl MapsView {
             }
         }
         let list_status = state.0;
+        if self.online() && !self.local_results() {
+            let cached = self.preview.as_ref().is_some_and(|p| !p.rows.is_empty());
+            if cached || *list_status == MapListStatus::Ready {
+                crate::shell::results_drawn(Tab::Maps, cached, cx);
+            }
+        }
         let failed = matches!(list_status, MapListStatus::Failed { .. });
         if let Some((message, error)) = load_notice(list_status, state.1) {
             let retry = vault::button("maps-retry", "common.retry").on_click(cx.listener(
@@ -1151,6 +1156,7 @@ impl MapsView {
             .child(art)
             .child(
                 div()
+                    .id("map-detail-preview-hint")
                     .absolute()
                     .bottom(px(4.))
                     .right(px(4.))

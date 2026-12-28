@@ -552,6 +552,9 @@ pub(in crate::infra) async fn install_vault_map(
     called_off: &tokio_util::sync::CancellationToken,
 ) -> Result<Option<Vec<InstalledMap>>, String> {
     safe_map_target(dest, folder_name)?;
+    // The catalogue builds an address the API left out from the usual names.
+    let download_url = crate::infra::region::regional(download_url);
+    let download_url = download_url.as_ref();
     validate_url(download_url, content_base, "maps")?;
     let dirs = vec![dest.to_path_buf()];
 
@@ -1064,7 +1067,7 @@ fn cached_playable_bounds(
     height: i32,
 ) -> Option<faf_domain::protocol::map_bounds::PlayableBounds> {
     use super::file_cache::FileCache;
-    use super::map_files::{read_named_area_from_save, script_area_name};
+    use super::map_files::{initial_script_area_name, read_named_area_from_save};
     use faf_domain::protocol::navigation::Area;
     static SCRIPTS: std::sync::OnceLock<FileCache<Option<String>>> = std::sync::OnceLock::new();
     static SAVES: std::sync::OnceLock<FileCache<(String, Option<Area>)>> =
@@ -1077,7 +1080,7 @@ fn cached_playable_bounds(
         height,
         |path| {
             scripts
-                .get_or_load(path, |_| true, || script_area_name(path))
+                .get_or_load(path, |_| true, || initial_script_area_name(path))
                 .flatten()
         },
         |path, name| {

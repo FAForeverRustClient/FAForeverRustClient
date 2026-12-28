@@ -8,6 +8,7 @@ import type { Theme } from "../../ipc/bindings";
 import { recordEntries } from "../../shared/records";
 import type { MessageKey } from "../../i18n";
 import { useTranslation } from "../../i18n/useTranslation";
+import { SettingHint } from "./SettingControls";
 
 const THEMES: Record<Theme, { label: MessageKey; hint: MessageKey }> = {
   forgeDark: { label: "settings.theme.forgeDark", hint: "settings.theme.forgeDarkHint" },
@@ -26,18 +27,19 @@ export function ThemePicker() {
   return (
     <div className="theme-grid">
       {recordEntries(THEMES).map(([value, themeOption]) => (
-        <button
-          type="button"
-          key={value}
-          className={value === theme
-            ? "theme-card surface surface-interactive theme-card-active"
-            : "theme-card surface surface-interactive"}
-          onClick={() => setTheme(value)}
-          aria-pressed={value === theme}
-        >
-          <span className="theme-card-label">{t(themeOption.label)}</span>
-          <span className="theme-card-hint muted">{t(themeOption.hint)}</span>
-        </button>
+        <div key={value} className="theme-option">
+          <button
+            type="button"
+            className={value === theme
+              ? "theme-card surface surface-interactive theme-card-active"
+              : "theme-card surface surface-interactive"}
+            onClick={() => setTheme(value)}
+            aria-pressed={value === theme}
+          >
+            <span className="theme-card-label">{t(themeOption.label)}</span>
+          </button>
+          <SettingHint label={t(themeOption.label)} hint={t(themeOption.hint)} />
+        </div>
       ))}
     </div>
   );

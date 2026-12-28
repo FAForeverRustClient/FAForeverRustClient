@@ -67,6 +67,15 @@ describe("withinRange", () => {
 });
 
 describe("buildHostCatalogue", () => {
+  it("filters and labels a padded map by its playable area", () => {
+    const map = {
+      folderName: "custom", displayName: "Custom", width: 1024, height: 1024,
+      playableBounds: { x0: 128, z0: 0, x1: 896, z1: 1024 },
+    };
+    const entry = buildHostCatalogue([map], buildVaultIndex([]), "").get(map.folderName);
+    expect(entry).toMatchObject({ width: 768, height: 1024 });
+  });
+
   it("lists every base-game map as ranked with the given description", () => {
     const catalogue = buildHostCatalogue([], buildVaultIndex([]), "official");
     const burial = catalogue.get("scmp_001");

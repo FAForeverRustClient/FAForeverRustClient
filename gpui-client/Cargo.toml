@@ -3,7 +3,7 @@ name = "faf-gpui"
 description = "Native GPUI frontend for the FAForever Rust Client, built on the shared faf-app core."
 # The client version, in step with the root `Cargo.toml`: the update check
 # compares it with the published releases, and the status bar shows it.
-version = "1.2.0"
+version = "1.2.1"
 edition = "2021"
 license = "MIT"
 publish = false

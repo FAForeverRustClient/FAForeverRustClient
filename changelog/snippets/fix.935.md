@@ -1,0 +1,1 @@
+- The matchmaker no longer compares your mean rating with team queues, which are balanced on the displayed rating: the rating curve is shown for 1 vs 1 only, the alert for a team queue goes by how many players are waiting, and the explanation says which rating counts where.

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use faf_domain::state::{
-    should_update, whats_new_on_startup, ClientRelease, ClientReleaseNotesStatus,
+    should_update, whats_new_on_startup, AppState, ClientRelease, ClientReleaseNotesStatus,
     ClientUpdateCommand, ClientUpdateEvent, ClientUpdateStatus, JoinState, MatchmakingState,
     NotificationAction, NotificationKind, SettingsEvent, WhatsNewOnStartup,
 };
@@ -498,6 +498,13 @@ async fn install(ctx: &ServiceCtx, out: &EventSink) {
     // click then left a button that did nothing, so wait for it instead, and
     // say so. A new game, join or search ends the wait without installing.
     if finishing(ctx) {
+        // What holds it, for a report of an update that never starts (#906):
+        // the player only sees that the last game is being saved.
+        tracing::info!(
+            game_running = ctx.ports.process.game_running(),
+            replay_upload_pending = ctx.ports.process.replay_upload_pending(),
+            "the update waits for the last game to finish"
+        );
         out.emit(ClientUpdateEvent::InstallWaiting);
         let deadline = tokio::time::Instant::now() + INSTALL_WAIT_LIMIT;
         loop {
@@ -505,7 +512,15 @@ async fn install(ctx: &ServiceCtx, out: &EventSink) {
             let still_ready = out.with_state(|state| {
                 state.client_update.status == ClientUpdateStatus::Ready { path: path.clone() }
             });
-            if !still_ready || playing(out) || tokio::time::Instant::now() >= deadline {
+            let timed_out = tokio::time::Instant::now() >= deadline;
+            if timed_out {
+                tracing::warn!(
+                    game_running = ctx.ports.process.game_running(),
+                    replay_upload_pending = ctx.ports.process.replay_upload_pending(),
+                    "gave up waiting for the last game; the update was not started"
+                );
+            }
+            if !still_ready || playing(out) || timed_out {
                 out.emit(ClientUpdateEvent::InstallWaitEnded);
                 return;
             }
@@ -530,24 +545,28 @@ const INSTALL_WAIT_POLL: Duration = Duration::from_millis(500);
 /// A game, join, matchmaker search, lesson or tutorial launch is under way:
 /// the client must not close.
 fn playing(out: &EventSink) -> bool {
-    out.with_state(|state| {
-        // A join that ended in failure is over: it must not hold the update
-        // back as though a game were running.
-        !matches!(
-            state.lobby.join,
-            JoinState::Idle | JoinState::Failed { .. } | JoinState::LaunchFailed { .. }
-        ) || !matches!(
-            state.lobby.matchmaking,
-            MatchmakingState::Idle | MatchmakingState::Cancelled { .. }
-        ) || matches!(
-            state.training.lesson_launch,
-            faf_domain::state::LessonLaunch::Preparing { .. }
-                | faf_domain::state::LessonLaunch::Playing { .. }
-        ) || matches!(
-            state.tutorials.launch,
-            faf_domain::state::TutorialLaunchStatus::Preparing { .. }
-        )
-    })
+    out.with_state(game_under_way)
+}
+
+/// [`playing`], for a caller that holds the state itself: the restart that
+/// applies a setting (`App::closing_would_interrupt`).
+pub(crate) fn game_under_way(state: &AppState) -> bool {
+    // A join that ended in failure is over: it must not hold the update
+    // back as though a game were running.
+    !matches!(
+        state.lobby.join,
+        JoinState::Idle | JoinState::Failed { .. } | JoinState::LaunchFailed { .. }
+    ) || !matches!(
+        state.lobby.matchmaking,
+        MatchmakingState::Idle | MatchmakingState::Cancelled { .. }
+    ) || matches!(
+        state.training.lesson_launch,
+        faf_domain::state::LessonLaunch::Preparing { .. }
+            | faf_domain::state::LessonLaunch::Playing { .. }
+    ) || matches!(
+        state.tutorials.launch,
+        faf_domain::state::TutorialLaunchStatus::Preparing { .. }
+    )
 }
 
 /// The last game is still winding down where the UI cannot see it.

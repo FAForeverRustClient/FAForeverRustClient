@@ -4036,6 +4036,12 @@ export type GeneralPreferences = {
 	 *  defaults.
 	 */
 	navigation?: NavigationPreferences,
+	/**
+	 *  Which set of FAF's addresses the client uses from its next start on.
+	 *  What this run uses is `SessionState::region`: every service reads its
+	 *  address once, at startup.
+	 */
+	region?: Region,
 };
 
 /**  A change to [`GeneralPreferences`]; see `preference_patch!`. */
@@ -4046,6 +4052,7 @@ export type GeneralPreferencesPatch = {
 	filterMemory?: FilterMemory,
 	keepRunningDuringGame?: boolean,
 	navigation?: NavigationPreferences,
+	region?: Region,
 };
 
 /**
@@ -9530,6 +9537,15 @@ export type Recurrence =
 /**  Once a month, on the day of the month the first occurrence falls on. */
 { type: "monthly" };
 
+export type Region =
+/**  FAF's usual names. */
+"default" |
+/**
+ *  The names under `ru.faforever.com`, for networks that cannot reach the
+ *  usual ones.
+ */
+"russia";
+
 /**
  *  Why a submission was turned down.
  *
@@ -11170,6 +11186,7 @@ export type SessionEvent = { type: "connecting" } | { type: "backendReady"; payl
 	version: string,
 	offlineAuth: boolean,
 	environment: FafEnvironment,
+	region: Region,
 } } | { type: "disconnected" };
 
 /**  State of the session slice. */
@@ -11190,6 +11207,11 @@ export type SessionState = {
 	offlineAuth: boolean,
 	/**  Which FAF deployment this process talks to. Fixed for its lifetime. */
 	environment: FafEnvironment,
+	/**
+	 *  Which set of FAF's addresses this process talks to. Fixed at startup:
+	 *  `GeneralPreferences::region` is the choice for the next start.
+	 */
+	region: Region,
 };
 
 export type SettingsCommand = { type: "load" } | { type: "setTheme"; payload: {

@@ -648,8 +648,10 @@ async fn run_session(
                         if tx.send(update).await.is_err() { break 'connection; }
                     }
                 }
+                let request_id = next_request_id();
+                state.sending(&frame, &request_id);
                 if write
-                    .send(lobby_frame(&frame))
+                    .send(request_frame(&frame, &request_id))
                     .await
                     .is_err()
                 {
@@ -795,6 +797,31 @@ fn reconnect_delay(failures: u32) -> std::time::Duration {
 /// writes strings (`sendString` in `FafLobbyClient`).
 fn lobby_frame(message: &ClientMessage) -> Message {
     Message::text(message.encode())
+}
+
+/// [`lobby_frame`] for a request whose refusal somebody waits for: joining and
+/// hosting go out under an id of this client's own.
+fn request_frame(message: &ClientMessage, request_id: &str) -> Message {
+    match message {
+        ClientMessage::GameJoin { .. } | ClientMessage::GameHost(_) => {
+            Message::text(message.encode_with_request_id(request_id))
+        }
+        _ => lobby_frame(message),
+    }
+}
+
+/// An id no other request of this account carries: the start of this process
+/// and a count. The server compares ids to recognise a repeated host request,
+/// so a restarted client must not begin again at the same ones.
+fn next_request_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static STARTED: std::sync::LazyLock<u128> = std::sync::LazyLock::new(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos())
+    });
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    format!("{:x}-{}", *STARTED, COUNT.fetch_add(1, Ordering::Relaxed))
 }
 
 /// Decode the lobby's newline-delimited JSON transport. The reference clients
@@ -964,6 +991,7 @@ async fn fetch_player_logins(
 mod tests {
     use super::*;
     use crate::infra::extract_access_url;
+    use crate::infra::region::Region;
     use serde_json::json;
     use std::time::Duration;
     #[test]
@@ -1115,15 +1143,30 @@ mod tests {
 
     #[test]
     fn extracts_access_url_top_level_and_nested() {
+        let extract = |value| extract_access_url(&value, Region::Default);
         assert_eq!(
-            extract_access_url(&json!({ "accessUrl": "wss://ws.faforever.com/?verify=abc" })),
+            extract(json!({ "accessUrl": "wss://ws.faforever.com/?verify=abc" })),
             Some("wss://ws.faforever.com/?verify=abc".to_string())
         );
         assert_eq!(
-            extract_access_url(&json!({ "data": { "accessUrl": "wss://x/?verify=y" } })),
+            extract(json!({ "data": { "accessUrl": "wss://x/?verify=y" } })),
             Some("wss://x/?verify=y".to_string())
         );
-        assert_eq!(extract_access_url(&json!({ "nope": 1 })), None);
+        assert_eq!(extract(json!({ "nope": 1 })), None);
+    }
+
+    #[test]
+    fn the_access_url_follows_the_region() {
+        let answer = json!({ "accessUrl": "wss://ws.faforever.com/?verify=abc" });
+        let second = json!({ "accessUrl": "wss://ws.ru.faforever.com/?verify=abc" });
+        assert_eq!(
+            extract_access_url(&second, Region::Russia),
+            extract_access_url(&answer, Region::Russia)
+        );
+        assert_eq!(
+            extract_access_url(&answer, Region::Russia),
+            Some("wss://ws.ru.faforever.com/?verify=abc".to_string())
+        );
     }
 
     /// A proof is one long encoded token. Anything with a space in it is a

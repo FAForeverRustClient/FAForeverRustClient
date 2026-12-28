@@ -170,44 +170,43 @@ impl PlayView {
         window.open_dialog(cx, move |dialog, _, cx| {
             let gap = tokens(cx).space(3);
             let (parent, queues, password) = (parent.clone(), queues.clone(), password.clone());
-            dialog::surface(dialog, 420., 16., cx)
-                .title(dialog::title(t("lobby.joinWhileSearching.title"), 16.))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(gap)
-                        .child(
-                            div()
-                                .text_color(tokens(cx).muted)
-                                .text_size(px(13.))
-                                .child(body.clone()),
-                        )
-                        .child(actions(
-                            gap,
-                            button("keep-searching", "lobby.joinWhileSearching.cancel")
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
-                            button("stop-search-and-join", "lobby.joinWhileSearching.confirm")
-                                .primary()
-                                .on_click(move |_, window, cx| {
-                                    window.close_dialog(cx);
-                                    let _ = parent.update(cx, |view, cx| {
-                                        if view.game(id).is_some() {
-                                            for queue_name in &queues {
-                                                view.send(
-                                                    LobbyCommand::Matchmake {
-                                                        queue_name: queue_name.clone(),
-                                                        start: false,
-                                                    },
-                                                    cx,
-                                                );
-                                            }
-                                            view.check_downloads(id, password.clone(), window, cx);
+            let dialog = dialog::surface(dialog, 420., 16., cx);
+            dialog::titled(dialog, t("lobby.joinWhileSearching.title"), 16., cx).child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(gap)
+                    .child(
+                        div()
+                            .text_color(tokens(cx).muted)
+                            .text_size(px(13.))
+                            .child(body.clone()),
+                    )
+                    .child(actions(
+                        gap,
+                        button("keep-searching", "lobby.joinWhileSearching.cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                        button("stop-search-and-join", "lobby.joinWhileSearching.confirm")
+                            .primary()
+                            .on_click(move |_, window, cx| {
+                                window.close_dialog(cx);
+                                let _ = parent.update(cx, |view, cx| {
+                                    if view.game(id).is_some() {
+                                        for queue_name in &queues {
+                                            view.send(
+                                                LobbyCommand::Matchmake {
+                                                    queue_name: queue_name.clone(),
+                                                    start: false,
+                                                },
+                                                cx,
+                                            );
                                         }
-                                    });
-                                }),
-                        )),
-                )
+                                        view.check_downloads(id, password.clone(), window, cx);
+                                    }
+                                });
+                            }),
+                    )),
+            )
         });
     }
 
@@ -293,9 +292,8 @@ impl PlayView {
             }
         });
         window.open_dialog(cx, move |dialog, _, cx| {
-            dialog::surface(dialog, 420., 16., cx)
-                .title(dialog::title(t("lobby.joinDownload.title"), 16.))
-                .child(request.clone())
+            let dialog = dialog::surface(dialog, 420., 16., cx);
+            dialog::titled(dialog, t("lobby.joinDownload.title"), 16., cx).child(request.clone())
         });
     }
 
@@ -366,7 +364,8 @@ impl PlayView {
             let password = password.clone();
             let decline = core.clone();
             let close = core.clone();
-            dialog::surface(dialog, 520., 16., cx).title(dialog::title(t("lobby.modConflict.title"), 16.))
+            let dialog = dialog::surface(dialog, 520., 16., cx);
+            dialog::titled(dialog, t("lobby.modConflict.title"), 16., cx)
                 .on_close(move |_, _, cx| close.read(cx).dispatch(LobbyCommand::DeclineModReplacement))
                 .child(div().flex().flex_col().gap(colors.space(2))
                     .text_size(px(13.))

@@ -699,6 +699,7 @@ impl ChatView {
                 wrap.child(
                     div()
                         .id(SharedString::from(format!("chat-game-gen-{game_id}")))
+                        .occlude()
                         .role(Role::Button)
                         .aria_label(gen_label)
                         .absolute()
@@ -984,6 +985,7 @@ impl ChatView {
                             }))
                             .child(
                                 div()
+                                    .id("text")
                                     .truncate()
                                     .when(interactive_players, |name| name.hover(|s| s.underline()))
                                     .child(login),

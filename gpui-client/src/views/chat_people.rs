@@ -459,6 +459,7 @@ impl ChatView {
             .py(px(10.0))
             .child(
                 div()
+                    .id("chat-roster-resizer-line")
                     .w(px(2.0))
                     .h_full()
                     .rounded_full()

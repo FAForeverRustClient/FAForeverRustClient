@@ -510,6 +510,7 @@ impl UnitsView {
         let hovered = SharedString::from(format!("units-tier-{row}-{:?}-{place}", own.section));
         let last = place + 1 == own.blocks.len();
         div()
+            .id(hovered.clone())
             .group(hovered.clone())
             .relative()
             .pt(px(COLUMN_BUTTON))
@@ -533,6 +534,7 @@ impl UnitsView {
             .child(
                 // Out of the way until the pointer is over the tier.
                 div()
+                    .id("actions")
                     .absolute()
                     .top_0()
                     .opacity(0.)
@@ -723,71 +725,88 @@ impl UnitsView {
                 .or_insert_with(|| cx.focus_handle());
         }
         div()
+            .id(("units-shelf-column", column))
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
             .gap(colors.space(3))
-            .children(self.overview.groups[column].iter().map(|own| {
-                panel(section_title(own.section), false, zoom, &colors)
-                    .w_full()
-                    .child(div().flex().flex_col().pb(px(6.)).children(
-                        own.blocks.iter().enumerate().map(|(ix, block)| {
-                            let members = block.units();
-                            let picked = members.iter().any(|unit| self.selected.contains(unit));
-                            div()
-                                .flex()
-                                .items_start()
-                                .px(px(at(SHELF_PAD, zoom)))
-                                .when(picked, |row| row.bg(colors.surface_hover))
-                                .hover(|row| row.bg(colors.surface_hover))
-                                .children(FACTIONS.iter().map(|faction| {
-                                    let units = block
-                                        .rows
-                                        .iter()
-                                        .find(|(name, _)| name == faction)
-                                        .map(|(_, units)| units.as_slice())
-                                        .unwrap_or_default();
-                                    // Several units of one faction stand below
-                                    // each other, so the names stay in line.
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .flex_none()
-                                        .w(px(at(SMALL_ICON, zoom) + SMALL_GAP))
-                                        .children(units.iter().map(|unit| {
-                                            self.small_tile(
-                                                *unit,
-                                                &database.units[*unit],
-                                                &colors,
-                                                cx,
+            .children(
+                self.overview.groups[column]
+                    .iter()
+                    .enumerate()
+                    .map(|(group_ix, own)| {
+                        panel(section_title(own.section), false, zoom, &colors)
+                            .w_full()
+                            .child(
+                                div()
+                                    .id(("units-shelf-group", group_ix))
+                                    .flex()
+                                    .flex_col()
+                                    .pb(px(6.))
+                                    .children(own.blocks.iter().enumerate().map(|(ix, block)| {
+                                        let members = block.units();
+                                        let picked =
+                                            members.iter().any(|unit| self.selected.contains(unit));
+                                        div()
+                                            .id(("units-shelf-row", ix))
+                                            .flex()
+                                            .items_start()
+                                            .px(px(at(SHELF_PAD, zoom)))
+                                            .when(picked, |row| row.bg(colors.surface_hover))
+                                            .hover(|row| row.bg(colors.surface_hover))
+                                            .children(FACTIONS.iter().map(|faction| {
+                                                let units = block
+                                                    .rows
+                                                    .iter()
+                                                    .find(|(name, _)| name == faction)
+                                                    .map(|(_, units)| units.as_slice())
+                                                    .unwrap_or_default();
+                                                // Several units of one faction stand below
+                                                // each other, so the names stay in line.
+                                                div()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .flex_none()
+                                                    .w(px(at(SMALL_ICON, zoom) + SMALL_GAP))
+                                                    .children(units.iter().map(|unit| {
+                                                        self.small_tile(
+                                                            *unit,
+                                                            &database.units[*unit],
+                                                            &colors,
+                                                            cx,
+                                                        )
+                                                    }))
+                                            }))
+                                            .child(
+                                                div()
+                                                    .id(SharedString::from(format!(
+                                                        "units-type-{:?}-{ix}",
+                                                        own.section
+                                                    )))
+                                                    .role(Role::Button)
+                                                    .aria_label(block.name.clone())
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .ml(px(8.))
+                                                    .truncate()
+                                                    .text_size(px(15. * zoom))
+                                                    .line_height(px(at(TYPE_ROW, zoom)))
+                                                    .text_color(colors.text)
+                                                    .cursor_pointer()
+                                                    .child(block.name.clone())
+                                                    .on_click(cx.listener(
+                                                        move |this, event, window, cx| {
+                                                            this.clicked(
+                                                                &members, event, window, cx,
+                                                            )
+                                                        },
+                                                    )),
                                             )
-                                        }))
-                                }))
-                                .child(
-                                    div()
-                                        .id(SharedString::from(format!(
-                                            "units-type-{:?}-{ix}",
-                                            own.section
-                                        )))
-                                        .role(Role::Button)
-                                        .aria_label(block.name.clone())
-                                        .flex_1()
-                                        .min_w_0()
-                                        .ml(px(8.))
-                                        .truncate()
-                                        .text_size(px(15. * zoom))
-                                        .line_height(px(at(TYPE_ROW, zoom)))
-                                        .text_color(colors.text)
-                                        .cursor_pointer()
-                                        .child(block.name.clone())
-                                        .on_click(cx.listener(move |this, event, window, cx| {
-                                            this.clicked(&members, event, window, cx)
-                                        })),
-                                )
-                        }),
-                    ))
-            }))
+                                    })),
+                            )
+                    }),
+            )
             .into_any_element()
     }
 

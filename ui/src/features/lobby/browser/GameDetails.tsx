@@ -64,12 +64,12 @@ export function GameDetails({
       command: { type: "decodeNames", payload: { mapNames: [game.map] } },
     });
   }, [isGenerated, decoded, game.map]);
-  const size = mapSize(maps.vault, game.map, decoded?.mapSize);
-  const mapInstalled = maps.installed.some(
+  const installedMap = maps.installed.find(
     (map) =>
       map.folderName.toLowerCase() === game.map.toLowerCase() ||
       map.folderName.toLowerCase().startsWith(`${game.map.toLowerCase()}.`),
   );
+  const size = mapSize(maps.vault, game.map, decoded?.mapSize, installedMap);
   const isGeneratingThisMap =
     mapGenStatus.type === "generating" ||
     mapGenStatus.type === "downloading" ||
@@ -171,7 +171,7 @@ export function GameDetails({
             </span>
           )}
         </button>
-        {!mapInstalled && isGenerated && (
+        {!installedMap && isGenerated && (
           <Button
             className="game-map-preview-action"
             disabled={isGeneratingThisMap}

@@ -288,6 +288,7 @@ impl EventsView {
                         .child(
                             Switch::new("events-reminder-switch")
                                 .checked(lead.is_some())
+                                .cursor_pointer()
                                 .accessibility_label(crate::i18n::label("events.reminder.title"))
                                 .on_click(move |on: &bool, _, cx| {
                                     if *on {

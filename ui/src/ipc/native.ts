@@ -435,6 +435,15 @@ export const native = {
   },
 
   /**
+   * Start the client again, for a setting that is read only at startup.
+   * Resolves to `false`, with nothing done, while a game or a search for one is
+   * under way or a replay is still being uploaded.
+   */
+  restartApp(): Promise<boolean> {
+    return invoke("restart_app");
+  },
+
+  /**
    * Tell the shell the page has loaded and its close confirmation is
    * listening. Until it hears this, after a start, a crash or a reload, it
    * asks natively instead (`src-tauri/src/exit.rs`).

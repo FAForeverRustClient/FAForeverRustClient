@@ -1,0 +1,3 @@
+- Live replays show the players' ratings again instead of 0.
+- A client update no longer waits so long for a replay upload that gets no answer.
+- The player overview leaves out the client a player uses while the server does not know it, instead of showing N/A.

@@ -2,7 +2,11 @@ use crate::checkbox::Checkbox;
 use faf_domain::state::{ChatStatus, SocialCommand};
 use gpui_kit::base::Disableable;
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::{button::ButtonVariants, input::Input, Sizable};
+use gpui_kit::component::{
+    button::ButtonVariants,
+    input::{IndentInline, Input, OutdentInline},
+    Sizable,
+};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -518,16 +522,34 @@ impl ChatView {
                     .items_center()
                     .gap(theme.space(2))
                     .child(
-                        div().flex_1().min_w_0().child(
-                            Input::new(&self.composer)
-                                .min_h(px(38.0))
-                                .bg(theme.surface)
-                                .border_color(theme.border)
-                                .rounded(theme.radius("lg"))
-                                .aria_label(t_args("chat.composer.aria", &[("channel", channel)]))
-                                .disabled(!self.model.can_send())
-                                .text_size(px(f32::from(self.model.preferences.font_size))),
-                        ),
+                        // The input passes Tab on, and unhandled it moves the
+                        // focus: taken here only while it completes a name.
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .on_action(cx.listener(|this, _: &IndentInline, window, cx| {
+                                if !this.complete_nick(false, window, cx) {
+                                    cx.propagate();
+                                }
+                            }))
+                            .on_action(cx.listener(|this, _: &OutdentInline, window, cx| {
+                                if !this.complete_nick(true, window, cx) {
+                                    cx.propagate();
+                                }
+                            }))
+                            .child(
+                                Input::new(&self.composer)
+                                    .min_h(px(38.0))
+                                    .bg(theme.surface)
+                                    .border_color(theme.border)
+                                    .rounded(theme.radius("lg"))
+                                    .aria_label(t_args(
+                                        "chat.composer.aria",
+                                        &[("channel", channel)],
+                                    ))
+                                    .disabled(!self.model.can_send())
+                                    .text_size(px(f32::from(self.model.preferences.font_size))),
+                            ),
                     )
                     .child(emoji_btn)
                     .child(

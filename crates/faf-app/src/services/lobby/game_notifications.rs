@@ -206,20 +206,21 @@ impl Drop for GameFullReport {
 /// that makes people switch it off.
 const QUEUE_OPPONENT_COOLDOWN: Duration = Duration::from_secs(30 * 60);
 
-/// Notices a matchmaker queue going from nobody in the player's rating range
-/// to somebody (#340).
+/// Notices a matchmaker queue going from nobody worth coming for to somebody
+/// (#340).
 ///
-/// Edge-triggered on the in-range count, which is the number the Play tab
-/// prints on the queue card and computed the same way (see
-/// `queueRatingRange.ts`), except that a queue with less than half of the
-/// players for one game counts as having nobody: a single search for a 4 vs 4
-/// is not yet a reason to come. The first sight of a queue only records it: a
+/// Edge-triggered on a count. In 1v1 it is the players in range, computed as
+/// the Play tab does for the queue card (see `queueRatingRange.ts`). In a team
+/// queue it is everybody waiting, once that is half of the players for one
+/// game: a single search for a 4 vs 4 is not yet a reason to come. Who of them
+/// is near the player cannot be said, because the server balances teams on the
+/// displayed rating and publishes only means. The first sight of a queue only records it: a
 /// queue that already has somebody in range when the client connects is on
 /// screen the moment the player opens the Play tab, and somebody who has just
 /// started the client needs no call to it.
 #[derive(Default)]
 pub(super) struct QueueOpponentTracker {
-    in_range: HashMap<String, i32>,
+    waiting: HashMap<String, i32>,
     announced_at: LastOpponentAnnounced,
 }
 
@@ -229,8 +230,8 @@ pub(super) struct QueueOpponentTracker {
 pub(super) type LastOpponentAnnounced = Arc<Mutex<Option<Instant>>>;
 
 impl QueueOpponentTracker {
-    /// The watched queue that just gained an opponent, with how many are in
-    /// range now. Of several, the one that is closest to a game. Every queue's
+    /// The watched queue that just gained an opponent, with how many are
+    /// waiting now. Of several, the one that is closest to a game. Every queue's
     /// count is recorded whether or not it is watched, so switching a queue on
     /// does not announce the opponent who was already waiting in it.
     pub(super) fn observe(
@@ -247,12 +248,11 @@ impl QueueOpponentTracker {
                 .iter()
                 .any(|name| name.eq_ignore_ascii_case(&queue.queue_name));
             let count = rating_for_queue(ratings, &queue.queue_name)
-                .filter(|_| queue.num_players >= queue.team_size)
-                .and_then(|rating| players_in_rating_range(queue, rating))
+                .and_then(|rating| players_waiting(queue, rating))
                 // The server counts the player's own search among the others.
-                .map(|in_range| (in_range - i32::from(own_search)).max(0))
+                .map(|waiting| (waiting - i32::from(own_search)).max(0))
                 .unwrap_or(0);
-            let Some(previous) = self.in_range.insert(queue.queue_name.clone(), count) else {
+            let Some(previous) = self.waiting.insert(queue.queue_name.clone(), count) else {
                 continue;
             };
             if previous > 0 || count == 0 || own_search {
@@ -281,9 +281,7 @@ impl QueueOpponentTracker {
 
     /// Whether the queue still has what made it worth announcing.
     pub(super) fn has_opponent(&self, queue_name: &str) -> bool {
-        self.in_range
-            .get(queue_name)
-            .is_some_and(|count| *count > 0)
+        self.waiting.get(queue_name).is_some_and(|count| *count > 0)
     }
 }
 
@@ -316,20 +314,29 @@ fn rating_for_queue<'a>(
         .find(|rating| key(&rating.leaderboard) == wanted)
 }
 
-/// How many queued searches would take the player, or `None` when that cannot
+/// How many players the queue has for this player, or `None` when that cannot
+/// be said. A team queue is only of interest to somebody the lobby has sent a
+/// rating in it for.
+fn players_waiting(queue: &MatchmakerQueue, rating: &PlayerLobbyRating) -> Option<i32> {
+    if rating.mean == 0.0 && rating.deviation == 0.0 {
+        return None; // The lobby sent no rating for this board.
+    }
+    if queue.team_size == 1 {
+        return players_in_rating_range(queue, rating);
+    }
+    (queue.num_players >= queue.team_size).then_some(queue.num_players)
+}
+
+/// How many 1v1 searches would take the player, or `None` when that cannot
 /// honestly be said. Follows `playersInRatingRange` in `queueRatingRange.ts`,
 /// which carries the reasoning: the windows are the server's, they are built
 /// from the mean rather than the displayed rating, and a rating the server is
 /// still unsure of has no answer.
 ///
-/// Two differences, both because this speaks to somebody who is not searching:
-/// 1v1 counts everybody they could meet after waiting, where the card shows the
-/// range of this moment, and the team queues, which the card says nothing about,
-/// go by the published windows.
+/// One difference, because this speaks to somebody who is not searching: it
+/// counts everybody they could meet after waiting, where the card shows the
+/// range of this moment.
 fn players_in_rating_range(queue: &MatchmakerQueue, rating: &PlayerLobbyRating) -> Option<i32> {
-    if rating.mean == 0.0 && rating.deviation == 0.0 {
-        return None; // The lobby sent no rating for this board.
-    }
     if rating.deviation > 200.0 {
         return None;
     }
@@ -341,26 +348,17 @@ fn players_in_rating_range(queue: &MatchmakerQueue, rating: &PlayerLobbyRating) 
     if windows.is_empty() {
         return None;
     }
-    if queue.team_size == 1 {
-        // The server's own 1v1 rule rather than the windows, which it never
-        // widens and does not match on. See `matchReach` in the twin.
-        let mean = matchmaking_mean(rating);
-        let reach = match_reach(rating.deviation, SEARCH_EXPANSION_MAX);
-        return Some(
-            windows
-                .iter()
-                .filter(|window| {
-                    let centre = f64::from(window.min + window.max) / 2.0;
-                    (centre - mean).abs() <= reach
-                })
-                .count() as i32,
-        );
-    }
-    let mean = rating.mean;
+    // The server's own 1v1 rule rather than the windows, which it never widens
+    // and does not match on. See `matchReach` in the twin.
+    let mean = matchmaking_mean(rating);
+    let reach = match_reach(rating.deviation, SEARCH_EXPANSION_MAX);
     Some(
         windows
             .iter()
-            .filter(|window| f64::from(window.min) < mean && mean < f64::from(window.max))
+            .filter(|window| {
+                let centre = f64::from(window.min + window.max) / 2.0;
+                (centre - mean).abs() <= reach
+            })
             .count() as i32,
     )
 }
@@ -1404,14 +1402,18 @@ mod tests {
         assert_eq!(gain(4).as_deref(), Some("tmm4v4_full_share"));
         // More than enough, and still waiting: they do not fit together.
         assert_eq!(gain(9).as_deref(), Some("tmm4v4_full_share"));
-        // Half of a game, and nobody of it near the player.
-        assert_eq!(
-            first_gain(
-                &[team_queue("tmm4v4_full_share", 4, 4, &[(2200, 2600)])],
-                &ratings
-            ),
-            None
-        );
+        // The published windows are means and teams are balanced on the
+        // displayed rating, so where the windows are does not matter, nor
+        // whether there are any.
+        for windows in [&[(2200, 2600)][..], &[]] {
+            let half = [team_queue("tmm4v4_full_share", 4, 4, windows)];
+            assert_eq!(
+                first_gain(&half, &ratings).as_deref(),
+                Some("tmm4v4_full_share")
+            );
+            // Nobody who has never played the queue is called to it.
+            assert_eq!(first_gain(&half, &[]), None);
+        }
     }
 
     #[test]

@@ -631,6 +631,7 @@ impl ChatView {
                 })
                 .child(
                     div()
+                        .id("text")
                         .min_w_0()
                         .truncate()
                         .hover(|sender| sender.underline())

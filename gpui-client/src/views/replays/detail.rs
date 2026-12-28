@@ -1268,7 +1268,10 @@ impl ReplayDetail {
     ) -> Stateful<Div> {
         let colors = tokens(cx).clone();
         let live = matches!(self.item, ReplayItem::Live(_));
-        let teams = roster::lineup(&self.item, online, local);
+        let mut teams = roster::lineup(&self.item, online, local);
+        self.core
+            .read(cx)
+            .read(|state| roster::fill_live_ratings(&mut teams, &self.item, &state.social));
         let (team_count, player_count) = roster::counts(&teams);
         let summary = if player_count == 0 {
             t(if live {

@@ -331,9 +331,12 @@ async fn settings_read(app: &CoreApp) -> Result<(), String> {
 }
 
 async fn bootstrap(app: &CoreApp) -> Result<(), String> {
-    // Load persisted settings before restoring the session and announcing readiness.
+    // Load persisted settings and restore any saved sign-in before announcing
+    // readiness so the login screen is not shown while a session restores.
     settings_read(app).await?;
-    app.try_dispatch(AuthCommand::Restore.into())?;
+    if let Err(reason) = app.dispatch_and_wait(AuthCommand::Restore.into()).await {
+        tracing::warn!(%reason, "could not restore the startup sign-in");
+    }
     app.dispatch_and_wait(SessionCommand::Hello.into()).await
 }
 
@@ -342,6 +345,12 @@ pub fn start(cx: &mut gpui_kit::App) -> (Entity<Core>, Runtime) {
     // The environment first: the ports read their addresses as they are built.
     let environment = faf_app::infra::environment::load();
     tracing::info!(?environment, "FAF environment");
+    // The player's region too, so its setting is read before the loop loads
+    // the settings.
+    let settings =
+        faf_app::infra::settings_file::load_sync(&faf_app::infra::settings_file::resolve_path());
+    let region = faf_app::infra::region::choose(settings.general.region);
+    tracing::info!(?region, "FAF addresses");
     // GitHubUpdates captures the installer choice when ports_from_env runs.
     // Only shared Windows installs use the classic client's installers.
     if !faf_app::infra::client_choice::is_shared_install(faf_domain::native::ClientKind::Native) {

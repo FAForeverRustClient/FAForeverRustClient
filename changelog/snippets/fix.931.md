@@ -1,0 +1,1 @@
+- Lobbies show the playable map size, including after installing a generated map.

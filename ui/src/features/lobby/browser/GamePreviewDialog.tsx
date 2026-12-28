@@ -86,7 +86,7 @@ export const GamePreviewDialog = memo(function GamePreviewDialog({
   // base-game map can be wrong about it -- The Ditch is there as 1024 by 512,
   // which is 20 by 10 km for a map that is square -- and the game files are
   // what the catalogue above is read from, so they win for a map that has one.
-  const size = mapSize(vault, game.map, decoded?.mapSize);
+  const size = mapSize(vault, game.map, decoded?.mapSize, installedMap);
   // The generator's settings under the picture, less the size, which the
   // title carries.
   const factRows = generatorRows.filter((row) => row.key !== "size");

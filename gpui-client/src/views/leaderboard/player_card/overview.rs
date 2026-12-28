@@ -1101,16 +1101,16 @@ fn account_facts(
     } else {
         display_date(&profile.registered_at).into_any_element()
     };
-    let client = if profile.user_agent.trim().is_empty() {
-        unknown(t("common.notAvailable"))
-    } else {
+    // Left out while the server has none on record, which since its move to
+    // the message broker is everybody (#625).
+    let client = (!profile.user_agent.trim().is_empty()).then(|| {
         div()
             .id("overview-user-agent")
             .truncate()
             .child(format_user_agent(&profile.user_agent))
             .tooltip(tip(profile.user_agent.clone()))
             .into_any_element()
-    };
+    });
     let time = time_played(card, profile.player_id, cx);
     let band = div()
         .flex()
@@ -1134,7 +1134,7 @@ fn account_facts(
             registered,
             cx,
         ))
-        .child(fact(false, t("playerCard.overview.client"), client, cx))
+        .children(client.map(|client| fact(false, t("playerCard.overview.client"), client, cx)))
         .child(fact(false, t("playerCard.stats.timePlayed"), time, cx));
     (
         3.,

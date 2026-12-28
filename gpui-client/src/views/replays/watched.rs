@@ -37,7 +37,7 @@ impl Watched {
     }
 
     pub fn contains_local(&self, replay: &LocalReplay) -> bool {
-        self.local.contains(&local_key(replay))
+        !self.local.is_empty() && self.local.contains(&local_key(replay))
     }
 
     pub fn set(&mut self, item: &ReplayItem, marked: bool, cx: &mut Context<Self>) {

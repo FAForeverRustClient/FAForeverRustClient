@@ -36,8 +36,9 @@ pub fn init(core: &Entity<Core>, cx: &App) {
 
 /// Follow the setting in the main window from now on.
 pub fn follow(core: &Entity<Core>, window: AnyWindowHandle, cx: &mut App) {
-    let applied = Cell::new(ui_scale(core, cx));
     // The settings may have loaded between `init` and the window opening.
+    let applied = Cell::new(ui_scale(core, cx));
+    set(applied.get());
     apply(window, cx);
     cx.subscribe(core, move |core, event: &StateChanged, cx| {
         if !event.touches(Slice::Settings) {
@@ -85,7 +86,83 @@ mod tests {
     fn the_settings_percentages_become_zooms() {
         assert_eq!(zoom_of(100), 1.);
         assert_eq!(zoom_of(125), 1.25);
+        assert_eq!(zoom_of(150), 1.5);
         assert_eq!(zoom_of(175), 1.75);
         assert_eq!(zoom_of(0), 0.5);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "opens a Windows desktop window to check live interface zoom"]
+    fn live_interface_zoom() {
+        use std::{rc::Rc, time::Duration};
+
+        struct Probe {
+            rendered_scale: f32,
+        }
+
+        impl Render for Probe {
+            fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.rendered_scale = window.scale_factor();
+                div().size_full()
+            }
+        }
+
+        let completed = Rc::new(Cell::new(0));
+        let progress = completed.clone();
+        gpui_kit::application().run(move |cx| {
+            set(100);
+            let handle = cx
+                .open_window(WindowOptions::default(), |_, cx| {
+                    cx.new(|_| Probe { rendered_scale: 0. })
+                })
+                .unwrap();
+            let (base, physical) = handle
+                .update(cx, |_, window, _| {
+                    let base = window.scale_factor();
+                    (base, window.bounds().size.to_device_pixels(base))
+                })
+                .unwrap();
+            cx.spawn(async move |cx| {
+                for percent in [125, 150, 175, 100] {
+                    let started = std::time::Instant::now();
+                    cx.update(|cx| {
+                        set(percent);
+                        apply(handle.into(), cx);
+                    });
+                    let scale = base * zoom_of(percent);
+                    for _ in 0..100 {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(20))
+                            .await;
+                        if handle
+                            .update(cx, |probe, window, _| {
+                                // GPUI caches the viewport. The platform supplies bounds
+                                // in the logical coordinates it uses for mouse events.
+                                probe.rendered_scale == scale
+                                    && window.viewport_size() == window.bounds().size
+                                    && window.viewport_size().to_device_pixels(scale) == physical
+                            })
+                            .unwrap()
+                        {
+                            eprintln!("Rendered at {percent}% after {:?}", started.elapsed());
+                            progress.set(percent);
+                            break;
+                        }
+                    }
+                    if progress.get() != percent {
+                        break;
+                    }
+                }
+                set(100);
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+        });
+        assert_eq!(
+            completed.get(),
+            100,
+            "last successfully rendered percentage"
+        );
     }
 }

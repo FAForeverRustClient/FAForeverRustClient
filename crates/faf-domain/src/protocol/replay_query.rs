@@ -619,6 +619,15 @@ pub fn login_matches(login: &str, name: &str, exact: bool) -> bool {
     if exact {
         return login.eq_ignore_ascii_case(name);
     }
+    // A local search checks every player in every replay. Avoid allocating
+    // two lowercase strings per player. Bound the window scan for long inputs.
+    if name.len() <= 32 && login.is_ascii() && name.is_ascii() {
+        return name.is_empty()
+            || login
+                .as_bytes()
+                .windows(name.len())
+                .any(|part| part.eq_ignore_ascii_case(name.as_bytes()));
+    }
     login.to_lowercase().contains(&name.to_lowercase())
 }
 
@@ -990,6 +999,23 @@ mod tests {
         assert!(!login_matches("Stormlord2", "Stormlord", true));
         assert!(login_matches("Stormlord2", "stormlord", false));
         assert!(!login_matches("Foley", "Storm", false));
+        for login in ["", "Storm", "[FAF]Player_1", "Éric", "Σς", "K"] {
+            for name in [
+                "",
+                "storm",
+                "[FaF]",
+                "_1",
+                "LongerThanTheLogin",
+                "é",
+                "Σ",
+                "K",
+            ] {
+                assert_eq!(
+                    login_matches(login, name, false),
+                    login.to_lowercase().contains(&name.to_lowercase())
+                );
+            }
+        }
     }
 
     #[test]

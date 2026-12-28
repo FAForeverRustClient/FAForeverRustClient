@@ -84,6 +84,7 @@ Env toggles for local dev, set in the terminal or in `.env.local` (copy `.env.ex
 - `FAF_ICE_ADAPTER_PATH`: optional path override for the bundled `faf-pioneer`
 - `FAF_GAME_PATH`: path to `ForgedAlliance.exe` (its folder must hold `init_<mod>.lua`)
 - `FAF_CLIENT_VERSION`: client version reported to the lobby (defaults to the crate version)
+- `FAF_STATE_CENSUS=1` enables state size logging in release builds. Debug builds enable it by default. The first measurement runs two minutes after launch and repeats every 30 minutes.
 - `FAF_LOG`: optional `tracing` filter for client diagnostics (for example
   `faf_app=debug,faforever_rust_client_lib=info,warn`); the default records client info and all warnings
 - `FAF_ENVIRONMENT`: `production` (the default), `test` (`faforever.xyz`) or `local`
@@ -93,6 +94,8 @@ Env toggles for local dev, set in the terminal or in `.env.local` (copy `.env.ex
   set `FAF_OAUTH_CLIENT_ID`), and its names must resolve: its `create-hosts-file-content` prints the hosts file
   entries.
 - `FAF_USER_API_BASE` / `FAF_API_BASE` / `FAF_HYDRA_BASE` / `FAF_LOBBY_URL`: endpoint overrides (e.g. staging)
+- `FAF_REGION`: `ru` uses FAF's second set of addresses (`api.ru.faforever.com` and so on), for a network that
+  cannot reach the usual ones; an endpoint override above still wins
 - `FAF_WEB_LINK_URL`: where the web link connects (`docs/web-link.md`), such as a local web client's
   `ws://localhost:8098/api/link`. Defaults to `wss://webclient.faforever.com/api/link`.
 
@@ -208,3 +211,10 @@ hand-write a cross-boundary type.
 CI also enforces a few repository rules that no linter catches, including a ban on
 em dashes across the whole tree. They are listed with the commands that reproduce
 them in [`docs/PROJECT_GUIDE.md`](docs/PROJECT_GUIDE.md#8-repository-guardrails).
+
+## Support the developers
+
+If you enjoy the client, you can support its developers Seraphim-Noob and Nory on
+[Ko-fi](https://ko-fi.com/rustclientdevs). Contributions are split 50/50 between the two
+after fees. This is not a donation to FAForever itself, and it brings no perks: the client
+stays the same for everyone.

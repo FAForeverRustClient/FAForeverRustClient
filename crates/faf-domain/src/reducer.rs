@@ -76,6 +76,7 @@ mod tests {
                 version: "9.9.9".into(),
                 offline_auth: false,
                 environment: crate::state::FafEnvironment::Production,
+                region: Default::default(),
             }
             .into(),
         );

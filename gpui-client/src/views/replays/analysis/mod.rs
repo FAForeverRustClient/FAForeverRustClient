@@ -965,7 +965,8 @@ impl ReplayInsightsDialog {
                     .child(crate::i18n::label("replays.detail.chatMessage")),
             );
 
-        let body = if rows.is_empty() {
+        let has_rows = !rows.is_empty();
+        let body = if !has_rows {
             div()
                 .p(colors.space(4))
                 .flex()
@@ -987,6 +988,7 @@ impl ReplayInsightsDialog {
                     let message = &details.chat_messages[rows[ix]];
                     div()
                         .id(("replay-chat-row", ix))
+                        .w_full()
                         .flex()
                         .items_start()
                         .gap(colors.space(2))
@@ -1023,6 +1025,7 @@ impl ReplayInsightsDialog {
                         .child(div().flex_1().min_w_0().child(message.message.clone()))
                         .into_any_element()
                 })
+                .flex_1()
                 .min_h_0(),
             )
             .into_any_element()
@@ -1039,6 +1042,9 @@ impl ReplayInsightsDialog {
                 div()
                     .flex()
                     .flex_col()
+                    // A virtual list has no height of its own: without the
+                    // rest of the pane it collapses and shows no row (#904).
+                    .when(has_rows, |table| table.flex_1())
                     .min_h_0()
                     .bg(colors.surface)
                     .border_1()
@@ -1557,7 +1563,8 @@ impl ReplayInsightsDialog {
                     .child(crate::i18n::label("replays.insights.event")),
             );
 
-        let body = if rows.is_empty() {
+        let has_rows = !rows.is_empty();
+        let body = if !has_rows {
             div()
                 .p(colors.space(4))
                 .flex()
@@ -1635,6 +1642,7 @@ impl ReplayInsightsDialog {
 
                     div()
                         .id(("replay-event-row", ix))
+                        .w_full()
                         .flex()
                         .items_center()
                         .gap(colors.space(2))
@@ -1710,6 +1718,7 @@ impl ReplayInsightsDialog {
                         )
                         .into_any_element()
                 })
+                .flex_1()
                 .min_h_0(),
             )
             .into_any_element()
@@ -1726,6 +1735,9 @@ impl ReplayInsightsDialog {
                 div()
                     .flex()
                     .flex_col()
+                    // A virtual list has no height of its own: without the
+                    // rest of the pane it collapses and shows no row.
+                    .when(has_rows, |table| table.flex_1())
                     .min_h_0()
                     .bg(colors.surface)
                     .border_1()

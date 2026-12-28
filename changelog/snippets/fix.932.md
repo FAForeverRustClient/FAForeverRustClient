@@ -1,0 +1,1 @@
+- The client suggests a valid title when you host a custom game or co-op mission in any language.
