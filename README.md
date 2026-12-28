@@ -93,6 +93,8 @@ Env toggles for local dev, set in the terminal or in `.env.local` (copy `.env.ex
   set `FAF_OAUTH_CLIENT_ID`), and its names must resolve: its `create-hosts-file-content` prints the hosts file
   entries.
 - `FAF_USER_API_BASE` / `FAF_API_BASE` / `FAF_HYDRA_BASE` / `FAF_LOBBY_URL`: endpoint overrides (e.g. staging)
+- `FAF_REGION`: `ru` uses FAF's second set of addresses (`api.ru.faforever.com` and so on), for a network that
+  cannot reach the usual ones; an endpoint override above still wins
 - `FAF_WEB_LINK_URL`: where the web link connects (`docs/web-link.md`), such as a local web client's
   `ws://localhost:8098/api/link`. Defaults to `wss://webclient.faforever.com/api/link`.
 

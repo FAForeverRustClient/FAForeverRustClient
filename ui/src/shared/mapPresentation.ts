@@ -17,6 +17,7 @@ import {
   type NormalizedBounds,
   type PlayableBoundsImgProps,
 } from "./playableBounds";
+import { regional } from "./region";
 
 /** Preview used when a generated map has no rendered map image yet. */
 export const GENERATED_MAP_PLACEHOLDER_URL = "/assets/mapgen-placeholder.png";
@@ -463,7 +464,7 @@ export function mapThumbnailCandidates(
     ...vaultPreviewUrls,
     ...(!canonicalFirst ? canonicalPreviewUrls : []),
     ...(large ? [customUrl] : []),
-  ]);
+  ].map((url) => url && regional(url)));
 }
 
 export function inferCoopFaction(mapName: string): CoopFaction {

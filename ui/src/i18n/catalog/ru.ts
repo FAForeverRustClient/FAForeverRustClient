@@ -192,6 +192,12 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "auth.environment.local": "Этот компьютер",
   "auth.environmentHint": "При смене клиент перезапустится. Учётные записи везде свои.",
   "auth.environmentFailed": "Не удалось переключиться: {reason}",
+  "region.label": "Подключаться через",
+  "region.default": "Напрямую к FAF",
+  "region.russia": "Ретранслятор FAF в РФ",
+  "region.hint": "Тот же сервер FAF, те же аккаунт и игры, но через ретранслятор в РФ. Нужен, если вход, чат или загрузки зависают.",
+  "region.restart": "Перезапустить, чтобы применить",
+  "region.restartBusy": "Клиент не перезапустился: шла игра, поиск игры или загрузка повтора на сервер. Попробуйте ещё раз, когда это закончится.",
 
   "status.bar.aria": "Состояние клиента",
   "status.service.chat": "Чат",
