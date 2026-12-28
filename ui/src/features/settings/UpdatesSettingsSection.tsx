@@ -26,6 +26,7 @@ export function UpdatesSettingsSection() {
   const { t } = useTranslation();
   const preferences = useAppStore((s) => s.state.settings.updates);
   const update = useAppStore((s) => s.state.clientUpdate);
+  const size = update.release && formatSize(update.release.sizeBytes);
 
   return (
     <SettingsGroup title={t("settings.section.updates.title")}>
@@ -37,7 +38,8 @@ export function UpdatesSettingsSection() {
         />
       </SettingRow>
       <SettingRow label={t("settings.updates.backgroundDownload")}
-        hint={[t("settings.updates.backgroundDownloadHint"), update.release && formatSize(update.release.sizeBytes) ? t("updates.installerSize", { size: formatSize(update.release.sizeBytes) }) : ""].filter(Boolean).join(" ")}>
+        hint={t("settings.updates.backgroundDownloadHint")}
+        detail={size ? t("updates.installerSize", { size }) : undefined}>
         <SettingsSwitch checked={preferences.backgroundDownload}
           onChange={(backgroundDownload) => save({ backgroundDownload })}
           label={t("settings.updates.backgroundDownload")} />
@@ -89,7 +91,7 @@ function NativeClientRow() {
   }, []);
   if (!available) return null;
   return (
-    <SettingRow label={t("settings.updates.client")} hint={failure ?? t("settings.updates.clientHintClassic")}>
+    <SettingRow label={t("settings.updates.client")} hint={t("settings.updates.clientHintClassic")} warning={failure}>
       <Button onClick={() => {
         setFailure(null);
         native.chooseClient("native").catch((reason) => setFailure(plainError(String(reason))));

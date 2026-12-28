@@ -1,0 +1,1 @@
+- Settings now show descriptions when you hover over an info icon or focus it with the keyboard.

@@ -4,6 +4,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { NotificationsSettingsSection } from "./NotificationsSettingsSection";
+import { SettingsSectionScope } from "./SettingControls";
+import { sectionMatches } from "./settingsSearch";
 import type { NotificationPreferences } from "../../ipc/bindings";
 import { useAppStore } from "../../store/store";
 import { en } from "../../i18n/catalog/en";
@@ -31,7 +33,7 @@ async function mountNotifications() {
     newCustomGames: false, newCustomGamesFriendsOnly: true,
   } } }));
   await act(async () => {
-    render(<NotificationsSettingsSection />);
+    render(<SettingsSectionScope section="notifications"><NotificationsSettingsSection /></SettingsSectionScope>);
     await Promise.resolve();
   });
 }
@@ -59,14 +61,25 @@ it.each([
   expect(sentCommands()).toEqual([{ kind: "Settings", command: { type: "patchNotifications", payload: { patch: { [field]: false } } } }]);
 });
 
-it("keeps the new-game and friends-only descriptions visible when notifications are enabled", async () => {
+async function checkHint(user: ReturnType<typeof userEvent.setup>, label: string, hint: string) {
+  const icon = screen.getByRole("button", { name: `ⓘ ${label}` });
+  expect(screen.queryByText(hint)).toBeNull();
+  await user.hover(icon);
+  const tooltip = screen.getByRole("tooltip");
+  expect(tooltip.textContent).toBe(hint);
+  expect(icon.getAttribute("aria-describedby")).toBe(tooltip.id);
+  await user.unhover(icon);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+}
+
+it("keeps new-game and friends-only help available even when a switch is disabled", async () => {
   await mountNotifications();
   const user = userEvent.setup();
   const friendsOnly = screen.getByRole<HTMLInputElement>("checkbox", { name: en["settings.notifications.friendsGamesOnly"] });
   expect(friendsOnly.checked).toBe(true);
   expect(friendsOnly.disabled).toBe(true);
-  expect(screen.getByText(en["settings.notifications.newGamesHint"])).toBeTruthy();
-  expect(screen.getByText(en["settings.notifications.friendsGamesOnlyHint"])).toBeTruthy();
+  await checkHint(user, en["settings.notifications.newGames"], en["settings.notifications.newGamesHint"]);
+  await checkHint(user, en["settings.notifications.friendsGamesOnly"], en["settings.notifications.friendsGamesOnlyHint"]);
   await user.click(friendsOnly);
   expect(sentCommands()).toHaveLength(0);
   await user.click(screen.getByRole("checkbox", { name: en["settings.notifications.newGames"] }));
@@ -74,8 +87,8 @@ it("keeps the new-game and friends-only descriptions visible when notifications 
     ...useAppStore.getState().state.settings.notifications, newCustomGames: true,
   } } });
   expect(friendsOnly.disabled).toBe(false);
-  expect(screen.getByText(en["settings.notifications.newGamesHint"])).toBeTruthy();
-  expect(screen.getByText(en["settings.notifications.friendsGamesOnlyHint"])).toBeTruthy();
+  await checkHint(user, en["settings.notifications.newGames"], en["settings.notifications.newGamesHint"]);
+  await checkHint(user, en["settings.notifications.friendsGamesOnly"], en["settings.notifications.friendsGamesOnlyHint"]);
   clearSentCommands();
   await user.click(friendsOnly);
   expect(sentCommands()).toEqual([{ kind: "Settings", command: { type: "patchNotifications", payload: { patch: { newCustomGamesFriendsOnly: false } } } }]);
@@ -87,7 +100,7 @@ it("announces a lobby filling again by default, and can be switched off with ful
   const repeats = screen.getByRole<HTMLInputElement>("checkbox", { name: en["settings.notifications.gameFullRepeats"] });
   expect(repeats.checked).toBe(true);
   expect(repeats.disabled).toBe(false);
-  expect(screen.getByText(en["settings.notifications.gameFullRepeatsHint"])).toBeTruthy();
+  await checkHint(user, en["settings.notifications.gameFullRepeats"], en["settings.notifications.gameFullRepeatsHint"]);
   await user.click(repeats);
   expect(sentCommands()).toEqual([{ kind: "Settings", command: { type: "patchNotifications", payload: { patch: { gameFullRepeats: false } } } }]);
   applyEvent({ kind: "Settings", event: { field: "notifications", value: {
@@ -139,12 +152,60 @@ it("announces waiting opponents in every queue by default, and narrows that down
   expect(sent()).toEqual(patched({ queueOpponent: true }));
 });
 
+it("shows help only over the info icon, never over the label or control", async () => {
+  await mountNotifications();
+  const user = userEvent.setup();
+  for (const key of ["announce", "duration", "repeatCooldown", "historyLifetime"] as const) {
+    const label = en[`settings.notifications.${key}`];
+    await user.hover(screen.getByText(label));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await user.hover(screen.getByLabelText(label));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await checkHint(user, label, en[`settings.notifications.${key}Hint`]);
+  }
+  await checkHint(user, en["settings.notifications.sound.yours"], en["settings.notifications.sound.yoursHint"]);
+  expect(sentCommands()).toHaveLength(0);
+});
+
+it("indexes hidden help and lets the user read it without opening the delivery table", async () => {
+  await mountNotifications();
+  const label = en["settings.notifications.delivery"];
+  const hint = en["settings.notifications.deliveryHint"];
+  const icon = screen.getByRole("button", { name: `ⓘ ${label}` });
+  expect(sectionMatches("notifications", hint)).toBe(true);
+  expect(screen.queryByText(hint)).toBeNull();
+  await userEvent.setup().click(icon);
+  expect(screen.getByRole("tooltip").textContent).toBe(hint);
+  expect(icon.closest("details")?.open).toBe(false);
+  fireEvent.scroll(window);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+it("opens help from the keyboard on the icon only and dismisses it with Escape", async () => {
+  await mountNotifications();
+  const label = en["settings.notifications.duration"];
+  const icon = screen.getByRole("button", { name: `ⓘ ${label}` });
+  fireEvent.focus(screen.getByLabelText(label));
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  fireEvent.focus(icon);
+  expect(screen.getByRole("tooltip").textContent).toBe(en["settings.notifications.durationHint"]);
+  // Taken by the hint, so the back key's listener on the window never sees it.
+  const onWindow = vi.fn();
+  window.addEventListener("keydown", onWindow);
+  fireEvent.keyDown(icon, { key: "Escape" });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(onWindow).not.toHaveBeenCalled();
+  // With no hint open, Escape is anybody's again.
+  fireEvent.keyDown(icon, { key: "Escape" });
+  expect(onWindow).toHaveBeenCalledTimes(1);
+  window.removeEventListener("keydown", onWindow);
+});
+
 it("offers one shared popup duration control and saves a longer display time", async () => {
   await mountNotifications();
   const duration = screen.getByRole<HTMLInputElement>("spinbutton", { name: en["settings.notifications.duration"] });
   expect(duration.min).toBe("2");
   expect(duration.max).toBe("60");
-  expect(screen.getByText(en["settings.notifications.durationHint"])).toBeTruthy();
   fireEvent.change(duration, { target: { value: "15" } });
   expect(sentCommands()).toEqual([{ kind: "Settings", command: { type: "patchNotifications", payload: { patch: { toastDurationSeconds: 15 } } } }]);
   applyEvent({ kind: "Settings", event: { field: "notifications", value: {

@@ -5,7 +5,7 @@ import { Button } from "../../design-system/Button";
 import { Icon } from "../../design-system/Icon";
 import { useAppStore } from "../../store/store";
 import { setPlayerMuted } from "../../shared/preferenceCommands";
-import { SettingRow, SettingsGroup, SettingsSwitch } from "./SettingControls";
+import { SettingLabel, SettingRow, SettingsGroup, SettingsSwitch } from "./SettingControls";
 import { useTranslation } from "../../i18n/useTranslation";
 
 const save = (patch: ChatPreferencesPatch) =>
@@ -107,8 +107,7 @@ export function ChatSettingsSection() {
             let back in, and goes once it is empty. */}
         {preferences.mutedPlayers.length > 0 && (
           <div className="setting-block settings-muted-players">
-            <span className="setting-label">{t("settings.chat.mutedLabel")}</span>
-            <span className="muted">{t("settings.chat.mutedHint")}</span>
+            <SettingLabel label={t("settings.chat.mutedLabel")} hint={t("settings.chat.mutedHint")} />
             <div className="settings-chip-list" aria-label={t("settings.chat.mutedPlayers")}>
               {preferences.mutedPlayers.map((player) => (
                 <span className="settings-chip surface" key={player.toLocaleLowerCase()}>
