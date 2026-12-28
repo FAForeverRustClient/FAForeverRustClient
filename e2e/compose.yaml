@@ -1,0 +1,174 @@
+# The part of FAF a 1v1 needs, from sign-in to the changed rating. The images
+# are the versions FAF runs, from FAForever/gitops-stack (`apps/*/templates`).
+# Start it with `node e2e/stack.mjs up`, which also makes the signing key and
+# waits until every service answers.
+#
+# Everything listens on this computer only, and nothing is kept: `down` drops
+# the databases with the containers.
+name: faf-e2e
+
+x-rabbitmq-env: &rabbitmq-env
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_USER: faf
+  RABBITMQ_PASSWORD: banana
+  RABBITMQ_VHOST: /faf-core
+
+x-service: &service
+  restart: on-failure
+  depends_on:
+    seed:
+      condition: service_completed_successfully
+    postgres:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+
+services:
+  mariadb:
+    image: mariadb:11
+    environment:
+      MARIADB_DATABASE: faf_lobby
+      MARIADB_ROOT_PASSWORD: banana
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  migrations:
+    image: faforever/faf-db-migrations:${DB_VERSION:-v150}
+    command: migrate
+    environment:
+      FLYWAY_URL: jdbc:mysql://mariadb/faf_lobby?useSSL=false
+      FLYWAY_USER: root
+      FLYWAY_PASSWORD: banana
+      FLYWAY_DATABASE: faf_lobby
+    depends_on:
+      mariadb:
+        condition: service_healthy
+
+  # Only into an empty database: a second `up` must not reset a running stack.
+  seed:
+    image: mariadb:11
+    entrypoint: ["bash", "-ec"]
+    command:
+      - |
+        db() { mariadb -h mariadb -uroot -pbanana -D faf_lobby "$$@"; }
+        if [ "$$(db -N -e 'SELECT COUNT(*) FROM login')" = 0 ]; then db < /seed/test-data.sql; fi
+    volumes:
+      - ./.local/test-data.sql:/seed/test-data.sql:ro
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: faf
+      POSTGRES_PASSWORD: banana
+      POSTGRES_DB: faf-messages
+    configs:
+      - source: postgres-init
+        target: /docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      # Over TCP: the server that runs the init script only listens on a socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "faf", "-d", "faf-messages"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  rabbitmq:
+    image: rabbitmq:3.13.7-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_VHOST: /faf-core
+      RABBITMQ_DEFAULT_USER: faf
+      RABBITMQ_DEFAULT_PASS: banana
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity", "--silent"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  # Stands in for Ory Hydra: serves the public half of the key `stack.mjs` made.
+  jwks:
+    image: busybox:1.37
+    command: ["httpd", "-f", "-p", "8000", "-h", "/keys", "-c", "/etc/httpd.conf"]
+    configs:
+      - source: jwks-httpd
+        target: /etc/httpd.conf
+    volumes:
+      - ./.local/public:/keys:ro
+
+  broker:
+    <<: *service
+    image: faforever/faf-message-broker:${BROKER_VERSION:-1.2.1}
+    environment:
+      <<: *rabbitmq-env
+      DATABASE_HOST: postgres
+      DATABASE_NAME: faf-messages
+      DATABASE_USER: faf
+      DATABASE_PASSWORD: banana
+      HYDRA_TOKEN_ISSUER: http://faf-e2e
+      HYDRA_JWKS_URL: http://jwks:8000/jwks.json
+      ALLOWED_HOST: localhost,127.0.0.1
+      USE_POLICY_SERVER: "false"
+      PUBLISH_UNKNOWN_MESSAGES: "true"
+    ports:
+      - "127.0.0.1:18003:8080"
+      - "127.0.0.1:19001:9000"
+
+  lobby-server:
+    <<: *service
+    image: faforever/faf-python-server:${SERVER_VERSION:-v1.20.0}
+    environment:
+      CONFIGURATION_FILE: /config/lobby-server.yml
+    volumes:
+      - ./lobby-server.yml:/config/lobby-server.yml:ro
+    ports:
+      - "127.0.0.1:19002:2000"
+
+  game-service:
+    <<: *service
+    image: faforever/faf-game-service:${GAME_SERVICE_VERSION:-1.0.1}
+    environment:
+      <<: *rabbitmq-env
+      DATABASE_USERNAME: root
+      DATABASE_PASSWORD: banana
+      LOBBY_DATABASE_HOST: mariadb
+      SNAPSHOT_DATABASE_HOST: postgres
+      # One user name serves both databases, so Postgres has a `root` as well.
+      SNAPSHOT_DATABASE_NAME: faf-game-snapshots
+    ports:
+      - "127.0.0.1:19003:9000"
+
+  player-service:
+    <<: *service
+    image: faforever/faf-player-service:${PLAYER_SERVICE_VERSION:-1.1.0}
+    environment:
+      <<: *rabbitmq-env
+      DATABASE_USERNAME: root
+      DATABASE_PASSWORD: banana
+      DATABASE_HOST: mariadb
+    ports:
+      - "127.0.0.1:19004:9000"
+
+  rating-service:
+    <<: *service
+    image: faforever/faf-rating-service:${RATING_SERVICE_VERSION:-1.0.0}
+    environment:
+      <<: *rabbitmq-env
+      DATABASE_USERNAME: root
+      DATABASE_PASSWORD: banana
+      DATABASE_HOST: mariadb
+    ports:
+      - "127.0.0.1:19005:9000"
+
+configs:
+  # The lobby server only reads the keys from an answer typed as JSON.
+  jwks-httpd:
+    content: |
+      .json:application/json
+  postgres-init:
+    content: |
+      CREATE ROLE root LOGIN PASSWORD 'banana';
+      CREATE DATABASE "faf-game-snapshots" OWNER root;

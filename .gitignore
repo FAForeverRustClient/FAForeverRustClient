@@ -128,3 +128,6 @@ impeccable.json
 .impeccable.json
 impeccable.config.json
 *.fafreplay
+
+# Signing key and test data of the end-to-end stack.
+/e2e/.local/

@@ -12,7 +12,7 @@ export default defineConfig(
   },
   {
     ...js.configs.recommended,
-    files: ["scripts/**/*.mjs", "*.config.{js,mjs}"],
+    files: ["scripts/**/*.mjs", "e2e/**/*.mjs", "*.config.{js,mjs}"],
     languageOptions: {
       globals: globals.node,
     },
