@@ -1354,7 +1354,7 @@ fn period_insight(
     insight(good, !rows.is_empty(), title, cx)
         .when(rows.is_empty(), |this| this.child(muted_line(empty, cx)))
         .when(!rows.is_empty(), |this| {
-            this.child(entries_list(entries, cx))
+            this.child(entries_list(entries, cx).flex_grow(1.))
         })
         .when(rows.len() > 3, |this| {
             this.child(

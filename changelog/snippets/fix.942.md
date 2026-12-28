@@ -1,1 +1,2 @@
-Partial player histories no longer count games outside the loaded history as draws.
+- Partial player histories no longer count games outside the loaded history as draws.
+- The Improvement detector keeps buttons aligned when a statistic wraps onto a second line.
