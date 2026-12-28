@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 
 import { Icon } from "../../design-system/Icon";
 import { Switch } from "../../design-system/Switch";
+import { useOverlayLayer } from "../../design-system/useOverlayLayer";
 import { addSettingsIndexEntry, removeSettingsIndexEntry } from "./settingsSearch";
 
 /**
@@ -106,16 +107,14 @@ export function SettingHint({ label, hint }: { label: string; hint: string }) {
     });
   };
 
+  // A layer of its own, so Escape closes the hint and nothing else: not the
+  // dialog under it, and not the page when Escape is also the back key.
+  useOverlayLayer(position !== null, hide);
   useEffect(() => {
     if (!position) return;
-    const dismiss = (event: KeyboardEvent) => {
-      if (event.key === "Escape") hide();
-    };
-    window.addEventListener("keydown", dismiss);
     window.addEventListener("scroll", hide, true);
     window.addEventListener("resize", hide);
     return () => {
-      window.removeEventListener("keydown", dismiss);
       window.removeEventListener("scroll", hide, true);
       window.removeEventListener("resize", hide);
     };

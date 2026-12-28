@@ -189,8 +189,16 @@ it("opens help from the keyboard on the icon only and dismisses it with Escape",
   expect(screen.queryByRole("tooltip")).toBeNull();
   fireEvent.focus(icon);
   expect(screen.getByRole("tooltip").textContent).toBe(en["settings.notifications.durationHint"]);
+  // Taken by the hint, so the back key's listener on the window never sees it.
+  const onWindow = vi.fn();
+  window.addEventListener("keydown", onWindow);
   fireEvent.keyDown(icon, { key: "Escape" });
   expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(onWindow).not.toHaveBeenCalled();
+  // With no hint open, Escape is anybody's again.
+  fireEvent.keyDown(icon, { key: "Escape" });
+  expect(onWindow).toHaveBeenCalledTimes(1);
+  window.removeEventListener("keydown", onWindow);
 });
 
 it("offers one shared popup duration control and saves a longer display time", async () => {
