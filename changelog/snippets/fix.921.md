@@ -1,0 +1,1 @@
+- The native client on Windows opens at the saved interface scale even when its settings load late.
