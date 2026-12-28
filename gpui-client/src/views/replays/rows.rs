@@ -462,6 +462,9 @@ impl ReplaysView {
                             .and_then(|row| self.displayed.get(row))
                             .copied();
                         let day = |index: usize| {
+                            if !group_by_day {
+                                return None;
+                            }
                             let time = match self.source {
                                 ReplaysSection::Online => crate::datetime::parse_instant(
                                     &state.replays.vault.get(index)?.start_time,
@@ -1520,6 +1523,9 @@ impl ReplaysView {
                     state.lobby.status,
                 )
             });
+        if self.source == ReplaysSection::Online && status == VaultStatus::Ready {
+            crate::shell::results_drawn(faf_domain::state::Tab::Replays, false, cx);
+        }
         let mut lines = Vec::new();
         if matches!(playback, ReplayStatus::Connecting { .. }) {
             lines.push(

@@ -67,10 +67,103 @@ impl WindowChoice {
     }
 }
 
+// Keep only replay data here. Scale, theme, language and hover can all
+// change while the player and the unit catalogue stay the same.
+struct FlowLayout {
+    lanes: Vec<FlowLane>,
+    branches: Vec<Branch>,
+    spines: Vec<Option<(u32, u32)>>,
+    span: u32,
+    builds: usize,
+}
+
+struct Branch {
+    child: i32,
+    start: u32,
+    child_start: u32,
+    row: usize,
+    child_row: usize,
+    color_token: &'static str,
+}
+
+impl FlowLayout {
+    fn new(lanes: Vec<FlowLane>) -> Self {
+        let row_of: HashMap<_, _> = lanes
+            .iter()
+            .enumerate()
+            .map(|(row, lane)| (lane.id, row))
+            .collect();
+        let mut branches = Vec::new();
+        let mut spines = Vec::with_capacity(lanes.len());
+        let mut builds = 0;
+        for (row, lane) in lanes.iter().enumerate() {
+            builds += lane.nodes.len();
+            let mut last_end = 0;
+            for node in &lane.nodes {
+                last_end = last_end.max(node.end.unwrap_or(node.start));
+                let Some(child) = node.child else { continue };
+                let Some(&child_row) = row_of.get(&child) else {
+                    continue;
+                };
+                branches.push(Branch {
+                    child,
+                    start: node.start,
+                    child_start: lanes[child_row]
+                        .nodes
+                        .first()
+                        .map_or(node.start, |n| n.start),
+                    row,
+                    child_row,
+                    color_token: node.category.color_token(),
+                });
+            }
+            spines.push(lane.nodes.first().map(|n| (n.start, last_end)));
+        }
+        Self {
+            span: flow_span(&lanes, 0),
+            lanes,
+            branches,
+            spines,
+            builds,
+        }
+    }
+}
+
+// Read the actual scroll clip during prepaint. A render-time scroll offset
+// would show stale markers on frames that only scroll the existing view.
+struct FlowClip {
+    left: f32,
+    right: f32,
+    top: f32,
+    bottom: f32,
+}
+
+impl FlowClip {
+    fn new(origin: Point<Pixels>, window: &Window) -> Self {
+        let clip = window.content_mask().bounds;
+        Self {
+            left: (clip.left() - origin.x).into(),
+            right: (clip.right() - origin.x).into(),
+            top: (clip.top() - origin.y).into(),
+            bottom: (clip.bottom() - origin.y).into(),
+        }
+    }
+
+    fn row(&self, y: f32) -> bool {
+        y + ROW_H * 2. >= self.top && y - ROW_H <= self.bottom
+    }
+
+    fn marker(&self, x: f32) -> bool {
+        // Labels near the gutter are clamped to its right edge.
+        let margin = LABEL_MAX + NODE_R;
+        x + margin >= self.left && x - margin <= self.right
+    }
+}
+
 type PlayerBuildSide = (
     super::model::AnalysedPlayer,
     BTreeMap<MilestoneId, Option<u32>>,
-    Rc<Vec<FlowLane>>,
+    Rc<FlowLayout>,
 );
 
 #[derive(Default)]
@@ -85,8 +178,8 @@ pub(super) struct BuildOrderState {
     pub window_choice: WindowChoice,
     /// `(player_source, lane_id)` currently hovered.
     pub hovered_lane: Option<(i32, i32)>,
-    /// `(player_source, tooltip_summary)` for the currently hovered build node.
-    pub hovered_node: Option<(i32, String)>,
+    /// Keep just this marker mounted if scrolling moves it outside the clip.
+    hovered_node: Option<(i32, usize, usize)>,
 }
 
 impl BuildOrderState {
@@ -129,7 +222,7 @@ impl BuildOrderState {
                     player.faction,
                     &self.catalogue,
                 );
-                (player.clone(), milestones, Rc::new(lanes))
+                (player.clone(), milestones, Rc::new(FlowLayout::new(lanes)))
             })
             .clone()
     }
@@ -303,7 +396,7 @@ impl ReplayInsightsDialog {
 
         let max_lane_span = sides
             .iter()
-            .map(|(_, _, lanes)| flow_span(lanes, 0))
+            .map(|(_, _, flow)| flow.span)
             .max()
             .unwrap_or(0);
         let span = (5 * MINUTE_TICKS).max(if analysis.ticks > 0 {
@@ -337,13 +430,13 @@ impl ReplayInsightsDialog {
         let flow_sections: Vec<AnyElement> = sides
             .iter()
             .enumerate()
-            .map(|(side_ix, (player, _, lanes))| {
+            .map(|(side_ix, (player, _, flow))| {
                 let hovered_note = self
                     .build_order
                     .hovered_node
-                    .as_ref()
-                    .filter(|(src, _)| *src == player.source)
-                    .map(|(_, note)| note.clone());
+                    .filter(|(src, _, _)| *src == player.source)
+                    .and_then(|(_, row, index)| flow.lanes.get(row)?.nodes.get(index))
+                    .map(|node| node_tooltip(node, &node_name(node, &catalogue)));
                 div()
                     .flex()
                     .flex_col()
@@ -382,7 +475,7 @@ impl ReplayInsightsDialog {
                                     .child(note)
                             })),
                     )
-                    .child(if lanes.is_empty() {
+                    .child(if flow.lanes.is_empty() {
                         div()
                             .text_size(px(12.))
                             .text_color(colors.muted)
@@ -393,7 +486,7 @@ impl ReplayInsightsDialog {
                             side_ix,
                             player.source,
                             &player.name,
-                            lanes,
+                            flow,
                             span,
                             visible_window,
                             frame_width,
@@ -531,21 +624,21 @@ impl ReplayInsightsDialog {
         side_ix: usize,
         player_source: i32,
         player_name: &str,
-        lanes: &[FlowLane],
+        flow: &Rc<FlowLayout>,
         span: u32,
         visible_window: u32,
         frame_width: f32,
-        catalogue: &UnitCatalogue,
+        catalogue: &Rc<UnitCatalogue>,
         game_path: &str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let colors = tokens(cx).clone();
+        let colors = tokens(cx);
         let plot_visible = (frame_width - LABEL_W - PAD_R).max(200.0);
         let per_tick = plot_visible / visible_window as f32;
         let plot_w = plot_visible.max(span as f32 * per_tick);
         let svg_w = LABEL_W + plot_w + PAD_R;
-        let svg_h = lanes.len() as f32 * ROW_H + TOP + 14.0;
-        let x_of = |tick: u32| LABEL_W + tick as f32 * per_tick;
+        let svg_h = flow.lanes.len() as f32 * ROW_H + TOP + 14.0;
+        let x_of = move |tick: u32| LABEL_W + tick as f32 * per_tick;
 
         let step_seconds = if visible_window <= 10 * MINUTE_TICKS {
             30
@@ -555,21 +648,8 @@ impl ReplayInsightsDialog {
             300
         };
         let step = step_seconds * TICKS_PER_SECOND;
-        let mut ticks = Vec::new();
-        let mut tick = 0;
-        while tick <= span {
-            ticks.push(tick);
-            tick = tick.saturating_add(step);
-            if step == 0 {
-                break;
-            }
-        }
+        let ticks = (0..=span).step_by(step as usize);
 
-        let row_of: HashMap<i32, usize> = lanes
-            .iter()
-            .enumerate()
-            .map(|(row, lane)| (lane.id, row))
-            .collect();
         let mid_of = |row: usize| TOP + row as f32 * ROW_H + ROW_H / 2.0;
 
         let active_hover = self
@@ -578,202 +658,142 @@ impl ReplayInsightsDialog {
             .filter(|(src, _)| *src == player_source)
             .map(|(_, lane_id)| lane_id);
 
-        // Precompute branch connectors and painted lane items for the canvas.
-        struct BranchPaint {
-            child: i32,
-            bx: f32,
-            mid: f32,
-            child_mid: f32,
-            child_x: f32,
-            color: Hsla,
-        }
-        let mut branches = Vec::new();
-        for (row, lane) in lanes.iter().enumerate() {
-            for node in &lane.nodes {
-                if let Some(child_id) = node.child {
-                    if let Some(&child_row) = row_of.get(&child_id) {
-                        let child_start = lanes[child_row]
-                            .nodes
-                            .first()
-                            .map_or(node.start, |n| n.start);
-                        branches.push(BranchPaint {
-                            child: child_id,
-                            bx: x_of(node.start),
-                            mid: mid_of(row),
-                            child_mid: mid_of(child_row),
-                            child_x: x_of(child_start),
-                            color: colors.color(node.category.color_token()),
-                        });
-                    }
-                }
-            }
-        }
-
-        struct LanePaint {
-            id: i32,
-            row: usize,
-            color: Hsla,
-            spine: Option<(f32, f32)>,
-            bars: Vec<(f32, f32, Hsla, bool)>,
-        }
-        let lane_paints: Vec<LanePaint> = lanes
-            .iter()
-            .enumerate()
-            .map(|(row, lane)| {
-                let spine = lane.nodes.first().map(|first| {
-                    let last_end = lane
-                        .nodes
-                        .iter()
-                        .map(|n| n.end.unwrap_or(n.start))
-                        .max()
-                        .unwrap_or(first.start);
-                    (x_of(first.start), x_of(last_end))
-                });
-                let bars = lane
-                    .nodes
-                    .iter()
-                    .map(|node| {
-                        let bx = x_of(node.start);
-                        let end = node.end.unwrap_or(node.start);
-                        let bw = (x_of(end) - bx).max(2.0);
-                        (
-                            bx,
-                            bw,
-                            colors.color(node.category.color_token()),
-                            node.cancelled,
-                        )
-                    })
-                    .collect();
-                LanePaint {
-                    id: lane.id,
-                    row,
-                    color: colors.color(lane.category.color_token()),
-                    spine,
-                    bars,
-                }
-            })
-            .collect();
-
+        let paint_flow = flow.clone();
         let grid_ticks_paint = ticks.clone();
-        let paint_colors = colors.clone();
-        let flow_canvas = canvas(
-            |_, _, _| {},
-            move |bounds, _, window, _| {
-                let origin = bounds.origin;
-                let at = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y));
-                let grid_color = paint_colors.text.opacity(0.06);
-                let spine_color = paint_colors.text.opacity(0.13);
+        let flow_canvas =
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, cx| {
+                    let paint_colors = tokens(cx);
+                    let origin = bounds.origin;
+                    let clip = FlowClip::new(origin, window);
+                    let at = |x: f32, y: f32| point(origin.x + px(x), origin.y + px(y));
+                    let grid_color = paint_colors.text.opacity(0.06);
+                    let spine_color = paint_colors.text.opacity(0.13);
 
-                // Vertical time gridlines.
-                let grid_xs: Vec<f32> = grid_ticks_paint
-                    .iter()
-                    .map(|&t_val| LABEL_W + t_val as f32 * per_tick)
-                    .collect();
-                paint_time_grid(
-                    origin,
-                    &grid_xs,
-                    16.0,
-                    (svg_h - 16.0).max(0.0),
-                    grid_color,
-                    window,
-                );
-
-                // Lane backgrounds and horizontal dividers.
-                for lp in &lane_paints {
-                    let y = TOP + lp.row as f32 * ROW_H;
-                    let is_hot = active_hover == Some(lp.id);
-                    if is_hot {
-                        window.paint_quad(fill(
-                            Bounds::new(at(0.0, y), size(px(svg_w), px(ROW_H))),
-                            paint_colors.text.opacity(0.05),
-                        ));
-                    } else if lp.row % 2 == 1 {
-                        window.paint_quad(fill(
-                            Bounds::new(at(0.0, y), size(px(svg_w), px(ROW_H))),
-                            paint_colors.text.opacity(0.02),
-                        ));
-                    }
-                    window.paint_quad(fill(
-                        Bounds::new(at(0.0, y + ROW_H), size(px(svg_w), px(1.0))),
-                        grid_color,
-                    ));
-                }
-
-                // Branch paths from producer build down to child builder lane.
-                for branch in &branches {
-                    let hot = active_hover == Some(branch.child);
-                    let dim = active_hover.is_some() && !hot;
-                    paint_branch_connector(
+                    // Vertical time gridlines.
+                    let grid_xs: Vec<f32> = grid_ticks_paint.map(x_of).collect();
+                    paint_time_grid(
                         origin,
-                        branch.bx,
-                        branch.mid,
-                        branch.child_mid,
-                        Some(branch.child_x),
-                        branch.color,
-                        if hot { 2.5 } else { 1.5 },
-                        if dim {
-                            0.16
-                        } else if hot {
-                            1.0
-                        } else {
-                            0.5
-                        },
+                        &grid_xs,
+                        16.0,
+                        (svg_h - 16.0).max(0.0),
+                        grid_color,
                         window,
                     );
-                }
 
-                // Lane spines and build duration bars.
-                for lp in &lane_paints {
-                    let y = TOP + lp.row as f32 * ROW_H;
-                    let middle = y + ROW_H / 2.0;
-                    let lane_alpha = if active_hover.is_some() && active_hover != Some(lp.id) {
-                        0.42
-                    } else {
-                        1.0
-                    };
-                    if let Some((start_x, end_x)) = lp.spine {
-                        paint_lane_rail(
+                    // Lane backgrounds and horizontal dividers.
+                    for (row, lane) in paint_flow.lanes.iter().enumerate() {
+                        let y = TOP + row as f32 * ROW_H;
+                        if !clip.row(y) {
+                            continue;
+                        }
+                        let is_hot = active_hover == Some(lane.id);
+                        if is_hot {
+                            window.paint_quad(fill(
+                                Bounds::new(at(0.0, y), size(px(svg_w), px(ROW_H))),
+                                paint_colors.text.opacity(0.05),
+                            ));
+                        } else if row % 2 == 1 {
+                            window.paint_quad(fill(
+                                Bounds::new(at(0.0, y), size(px(svg_w), px(ROW_H))),
+                                paint_colors.text.opacity(0.02),
+                            ));
+                        }
+                        window.paint_quad(fill(
+                            Bounds::new(at(0.0, y + ROW_H), size(px(svg_w), px(1.0))),
+                            grid_color,
+                        ));
+                    }
+
+                    // Branch paths from producer build down to child builder lane.
+                    for branch in &paint_flow.branches {
+                        let hot = active_hover == Some(branch.child);
+                        let dim = active_hover.is_some() && !hot;
+                        paint_branch_connector(
                             origin,
-                            start_x,
-                            end_x,
-                            middle,
-                            1.5,
-                            spine_color.opacity(lane_alpha),
+                            x_of(branch.start),
+                            mid_of(branch.row),
+                            mid_of(branch.child_row),
+                            Some(x_of(branch.child_start)),
+                            paint_colors.color(branch.color_token),
+                            if hot { 2.5 } else { 1.5 },
+                            if dim {
+                                0.16
+                            } else if hot {
+                                1.0
+                            } else {
+                                0.5
+                            },
                             window,
                         );
                     }
-                    for &(bx, bw, color, cancelled) in &lp.bars {
-                        let bar_w = if cancelled { bw.max(12.0) } else { bw };
-                        let alpha = if cancelled { 0.3 } else { 0.55 } * lane_alpha;
-                        paint_duration_bar(
-                            origin,
-                            bx,
-                            middle,
-                            bar_w,
-                            8.0,
-                            color.opacity(alpha),
-                            cancelled.then_some(paint_colors.text.opacity(0.45 * lane_alpha)),
-                            window,
-                        );
-                    }
 
-                    // Left gutter background and category edge bar.
-                    window.paint_quad(fill(
-                        Bounds::new(at(0.0, y), size(px(LABEL_W), px(ROW_H))),
-                        paint_colors.surface,
-                    ));
-                    window.paint_quad(fill(
-                        Bounds::new(at(LABEL_W - 2.0, y), size(px(2.0), px(ROW_H))),
-                        lp.color.opacity(lane_alpha),
-                    ));
-                }
-            },
-        )
-        .absolute()
-        .inset_0();
+                    // Lane spines and build duration bars.
+                    for (row, lane) in paint_flow.lanes.iter().enumerate() {
+                        let y = TOP + row as f32 * ROW_H;
+                        if !clip.row(y) {
+                            continue;
+                        }
+                        let middle = y + ROW_H / 2.0;
+                        let lane_alpha = if active_hover.is_some() && active_hover != Some(lane.id)
+                        {
+                            0.42
+                        } else {
+                            1.0
+                        };
+                        if let Some((start, end)) = paint_flow.spines[row] {
+                            paint_lane_rail(
+                                origin,
+                                x_of(start),
+                                x_of(end),
+                                middle,
+                                1.5,
+                                spine_color.opacity(lane_alpha),
+                                window,
+                            );
+                        }
+                        for node in &lane.nodes {
+                            let bx = x_of(node.start);
+                            let cancelled = node.cancelled;
+                            let bar_w = (x_of(node.end.unwrap_or(node.start)) - bx)
+                                .max(if cancelled { 12.0 } else { 2.0 });
+                            if bx > clip.right || bx + bar_w < clip.left {
+                                continue;
+                            }
+                            let color = paint_colors.color(node.category.color_token());
+                            let alpha = if cancelled { 0.3 } else { 0.55 } * lane_alpha;
+                            paint_duration_bar(
+                                origin,
+                                bx,
+                                middle,
+                                bar_w,
+                                8.0,
+                                color.opacity(alpha),
+                                cancelled.then_some(paint_colors.text.opacity(0.45 * lane_alpha)),
+                                window,
+                            );
+                        }
+
+                        // Left gutter background and category edge bar.
+                        window.paint_quad(fill(
+                            Bounds::new(at(0.0, y), size(px(LABEL_W), px(ROW_H))),
+                            paint_colors.surface,
+                        ));
+                        window.paint_quad(fill(
+                            Bounds::new(at(LABEL_W - 2.0, y), size(px(2.0), px(ROW_H))),
+                            paint_colors
+                                .color(lane.category.color_token())
+                                .opacity(lane_alpha),
+                        ));
+                    }
+                },
+            )
+            .absolute()
+            .inset_0();
 
         // Positioned time axis labels along the top.
-        let time_labels = ticks.iter().map(|&t_val| {
+        let time_labels = ticks.map(|t_val| {
             let gx = x_of(t_val);
             div()
                 .absolute()
@@ -788,158 +808,187 @@ impl ReplayInsightsDialog {
                 .child(format_game_time(t_val))
         });
 
-        // Positioned lane gutter labels and build node markers.
-        let mut overlays: Vec<AnyElement> = Vec::new();
-        for (row, lane) in lanes.iter().enumerate() {
-            let y = TOP + row as f32 * ROW_H;
-            let middle = y + ROW_H / 2.0;
-            let lane_id = lane.id;
-            let is_hot = active_hover == Some(lane_id);
-            let lane_dim = active_hover.is_some() && !is_hot;
-
-            overlays.push(
-                div()
-                    .id(("bo-lane-lbl", side_ix * 10_000 + row))
-                    .absolute()
-                    .left(px(4.0))
-                    .top(px(y))
-                    .w(px(LABEL_W - 12.0))
-                    .h(px(ROW_H))
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .text_size(px(11.))
-                    .text_color(if is_hot { colors.text } else { colors.muted })
-                    .truncate()
-                    .child(lane_name(lane))
-                    .on_hover(cx.listener(move |dialog, hovered: &bool, _, cx| {
-                        let next = hovered.then_some((player_source, lane_id));
-                        if dialog.build_order.hovered_lane != next {
-                            dialog.build_order.hovered_lane = next;
-                            cx.notify();
-                        }
-                    }))
-                    .into_any_element(),
-            );
-
-            for (node_ix, node) in lane.nodes.iter().enumerate() {
-                let bx = x_of(node.start);
-                let color = colors.color(node.category.color_token());
-                let name = node_name(node, catalogue);
-                let next_node = lane.nodes.get(node_ix + 1);
-                let room = next_node.map_or(LABEL_MAX, |next| x_of(next.start) - bx);
-                let fits =
-                    (((room.min(LABEL_MAX) - 6.0) / CHAR_W).floor() as isize).max(0) as usize;
-                let short_label = (fits >= 5).then(|| truncate_chars(&name, fits));
-                let fallback_text: String = name.chars().take(3).collect();
-                let fallback = Rc::new({
-                    let fallback_text = fallback_text.clone();
-                    move || {
-                        div()
-                            .size_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(px(11.))
-                            .text_color(color)
-                            .child(fallback_text.clone())
-                            .into_any_element()
+        let hovered_node = self
+            .build_order
+            .hovered_node
+            .filter(|(src, _, _)| *src == player_source);
+        let overlay_flow = flow.clone();
+        let catalogue = catalogue.clone();
+        let game_path = game_path.to_owned();
+        let dialog = cx.entity();
+        let overlays = canvas(
+            move |bounds, window, cx| {
+                let clip = FlowClip::new(bounds.origin, window);
+                let colors = tokens(cx);
+                // Positioned lane gutter labels and build node markers.
+                let mut overlays: Vec<AnyElement> = Vec::new();
+                for (row, lane) in overlay_flow.lanes.iter().enumerate() {
+                    let y = TOP + row as f32 * ROW_H;
+                    let middle = y + ROW_H / 2.0;
+                    let lane_id = lane.id;
+                    let is_hot = active_hover == Some(lane_id);
+                    // Keep the hovered target mounted until its leave event, even
+                    // when scrolling it out of the viewport.
+                    let visible = clip.row(y);
+                    if !visible && !is_hot && hovered_node.is_none_or(|(_, r, _)| r != row) {
+                        continue;
                     }
-                });
-                let icon_el = match &node.unit {
-                    Some(unit_id) => icon_chain(
-                        game_path,
-                        vec![format!("unit-{unit_id}")],
-                        px(ICON_SIZE),
-                        fallback,
-                    ),
-                    None => fallback(),
-                };
-                let hover_target = node.child.unwrap_or(lane_id);
-                let node_opacity =
-                    (if node.cancelled { 0.55 } else { 1.0 }) * (if lane_dim { 0.42 } else { 1.0 });
+                    let lane_dim = active_hover.is_some() && !is_hot;
 
-                overlays.push(
-                    div()
-                        .id(("bo-node", side_ix * 100_000 + row * 1_000 + node_ix))
-                        .absolute()
-                        .left(px(bx - NODE_R))
-                        .top(px(middle - NODE_R))
-                        .size(px(NODE_R * 2.0))
-                        .rounded(px(NODE_R))
-                        .bg(colors.surface_raised)
-                        .border_1()
-                        .border_color(color)
-                        .opacity(node_opacity)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .overflow_hidden()
-                        .child(icon_el)
-                        .on_hover(cx.listener(move |dialog, hovered: &bool, _, cx| {
-                            if *hovered {
-                                dialog.build_order.hovered_lane =
-                                    Some((player_source, hover_target));
-                                let build = &mut dialog.build_order;
-                                build.hovered_node = build
-                                    .sides
-                                    .get(&player_source)
-                                    .and_then(|(_, _, lanes)| lanes.get(row)?.nodes.get(node_ix))
-                                    .map(|node| {
-                                        (
-                                            player_source,
-                                            node_tooltip(node, &node_name(node, &build.catalogue)),
-                                        )
-                                    });
-                            } else {
-                                if dialog.build_order.hovered_lane
-                                    == Some((player_source, hover_target))
-                                {
-                                    dialog.build_order.hovered_lane = None;
-                                }
-                                if dialog
-                                    .build_order
-                                    .hovered_node
-                                    .as_ref()
-                                    .is_some_and(|(src, _)| *src == player_source)
-                                {
-                                    dialog.build_order.hovered_node = None;
-                                }
-                            }
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                );
-
-                if let Some(label_text) = short_label {
-                    let est_w = (label_text.chars().count() as f32 * CHAR_W + 8.0).min(LABEL_MAX);
-                    let lx = (bx - est_w / 2.0).max(LABEL_W + 4.0);
                     overlays.push(
                         div()
+                            .id(("bo-lane-lbl", side_ix * 10_000 + row))
                             .absolute()
-                            .left(px(lx))
-                            .top(px(middle + NODE_R + 1.0))
-                            .w(px(est_w))
+                            .left(px(4.0))
+                            .top(px(y))
+                            .w(px(LABEL_W - 12.0))
+                            .h(px(ROW_H))
                             .flex()
-                            .justify_center()
+                            .items_center()
+                            .justify_end()
                             .text_size(px(11.))
-                            .text_color(color)
-                            .opacity(node_opacity)
-                            .whitespace_nowrap()
-                            .child(label_text)
+                            .text_color(if is_hot { colors.text } else { colors.muted })
+                            .truncate()
+                            .child(lane_name(lane))
+                            .on_hover(window.listener_for(
+                                &dialog,
+                                move |dialog, hovered: &bool, _, cx| {
+                                    let next = hovered.then_some((player_source, lane_id));
+                                    if dialog.build_order.hovered_lane != next {
+                                        dialog.build_order.hovered_lane = next;
+                                        cx.notify();
+                                    }
+                                },
+                            ))
                             .into_any_element(),
                     );
-                }
-            }
-        }
 
-        let total_builds: usize = lanes.iter().map(|l| l.nodes.len()).sum();
+                    for (node_ix, node) in lane.nodes.iter().enumerate() {
+                        let bx = x_of(node.start);
+                        let hover_target = node.child.unwrap_or(lane_id);
+                        let marker = (player_source, row, node_ix);
+                        if (!visible || !clip.marker(bx)) && hovered_node != Some(marker) {
+                            continue;
+                        }
+                        let color = colors.color(node.category.color_token());
+                        let name = node_name(node, &catalogue);
+                        let next_node = lane.nodes.get(node_ix + 1);
+                        let room = next_node.map_or(LABEL_MAX, |next| x_of(next.start) - bx);
+                        let fits = (((room.min(LABEL_MAX) - 6.0) / CHAR_W).floor() as isize).max(0)
+                            as usize;
+                        let short_label = (fits >= 5).then(|| truncate_chars(&name, fits));
+                        let fallback_text: String = name.chars().take(3).collect();
+                        let fallback = Rc::new({
+                            move || {
+                                div()
+                                    .size_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(11.))
+                                    .text_color(color)
+                                    .child(fallback_text.clone())
+                                    .into_any_element()
+                            }
+                        });
+                        let icon_el = match &node.unit {
+                            Some(unit_id) => icon_chain(
+                                &game_path,
+                                vec![format!("unit-{unit_id}")],
+                                px(ICON_SIZE),
+                                fallback,
+                            ),
+                            None => fallback(),
+                        };
+                        let node_opacity = (if node.cancelled { 0.55 } else { 1.0 })
+                            * (if lane_dim { 0.42 } else { 1.0 });
+
+                        overlays.push(
+                            div()
+                                .id(("bo-node", side_ix * 100_000 + row * 1_000 + node_ix))
+                                .absolute()
+                                .left(px(bx - NODE_R))
+                                .top(px(middle - NODE_R))
+                                .size(px(NODE_R * 2.0))
+                                .rounded(px(NODE_R))
+                                .bg(colors.surface_raised)
+                                .border_1()
+                                .border_color(color)
+                                .opacity(node_opacity)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .overflow_hidden()
+                                .child(icon_el)
+                                .on_hover(window.listener_for(
+                                    &dialog,
+                                    move |dialog, hovered: &bool, _, cx| {
+                                        let build = &mut dialog.build_order;
+                                        if *hovered {
+                                            build.hovered_lane =
+                                                Some((player_source, hover_target));
+                                            build.hovered_node = Some(marker);
+                                        } else if build.hovered_node == Some(marker) {
+                                            build.hovered_node = None;
+                                            if build.hovered_lane
+                                                == Some((player_source, hover_target))
+                                            {
+                                                build.hovered_lane = None;
+                                            }
+                                        }
+                                        cx.notify();
+                                    },
+                                ))
+                                .into_any_element(),
+                        );
+
+                        if let Some(label_text) = short_label {
+                            let est_w =
+                                (label_text.chars().count() as f32 * CHAR_W + 8.0).min(LABEL_MAX);
+                            let lx = (bx - est_w / 2.0).max(LABEL_W + 4.0);
+                            overlays.push(
+                                div()
+                                    .absolute()
+                                    .left(px(lx))
+                                    .top(px(middle + NODE_R + 1.0))
+                                    .w(px(est_w))
+                                    .flex()
+                                    .justify_center()
+                                    .text_size(px(11.))
+                                    .text_color(color)
+                                    .opacity(node_opacity)
+                                    .whitespace_nowrap()
+                                    .child(label_text)
+                                    .into_any_element(),
+                            );
+                        }
+                    }
+                }
+
+                let mut layer = div()
+                    .relative()
+                    .size_full()
+                    .children(overlays)
+                    .into_any_element();
+                layer.prepaint_as_root(
+                    bounds.origin,
+                    bounds.size.map(AvailableSpace::Definite),
+                    window,
+                    cx,
+                );
+                layer
+            },
+            |_, mut layer, window, cx| layer.paint(window, cx),
+        )
+        .absolute()
+        .inset_0();
+
         let summary = format!(
             "{}: {}, {} lanes, {} builds",
             t("replays.buildOrder.flowAria"),
             player_name,
-            lanes.len(),
-            total_builds
+            flow.lanes.len(),
+            flow.builds
         );
 
         div()
@@ -959,7 +1008,7 @@ impl ReplayInsightsDialog {
                     .h(px(svg_h))
                     .child(flow_canvas)
                     .children(time_labels)
-                    .children(overlays),
+                    .child(overlays),
             )
             .into_any_element()
     }
@@ -1091,10 +1140,74 @@ pub(in crate::views) fn paint_duration_bar(
 
 #[cfg(test)]
 mod tests {
-    use super::{BuildOrderState, ReplayAnalysis};
+    use super::super::build_order::FlowCategory;
+    use super::{
+        BuildOrderState, FlowClip, FlowLane, FlowLayout, FlowNode, LaneKind, ReplayAnalysis, ROW_H,
+    };
     use faf_domain::state::ReplayArmy;
     use std::rc::Rc;
     use std::sync::Arc;
+
+    #[test]
+    fn flow_clip_keeps_edge_labels_and_updates_with_scroll() {
+        let mut clip = FlowClip {
+            left: 0.,
+            right: 800.,
+            top: 0.,
+            bottom: 400.,
+        };
+        assert!(clip.marker(805.));
+        assert!(!clip.marker(1050.));
+        assert!(!clip.row(12. * ROW_H));
+        clip.left = 800.;
+        clip.right = 1600.;
+        clip.top = 600.;
+        clip.bottom = 1000.;
+        assert!(clip.marker(750.));
+        assert!(clip.marker(1050.));
+        assert!(!clip.marker(400.));
+        assert!(clip.row(12. * ROW_H));
+        assert!(!clip.row(0.));
+    }
+
+    #[test]
+    fn flow_layout_preserves_child_rows_and_longest_build() {
+        let node = |start, end, child| FlowNode {
+            key: String::new(),
+            ordered: start,
+            start,
+            end,
+            child,
+            unit: None,
+            enhancement: None,
+            category: FlowCategory::Engie,
+            cancelled: false,
+            builders: 1,
+        };
+        let lane = |id, nodes| FlowLane {
+            id,
+            unit: id,
+            kind: LaneKind::Engineer,
+            index: 0,
+            layer: None,
+            category: FlowCategory::Engie,
+            nodes,
+        };
+        let flow = FlowLayout::new(vec![
+            lane(
+                9,
+                vec![node(10, Some(100), Some(4)), node(15, None, Some(99))],
+            ),
+            lane(7, vec![]),
+            lane(4, vec![node(40, None, None)]),
+        ]);
+        assert_eq!(flow.spines, [Some((10, 100)), None, Some((40, 40))]);
+        assert_eq!((flow.span, flow.builds), (100, 3));
+        assert_eq!(flow.branches.len(), 1);
+        let branch = &flow.branches[0];
+        assert_eq!((branch.row, branch.child_row, branch.child), (0, 2, 4));
+        assert_eq!((branch.start, branch.child_start), (10, 40));
+    }
 
     #[test]
     fn build_lanes_follow_analysis_and_unit_replacements() {

@@ -43,7 +43,7 @@ const MIB: usize = 1024 * 1024;
 #[derive(Clone, Copy, Default)]
 pub struct ProcessSample {
     /// Kernel and user time of all threads, in units of 100 ns.
-    cpu_ticks: Option<u64>,
+    pub(crate) cpu_ticks: Option<u64>,
     /// Memory resident now, which shrinks when Windows takes pages back.
     pub working_set: Option<usize>,
     /// Memory allocated, resident or not: what a leak shows up in.

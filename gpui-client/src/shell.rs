@@ -1694,6 +1694,34 @@ struct Switch {
     activated: std::time::Duration,
 }
 
+// Only installed when tab diagnostics are enabled. The first draw can be a
+// loading indicator, so also time the first result frame and any live refresh.
+struct ResultTimer {
+    tab: Tab,
+    start: std::time::Instant,
+    previewed: bool,
+    ready: bool,
+}
+
+impl Global for ResultTimer {}
+
+pub(crate) fn results_drawn(tab: Tab, cached: bool, cx: &mut App) {
+    let Some(timer) = cx.try_global::<ResultTimer>() else {
+        return;
+    };
+    if timer.tab != tab || timer.ready || (cached && timer.previewed) {
+        return;
+    }
+    let start = timer.start;
+    let timer = cx.global_mut::<ResultTimer>();
+    timer.previewed |= cached;
+    timer.ready = !cached;
+    cx.defer(move |_| {
+        tracing::debug!(target: "faf_gpui::tabs", tab = tab_key(tab), cached,
+            results_us = start.elapsed().as_micros(), "navigation to results");
+    });
+}
+
 impl Switch {
     fn new(tab: Tab) -> Self {
         Self {
@@ -1738,6 +1766,14 @@ impl Render for Shell {
         }
         if let Some(switch) = self.switch_started.take_if(|s| s.tab == self.active) {
             let render = switch.start.elapsed();
+            if tracing::enabled!(target: "faf_gpui::tabs", tracing::Level::DEBUG) {
+                cx.set_global(ResultTimer {
+                    tab: switch.tab,
+                    start: switch.start,
+                    previewed: false,
+                    ready: false,
+                });
+            }
             let revisit = self.views.contains_key(tab_key(self.active));
             cx.defer(move |cx| {
                 let elapsed = switch.start.elapsed();
