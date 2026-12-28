@@ -14,6 +14,7 @@ the quoted text.
 
 - Start from a release build (`pnpm tauri build`), not the dev server: the
   timings below are meaningless under a debug build.
+- Set `FAF_STATE_CENSUS=1` before launching the release build for sections 1 and 8. Without it, release builds skip the state size measurements.
 - Note the time, so the log lines from this run are easy to find.
 
 ## 1. Startup and state size
