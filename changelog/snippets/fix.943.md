@@ -1,0 +1,3 @@
+- Client update checks no longer time out prematurely on networks with slow DNS lookups.
+- Hovering a failed update status in Settings (General, Updates) now shows the error detail.
+- Update check, download, and install failures are now recorded in the client log.
