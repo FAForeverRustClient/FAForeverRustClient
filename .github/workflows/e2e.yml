@@ -1,0 +1,87 @@
+name: E2E
+
+# Two clients sign in, are matched, play a 1v1 and get their new rating, on a
+# FAF started in Docker on the runner. Nothing here reaches the live servers.
+# See e2e/README.md.
+#
+# CI calls this for pull requests and pushes, with the versions pinned in
+# e2e/compose.yaml: a FAF release must not turn an unrelated pull request red.
+# Every night, and by hand, it runs with the newest published versions, release
+# candidates included, to see what a FAF release breaks before it is deployed.
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * *'
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  match:
+    name: 1v1 on a local FAF
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # The keyring needs D-Bus and the lobby connection OpenSSL. The apt
+      # sources are pruned as in the Rust job of ci.yml.
+      - name: Install system dependencies
+        run: |
+          sudo grep -rlE 'dl[.]google[.]com|packages[.]microsoft[.]com' /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
+          sudo apt-get update || true
+          sudo apt-get install -y libdbus-1-dev libssl-dev pkg-config
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Get faf-uid
+        run: node scripts/ensure-faf-uid.mjs
+
+      - name: Build the test
+        run: cargo test -p faf-app --test e2e_stack --no-run
+
+      - name: Use the newest FAF versions
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          node e2e/newest-versions.mjs > "$RUNNER_TEMP/versions"
+          cat "$RUNNER_TEMP/versions" >> "$GITHUB_ENV"
+
+      - name: Start FAF
+        run: node e2e/stack.mjs up
+
+      - name: Play a rated match
+        run: node e2e/client-check.mjs --nocapture
+
+      - name: Name the versions
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo '### FAF versions'
+            docker compose -f e2e/compose.yaml config --images | grep '^faforever/' | sort | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Collect the service logs
+        if: failure()
+        run: docker compose -f e2e/compose.yaml logs --no-color --timestamps > "$RUNNER_TEMP/faf-services.log"
+
+      - name: Keep the service logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: faf-services-log
+          path: ${{ runner.temp }}/faf-services.log
+          retention-days: 14

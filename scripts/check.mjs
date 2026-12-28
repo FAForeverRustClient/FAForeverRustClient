@@ -35,7 +35,7 @@ export function planLanes(selected, { quick = false } = {}) {
     { name: "text rules", command: node("scripts/check-text-rules.mjs") },
     { name: "changelog snippets", command: node("scripts/changelog.mjs", "verify") },
     { name: "untranslated strings", command: node("scripts/i18n-scan.mjs", "--list", "--max", "0") },
-    { name: "script tests", command: node("--test", "scripts/ci-changes.node-test.mjs", "scripts/check.node-test.mjs") },
+    { name: "script tests", command: node("--test", "scripts/ci-changes.node-test.mjs", "scripts/check.node-test.mjs", "e2e/newest-versions.node-test.mjs") },
   ];
   const lanes = [policy];
   if (selected.frontend) {

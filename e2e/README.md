@@ -25,3 +25,12 @@ FAForever/db has too, because the test data comes from there.
 
 A match that is cut off, by stopping the test for instance, stays open on the
 server for five minutes. `down` and `up` give a clean stack at once.
+
+## In CI
+
+`.github/workflows/e2e.yml` runs `client-check.mjs` on every pull request that
+can change the Rust side, with the versions pinned in `compose.yaml`. Every
+night it runs with the newest published versions instead, release candidates
+included (`newest-versions.mjs`). When a night fails and the pull requests do
+not, FAF changed something: the run's summary names the versions, and
+`faf-services-log` holds what the services said.
