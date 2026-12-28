@@ -205,7 +205,10 @@ async fn check(ctx: &ServiceCtx, out: &EventSink) {
     let outcome = ctx.ports.client_update.latest(channel).await;
     let reached_the_list = outcome.is_ok();
     match outcome {
-        Err(reason) => out.emit(ClientUpdateEvent::Failed { reason }),
+        Err(reason) => {
+            tracing::warn!(%reason, "client update check failed");
+            out.emit(ClientUpdateEvent::Failed { reason });
+        }
         // A source with no readable release is "nothing newer", not a failure:
         // a fresh repository with no releases yet is a normal state.
         Ok(None) => out.emit(ClientUpdateEvent::UpToDate),
@@ -456,13 +459,19 @@ async fn download(ctx: &ServiceCtx, out: &EventSink) {
         Some(Ok(path)) => ClientUpdateEvent::Downloaded { path },
         // Not a failure: the user stopped it. The offer stays.
         Some(Err(_)) | None if called_off.is_cancelled() => ClientUpdateEvent::DownloadCancelled,
-        Some(Err(reason)) => ClientUpdateEvent::Failed { reason },
+        Some(Err(reason)) => {
+            tracing::warn!(%reason, "client update download failed");
+            ClientUpdateEvent::Failed { reason }
+        }
         // The port always ends with `Finished`. A stream that closes without
         // one is a failure, so a panicked task cannot leave the UI stuck on
         // a progress bar that will never move again.
-        None => ClientUpdateEvent::Failed {
-            reason: "the download stopped without finishing".into(),
-        },
+        None => {
+            tracing::warn!("client update download stopped without finishing");
+            ClientUpdateEvent::Failed {
+                reason: "the download stopped without finishing".into(),
+            }
+        }
     });
     if automatic
         && ctx
@@ -533,7 +542,10 @@ async fn install(ctx: &ServiceCtx, out: &EventSink) {
         // On Windows the shell exits on this event. A spawn failure must never
         // publish it, or the player would lose the client without an update.
         Ok(()) => out.emit(ClientUpdateEvent::Installing),
-        Err(reason) => out.emit(ClientUpdateEvent::Failed { reason }),
+        Err(reason) => {
+            tracing::warn!(%reason, "client update install failed");
+            out.emit(ClientUpdateEvent::Failed { reason });
+        }
     }
 }
 

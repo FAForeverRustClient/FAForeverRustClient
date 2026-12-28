@@ -30,15 +30,26 @@ pub(crate) const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
 /// what a stalled connection looks like. Applied to every client built here.
 pub(crate) const TRANSFER_STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// How long opening a connection (TCP and TLS) may take before it fails.
+/// How long opening a connection (DNS, TCP, and TLS) may take before it fails.
 ///
-/// A reachable FAF or GitHub server answers this in well under a second, and
-/// a machine with no network fails at once on DNS. What is left are packets
-/// that vanish, behind a firewall or a captive portal, and there every second
-/// of waiting is a second the startup screen stays up before the sign-in
-/// screen can offer to go offline. Five seconds still leaves a slow mobile
-/// line several round trips.
+/// A reachable FAF server answers this in well under a second, and a machine
+/// with no network fails at once on DNS. What is left are packets that vanish,
+/// behind a firewall or a captive portal, and there every second of waiting is
+/// a second the startup screen stays up before the sign-in screen can offer to
+/// go offline. Five seconds still leaves a slow mobile line several round
+/// trips.
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Connect budget for background and on-demand GitHub fetches and downloads
+/// ([`https_only_download_client`]).
+///
+/// `reqwest`'s connect timeout covers DNS resolution as well as TCP and TLS.
+/// On Windows with VPN or split-DNS configurations, cold DNS resolution for
+/// `api.github.com` (whose TTL is 60 seconds) can take 10 to 12 seconds before
+/// TCP even starts. None of the HTTPS-only download callers block the startup
+/// sign-in screen, so they keep the 15-second budget instead of failing every
+/// cold check at 5 seconds.
+pub(crate) const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// How long the server may take to answer once an upload's body is all sent.
 /// The vault unpacks and validates the archive before it replies, so this is
@@ -276,6 +287,7 @@ pub(crate) async fn send_checking_each_hop(
 /// the request is sent rather than after the bytes have arrived.
 pub(crate) fn https_only_download_client() -> reqwest::Client {
     client_builder()
+        .connect_timeout(DOWNLOAD_CONNECT_TIMEOUT)
         .redirect(reqwest::redirect::Policy::custom(
             |attempt| match redirect_verdict(attempt.url().scheme(), attempt.previous().len()) {
                 RedirectVerdict::Follow => attempt.follow(),
