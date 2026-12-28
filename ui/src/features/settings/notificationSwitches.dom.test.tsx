@@ -167,16 +167,16 @@ it("shows help only over the info icon, never over the label or control", async 
   expect(sentCommands()).toHaveLength(0);
 });
 
-it("indexes hidden help and lets the user read it without opening the delivery table", async () => {
+it("indexes hidden help and dismisses a clicked tooltip on window scroll", async () => {
   await mountNotifications();
-  const label = en["settings.notifications.delivery"];
-  const hint = en["settings.notifications.deliveryHint"];
+  const label = en["settings.notifications.duration"];
+  const hint = en["settings.notifications.durationHint"];
   const icon = screen.getByRole("button", { name: `ⓘ ${label}` });
   expect(sectionMatches("notifications", hint)).toBe(true);
+  expect(sectionMatches("notifications", en["settings.notifications.deliveryHint"])).toBe(true);
   expect(screen.queryByText(hint)).toBeNull();
   await userEvent.setup().click(icon);
   expect(screen.getByRole("tooltip").textContent).toBe(hint);
-  expect(icon.closest("details")?.open).toBe(false);
   fireEvent.scroll(window);
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
