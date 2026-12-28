@@ -27,7 +27,7 @@ import { useTranslation } from "../../i18n/useTranslation";
 import type { MessageKey } from "../../i18n/catalog/en";
 import { formatShortDateTime } from "../../shared/format/dates";
 import { runsOnWindows } from "../../shared/platform";
-import { SettingsGroup, SettingsSwitch } from "./SettingControls";
+import { SettingsGroup, SettingsSwitch, useSettingsIndexEntry } from "./SettingControls";
 
 /** Mirrors `faf_domain::state::settings::MAX_COMPANION_PROGRAMS`. */
 const MAX_COMPANION_PROGRAMS = 16;
