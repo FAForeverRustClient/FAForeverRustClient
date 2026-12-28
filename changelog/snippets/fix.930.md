@@ -1,0 +1,1 @@
+- Generating a map with boulders now works even with older saved settings and presets.
