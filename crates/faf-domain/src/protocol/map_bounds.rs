@@ -148,6 +148,43 @@ pub fn playable_area_name(script: &str) -> Option<String> {
     found
 }
 
+/// The area shown in the lobby. Some maps (DualGap Adaptive) set a fixed
+/// starting area, then have separate helpers for expanding it during play.
+/// Keep navigation on the stricter, static-only `playable_area_name` path.
+pub fn initial_playable_area_name(script: &str) -> Option<String> {
+    if let Some(name) = playable_area_name(script) {
+        return Some(name);
+    }
+
+    // Only accept an unconditional first statement of OnStart. Looking for
+    // the first call anywhere would pick a branch of a map option or a helper.
+    let bytes = script.as_bytes();
+    let mut pos = 0;
+    while let Some(start) = find_lua_keyword(bytes, pos, b"function") {
+        pos = skip_ws_and_comments(bytes, start + "function".len());
+        let Some(end) = scan_ident(bytes, pos) else {
+            continue;
+        };
+        if &script[pos..end] != "OnStart" {
+            continue;
+        }
+        let args = skip_ws_and_comments(bytes, end);
+        let (_, after) = balanced_delim(script, args, b'(', b')')?;
+        let next = find_lua_keyword(bytes, after, b"function").unwrap_or(bytes.len());
+        let body = &script[after..next];
+        let call = find_lua_keyword(body.as_bytes(), 0, b"SetPlayableArea")?;
+        if !is_dotted_path_prefix(&body[..call]) {
+            return None;
+        }
+        let args = skip_ws_and_comments(body.as_bytes(), call + "SetPlayableArea".len());
+        if body.as_bytes().get(args) != Some(&b'(') {
+            return None;
+        }
+        return playable_area_name(body);
+    }
+    None
+}
+
 fn first_top_level_arg(args: &str) -> Option<&str> {
     let bytes = args.as_bytes();
     let mut depth = 0usize;
@@ -384,6 +421,33 @@ Scenario = {
     },
 }
 "#;
+
+    #[test]
+    fn lobby_uses_the_initial_area_before_optional_expansion() {
+        let script = r#"
+            -- function OnStart() ScenarioFramework.SetPlayableArea('FAKE') end
+            function OnStart()
+                -- activate the map expansion code
+                ScenarioFramework.SetPlayableArea('AREA_1' , false)
+                if Expand_StartupCheck() then ForkThread(Expand) end
+            end
+            function Expand() ScenarioFramework.SetPlayableArea('AREA_4', false) end
+            function Modify(area) ScenarioFramework.SetPlayableArea(area, false) end
+        "#;
+        assert_eq!(playable_area_name(script), None);
+        assert_eq!(
+            initial_playable_area_name(script).as_deref(),
+            Some("AREA_1")
+        );
+        let spaced = script.replace(".SetPlayableArea(", " . SetPlayableArea --[[note]] (");
+        assert_eq!(
+            initial_playable_area_name(&spaced).as_deref(),
+            Some("AREA_1")
+        );
+        let conditional = "function OnStart() if opt then ScenarioFramework.SetPlayableArea('A')
+            else ScenarioFramework.SetPlayableArea('B') end end";
+        assert_eq!(initial_playable_area_name(conditional), None);
+    }
 
     #[test]
     fn active_set_playable_area_forms_resolve_the_named_rectangle() {
