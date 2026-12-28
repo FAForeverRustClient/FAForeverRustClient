@@ -17,7 +17,7 @@ use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::{t, t_args, t_count};
 use crate::theme::{icon, tokens};
 
-use super::super::host::mods::ModsColumn;
+use super::super::host::{mods::ModsColumn, suggested_host_title};
 use super::super::maps::{MapIndex, PreviewCache};
 use super::super::{button, dialog, input, new_input};
 use super::model::{
@@ -330,11 +330,10 @@ impl HostCoopEditor {
         if let Some(selected) = self.selected_mission(&missions) {
             if !self.title_touched && self.last_autofilled_mission_id != Some(selected.id) {
                 self.last_autofilled_mission_id = Some(selected.id);
-                let default_title: String =
-                    t_args("lobby.coop.defaultTitle", &[("mission", &selected.name)])
-                        .chars()
-                        .take(HostGameConfig::MAX_TITLE_CHARS)
-                        .collect();
+                let default_title = suggested_host_title(
+                    &t_args("lobby.coop.defaultTitle", &[("mission", &selected.name)]),
+                    "lobby.coop.fallbackTitle",
+                );
                 self.title.update(cx, |state, cx| {
                     state.set_value(default_title, window, cx);
                 });

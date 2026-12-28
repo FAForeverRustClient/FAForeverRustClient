@@ -3,7 +3,9 @@
 // whether the game is a custom skirmish or a co-op mission. Only the columns
 // underneath them differ.
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import { translateIn } from "../../../i18n";
+import type { MessageKey } from "../../../i18n/catalog/en";
 import { useTranslation } from "../../../i18n/useTranslation";
 import type { HostGamePreferences } from "../../../ipc/bindings";
 import { useAppStore } from "../../../store/store";
@@ -23,6 +25,12 @@ export const MAX_HOST_RATING = 9999;
 export const MAX_HOST_TITLE = 64;
 
 const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
+
+/** An interpolated player or mission name can contain characters the lobby rejects. */
+export function suggestedHostTitle(title: string, fallbackKey: MessageKey): string {
+  const bounded = title.trim().slice(0, MAX_HOST_TITLE).trimEnd();
+  return bounded && PRINTABLE_ASCII.test(bounded) ? bounded : translateIn("en", fallbackKey);
+}
 
 /** The part of a `Lobby::host` config this section decides. */
 export interface HostAdmissionConfig {
@@ -82,13 +90,16 @@ export function useHostLobbySettings(
   // title remembered from before the limit was lowered, or a co-op mission's
   // long name in its default, would otherwise reach the backend and be
   // refused there, after the form had been filled in.
-  const [title, setTitleState] = useState(
+  const [title, setTitleState] = useState(() =>
     (initialTitle ??
       (remembered.title ||
-        t("lobby.host.defaultTitle", { player: player?.name ?? t("lobby.matchmaker.player") })))
+        suggestedHostTitle(
+          player?.name ? t("lobby.host.defaultTitle", { player: player.name }) : "",
+          "lobby.host.fallbackTitle",
+        )))
       .slice(0, MAX_HOST_TITLE),
   );
-  const setTitle = (value: string) => setTitleState(value.slice(0, MAX_HOST_TITLE));
+  const setTitle = useCallback((value: string) => setTitleState(value.slice(0, MAX_HOST_TITLE)), []);
   const [visibility, setVisibility] = useState(remembered.visibility);
   // A password remembered while its old checkbox was off was not in use, and
   // with the field as the only switch, putting it back would turn it on.

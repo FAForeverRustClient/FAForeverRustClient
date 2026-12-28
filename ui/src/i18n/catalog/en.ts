@@ -1655,6 +1655,7 @@ export const en = {
 
   // Host-game dialog.
   "lobby.host.defaultTitle": "{player}'s game",
+  "lobby.host.fallbackTitle": "Custom game",
   "lobby.host.titleCustom": "Host a custom game",
   "lobby.host.titleCoop": "Host a co-op mission",
   "lobby.host.subtitle": "Choose the map, featured mod, access, and rating limits.",
@@ -1938,6 +1939,7 @@ export const en = {
   "lobby.coop.withoutCampaign": "Without campaign",
   "lobby.coop.hostSubtitle": "Pick a campaign, then the mission you want to run.",
   "lobby.coop.defaultTitle": "{mission} co-op",
+  "lobby.coop.fallbackTitle": "Co-op mission",
   "lobby.coop.selectedMission": "Selected Mission",
   "lobby.coop.mapFolder": "Map folder",
   "lobby.coop.missionCount": { one: "{count} mission", other: "{count} missions" },

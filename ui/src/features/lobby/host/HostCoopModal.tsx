@@ -28,7 +28,7 @@ import {
 import { CoopMissionArt } from "./CoopMissionArt";
 import { HostModsColumn } from "./HostModsColumn";
 import { HostTopConfig } from "./HostTopConfig";
-import { useHostLobbySettings } from "./hostLobbySettings";
+import { suggestedHostTitle, useHostLobbySettings } from "./hostLobbySettings";
 
 /** The featured mod a co-op lobby always runs. */
 const COOP_FEATURED_MOD = "coop";
@@ -53,6 +53,7 @@ export const HostCoopModal = memo(function HostCoopModal({ onClose, initialMissi
   const vault = useAppStore((state) => state.state.maps.vault);
   const remembered = useAppStore((state) => state.state.settings.browsing.hostCoop);
   const settings = useHostLobbySettings(initialTitle, "hostCoop");
+  const { setTitle } = settings;
 
   // Whether the host has written their own title. Until they do, it follows
   // the selected mission, which is what makes clicking through the list
@@ -176,10 +177,11 @@ export const HostCoopModal = memo(function HostCoopModal({ onClose, initialMissi
 
   useEffect(() => {
     if (!selected || titleTouched) return;
-    settings.setTitle(t("lobby.coop.defaultTitle", { mission: selected.name }));
-    // `settings` is rebuilt every render; the mission is what this reacts to.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected?.id, titleTouched]);
+    setTitle(suggestedHostTitle(
+      t("lobby.coop.defaultTitle", { mission: selected.name }),
+      "lobby.coop.fallbackTitle",
+    ));
+  }, [selected, setTitle, t, titleTouched]);
 
   // Remember the form on the way out rather than on every keystroke: one
   // settings write per dialog, and being unmounted by a tab switch is exactly

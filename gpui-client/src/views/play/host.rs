@@ -9,6 +9,7 @@ use map_picker::MapFilters;
 use mods::ModsColumn;
 
 use crate::checkbox::Checkbox;
+use crate::i18n::t_in;
 use faf_domain::state::training::OFFICIAL_MAPS;
 use gpui_kit::component::WindowExt;
 pub(super) use map_picker::HostFilters;
@@ -38,6 +39,19 @@ const FEATURED_MODS: [(&str, &str, &[u8]); 4] = [
     ),
 ];
 
+pub(super) fn suggested_host_title(title: &str, fallback_key: &str) -> String {
+    let bounded: String = title
+        .trim()
+        .chars()
+        .take(HostGameConfig::MAX_TITLE_CHARS)
+        .collect();
+    if HostGameConfig::validate_title(&bounded).is_ok() {
+        bounded.trim_end().into()
+    } else {
+        t_in("en", fallback_key, &[])
+    }
+}
+
 impl PlayView {
     pub(super) fn open_host(
         &mut self,
@@ -59,7 +73,12 @@ impl PlayView {
             if !prefs.title.is_empty() {
                 prefs.title.clone()
             } else {
-                t_args("lobby.host.defaultTitle", &[("player", &self.own_name)])
+                let title = if self.own_name.is_empty() {
+                    String::new()
+                } else {
+                    t_args("lobby.host.defaultTitle", &[("player", &self.own_name)])
+                };
+                suggested_host_title(&title, "lobby.host.fallbackTitle")
             }
         });
         self.send(MapsCommand::LoadInstalled, cx);

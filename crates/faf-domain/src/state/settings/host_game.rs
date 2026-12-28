@@ -1,6 +1,7 @@
 //! The host dialog's remembered form, kept once for custom games and once
 //! for co-op.
 
+use super::lobby::HostGameConfig;
 use super::*;
 
 /// Last successfully submitted custom-game form. Both reference clients retain
@@ -92,9 +93,11 @@ impl Default for HostGamePreferences {
 
 impl HostGamePreferences {
     pub(super) fn normalized(mut self) -> Self {
-        // The host dialog's own limit, so a remembered title never seeds the
-        // form with one the backend would refuse to host.
-        self.title = truncate_trimmed(self.title, super::lobby::HostGameConfig::MAX_TITLE_CHARS);
+        // Older versions could remember an invalid suggestion when the dialog closed.
+        self.title = truncate_trimmed(self.title, HostGameConfig::MAX_TITLE_CHARS);
+        if HostGameConfig::validate_title(&self.title).is_err() {
+            self.title.clear();
+        }
         self.featured_mod = truncate_trimmed(self.featured_mod, 128);
         if self.featured_mod.is_empty() {
             self.featured_mod = "faf".into();
@@ -130,5 +133,25 @@ preference_patch! {
         enforce_rating_range: bool,
         rating_min: Option<i32>,
         rating_max: Option<i32>,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_remembered_titles_are_cleared() {
+        for title in ["Игра игрока Player", "Кооп: Operation Ivy", "game\0name"] {
+            let prefs = HostGamePreferences {
+                title: title.into(),
+                map: "scmp_009".into(),
+                ..Default::default()
+            }
+            .normalized();
+
+            assert!(prefs.title.is_empty());
+            assert_eq!(prefs.map, "scmp_009");
+        }
     }
 }
