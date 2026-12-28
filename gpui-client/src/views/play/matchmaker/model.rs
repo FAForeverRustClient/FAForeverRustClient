@@ -435,17 +435,21 @@ pub(super) struct RatingGraphPoint {
 pub(super) struct QueueRatingGraph {
     pub points: Vec<RatingGraphPoint>,
     pub marker: Option<RatingGraphPoint>,
-    /// The part of the axis you can be matched in, 1v1 only: `match_range`.
+    /// The part of the axis you can be matched in: `match_range`.
     pub range: Option<(f64, f64)>,
 }
 
-/// Smooth Gaussian density curve across `[0, 2400]` for a queue's waiting
-/// searches. Mirrors `queueRatingGraph` in `queueRatingRange.ts`.
+/// Smooth Gaussian density curve across `[0, 2400]` for the searches waiting in
+/// 1v1. `None` for a team queue: the windows are means, and teams are balanced
+/// on the displayed rating. Mirrors `queueRatingGraph` in `queueRatingRange.ts`.
 pub(super) fn queue_rating_graph(
     queue: &MatchmakerQueue,
     rating: Option<&PlayerRatingSummary>,
     failed_pops: i32,
 ) -> Option<QueueRatingGraph> {
+    if queue.team_size != 1 {
+        return None;
+    }
     let windows = windows_for(queue, rating);
     let (from, to) = RATING_GRAPH_DOMAIN;
     let clamp = |value: f64| value.clamp(from, to);
@@ -489,17 +493,11 @@ pub(super) fn queue_rating_graph(
         })
         .collect();
 
-    // An uncertain or absent rating has no marker on the axis. In 1v1 the mean
+    // An uncertain or absent rating has no marker on the axis. It is the mean
     // the server matches on, so the marker is the middle of the range.
     let marker = rating
         .filter(|rating| rating.deviation.is_finite() && rating.deviation <= UNCERTAIN_ABOVE)
-        .and_then(|rating| {
-            if queue.team_size == 1 {
-                matchmaking_mean(rating)
-            } else {
-                rating.mean.is_finite().then_some(rating.mean)
-            }
-        })
+        .and_then(matchmaking_mean)
         .map(|mean| {
             let rating = clamp(mean);
             RatingGraphPoint {
@@ -1262,8 +1260,7 @@ mod tests {
         team.queue_name = "tmm2v2".into();
         let certain = sample_rating(1050.0, 60.0);
         assert_eq!(players_in_rating_range(&team, Some(&certain), 0, 0), None);
-        let graph = queue_rating_graph(&team, Some(&certain), 0).unwrap();
-        assert!(graph.range.is_none() && graph.marker.is_some());
+        assert_eq!(queue_rating_graph(&team, Some(&certain), 0), None);
 
         let graph = queue_rating_graph(&queue, Some(&sample_rating(1150.0, 60.0)), 0).unwrap();
         let (min, max) = graph.range.unwrap();

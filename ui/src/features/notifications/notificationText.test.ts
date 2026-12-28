@@ -119,9 +119,9 @@ describe("a notification's text (#458)", () => {
       kind: "queueOpponent",
       text: { key: "notifications.msg.queueTeamGame", params: { players: "5", needed: "8", teamSize: "4" } },
     });
-    expect(notificationBody(filling)).toBe("5 of 8 players are searching for a 4 vs 4 game, at least one of them near your rating.");
+    expect(notificationBody(filling)).toBe("5 of 8 players are searching for a 4 vs 4 game.");
     setLocale("de");
-    expect(notificationBody(filling)).toBe("5 von 8 Spielern suchen ein 4 vs 4, mindestens einer davon nahe deiner Wertung.");
+    expect(notificationBody(filling)).toBe("5 von 8 Spielern suchen ein 4 vs 4.");
   });
 });
 

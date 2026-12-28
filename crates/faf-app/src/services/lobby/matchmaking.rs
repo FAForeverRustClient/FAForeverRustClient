@@ -628,31 +628,35 @@ pub fn watch_search_offers(ctx: Arc<ServiceCtx>, out: EventSink) {
 }
 
 /// Tell the player who is waiting in a queue, with the button that joins it.
-fn announce_queue_opponent(queue: &MatchmakerQueue, in_range: i32, out: &EventSink) {
+fn announce_queue_opponent(queue: &MatchmakerQueue, waiting: i32, out: &EventSink) {
     let size = queue.team_size;
     let players = queue.num_players;
     let needed = players_for_a_game(queue);
-    // How far a team game has come says more than how many are near. Not once
-    // enough players for one are waiting: "9 of 8" explains nothing.
+    // A team queue says how far its game has come, and nothing about ratings:
+    // see `QueueOpponentTracker`. Once enough players for a game are waiting it
+    // only counts them: "9 of 8" explains nothing.
     let (text, title, body) = if size > 1 && players < needed {
         (
             notifications::Text::new("notifications.msg.queueTeamGame")
                 .with("players", players)
                 .with("needed", needed),
-            "Players in your range",
-            format!(
-                "{players} of {needed} players are searching for a {size} vs {size} game, \
-                 at least one of them near your rating."
-            ),
+            "Players waiting for a team game",
+            format!("{players} of {needed} players are searching for a {size} vs {size} game."),
+        )
+    } else if size > 1 {
+        (
+            notifications::Text::new("notifications.msg.queueTeamFull").with("count", waiting),
+            "Players waiting for a team game",
+            format!("{waiting} players are waiting in {size} vs {size}."),
         )
     } else {
         (
-            notifications::Text::new("notifications.msg.queueOpponent").with("count", in_range),
+            notifications::Text::new("notifications.msg.queueOpponent").with("count", waiting),
             "Opponent in your range",
             format!(
-                "{in_range} {} near your rating {} waiting in {size} vs {size}.",
-                if in_range == 1 { "player" } else { "players" },
-                if in_range == 1 { "is" } else { "are" },
+                "{waiting} {} near your rating {} waiting in {size} vs {size}.",
+                if waiting == 1 { "player" } else { "players" },
+                if waiting == 1 { "is" } else { "are" },
             ),
         )
     };

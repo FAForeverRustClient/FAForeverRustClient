@@ -151,9 +151,14 @@ describe("the queue rating density graph", () => {
     expect(waited?.max).toBeGreaterThan(fresh?.max ?? 0);
   });
 
-  it("marks no range for a team queue or an uncertain rating", () => {
-    expect(queueRatingGraph(queue({ teamSize: 2 }), rating(1150, 60))?.range).toBeNull();
-    expect(queueRatingGraph(queue(), rating(1150, 201))?.range).toBeNull();
+  it("draws nothing for a team queue, whose teams go by the displayed rating", () => {
+    expect(queueRatingGraph(queue({ teamSize: 2 }), rating(1150, 60))).toBeNull();
+  });
+
+  it("marks no range for an uncertain rating", () => {
+    const graph = queueRatingGraph(queue(), rating(1150, 201));
+    expect(graph).not.toBeNull();
+    expect(graph?.range).toBeNull();
   });
 
   it("omits the marker when the server is unsure of your rating", () => {
