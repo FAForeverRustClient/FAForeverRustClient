@@ -32,7 +32,7 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "settings.notifications.primaryMonitor": "Основной экран",
   "settings.notifications.displayNumber": "Экран {number}",
   "settings.notifications.desktopPosition": "Положение уведомлений на рабочем столе",
-  "settings.notifications.duration": "Время показа (с)",
+  "settings.notifications.duration": "Время показа (сек.)",
   "settings.notifications.durationHint": "Уведомления в клиенте и на рабочем столе видны от 2 до 60 секунд. Наведите указатель на уведомление или выделите его с клавиатуры, чтобы приостановить отсчёт. Время показа системных уведомлений задаёт ОС.",
   "settings.notifications.requireAt": "Уведомлять только об упоминаниях через @имя",
   "settings.notifications.requireAtHint": "Об ответах на ваши сообщения клиент уведомит в любом случае.",
