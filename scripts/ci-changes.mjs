@@ -10,14 +10,17 @@ const ALL_CHECKS = {
   rust: true, frontend: true, bindings: true, conformance: true, gpui: true, installer: true,
 };
 
-// Native client files that participate in shared-installer startup, handoff,
-// or release Windows builds. Other `gpui-client/` edits run the native test
-// job without building the full dual-client NSIS release package.
+// What the Windows installer is made of, beside the paths that run everything
+// anyway (`src-tauri/windows`, its configuration, scripts and workflows): the
+// native client's build setup and the updater that starts the installer. Other
+// Rust sources cannot change what is installed where, and packing them takes a
+// release build, so they leave the upgrade job out.
 const GPUI_INSTALLER_INPUTS = [
   /^gpui-client\/(?:Cargo\.(?:toml|lock)|build\.rs)$/,
-  /^gpui-client\/src\/(?:main|instance|diagnostics|exit|core|register)\.rs$/,
   /^gpui-client\/vendor\/gpui-pre-windows\/build\.rs$/,
 ];
+const RUST_SOURCES = /^(?:crates\/[^/]+|src-tauri)\/(?:src|tests|examples|benches)\//;
+const RUST_INSTALLER_INPUTS = /^crates\/faf-app\/src\/infra\/client_(?:update|choice)(?:\.rs$|\/)/;
 
 // The web client's files that the native client (`gpui-client/`) embeds or
 // parses when it is built: strings, palette, icons, pictures and sounds. A
@@ -43,8 +46,8 @@ export function selectChecks(paths) {
   };
   for (const path of paths) {
     // The native client is a Cargo workspace of its own: a change to it
-    // builds and tests that workspace alone, plus the shared installer when
-    // startup or packaging files change.
+    // builds and tests that workspace alone, plus the installer when its
+    // build setup changes.
     if (path.startsWith("gpui-client/")) {
       checks.gpui = true;
       if (GPUI_INSTALLER_INPUTS.some((input) => input.test(path))) checks.installer = true;
@@ -70,7 +73,13 @@ export function selectChecks(paths) {
       continue;
     }
 
-    // Includes Rust, manifests, scripts, workflows, configuration and new paths.
+    if (RUST_SOURCES.test(path)) {
+      const installer = checks.installer || RUST_INSTALLER_INPUTS.test(path);
+      Object.assign(checks, ALL_CHECKS, { installer });
+      continue;
+    }
+
+    // Includes manifests, scripts, workflows, configuration and new paths.
     return { ...ALL_CHECKS };
   }
   return checks;

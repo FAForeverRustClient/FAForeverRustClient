@@ -133,7 +133,7 @@ jobs:
 
   # The native client (`gpui-client/`) is a Cargo workspace of its own, with
   # its own lockfile and target folder, so the jobs above never build it. It
-  # ships inside the Windows installer and separately on Linux.
+  # is the Windows installer's client and ships separately on Linux.
   gpui:
     name: Native client - ${{ matrix.os }} test + clippy
     needs: changes
@@ -192,48 +192,16 @@ jobs:
       - name: cargo test
         run: cargo test --locked --all-targets
 
-      # Keep coverage for the standalone packaging script and its folder guard.
-      - name: Compile the beta installer script
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
-            $nsis = "${env:ProgramFiles(x86)}\NSIS"
-            if (-not (Test-Path "$nsis\makensis.exe")) { choco install nsis -y --no-progress }
-            $env:PATH = "$nsis;$env:PATH"
-          }
-          $stage = "$env:RUNNER_TEMP\stage"
-          New-Item -ItemType Directory -Force "$stage\natives" | Out-Null
-          Set-Content "$stage\faf-gpui.exe" "placeholder"
-          Set-Content "$stage\natives\placeholder.txt" "placeholder"
-          makensis /V2 /DVERSION=0.0.0 /DFILE_VERSION=0.0.0.0 "/DSTAGE=$stage" "/DICON=$env:GITHUB_WORKSPACE\src-tauri\icons\icon.ico" "/DOUTFILE=$env:RUNNER_TEMP\installer.exe" packaging\windows\installer.nsi
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          # Run only the folder guard, with a simulated registration.
-          $root = Join-Path $env:RUNNER_TEMP "beta folder checks"
-          New-Item -ItemType Directory -Path $root | Out-Null
-          $guard = Join-Path $root "guard.exe"
-          makensis /V2 "/DOUTFILE=$guard" packaging\windows\check-folder-test.nsi
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($case in 'new', 'empty', 'foreign', 'unrelated', 'unregistered', 'registered') {
-            $dir = Join-Path $root $case
-            if ($case -ne 'new') { New-Item -ItemType Directory -Path $dir | Out-Null }
-            if ($case -eq 'unrelated') { Set-Content "$dir\notes.txt" "keep" }
-            if ($case -in 'foreign', 'unregistered', 'registered') { Set-Content "$dir\uninstall.exe" "keep" }
-            if ($case -in 'unregistered', 'registered') { Set-Content "$dir\faforever-client-beta.exe" "beta" }
-            $result = Start-Process -FilePath $guard -ArgumentList "/D=$dir" -WindowStyle Hidden -Wait -PassThru
-            $expected = if ($case -in 'new', 'empty', 'registered') { 0 } else { 2 }
-            if ($result.ExitCode -ne $expected) { throw "$case returned $($result.ExitCode), expected $expected" }
-          }
-
   # Use an isolated Windows runner because the upgrade registers file and
-  # protocol handlers. Build the actual shared NSIS package without secrets.
-  shared-installer:
-    name: Windows - shared installer upgrade
+  # protocol handlers. Packs the installer as the release does, without
+  # secrets. What is tested is the installer, not the client's speed, so the
+  # client is built without optimizations and packed without compression.
+  native-installer:
+    name: Windows - installer upgrade
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.installer != 'false') }}
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -246,22 +214,25 @@ jobs:
           cache: pnpm
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: |
-            .
-            gpui-client
+          workspaces: gpui-client
       - run: pnpm install --frozen-lockfile
       - run: pnpm run prepare:native
       - run: node scripts/check-java-runtime.mjs
       - name: Build native client
         working-directory: gpui-client
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: "0"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "256"
         run: cargo build --release --locked
-      - name: Build shared Windows installer
-        run: pnpm exec tauri build --ci --bundles nsis --config src-tauri/tauri.shared-installer.conf.json
-      - name: Upgrade from 1.1.0 and verify installed files
+      - name: Build the Windows installers
+        shell: bash
+        run: node scripts/bundle-native-client.mjs --bundles nsis,msi --config '{"bundle":{"windows":{"nsis":{"compression":"none"}}}}'
+      - name: Upgrade from 1.2.1 and verify the installation
         env:
           FAF_CI_HOST: ${{ runner.environment }}
         shell: pwsh
-        run: ./scripts/test-shared-installer.ps1
+        run: ./scripts/test-native-installer.ps1
 
   # The Android app as the release workflow builds it, but with the debug key
   # and no secrets: the one place before a release where the Kotlin in

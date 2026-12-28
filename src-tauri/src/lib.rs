@@ -90,7 +90,7 @@ pub fn run() {
     if let Some(code) = faf_app::infra::steam_presence::run_helper_if_asked(&arguments) {
         std::process::exit(code);
     }
-    // The shared installer carries the native client too, and this executable
+    // 1.2.0 and 1.2.1 installed the native client too, and this executable
     // is the one everything starts: pass the start on if that is the client
     // the player uses.
     #[cfg(windows)]

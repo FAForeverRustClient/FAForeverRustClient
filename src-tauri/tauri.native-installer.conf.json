@@ -1,0 +1,13 @@
+{
+  "bundle": {
+    "windows": {
+      "webviewInstallMode": {
+        "type": "skip"
+      },
+      "nsis": {
+        "template": "./windows/native-installer-template.nsi",
+        "installerHooks": "./windows/native-installer.nsh"
+      }
+    }
+  }
+}

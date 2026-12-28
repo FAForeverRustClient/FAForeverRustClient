@@ -1,0 +1,1 @@
+- On Windows the installer now carries the native client alone. An update replaces the classic client and keeps your settings, shortcuts and taskbar pins.
