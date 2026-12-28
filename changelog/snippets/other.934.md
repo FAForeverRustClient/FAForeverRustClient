@@ -1,0 +1,1 @@
+- No visible changes: the client plays a rated 1v1 against a local copy of FAF's servers in its automatic checks.
