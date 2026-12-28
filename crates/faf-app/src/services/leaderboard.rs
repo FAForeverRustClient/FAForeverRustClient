@@ -16,6 +16,8 @@ pub struct LeaderboardContext {
     /// One page of a rating leaderboard, and the other boards' ratings loaded
     /// after it.
     ratings_generation: LatestRequest,
+    /// Rating distribution histogram for one rating board.
+    distribution_generation: LatestRequest,
     /// A league's seasons. Selecting another league also invalidates the
     /// season board, which belongs to the league left behind.
     seasons_generation: LatestRequest,
@@ -173,6 +175,66 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
             // worth less than the message would cost.
             if let Ok(ratings) = ratings {
                 out.emit(LeaderboardEvent::CrossRatingsLoaded { query, ratings });
+            }
+        }
+        LeaderboardCommand::LoadDistribution { query } => {
+            let generation = ctx.leaderboard.distribution_generation.begin();
+            let (own_player_id, already_cached) = out.with_state(|state| {
+                let id = state.auth.player.as_ref().map(|p| p.id);
+                let reusing_cached = state.leaderboard.distribution_cached_at.is_some()
+                    && state.leaderboard.distribution_query.as_ref() == Some(&query);
+                (id, reusing_cached)
+            });
+            let mut shown = already_cached;
+            if !shown {
+                out.emit(LeaderboardEvent::DistributionLoading {
+                    query: query.clone(),
+                });
+                let cached = ctx.ports.leaderboard.cached_distribution(&query).await;
+                if !ctx
+                    .leaderboard
+                    .distribution_generation
+                    .is_current(generation)
+                {
+                    return;
+                }
+                if let Some((at, distribution)) = cached {
+                    out.emit(LeaderboardEvent::DistributionLoaded {
+                        cached_at: Some(at),
+                        distribution,
+                    });
+                    shown = true;
+                }
+            }
+            let result = ctx
+                .ports
+                .leaderboard
+                .load_rating_distribution(&query, own_player_id)
+                .await;
+            if !ctx
+                .leaderboard
+                .distribution_generation
+                .is_current(generation)
+            {
+                return;
+            }
+            match result {
+                Ok(distribution) => {
+                    ctx.ports
+                        .leaderboard
+                        .store_distribution(&query, &distribution)
+                        .await;
+                    out.emit(LeaderboardEvent::DistributionLoaded {
+                        cached_at: None,
+                        distribution,
+                    });
+                }
+                Err(reason) if shown => {
+                    tracing::debug!(%reason, "rating distribution refresh failed; the stored chart stays");
+                }
+                Err(reason) => {
+                    out.emit(LeaderboardEvent::DistributionLoadFailed { reason });
+                }
             }
         }
         LeaderboardCommand::SelectLeague { league_id } => {

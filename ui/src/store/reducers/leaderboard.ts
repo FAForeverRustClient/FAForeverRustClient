@@ -95,5 +95,29 @@ export function reduceLeaderboard(
         ...state,
         seasonStatus: { type: "failed", payload: { reason: event.payload.reason } },
       };
+    case "distributionLoading":
+      return {
+        ...state,
+        distributionQuery: event.payload.query,
+        distributionCachedAt: null,
+        distributionStatus: { type: "loading" },
+      };
+    case "distributionLoaded":
+      return {
+        ...state,
+        distributionQuery: {
+          leaderboard: event.payload.distribution.leaderboard,
+          activeOnly: event.payload.distribution.activeOnly,
+        },
+        distribution: event.payload.distribution,
+        distributionCachedAt: event.payload.cachedAt ?? null,
+        distributionStatus: { type: "ready" },
+      };
+    case "distributionLoadFailed":
+      return {
+        ...state,
+        distributionCachedAt: null,
+        distributionStatus: { type: "failed", payload: { reason: event.payload.reason } },
+      };
   }
 }

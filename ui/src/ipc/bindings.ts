@@ -4789,6 +4789,8 @@ export type LeaderboardCommand = { type: "setMode"; payload: {
 	mode: LeaderboardMode,
 } } | { type: "loadCatalog" } | { type: "loadRatings"; payload: {
 	query: RatingQuery,
+} } | { type: "loadDistribution"; payload: {
+	query: RatingDistributionQuery,
 } } | { type: "selectLeague"; payload: {
 	leagueId: number,
 } } | { type: "selectSeason"; payload: {
@@ -4867,6 +4869,13 @@ export type LeaderboardEvent = { type: "modeChanged"; payload: {
 	leaderboard: SeasonLeaderboard,
 } } | { type: "seasonLoadFailed"; payload: {
 	reason: string,
+} } | { type: "distributionLoading"; payload: {
+	query: RatingDistributionQuery,
+} } | { type: "distributionLoaded"; payload: {
+	cachedAt?: number | null,
+	distribution: RatingDistribution,
+} } | { type: "distributionLoadFailed"; payload: {
+	reason: string,
 } };
 
 export type LeaderboardMode = "ratings" | "leagues";
@@ -4899,6 +4908,11 @@ export type LeaderboardState = {
 	seasonEntries: LeaderboardEntry[],
 	tiers: LeaderboardTier[],
 	seasonStatus: LeaderboardStatus,
+	distributionQuery?: RatingDistributionQuery | null,
+	distribution?: RatingDistribution | null,
+	distributionStatus?: LeaderboardStatus,
+	/**  Unix seconds of the disk snapshot while a cached distribution is shown. */
+	distributionCachedAt?: number | null,
 };
 
 export type LeaderboardStatus = { type: "idle" } | { type: "loading" } | { type: "ready" } | { type: "failed"; payload: {
@@ -9395,6 +9409,37 @@ export type RatingCheck = {
 	eligible: boolean | null,
 	/**  The service's sentence: why not, or why nothing could be checked. */
 	message: string,
+};
+
+/**  Player distribution across rating brackets for one rating leaderboard. */
+export type RatingDistribution = {
+	leaderboard: string,
+	activeOnly: boolean,
+	totalPlayers: number,
+	buckets: RatingDistributionBucket[],
+	/**
+	 *  Account that `own_rating` and `own_rank` belong to, so a cached copy
+	 *  or an account switch can never attribute one player's mark to another.
+	 */
+	ownPlayerId?: number | null,
+	ownRating?: number | null,
+	ownRank?: number | null,
+};
+
+/**  One rating bracket of a rating board's player distribution. */
+export type RatingDistributionBucket = {
+	/**  Inclusive lower rating bound (`None` for the lowest open-ended tail). */
+	minRating: number | null,
+	/**  Exclusive upper rating bound (`None` for the highest open-ended tail). */
+	maxRating: number | null,
+	/**  Players whose rating falls in this bracket. */
+	count: number,
+};
+
+/**  Which rating board and activity window a distribution histogram describes. */
+export type RatingDistributionQuery = {
+	leaderboard: string,
+	activeOnly: boolean,
 };
 
 /**  Rating limits an organiser set on entry. */

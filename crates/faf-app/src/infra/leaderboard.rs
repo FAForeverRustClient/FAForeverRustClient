@@ -4,9 +4,10 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use faf_domain::state::{
-    is_retired_leaderboard, leaderboard_display_rank, BoardRating, LeaderboardEntry,
-    LeaderboardTier, League, LeagueSeason, PlayerRatings, RatingLeaderboard, RatingPage,
-    RatingQuery, SeasonLeaderboard,
+    build_distribution_buckets, is_retired_leaderboard, leaderboard_display_rank, BoardRating,
+    LeaderboardEntry, LeaderboardTier, League, LeagueSeason, PlayerRatings, RatingDistribution,
+    RatingDistributionQuery, RatingLeaderboard, RatingPage, RatingQuery, SeasonLeaderboard,
+    RATING_DISTRIBUTION_THRESHOLDS,
 };
 use futures_util::{stream, StreamExt, TryStreamExt};
 use serde_json::Value;
@@ -261,6 +262,52 @@ impl LeaderboardClient {
         total_records(&doc).ok_or_else(|| "no totals in the response".to_string())
     }
 
+    async fn distribution_count(
+        &self,
+        query: &RatingDistributionQuery,
+        cutoff: Option<&str>,
+        rating_filter: Option<&str>,
+        token: &str,
+    ) -> Result<i32, String> {
+        let mut filters = vec![format!(
+            "leaderboard.technicalName==\"{}\"",
+            escape_filter_value(&query.leaderboard)
+        )];
+        if let Some(cutoff) = cutoff {
+            filters.push(format!("updateTime=ge=\"{cutoff}\""));
+        }
+        if let Some(clause) = rating_filter {
+            filters.push(clause.to_string());
+        }
+        let mut url = self.collection_url("leaderboardRating")?;
+        url.query_pairs_mut()
+            .append_pair("filter", &format!("({})", filters.join(";")))
+            .append_pair("page[size]", "1")
+            .append_pair("page[totals]", "yes");
+        let doc = self.get_json(url, token).await?;
+        total_records(&doc).ok_or_else(|| "no totals in the response".to_string())
+    }
+
+    async fn own_board_rating(
+        &self,
+        leaderboard: &str,
+        player_id: i32,
+        token: &str,
+    ) -> Option<f64> {
+        let mut url = self.collection_url("leaderboardRating").ok()?;
+        let filter = format!(
+            "(player.id=={player_id};leaderboard.technicalName==\"{}\")",
+            escape_filter_value(leaderboard)
+        );
+        url.query_pairs_mut()
+            .append_pair("filter", &filter)
+            .append_pair("page[size]", "1");
+        let doc = self.get_json(url, token).await.ok()?;
+        doc.data
+            .first()
+            .and_then(|resource| f64_attr(resource, "rating"))
+    }
+
     /// Give the rows of a name search their real place on the board.
     ///
     /// A page of the board is a listing: the third row of the first page is
@@ -477,6 +524,87 @@ impl LeaderboardPort for LeaderboardClient {
         })
     }
 
+    async fn load_rating_distribution(
+        &self,
+        query: &RatingDistributionQuery,
+        own_player_id: Option<i32>,
+    ) -> Result<RatingDistribution, String> {
+        let token = self.token()?;
+        let cutoff = query.active_only.then(|| {
+            (chrono::Utc::now() - chrono::Duration::days(30))
+                .format("%Y-%m-%dT%H:%M:%SZ")
+                .to_string()
+        });
+        let cutoff_ref = cutoff.as_deref();
+
+        let total = self
+            .distribution_count(query, cutoff_ref, None, &token)
+            .await?;
+        if total <= 0 {
+            return Ok(RatingDistribution {
+                leaderboard: query.leaderboard.clone(),
+                active_only: query.active_only,
+                total_players: 0,
+                buckets: build_distribution_buckets(
+                    0,
+                    &RATING_DISTRIBUTION_THRESHOLDS
+                        .iter()
+                        .map(|&t| (t, 0))
+                        .collect::<Vec<_>>(),
+                ),
+                own_player_id,
+                own_rating: None,
+                own_rank: None,
+            });
+        }
+
+        let cumulative: Vec<(i32, i32)> = stream::iter(RATING_DISTRIBUTION_THRESHOLDS)
+            .map(|threshold| {
+                let token = token.as_str();
+                async move {
+                    let clause = format!("rating=ge={threshold}");
+                    let count = self
+                        .distribution_count(query, cutoff_ref, Some(&clause), token)
+                        .await?;
+                    Ok::<(i32, i32), String>((threshold, count))
+                }
+            })
+            .buffer_unordered(PAGE_CONCURRENCY)
+            .try_collect()
+            .await?;
+
+        let buckets = build_distribution_buckets(total, &cumulative);
+
+        let (own_rating, own_rank) = if let Some(player_id) = own_player_id {
+            if let Some(raw_rating) = self
+                .own_board_rating(&query.leaderboard, player_id, &token)
+                .await
+            {
+                let clause = format!("rating=gt={raw_rating}");
+                let rank = self
+                    .distribution_count(query, cutoff_ref, Some(&clause), &token)
+                    .await
+                    .ok()
+                    .map(|above| above.saturating_add(1).min(total.max(1)));
+                (Some(raw_rating.round() as i32), rank)
+            } else {
+                (None, None)
+            }
+        } else {
+            (None, None)
+        };
+
+        Ok(RatingDistribution {
+            leaderboard: query.leaderboard.clone(),
+            active_only: query.active_only,
+            total_players: total,
+            buckets,
+            own_player_id: own_rating.and(own_player_id),
+            own_rating,
+            own_rank,
+        })
+    }
+
     async fn cached_catalog(&self) -> Option<(u32, (Vec<RatingLeaderboard>, Vec<League>))> {
         super::response_cache::read(CACHE_KIND, CATALOG_KEY.into(), &self.config.api_base)
             .await
@@ -513,6 +641,37 @@ impl LeaderboardPort for LeaderboardClient {
             CACHE_LIMIT,
         );
     }
+
+    async fn cached_distribution(
+        &self,
+        query: &RatingDistributionQuery,
+    ) -> Option<(u32, RatingDistribution)> {
+        let key = distribution_cache_key(query);
+        super::response_cache::read(CACHE_KIND, key, &self.config.api_base)
+            .await
+            .map(|cached| (cached.timestamp(), cached.value))
+    }
+
+    async fn store_distribution(
+        &self,
+        query: &RatingDistributionQuery,
+        distribution: &RatingDistribution,
+    ) {
+        super::response_cache::write(
+            CACHE_KIND,
+            distribution_cache_key(query),
+            &self.config.api_base,
+            distribution.without_own_player(),
+            CACHE_LIMIT,
+        );
+    }
+}
+
+fn distribution_cache_key(query: &RatingDistributionQuery) -> String {
+    format!(
+        "distribution {} active {}",
+        query.leaderboard, query.active_only
+    )
 }
 
 /// Stored boards: the board list and the pages browsed most recently.
@@ -1125,6 +1284,76 @@ impl LeaderboardPort for FakeLeaderboard {
         }
         Ok(SeasonLeaderboard { entries, tiers })
     }
+
+    async fn load_rating_distribution(
+        &self,
+        query: &RatingDistributionQuery,
+        own_player_id: Option<i32>,
+    ) -> Result<RatingDistribution, String> {
+        let (center, sigma, scale) = match query.leaderboard.as_str() {
+            "ladder_1v1" => (880.0_f64, 410.0_f64, 2400.0_f64),
+            "tmm_2v2" => (1020.0_f64, 380.0_f64, 1900.0_f64),
+            _ => (960.0_f64, 430.0_f64, 4800.0_f64),
+        };
+        let mult = if query.active_only { 1.0 } else { 2.4 };
+        let mut buckets = Vec::with_capacity(RATING_DISTRIBUTION_THRESHOLDS.len() + 1);
+        let mut total = 0_i32;
+        let density = |mid: f64| -> i32 {
+            let z = (mid - center) / sigma;
+            let raw = (scale * mult * 0.095) * (-0.5 * z * z).exp();
+            raw.round().max(0.0) as i32
+        };
+
+        let low = density(-120.0).max(12);
+        total += low;
+        buckets.push(faf_domain::state::RatingDistributionBucket {
+            min_rating: None,
+            max_rating: Some(RATING_DISTRIBUTION_THRESHOLDS[0]),
+            count: low,
+        });
+        for window in RATING_DISTRIBUTION_THRESHOLDS.windows(2) {
+            let lo = window[0];
+            let hi = window[1];
+            let count = density((lo + hi) as f64 * 0.5);
+            total += count;
+            buckets.push(faf_domain::state::RatingDistributionBucket {
+                min_rating: Some(lo),
+                max_rating: Some(hi),
+                count,
+            });
+        }
+        let high = density(2500.0).max(4);
+        total += high;
+        buckets.push(faf_domain::state::RatingDistributionBucket {
+            min_rating: Some(*RATING_DISTRIBUTION_THRESHOLDS.last().expect("non-empty")),
+            max_rating: None,
+            count: high,
+        });
+
+        let own_rating = own_player_id.map(|id| match query.leaderboard.as_str() {
+            "ladder_1v1" => 1400 + (id % 20) * 10,
+            "tmm_2v2" => 1320 + (id % 20) * 10,
+            _ => 1500 + (id % 20) * 10,
+        });
+        let own_rank = own_rating.map(|rating| {
+            let above: i32 = buckets
+                .iter()
+                .filter(|b| b.min_rating.is_some_and(|lo| lo > rating))
+                .map(|b| b.count)
+                .sum();
+            above.saturating_add(1).min(total.max(1))
+        });
+
+        Ok(RatingDistribution {
+            leaderboard: query.leaderboard.clone(),
+            active_only: query.active_only,
+            total_players: total,
+            buckets,
+            own_player_id: own_rating.and(own_player_id),
+            own_rating,
+            own_rank,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -1441,5 +1670,27 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(total_records(&doc), Some(12));
+    }
+
+    #[tokio::test]
+    async fn fake_rating_distribution_matches_population_and_own_rank() {
+        let fake = FakeLeaderboard;
+        let query = RatingDistributionQuery {
+            leaderboard: "global".into(),
+            active_only: true,
+        };
+        let dist = fake
+            .load_rating_distribution(&query, Some(42))
+            .await
+            .expect("fake distribution");
+        let sum: i32 = dist.buckets.iter().map(|b| b.count).sum();
+        assert_eq!(sum, dist.total_players);
+        assert!(dist.total_players > 100);
+        assert_eq!(dist.own_player_id, Some(42));
+        assert!(dist.own_rating.is_some());
+        assert!(dist
+            .own_rank
+            .is_some_and(|r| r >= 1 && r <= dist.total_players));
+        assert!(dist.estimated_median_rating().is_some());
     }
 }

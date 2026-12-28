@@ -691,6 +691,15 @@ impl LeaderboardView {
                                 })
                         }))
                 });
+        let core_for_dist = self.core.clone();
+        let distribution_btn = crate::controls::button("leaderboard-distribution-btn")
+            .h(px(32.))
+            .icon(crate::theme::icon("activity").size(px(15.)))
+            .label(crate::i18n::label("leaderboard.distribution.button"))
+            .tooltip(crate::i18n::label("leaderboard.distribution.title"))
+            .on_click(move |_, window, cx| {
+                super::distribution::open(core_for_dist.clone(), window, cx);
+            });
         let refresh = crate::controls::button("leaderboard-refresh")
             .w(px(41.))
             .h(px(32.))
@@ -737,6 +746,7 @@ impl LeaderboardView {
                     )
                     .child(rows)
                     .child(columns)
+                    .child(distribution_btn)
                     .child(refresh),
             )
     }

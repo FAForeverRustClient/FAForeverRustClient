@@ -2,8 +2,8 @@
 
 use async_trait::async_trait;
 use faf_domain::state::{
-    League, LeagueSeason, PlayerRatings, RatingLeaderboard, RatingPage, RatingQuery,
-    SeasonLeaderboard,
+    League, LeagueSeason, PlayerRatings, RatingDistribution, RatingDistributionQuery,
+    RatingLeaderboard, RatingPage, RatingQuery, SeasonLeaderboard,
 };
 
 #[async_trait]
@@ -17,6 +17,20 @@ pub trait LeaderboardPort: Send + Sync {
     async fn list_seasons(&self, league_id: i32) -> Result<Vec<LeagueSeason>, String>;
     async fn list_season_leaderboard(&self, season_id: i32) -> Result<SeasonLeaderboard, String>;
 
+    /// Bucketed rating distribution across one rating board, plus the signed-in
+    /// player's rating and rank on that board when available.
+    async fn load_rating_distribution(
+        &self,
+        query: &RatingDistributionQuery,
+        _own_player_id: Option<i32>,
+    ) -> Result<RatingDistribution, String> {
+        Ok(RatingDistribution {
+            leaderboard: query.leaderboard.clone(),
+            active_only: query.active_only,
+            ..RatingDistribution::default()
+        })
+    }
+
     /// The board list stored by [`Self::store_catalog`] on an earlier run,
     /// shown while a fresh one loads. Adapters without a cache have none.
     async fn cached_catalog(&self) -> Option<(u32, (Vec<RatingLeaderboard>, Vec<League>))> {
@@ -29,4 +43,17 @@ pub trait LeaderboardPort: Send + Sync {
         None
     }
     async fn store_ratings(&self, _query: &RatingQuery, _page: &RatingPage) {}
+    /// A stored public rating histogram (without account-specific marks).
+    async fn cached_distribution(
+        &self,
+        _query: &RatingDistributionQuery,
+    ) -> Option<(u32, RatingDistribution)> {
+        None
+    }
+    async fn store_distribution(
+        &self,
+        _query: &RatingDistributionQuery,
+        _distribution: &RatingDistribution,
+    ) {
+    }
 }

@@ -9,6 +9,7 @@ pub mod format;
 pub mod player_card;
 
 mod details;
+mod distribution;
 mod explainer;
 mod figures;
 mod league_panel;

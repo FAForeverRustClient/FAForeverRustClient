@@ -62,6 +62,7 @@ pub(crate) enum Key {
     MapSearch,
     ModSearch,
     RatingSearch,
+    RatingDistribution,
     AccountLookup,
     /// Preserve the dispatch order of locally drafted calendar filters.
     EventQuery,
@@ -589,6 +590,7 @@ fn mods(command: &ModsCommand) -> CommandPolicy {
 fn leaderboard(command: &LeaderboardCommand) -> CommandPolicy {
     match command {
         LeaderboardCommand::LoadRatings { .. } => latest(Key::RatingSearch),
+        LeaderboardCommand::LoadDistribution { .. } => latest(Key::RatingDistribution),
         LeaderboardCommand::SetMode { .. }
         | LeaderboardCommand::LoadCatalog
         | LeaderboardCommand::SelectLeague { .. }
@@ -1820,6 +1822,13 @@ mod tests {
                 }
                 .into(),
                 Key::RatingSearch,
+            ),
+            (
+                LeaderboardCommand::LoadDistribution {
+                    query: Default::default(),
+                }
+                .into(),
+                Key::RatingDistribution,
             ),
             (
                 PlayerCardCommand::LookUpAccounts {
