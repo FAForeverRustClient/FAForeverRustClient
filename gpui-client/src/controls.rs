@@ -299,6 +299,9 @@ impl RenderOnce for Button {
                 _ => style.text_color(colors.muted).opacity(DISABLED_GHOST),
             };
         }
+        if !self.disabled && !self.loading {
+            style = style.cursor_pointer();
+        }
         style.refine(&self.style);
 
         let glyph = self.icon.filter(|_| !self.loading).map(|mut icon| {

@@ -182,6 +182,27 @@ pub(super) async fn handle_update<'a>(
         LobbyUpdate::Launch(launch_order) => {
             on_launch_order(launch_order, ctx, out, launch_enabled, launch, background)
         }
+        LobbyUpdate::HostFailed { reason } => {
+            let waiting = ctx
+                .lobby
+                .take_hosted()
+                .is_some_and(|hosted| ctx.lobby.operations.is_live(hosted.operation));
+            if waiting {
+                tracing::warn!(%reason, "the server refused to host the game");
+                out.emit(LobbyEvent::LaunchFailed {
+                    reason: reason.clone(),
+                });
+                notifications::add_required_failure(
+                    out,
+                    notifications::Text::new("notifications.msg.hostFailed"),
+                    "Could not host game",
+                    reason,
+                    None,
+                );
+            } else {
+                tracing::info!(%reason, "ignored a host refusal for a request no longer pending");
+            }
+        }
         LobbyUpdate::JoinFailed { id, reason } => {
             // A refusal for a join the user has since called off arrives late
             // and names the old game. It used to free the newer join's slot and

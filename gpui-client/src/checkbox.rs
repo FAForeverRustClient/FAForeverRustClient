@@ -146,6 +146,7 @@ impl RenderOnce for Checkbox {
         let group = SharedString::from(format!("checkbox-{}", self.id));
 
         let mark = div()
+            .id("mark")
             .flex_none()
             .flex()
             .items_center()

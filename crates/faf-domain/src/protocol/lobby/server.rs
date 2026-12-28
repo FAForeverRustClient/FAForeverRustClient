@@ -59,6 +59,10 @@ pub enum ServerMessage {
     /// The order to start a game. `None` when the message lacks the game's
     /// id, without which there is nothing to start.
     GameLaunch(Option<GameLaunch>),
+    /// The server would not host the game this client asked for.
+    GameHostFailed {
+        reason: String,
+    },
     GameJoinFailed {
         id: i32,
         reason: String,
@@ -151,6 +155,9 @@ impl ServerMessage {
                 games: games_in(value),
             },
             "game_launch" => Self::GameLaunch(parse_game_launch(value)),
+            "game_host_failed" => Self::GameHostFailed {
+                reason: text("reason").unwrap_or("unknown").to_string(),
+            },
             "game_join_failed" => Self::GameJoinFailed {
                 id: value.get("uid").and_then(Value::as_i64).unwrap_or(0) as i32,
                 reason: text("reason").unwrap_or("unknown").to_string(),

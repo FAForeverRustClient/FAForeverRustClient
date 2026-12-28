@@ -1,0 +1,6 @@
+- Joining and hosting custom games and starting matchmaker games work again after the FAF server update of 27 December.
+- A join or host request the FAF server refuses now shows an error instead of staying at 100%.
+- Tab completes nicknames in the native client's chat.
+- Changing the interface scale in the native client takes effect at once.
+- Chat messages and events show up again in the native client's Replay Insights.
+- Hover highlights in the native client follow the pointer without lagging, and buttons show the pointer cursor.

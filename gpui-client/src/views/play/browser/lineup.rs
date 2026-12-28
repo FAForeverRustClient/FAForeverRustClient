@@ -255,15 +255,14 @@ impl Render for Lineup {
         div()
             .flex()
             .flex_col()
-            .map(|panel| {
-                if sole {
-                    panel
-                        .min_w(px(250.))
-                        .max_w(px(if single_player { 290. } else { 340. }))
-                } else {
-                    panel.w(px(430.))
-                }
-            })
+            // The web client sizes the card for one team by its content. GPUI
+            // lays tooltips out at their smallest width, which cut the names
+            // away, so every card has a fixed one.
+            .w(px(match (sole, single_player) {
+                (true, true) => 250.,
+                (true, false) => 340.,
+                _ => 430.,
+            }))
             .max_h(px(420.))
             .p(colors.space(3))
             .rounded(colors.radius("md"))
@@ -395,5 +394,121 @@ mod tests {
         assert_eq!(super::rating_share(0, 1000), Some(0));
         assert_eq!(super::rating_share(0, 0), None);
         assert_eq!(super::rating_share(-200, 1000), None);
+    }
+
+    /// The card for one full team, one player, two and three teams, sized as
+    /// GPUI sizes a tooltip. Look for whole names and ratings (#916).
+    #[test]
+    #[ignore = "opens a native window using only in-memory services"]
+    fn lineup_cards_render_on_desktop() {
+        use gpui_kit::*;
+
+        struct Cards(Vec<Entity<super::Lineup>>);
+        impl Render for Cards {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let cards = self.0.clone();
+                canvas(
+                    move |_, window, cx| {
+                        let mut placed = Vec::new();
+                        for (ix, card) in cards.into_iter().enumerate() {
+                            let at = point(
+                                px(20. + 460. * (ix % 2) as f32),
+                                px(20. + 200. * (ix / 2) as f32),
+                            );
+                            let mut card = card.into_any_element();
+                            card.prepaint_as_root(at, AvailableSpace::min_size(), window, cx);
+                            placed.push(card);
+                        }
+                        placed
+                    },
+                    |_, placed, window, cx| {
+                        for mut card in placed {
+                            card.paint(window, cx);
+                        }
+                    },
+                )
+                .size_full()
+            }
+        }
+
+        let game = |id: i32, teams: &[&[&str]]| faf_domain::state::Game {
+            id,
+            title: "all welkom".into(),
+            host: "Host".into(),
+            players: 4,
+            max_players: 12,
+            map: "map".into(),
+            mod_name: "faf".into(),
+            average_rating: 1000,
+            rating_type: "global".into(),
+            password_protected: false,
+            visibility: "public".into(),
+            game_type: "custom".into(),
+            launched_at: None,
+            hosted_at: None,
+            rating_min: None,
+            rating_max: None,
+            enforce_rating_range: false,
+            teams: teams
+                .iter()
+                .enumerate()
+                .map(|(ix, names)| {
+                    let names = names.iter().map(|name| name.to_string()).collect();
+                    ((ix + 2).to_string(), names)
+                })
+                .collect(),
+            sim_mods: Default::default(),
+        };
+        let games = vec![
+            game(
+                1,
+                &[&["wing-zero", "Vukovokovic", "ALongNickname123", "Bo"]],
+            ),
+            game(2, &[&["ALongNickname123"]]),
+            game(3, &[&["wing-zero"], &["Vukovokovic"]]),
+            game(4, &[&["wing-zero"], &["Vukovokovic"], &["Bo"]]),
+        ];
+        gpui_kit::application()
+            .with_assets(gpui_kit::assets::Assets)
+            .run(|cx| {
+                gpui_kit::init(cx);
+                crate::text_scale::install(cx);
+                crate::theme::Tokens::load("forgeDark").install(cx);
+                let (core, runtime) = crate::core::start_with_ports(faf_app::infra::fake_ports, cx);
+                let bounds = Bounds::centered(None, size(px(940.), px(420.)), cx);
+                let mut keep = None;
+                gpui_kit::open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(bounds)),
+                        ..Default::default()
+                    },
+                    cx,
+                    |window, cx| {
+                        let play = cx.new(|cx| {
+                            let mut play = super::PlayView::new(core, window, cx);
+                            play.games = games;
+                            play
+                        });
+                        keep = Some(play.clone());
+                        cx.new(|cx| {
+                            Cards(
+                                (1..=4)
+                                    .map(|id| cx.new(|_| super::Lineup::new(play.downgrade(), id)))
+                                    .collect(),
+                            )
+                        })
+                    },
+                )
+                .expect("open the window");
+                cx.spawn(async move |cx| {
+                    let _keep = (runtime, keep);
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(5))
+                        .await;
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+                cx.activate(true);
+            });
     }
 }

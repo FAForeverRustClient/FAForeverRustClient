@@ -180,10 +180,11 @@ fn mod_row(id: String, entry: &InstalledMod, on: bool, colors: &Tokens) -> Check
 }
 
 /// The row in a list, with the tint and the edge of a mod that is on.
-fn edged(row: Checkbox, on: bool, colors: &Tokens) -> Div {
+fn edged(id: impl Into<ElementId>, row: Checkbox, on: bool, colors: &Tokens) -> Stateful<Div> {
     let tint = |part: f32| colors.surface.blend(colors.ok.opacity(part));
     let hover = if on { tint(0.13) } else { colors.surface_hover };
     div()
+        .id(id)
         .relative()
         .w_full()
         .when(on, |item| item.bg(tint(0.07)))
@@ -388,7 +389,12 @@ impl Render for ModsColumn {
                                                         );
                                                     },
                                                 ));
-                                                Some(edged(row, on, &colors))
+                                                Some(edged(
+                                                    ("host-mod-row", index),
+                                                    row,
+                                                    on,
+                                                    &colors,
+                                                ))
                                             })
                                             .collect()
                                     }),
@@ -617,14 +623,13 @@ impl ModsColumn {
             if first.replace(false) {
                 modal.read(cx).name.focus_handle(cx).focus(window, cx);
             }
-            dialog::surface(
+            let dialog = dialog::surface(
                 dialog,
                 (f32::from(window.viewport_size().width) - 48.).clamp(240., 760.),
                 24.,
                 cx,
-            )
-            .title(dialog::title(t("lobby.preset.title"), 20.))
-            .child(modal.clone())
+            );
+            dialog::titled(dialog, t("lobby.preset.title"), 20., cx).child(modal.clone())
         });
     }
 }
@@ -719,6 +724,7 @@ impl PresetEditor {
                                         let uid = entry.uid.clone();
                                         let on = this.selected.contains(&uid);
                                         Some(edged(
+                                            (key, index),
                                             mod_row(
                                                 format!("preset-mod-{uid}"),
                                                 entry,

@@ -498,6 +498,13 @@ async fn install(ctx: &ServiceCtx, out: &EventSink) {
     // click then left a button that did nothing, so wait for it instead, and
     // say so. A new game, join or search ends the wait without installing.
     if finishing(ctx) {
+        // What holds it, for a report of an update that never starts (#906):
+        // the player only sees that the last game is being saved.
+        tracing::info!(
+            game_running = ctx.ports.process.game_running(),
+            replay_upload_pending = ctx.ports.process.replay_upload_pending(),
+            "the update waits for the last game to finish"
+        );
         out.emit(ClientUpdateEvent::InstallWaiting);
         let deadline = tokio::time::Instant::now() + INSTALL_WAIT_LIMIT;
         loop {
@@ -505,7 +512,15 @@ async fn install(ctx: &ServiceCtx, out: &EventSink) {
             let still_ready = out.with_state(|state| {
                 state.client_update.status == ClientUpdateStatus::Ready { path: path.clone() }
             });
-            if !still_ready || playing(out) || tokio::time::Instant::now() >= deadline {
+            let timed_out = tokio::time::Instant::now() >= deadline;
+            if timed_out {
+                tracing::warn!(
+                    game_running = ctx.ports.process.game_running(),
+                    replay_upload_pending = ctx.ports.process.replay_upload_pending(),
+                    "gave up waiting for the last game; the update was not started"
+                );
+            }
+            if !still_ready || playing(out) || timed_out {
                 out.emit(ClientUpdateEvent::InstallWaitEnded);
                 return;
             }

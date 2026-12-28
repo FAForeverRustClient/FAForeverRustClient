@@ -13,7 +13,8 @@ pub(super) struct Samples(pub Vec<(Tab, Duration, Duration, Duration)>);
 impl Global for Samples {}
 
 fn resources(round: usize) {
-    if let (Some(ticks), Some(bytes)) = crate::views::settings::process_sample() {
+    let sample = crate::resource_log::ProcessSample::take();
+    if let (Some(ticks), Some(bytes)) = (sample.cpu_ticks, sample.working_set) {
         println!("resources {round} {ticks} {bytes}");
     }
 }
