@@ -138,7 +138,10 @@ async fn load_notes(ctx: &ServiceCtx, out: &EventSink) {
     out.emit(ClientUpdateEvent::NotesLoading);
     match ctx.ports.client_update.release_notes().await {
         Ok(notes) => out.emit(ClientUpdateEvent::NotesLoaded { notes }),
-        Err(reason) => out.emit(ClientUpdateEvent::NotesFailed { reason }),
+        Err(reason) => {
+            tracing::warn!(%reason, "client release notes fetch failed");
+            out.emit(ClientUpdateEvent::NotesFailed { reason });
+        }
     }
 }
 
