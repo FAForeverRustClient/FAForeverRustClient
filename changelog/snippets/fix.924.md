@@ -1,0 +1,2 @@
+- Joining and hosting custom games and starting matchmaker games work again after the FAF server update of 27 December.
+- A join or host request the FAF server refuses now shows an error instead of staying at 100%.

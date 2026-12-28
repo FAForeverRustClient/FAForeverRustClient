@@ -714,6 +714,7 @@ impl LeaderboardView {
                 })
                 .child(
                     div()
+                        .id("text")
                         .truncate()
                         .hover(|style| style.underline())
                         .child(name),

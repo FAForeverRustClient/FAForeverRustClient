@@ -10,6 +10,8 @@ mod layout;
 mod messages;
 #[path = "chat_model.rs"]
 mod model;
+#[path = "chat_nick_completion.rs"]
+mod nick_completion;
 #[path = "chat_people.rs"]
 mod people;
 
@@ -65,6 +67,8 @@ pub struct ChatView {
     join_open: bool,
     join_input: Entity<InputState>,
     composer: Entity<InputState>,
+    /// The run of nicknames Tab is cycling through in the composer.
+    completion: Option<nick_completion::Completion>,
     reply: Option<(String, String)>,
     emoji_open: bool,
     emoji_search: Entity<InputState>,
@@ -290,6 +294,7 @@ impl ChatView {
             join_open: false,
             join_input,
             composer,
+            completion: None,
             reply: None,
             emoji_open: false,
             emoji_search,
@@ -578,6 +583,10 @@ impl ChatView {
             self.channel_focus
                 .entry(channel.name.clone())
                 .or_insert_with(|| cx.focus_handle());
+        }
+        if switched {
+            // Its candidates are the people of the channel left behind.
+            self.completion = None;
         }
         if switched || self.model.status != next.status {
             let placeholder = if next.can_send() {
@@ -1094,6 +1103,52 @@ impl ChatView {
             .update(cx, |state, cx| state.focus(window, cx));
     }
 
+    /// Tab in the composer: complete the nickname before the caret, or cycle
+    /// the candidates. Returns whether the press was used; otherwise it moves
+    /// the focus as it does anywhere else.
+    pub(super) fn complete_nick(
+        &mut self,
+        backwards: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.model.can_send() {
+            return false;
+        }
+        let (composing, draft, selection) = self.composer.update(cx, |input, cx| {
+            (
+                input.marked_text_range(window, cx).is_some(),
+                input.value(),
+                input.selected_range(),
+            )
+        });
+        if composing {
+            return true;
+        }
+        let nicks = self.model.active.users.iter().filter(|user| !user.away);
+        let press = nick_completion::tab(
+            &draft,
+            nicks.map(|user| user.name.as_str()),
+            self.completion.take(),
+            backwards,
+            selection,
+        );
+        match press {
+            nick_completion::Press::Leave => false,
+            nick_completion::Press::Keep => true,
+            nick_completion::Press::Complete { word, run } => {
+                self.composer.update(cx, |input, cx| {
+                    input.set_selected_range(word, cx);
+                    input.replace(run.name().to_owned(), window, cx);
+                });
+                self.completion = Some(run);
+                self.set_typing(true, cx);
+                cx.notify();
+                true
+            }
+        }
+    }
+
     fn set_typing(&mut self, composing: bool, cx: &App) {
         // The service throttles repeated "active" notices but sends "done" immediately.
         if composing || self.typing {
@@ -1240,6 +1295,105 @@ mod tests {
             edits.push((range, n))
         });
         assert!(edits.is_empty());
+    }
+
+    /// Tab in the composer completes a nickname instead of moving the focus
+    /// (#907): the real key in a real window, through the kit's own bindings.
+    ///
+    /// Run manually with `cargo test -- --ignored live_tab_completes_a_nickname`.
+    #[test]
+    #[ignore = "opens a desktop window to press Tab in the chat composer"]
+    fn live_tab_completes_a_nickname() {
+        use std::time::Duration;
+
+        use faf_domain::state::{AuthCommand, ChatStatus, NavCommand, Tab};
+        use gpui_kit::*;
+
+        std::env::set_var("FAF_FAKE_AUTH", "1");
+        std::env::set_var("FAF_FAKE_CHAT", "1");
+        gpui_kit::application()
+            .with_assets(gpui_kit::assets::Assets)
+            .run(|cx| {
+                gpui_kit::init(cx);
+                crate::theme::Tokens::load("forgeDark").install(cx);
+                let (core, runtime) = crate::core::start(cx);
+                let bounds = Bounds::centered(None, size(px(1100.0), px(700.0)), cx);
+                let (window, chat) = gpui_kit::open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(bounds)),
+                        ..Default::default()
+                    },
+                    cx,
+                    |window, cx| cx.new(|cx| super::ChatView::new(core.clone(), window, cx)),
+                )
+                .expect("open the chat window");
+                cx.spawn(async move |cx| {
+                    let _keep_runtime = runtime;
+                    let pause = |cx: &mut AsyncApp, ms| {
+                        cx.background_executor().timer(Duration::from_millis(ms))
+                    };
+                    pause(cx, 1500).await;
+                    cx.update(|cx| {
+                        let core = core.read(cx);
+                        core.dispatch(AuthCommand::Login { remember: false });
+                        core.dispatch(NavCommand::Select { tab: Tab::Chat });
+                    });
+                    for _ in 0..200 {
+                        let ready = cx.update(|cx| {
+                            core.read(cx)
+                                .read(|state| state.chat.status == ChatStatus::Connected)
+                                && chat.read(cx).model.can_send()
+                                && chat.read(cx).model.present_users() > 1
+                        });
+                        if ready {
+                            break;
+                        }
+                        pause(cx, 20).await;
+                    }
+                    let press = |keys: &'static str, cx: &mut AsyncApp| {
+                        cx.update(|cx| {
+                            window
+                                .update(cx, |_, window, cx| {
+                                    for key in keys.split(' ') {
+                                        window
+                                            .dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+                                    }
+                                })
+                                .unwrap();
+                        })
+                    };
+                    let composer = |cx: &mut AsyncApp| {
+                        cx.update(|cx| {
+                            window
+                                .update(cx, |_, window, cx| {
+                                    let input = chat.read(cx).composer.read(cx);
+                                    let focused = input.focus_handle(cx).is_focused(window);
+                                    (input.value().to_string(), focused)
+                                })
+                                .unwrap()
+                        })
+                    };
+                    cx.update(|cx| {
+                        window
+                            .update(cx, |_, window, cx| {
+                                chat.update(cx, |chat, cx| chat.focus_composer(window, cx))
+                            })
+                            .unwrap()
+                    });
+                    pause(cx, 200).await;
+                    press("h i space s t o r m", cx);
+                    pause(cx, 100).await;
+                    press("tab", cx);
+                    pause(cx, 100).await;
+                    assert_eq!(composer(cx), ("hi Stormlord".to_owned(), true));
+                    // The only candidate is in place: Tab is the focus's again.
+                    press("tab", cx);
+                    pause(cx, 100).await;
+                    assert_eq!(composer(cx), ("hi Stormlord".to_owned(), false));
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+            });
     }
 
     /// Exercises Contacts dialog and Chat parity flows offline in a real GPUI window:

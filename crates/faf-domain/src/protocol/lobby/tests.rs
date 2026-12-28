@@ -696,6 +696,12 @@ fn game_messages_decode_to_games_a_launch_or_a_refusal() {
     );
 
     assert_eq!(
+        decode(json!({ "command": "game_host_failed", "reason": "title_empty" })),
+        ServerMessage::GameHostFailed {
+            reason: "title_empty".into()
+        }
+    );
+    assert_eq!(
         decode(json!({ "command": "game_join_failed", "uid": 7, "reason": "full" })),
         ServerMessage::GameJoinFailed {
             id: 7,
@@ -709,6 +715,41 @@ fn game_messages_decode_to_games_a_launch_or_a_refusal() {
             reason: "unknown".into()
         }
     );
+}
+
+/// The game service names the faction, the server before it numbered it. A
+/// faction this client could not read used to drop the whole order, so the
+/// matchmaker game never started.
+#[test]
+fn a_launch_order_reads_the_faction_by_name_or_number() {
+    let faction = |faction: Value| {
+        let ServerMessage::GameLaunch(Some(launch)) = decode(json!({
+            "command": "game_launch",
+            "uid": 7,
+            "name": "Test Game",
+            "mod": "faf",
+            "init_mode": 1,
+            "game_type": "matchmaker",
+            "rating_type": "ladder_1v1",
+            "mapname": "scmp_007",
+            "map_position": 2,
+            "expected_players": 2,
+            "game_options": { "Share": "ShareUntilDeath" },
+            "team": 1,
+            "faction": faction,
+            "args": [],
+        })) else {
+            panic!("a launch order");
+        };
+        launch.faction
+    };
+    assert_eq!(faction(json!("uef")), Some(1));
+    assert_eq!(faction(json!("aeon")), Some(2));
+    assert_eq!(faction(json!("cybran")), Some(3));
+    assert_eq!(faction(json!("seraphim")), Some(4));
+    assert_eq!(faction(json!(3)), Some(3));
+    assert_eq!(faction(json!(null)), None);
+    assert_eq!(faction(json!("nomads")), None);
 }
 
 #[test]
@@ -985,12 +1026,63 @@ fn a_join_sends_a_password_only_when_there_is_one() {
         }
         .to_value()
     };
-    let bare = json!({ "command": "game_join", "uid": 7, "gameport": 0 });
+    let bare = json!({ "command": "game_join", "uid": 7 });
     assert_eq!(join(None), bare);
     assert_eq!(join(Some("")), bare);
     assert_eq!(
         join(Some("hunter2")),
-        json!({ "command": "game_join", "uid": 7, "gameport": 0, "password": "hunter2" })
+        json!({ "command": "game_join", "uid": 7, "password": "hunter2" })
+    );
+}
+
+/// The server refuses a `game_host` that lacks a field of its schema or has
+/// one more, so the whole set is checked here.
+#[test]
+fn a_host_request_has_exactly_the_fields_of_the_servers_schema() {
+    let host = |password: Option<&str>| {
+        ClientMessage::GameHost(HostGameConfig {
+            title: "Test Game".into(),
+            mod_name: "faf".into(),
+            visibility: "friends".into(),
+            map: "scmp_007".into(),
+            password: password.map(str::to_owned),
+            enforce_rating_range: true,
+            rating_min: Some(800),
+            rating_max: None,
+        })
+        .to_value()
+    };
+    assert_eq!(
+        host(None),
+        json!({
+            "command": "game_host",
+            "title": "Test Game",
+            "mod": "faf",
+            "visibility": "friends",
+            "mapname": "scmp_007",
+            "access": "public",
+            "options": [],
+            "version": 0,
+            "password": null,
+            "enforce_rating_range": true,
+            "rating_min": 800,
+        })
+    );
+    let locked = host(Some("hunter2"));
+    assert_eq!(locked["access"], "password");
+    assert_eq!(locked["password"], "hunter2");
+}
+
+#[test]
+fn a_request_id_is_added_to_the_message_and_changes_nothing_else() {
+    let join = ClientMessage::GameJoin {
+        uid: 7,
+        password: None,
+    };
+    let sent: Value = serde_json::from_str(&join.encode_with_request_id("r-1")).unwrap();
+    assert_eq!(
+        sent,
+        json!({ "command": "game_join", "uid": 7, "request_id": "r-1" })
     );
 }
 

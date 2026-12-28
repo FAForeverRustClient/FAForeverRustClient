@@ -1,1 +1,1 @@
-- Changing the interface scale in the Windows native client now resizes buttons and their clickable areas together.
+- The native client on Windows opens at the saved interface scale even when its settings load late.

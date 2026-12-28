@@ -43,7 +43,6 @@ impl Render for MapsView {
             source,
             search,
             body,
-            self.online() && Self::wide(window) && !self.results.is_empty(),
             &self.page_scroll,
             vault::uniform_at_top(&self.scroll),
             cx,
@@ -1151,6 +1150,7 @@ impl MapsView {
             .child(art)
             .child(
                 div()
+                    .id("map-detail-preview-hint")
                     .absolute()
                     .bottom(px(4.))
                     .right(px(4.))

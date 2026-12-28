@@ -116,6 +116,9 @@ pub struct HostedGame {
     /// checking the whole install a second time was most of the wait between
     /// pressing Host and the game window (#511).
     pub prepared: bool,
+    /// The host request itself, so a refusal that arrives after the player
+    /// moved on to something else is not put on screen over it.
+    pub operation: crate::runtime::LobbyOperation,
 }
 
 /// The lobby connection's operational context: its single-flight guard, the

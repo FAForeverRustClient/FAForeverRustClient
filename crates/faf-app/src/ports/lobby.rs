@@ -120,6 +120,10 @@ pub enum LobbyUpdate {
     },
     /// The server accepted a join and issued the launch order.
     Launch(GameLaunch),
+    /// The server refused to host the game this client asked for.
+    HostFailed {
+        reason: String,
+    },
     /// The server rejected a join (game not ready, host left, bad password, …).
     JoinFailed {
         id: i32,

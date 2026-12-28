@@ -37,6 +37,10 @@ pub enum ClientMessage {
     /// Confirm a match the server found.
     MatchReady,
     /// Join a lobby. An empty password is no password.
+    ///
+    /// The server's schema names every field it takes and refuses a request
+    /// with any other: `gameport`, which the old server ignored, made every
+    /// join fail.
     GameJoin {
         uid: i32,
         password: Option<String>,
@@ -143,7 +147,7 @@ impl ClientMessage {
             Self::MatchmakerInfo => json!({ "command": "matchmaker_info" }),
             Self::MatchReady => json!({ "command": "match_ready" }),
             Self::GameJoin { uid, password } => {
-                let mut frame = json!({ "command": "game_join", "uid": uid, "gameport": 0 });
+                let mut frame = json!({ "command": "game_join", "uid": uid });
                 if let Some(password) = password.as_deref().filter(|value| !value.is_empty()) {
                     frame["password"] = Value::String(password.to_string());
                 }
@@ -202,6 +206,15 @@ impl ClientMessage {
     /// The message as it goes onto the socket: one line of JSON.
     pub fn encode(&self) -> String {
         super::encode_lobby_message(&self.to_value())
+    }
+
+    /// [`Self::encode`] with a `request_id`, which the server repeats when it
+    /// refuses the message. That is the only thing in a refusal that says
+    /// what was refused.
+    pub fn encode_with_request_id(&self, request_id: &str) -> String {
+        let mut frame = self.to_value();
+        frame["request_id"] = Value::String(request_id.to_string());
+        super::encode_lobby_message(&frame)
     }
 
     /// Whether this is the relay that reports the game process gone.
@@ -286,13 +299,25 @@ pub(super) fn restore_game_session_frame(game_id: i32) -> Value {
 /// game nobody could join: a joiner sends no password at all, and the server
 /// compares `None` against `""` and refuses. The Python client sends `None`
 /// here for exactly this reason.
+///
+/// `access`, `options` and `version` are required by the server's schema for
+/// `game_host`, which refuses a request without them. The last two are
+/// deprecated and carry what the Java client sends.
 pub(super) fn host_frame(config: HostGameConfig) -> Value {
+    let access = if config.password.is_some() {
+        "password"
+    } else {
+        "public"
+    };
     let mut frame = json!({
         "command": "game_host",
         "title": config.title,
         "mod": config.mod_name,
         "visibility": config.visibility,
         "mapname": config.map,
+        "access": access,
+        "options": [],
+        "version": 0,
         "password": match config.password {
             Some(password) => Value::String(password),
             None => Value::Null,

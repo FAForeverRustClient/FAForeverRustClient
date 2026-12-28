@@ -529,6 +529,7 @@ impl MatchmakerView {
                                                     })
                                                     .child(
                                                         div()
+                                                            .id("text")
                                                             .truncate()
                                                             .hover(|name| name.underline())
                                                             .child(opponent),

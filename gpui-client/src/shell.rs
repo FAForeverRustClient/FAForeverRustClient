@@ -33,6 +33,8 @@ use crate::theme::{icon, tokens, Tokens};
 use crate::views::leaderboard::player_card;
 use crate::views::login::LoginView;
 
+/// How many dialogs and panels a step back or forward closes at most.
+const MAX_LAYERS: usize = 8;
 /// Below this window width the rail drops to icons whatever the saved width,
 /// as the web client's `@media (max-width: 900px)` rules.
 const NARROW_WINDOW: f32 = 900.0;
@@ -409,6 +411,8 @@ pub struct Shell {
     _contacts_observation: Subscription,
     _replay_start_observation: Subscription,
     _language_task: Task<()>,
+    /// Closing the dialogs and panels in the way of a step back or forward.
+    uncovering: Option<Task<()>>,
     /// Back and forward through the places shown (`nav_history.rs`).
     /// The window the shell is in; keystrokes arrive from every window.
     window: WindowId,
@@ -560,6 +564,7 @@ impl Shell {
             _replay_start_observation: replay_start_observation,
             _language_task: language_task,
             window: window.window_handle().window_id(),
+            uncovering: None,
             history,
             navigation: NavigationPreferences::default(),
             gesture_start: None,
@@ -839,6 +844,39 @@ impl Shell {
         }
     }
 
+    /// Go one step, closing whatever covers the tab first (#911), as Escape
+    /// would: a dialog that Escape must not close stays, and so does the tab
+    /// below it. One layer at a time, since the next gets the key only once
+    /// it has been drawn on top.
+    fn uncover_and_step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.signed_in || !self.covered(window, cx) {
+            return self.step(step, cx);
+        }
+        self.uncovering = Some(cx.spawn_in(window, async move |shell, cx| {
+            for _ in 0..MAX_LAYERS {
+                let pressed = cx.update(|window, cx| {
+                    window.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx);
+                });
+                if pressed.is_err() {
+                    return;
+                }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(50))
+                    .await;
+                let clear = shell.update_in(cx, |shell, window, cx| {
+                    let clear = !shell.covered(window, cx);
+                    if clear {
+                        shell.step(step, cx);
+                    }
+                    clear
+                });
+                if clear.unwrap_or(true) {
+                    return;
+                }
+            }
+        }));
+    }
+
     /// Goes one place back or forward, if there is one.
     fn step(&mut self, step: Step, cx: &App) {
         let Some(place) = self.history.step(step).filter(|_| self.signed_in) else {
@@ -890,7 +928,7 @@ impl Shell {
             return;
         }
         if let Some(step) = nav_history::arrow_step(key) {
-            self.step(step, cx);
+            self.uncover_and_step(step, window, cx);
         } else if nav_history::is_back_key(key, self.navigation.back_key)
             && !self.covered(window, cx)
         {
@@ -936,7 +974,7 @@ impl Shell {
                                 .and_then(|start| nav_history::gesture(start, event.position)),
                             _ => None,
                         }?;
-                        this.step(step, cx);
+                        this.uncover_and_step(step, window, cx);
                         Some(())
                     });
                     if step.ok().flatten().is_some() {
@@ -1590,6 +1628,7 @@ impl Shell {
                 .group("sidebar-resizer")
                 .child(
                     div()
+                        .id("sidebar-resizer-line")
                         .absolute()
                         .top_0()
                         .bottom_0()
@@ -1971,6 +2010,7 @@ fn folder_entry(icon_name: &'static str, key: &'static str) -> PopupMenuItem {
             .text_size(px(13.0))
             .font_weight(FontWeight(450.0))
             .text_color(tokens.text)
+            .cursor_pointer()
             .child(
                 div()
                     .flex_none()
@@ -2504,6 +2544,47 @@ mod tests {
                         .await,
                         "comfortable density + motion restore did not apply live"
                     );
+
+                    // The interface scale reaches the drawn window at once,
+                    // without the window being resized or reactivated (#901).
+                    #[cfg(windows)]
+                    {
+                        let saved_scale = cx.update(|cx| {
+                            core.read(cx)
+                                .read(|state| state.settings.appearance.ui_scale)
+                        });
+                        let set_scale = |percent: u16, cx: &mut AsyncApp| {
+                            cx.update(|cx| {
+                                core.read(cx).dispatch(SettingsCommand::PatchAppearance {
+                                    patch: AppearancePreferencesPatch {
+                                        ui_scale: Some(percent),
+                                        ..Default::default()
+                                    },
+                                });
+                            });
+                        };
+                        cx.update(|cx| crate::interface_scale::follow(&core, window_handle, cx));
+                        let scale_factor = move |cx: &mut App| {
+                            window_handle
+                                .update(cx, |_, window, _| window.scale_factor())
+                                .expect("read the window's scale")
+                        };
+                        set_scale(100, cx);
+                        cx.background_executor()
+                            .timer(Duration::from_millis(400))
+                            .await;
+                        let display = cx.update(scale_factor);
+                        set_scale(125, cx);
+                        assert!(
+                            wait_for(cx, |cx| (scale_factor(cx) - display * 1.25).abs() < 0.01)
+                                .await,
+                            "the interface scale did not reach the window"
+                        );
+                        set_scale(saved_scale, cx);
+                        cx.background_executor()
+                            .timer(Duration::from_millis(400))
+                            .await;
+                    }
 
                     // Sign in offline so every workspace tab is mounted.
                     cx.update(|cx| {

@@ -17,6 +17,7 @@ mod datetime;
 #[cfg(debug_assertions)]
 mod dev;
 mod diagnostics;
+mod dialog_keys;
 mod directory;
 mod errors;
 mod exit;
@@ -36,6 +37,8 @@ mod notice;
 mod notifications;
 mod register;
 mod reporting;
+#[cfg(windows)]
+mod resource_log;
 mod rich_text;
 mod scrollbars;
 mod shell;
@@ -118,6 +121,7 @@ fn main() {
     };
     application.run(move |cx| {
         gpui_kit::init(cx);
+        dialog_keys::install(cx);
         // The identity the installer gives the client's shortcuts, set before
         // the first window: the taskbar then shows this client on the pinned
         // icon instead of beside it. A development build stays apart.
@@ -131,6 +135,8 @@ fn main() {
             cx.set_global(cache);
         }
         http::pictures::install(cx);
+        #[cfg(windows)]
+        resource_log::start(cx);
         local_save::install(cx);
         // News hub content is public: kick off disk + network preload right
         // away so it runs in parallel with window creation and OAuth restore.
