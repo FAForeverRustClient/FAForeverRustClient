@@ -716,7 +716,7 @@ fn monthly_chart(months: &[PlayerPeriodStat], cx: &App) -> Div {
         .bg(colors.border_strong);
     let bars = months.iter().enumerate().map(|(index, month)| {
         let delta = month.rating_delta_hundredths;
-        let height = half * delta.unsigned_abs() as f32 / peak as f32;
+        let height = (half * delta.unsigned_abs() as f32 / peak as f32).max(2.);
         let label = period_label(&month.period);
         let tooltip = format!(
             "{} \u{b7} {} {}",
