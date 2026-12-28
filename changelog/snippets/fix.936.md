@@ -1,0 +1,1 @@
+- Horizontal scrolling on Build Order charts in Replay Insights no longer scrolls the window vertically.

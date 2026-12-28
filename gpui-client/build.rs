@@ -20,6 +20,7 @@ fn main() {
     shaders::generate();
     println!("cargo:rerun-if-changed=build.rs");
     flags();
+    settings_keys();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -118,4 +119,93 @@ fn flags() {
     table.push_str("];\n");
     let out = PathBuf::from(env::var("OUT_DIR").expect("set by Cargo")).join("flags.rs");
     fs::write(out, table).expect("write the flag table");
+}
+
+/// Extract literal translation keys from the settings panels. The search
+/// index can cover closed groups without constructing their widgets.
+fn settings_keys() {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut keys: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for file in [
+        "General",
+        "Account",
+        "Chat",
+        "Appearance",
+        "Notifications",
+        "Game",
+        "Paths",
+        "Cache",
+        "Diagnostics",
+        "Performance",
+        "Connectivity",
+    ] {
+        let path = format!("src/views/settings/{}.rs", file.to_lowercase());
+        println!("cargo:rerun-if-changed={path}");
+        let raw = fs::read_to_string(path).expect("settings panel");
+        // Ignore trailing `#[cfg(test)] mod tests` blocks so test fixtures
+        // never pollute the live search index.
+        let source = raw
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .unwrap_or(&raw)
+            .split("#[cfg(test)]\r\nmod tests")
+            .next()
+            .unwrap_or(&raw);
+        for key in source.split('"') {
+            let valid = key.starts_with("settings.")
+                || matches!(key, "maps.generate.resultTitle" | "notifications.test.open");
+            if !valid || !key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'.') {
+                continue;
+            }
+            let section =
+                if key.starts_with("settings.updates.") || key == "settings.category.restart" {
+                    "Updates"
+                } else if key.starts_with("settings.events.reminders")
+                    || key == "notifications.test.open"
+                {
+                    "Notifications"
+                } else if key.starts_with("settings.nameColors.")
+                    || matches!(
+                        key,
+                        "settings.chat.colorEveryName"
+                            | "settings.appearance.group.nameColors"
+                            | "settings.category.nameHint"
+                    )
+                {
+                    "Chat"
+                } else if key.starts_with("settings.debug.ice")
+                    || key == "settings.section.debugWindows.title"
+                    || file == "Performance"
+                {
+                    "Diagnostics"
+                } else if key == "maps.generate.resultTitle" {
+                    "Cache"
+                } else {
+                    file
+                };
+            keys.entry(section).or_default().insert(key.to_owned());
+        }
+    }
+    // Navigation switches construct these labels from their preference names.
+    for name in ["cycleTabs", "mouseGestures", "mouseButtons"] {
+        for suffix in ["label", "hint"] {
+            keys.entry("General")
+                .or_default()
+                .insert(format!("settings.general.navigation.{name}.{suffix}"));
+        }
+    }
+    let mut out = String::from("fn section_search_keys(section: SettingsSection) -> &'static [&'static str] { match section {");
+    for (section, labels) in keys {
+        let _ = write!(
+            out,
+            "SettingsSection::{section} => &{:?},",
+            labels.into_iter().collect::<Vec<_>>()
+        );
+    }
+    out.push_str("} }");
+    fs::write(
+        PathBuf::from(env::var("OUT_DIR").unwrap()).join("settings_keys.rs"),
+        out,
+    )
+    .unwrap();
 }

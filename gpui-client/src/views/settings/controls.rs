@@ -57,6 +57,78 @@ pub fn settings_group(
 /// The hint's measure: the web `max-width: 64ch` at 12 px.
 const HINT_MEASURE: f32 = 414.;
 
+// A synchronous pass over the active page. It ends before layout and never
+// holds the window or any preferences. Off-page widgets are not constructed.
+struct RowSearch {
+    query: super::sections::Query,
+    anchor: Option<ScrollAnchor>,
+    claimed: bool,
+}
+
+thread_local! {
+    static ROW_SEARCH: std::cell::RefCell<Option<RowSearch>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn search_rows<T>(
+    text: &str,
+    anchor: Option<ScrollAnchor>,
+    render: impl FnOnce() -> T,
+) -> (T, bool) {
+    struct Restore(Option<RowSearch>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ROW_SEARCH.replace(self.0.take());
+        }
+    }
+    let search = (!text.trim().is_empty()).then(|| RowSearch {
+        query: super::sections::Query::new(text),
+        anchor,
+        claimed: false,
+    });
+    let _restore = Restore(ROW_SEARCH.replace(search));
+    let out = render();
+    let claimed = ROW_SEARCH.with_borrow(|current| current.as_ref().is_some_and(|s| s.claimed));
+    (out, claimed)
+}
+
+pub(super) fn match_search(texts: &[&str]) -> (bool, Option<ScrollAnchor>) {
+    ROW_SEARCH.with_borrow_mut(|current| {
+        if let Some(search) = current {
+            if texts.iter().any(|text| search.query.matches(text)) {
+                let anchor = search.anchor.take();
+                if anchor.is_some() {
+                    search.claimed = true;
+                }
+                return (true, anchor);
+            }
+        }
+        (false, None)
+    })
+}
+
+/// Decorate any custom row or entity-backed panel with search highlight and
+/// scroll-to-match anchoring when any of `texts` match the active search query.
+pub(super) fn searchable_block(texts: &[&str], inner: impl IntoElement, colors: &Tokens) -> Div {
+    let (hit, anchor) = match_search(texts);
+    div()
+        .relative()
+        .when_some(anchor, |d, anchor| {
+            d.child(
+                div()
+                    .absolute()
+                    .id("settings-search-hit")
+                    .anchor_scroll(Some(anchor)),
+            )
+        })
+        .when(hit, |d| {
+            d.rounded(colors.radius("lg"))
+                .border_l_2()
+                .border_color(colors.accent)
+                .pl(px(6.))
+        })
+        .child(inner)
+}
+
 /// One setting row: label + optional badge/hint/warning on the left, controls
 /// right-aligned on the right.
 pub fn setting_row(
@@ -67,6 +139,14 @@ pub fn setting_row(
     control: impl IntoElement,
     colors: &Tokens,
 ) -> Div {
+    let mut texts = vec![label.as_str()];
+    if let Some(ref h) = hint {
+        texts.push(h.as_str());
+    }
+    if let Some(ref b) = badge {
+        texts.push(b.as_str());
+    }
+    let (hit, anchor) = match_search(&texts);
     let label_line = div()
         .flex()
         .items_center()
@@ -87,7 +167,8 @@ pub fn setting_row(
     let copy = div()
         .flex()
         .flex_col()
-        .flex_1()
+        .flex_grow(1.)
+        .flex_basis(px(200.))
         .min_w_0()
         .gap(colors.space(1))
         .child(label_line)
@@ -120,17 +201,35 @@ pub fn setting_row(
         });
 
     div()
+        .when_some(anchor, |row, anchor| {
+            row.child(
+                div()
+                    .absolute()
+                    .id("settings-search-hit")
+                    .anchor_scroll(Some(anchor)),
+            )
+        })
+        .when(hit, |d| {
+            d.bg(colors.surface_raised)
+                .border_l_2()
+                .border_color(colors.accent)
+                .pl(px(8.))
+        })
         .flex()
+        .flex_wrap()
         .items_center()
         .justify_between()
-        .gap(px(24.))
+        .gap_x(px(24.))
+        .gap_y(px(8.))
         .min_h(px(56.))
         .py(px(12.))
         .child(copy)
         .child(
             div()
                 .flex()
-                .flex_none()
+                .max_w_full()
+                .min_w_0()
+                .flex_wrap()
                 .items_center()
                 .justify_end()
                 .gap(colors.space(2))
@@ -271,6 +370,7 @@ pub fn settings_select<T: PartialEq + Clone + 'static>(
     let on_select = Rc::new(on_select);
     Button::new(id)
         .min_w(px(min_width))
+        .max_w_full()
         .h(px(34.))
         .label(current_label.clone())
         .accessibility_label(format!("{accessible}: {current_label}"))

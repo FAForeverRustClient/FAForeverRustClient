@@ -890,8 +890,19 @@ fn split_handle(id: &'static str, key: &str, width: f32, cx: &App) -> Stateful<D
         .flex()
         .items_center()
         .justify_center()
-        .hover(|style| style.bg(colors.accent.opacity(0.55)))
-        .focus_visible(|style| style.bg(colors.accent.opacity(0.55)))
+        // Keep the full resize target, but only paint the centered grip.
+        .py(px(10.))
+        .opacity(0.)
+        .hover(|style| style.opacity(1.))
+        .active(|style| style.opacity(1.))
+        .focus_visible(|style| style.opacity(1.))
+        .child(
+            div()
+                .w(px(2.))
+                .h_full()
+                .rounded_full()
+                .bg(colors.border_strong),
+        )
         .tooltip(move |window, cx| {
             gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(window, cx)
         })

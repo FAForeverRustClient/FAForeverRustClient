@@ -5,7 +5,7 @@ import { native } from "../../ipc/native";
 import { Button } from "../../design-system/Button";
 import { useAppStore } from "../../store/store";
 import { useTranslation } from "../../i18n/useTranslation";
-import { SettingLabel, SettingRow, SettingsGroup, SettingsSwitch } from "./SettingControls";
+import { SettingLabel, SettingRow, SettingsGroup, SettingsSwitch, useSettingsIndexEntry } from "./SettingControls";
 import { gameNeedsALaunchWrapper, runsOnWindows } from "../../shared/platform";
 import { LinuxRuntimeSettings } from "./LinuxRuntimeSettings";
 import { CompanionProgramsSettings } from "./CompanionProgramsSettings";
@@ -111,6 +111,8 @@ export function GameSettingsSection() {
     });
   };
 
+  useSettingsIndexEntry(t("settings.category.advanced"), t("settings.game.group.companions"));
+
   return (
     <>
       <SettingsGroup>
@@ -203,12 +205,10 @@ export function GameSettingsSection() {
           </select>
         </SettingRow>
       </SettingsGroup>
-      <SettingsGroup title={t("settings.game.group.launch")}>
-
-
-        {/* Windows only: on Linux the game is a Wine window, and the window
-            manager there has its own answer (#445). */}
-        {runsOnWindows() && (
+      {runsOnWindows() && (
+        <SettingsGroup title={t("settings.game.group.launch")}>
+          {/* Windows only: on Linux the game is a Wine window, and the window
+              manager there has its own answer (#445). */}
           <SettingRow
             label={t("settings.game.borderlessWindow")}
             hint={t("settings.game.borderlessWindowHint")}
@@ -219,20 +219,23 @@ export function GameSettingsSection() {
               label={t("settings.game.borderlessWindow")}
             />
           </SettingRow>
-        )}
-        {runsOnWindows() && preferences.borderlessWindow && (
-          <SettingRow
-            label={t("settings.game.borderlessAllScreens")}
-            hint={t("settings.game.borderlessAllScreensHint")}
-          >
-            <SettingsSwitch
-              checked={preferences.borderlessAllScreens ?? false}
-              onChange={(borderlessAllScreens) => void save({ borderlessAllScreens })}
+          {preferences.borderlessWindow && (
+            <SettingRow
               label={t("settings.game.borderlessAllScreens")}
-            />
-          </SettingRow>
-        )}
-
+              hint={t("settings.game.borderlessAllScreensHint")}
+            >
+              <SettingsSwitch
+                checked={preferences.borderlessAllScreens ?? false}
+                onChange={(borderlessAllScreens) => void save({ borderlessAllScreens })}
+                label={t("settings.game.borderlessAllScreens")}
+              />
+            </SettingRow>
+          )}
+        </SettingsGroup>
+      )}
+      <details className="settings-fold">
+        <summary>{t("settings.category.advanced")}</summary>
+        <SettingsGroup>
         {/* Windows only too: the debugger is a Windows program, and the
             client starts it on Windows alone. */}
         {runsOnWindows() && <FafDebuggerSetting />}
@@ -318,7 +321,11 @@ export function GameSettingsSection() {
           </div>
         </div>
       </SettingsGroup>
-      <CompanionProgramsSettings />
+      </details>
+      <details className="settings-fold">
+        <summary>{t("settings.game.group.companions")}</summary>
+        <CompanionProgramsSettings />
+      </details>
     </>
   );
 }

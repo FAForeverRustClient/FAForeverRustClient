@@ -38,7 +38,7 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-mod cache;
+pub(super) mod cache;
 mod checksums;
 mod content_store;
 mod install;

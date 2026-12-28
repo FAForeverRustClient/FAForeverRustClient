@@ -4,6 +4,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { AppCommand, CompanionProgram, CompanionRun } from "../../ipc/bindings";
+import { SettingsSectionScope } from "./SettingControls";
+import { sectionMatches } from "./settingsSearch";
 import { CompanionProgramsSettings } from "./CompanionProgramsSettings";
 import { seedStore, sentCommands } from "../../testing/mounted";
 import { en } from "../../i18n/catalog/en";
@@ -129,4 +131,16 @@ it("says when an entry has not been started yet", () => {
   seed([helper]);
   render(<CompanionProgramsSettings />);
   expect(screen.getByRole("status").textContent).toBe(en["settings.game.companions.neverStarted"]);
+});
+
+it("indexes companion fields while the programs group is collapsed", () => {
+  seed([helper]);
+  const { unmount } = render(
+    <SettingsSectionScope section="game">
+      <details><summary>Programs</summary><CompanionProgramsSettings /></details>
+    </SettingsSectionScope>,
+  );
+  expect(sectionMatches("game", en["settings.game.companions.workingDir"])).toBe(true);
+  unmount();
+  expect(sectionMatches("game", en["settings.game.companions.workingDir"])).toBe(false);
 });

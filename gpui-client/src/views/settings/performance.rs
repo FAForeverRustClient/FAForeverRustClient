@@ -12,17 +12,32 @@ use crate::i18n::{label, t};
 use crate::resource_log::{percent_of_machine, ProcessSample};
 
 #[derive(IntoElement)]
-pub(super) struct Performance;
+pub(super) struct Performance(pub bool);
 
 impl RenderOnce for Performance {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        window.use_keyed_state("performance-panel", cx, |_, _| Panel::default())
+        let panel = window.use_keyed_state("performance-panel", cx, |_, _| Panel::default());
+        if panel.read(cx).searching != self.0 {
+            let panel = panel.clone();
+            let searching = self.0;
+            window.defer(cx, move |_, cx| {
+                panel.update(cx, |panel, cx| {
+                    panel.searching = searching;
+                    if searching && !panel.open && !panel.busy() {
+                        panel.refresh(cx);
+                    }
+                    cx.notify();
+                });
+            });
+        }
+        panel
     }
 }
 
 #[derive(Default)]
 struct Panel {
     open: bool,
+    searching: bool,
     measuring: bool,
     disk: Option<u64>,
     #[cfg(windows)]
@@ -179,7 +194,8 @@ impl Panel {
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = crate::theme::tokens(cx).clone();
-        let toggle = if self.open {
+        let open = self.open || self.searching;
+        let toggle = if open {
             "settings.perf.hide"
         } else {
             "settings.perf.show"
@@ -187,7 +203,7 @@ impl Render for Panel {
         let buttons = div()
             .flex()
             .gap(colors.space(2))
-            .when(self.open, |row| {
+            .when(open, |row| {
                 row.child(
                     crate::controls::button("perf-refresh")
                         .label(label("settings.game.refreshCache"))
@@ -198,6 +214,7 @@ impl Render for Panel {
             .child(
                 crate::controls::button("perf-toggle")
                     .label(label(toggle))
+                    .disabled(self.searching)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.open = !this.open;
                         if this.open && !this.busy() {
@@ -216,7 +233,7 @@ impl Render for Panel {
             &colors,
         )
         .into_any_element()];
-        if self.open {
+        if open {
             let cache = pictures::snapshot(cx);
             let queue = cx
                 .try_global::<Scheduler>()

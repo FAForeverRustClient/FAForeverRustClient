@@ -1,6 +1,6 @@
-//! The notice that somebody near the player's rating is waiting in a
-//! matchmaker queue (#340): when it comes, the search its button starts, and
-//! when it goes again. Which rating counts as near is the tracker's business
+//! The notice that somebody is waiting in a matchmaker queue the player could
+//! join (#340): when it comes, the search its button starts, and
+//! when it goes again. Who counts as an opponent is the tracker's business
 //! and tested there.
 
 use std::collections::BTreeMap;
@@ -442,18 +442,20 @@ async fn a_team_queue_says_how_many_of_its_players_are_there() {
         (
             5,
             "notifications.msg.queueTeamGame",
-            "5 of 8 players are searching for a 4 vs 4 game, at least one of them near your rating.",
+            "5 of 8 players are searching for a 4 vs 4 game.",
         ),
         // Enough players, none of them matched yet: no "9 of 8".
         (
             9,
-            "notifications.msg.queueOpponent",
-            "9 players near your rating are waiting in 4 vs 4.",
+            "notifications.msg.queueTeamFull",
+            "9 players are waiting in 4 vs 4.",
         ),
     ] {
         let client = Client::start().await;
         client.queue("tmm4v4", 4, players).await;
-        let notice = client.app.with_state(|state| notices(state).next().cloned());
+        let notice = client
+            .app
+            .with_state(|state| notices(state).next().cloned());
         let notice = notice.expect("a notice");
         assert_eq!(notice.body, body);
         let text = notice.text.expect("a catalogue entry");
@@ -640,5 +642,33 @@ async fn dont_tell_me_again_switches_it_off_and_says_where_it_is() {
         })
         .await;
     client.queue("ladder1v1", 1, 1).await;
+    assert!(client.offers().is_empty());
+}
+
+#[tokio::test]
+async fn changing_notification_settings_retires_only_muted_offers_immediately() {
+    let client = Client::with_an_offer().await;
+    client
+        .set(NotificationPreferencesPatch {
+            queue_opponent_queues: Some(vec!["LADDER1v1".into()]),
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(client.offers(), ["ladder1v1"]);
+    client
+        .set(NotificationPreferencesPatch {
+            queue_opponent_queues: Some(vec!["tmm2v2".into()]),
+            ..Default::default()
+        })
+        .await;
+    assert!(client.offers().is_empty());
+
+    let client = Client::with_an_offer().await;
+    client
+        .set(NotificationPreferencesPatch {
+            queue_opponent: Some(false),
+            ..Default::default()
+        })
+        .await;
     assert!(client.offers().is_empty());
 }

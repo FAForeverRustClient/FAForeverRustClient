@@ -1,7 +1,8 @@
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::menu::AccessibleMenu;
-use faf_domain::state::replays::{OnlineLookup, ReplayDownloadStatus};
+use faf_domain::state::replays::ReplayDownloadStatus;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 
@@ -10,9 +11,9 @@ use crate::views::player_menu::PlayerMenu;
 
 #[derive(Clone)]
 pub(super) enum ReplayItem {
-    Online(VaultReplay),
-    Local(LocalReplay),
-    Live(Game),
+    Online(Arc<VaultReplay>),
+    Local(Arc<LocalReplay>),
+    Live(Arc<Game>),
 }
 
 impl ReplayItem {
@@ -151,14 +152,51 @@ impl ReplayItem {
     }
 
     pub fn preview_data(&self, state: &AppState, maps: &MapIndex) -> PreviewData {
-        self.preview_data_indexed(state, maps, None)
+        self.preview_with(
+            maps,
+            &state.replays.resolved_maps,
+            &state.coop.missions,
+            state.auth.mode == AuthMode::Offline,
+            |uid| {
+                state
+                    .replays
+                    .local
+                    .iter()
+                    .find(|local| local.uid == Some(uid) && !incomplete_vault_map(&local.map))
+                    .map(|local| local.map.as_str())
+            },
+        )
     }
 
-    pub(super) fn preview_data_indexed(
+    pub(super) fn preview_data_from_snapshot(
         &self,
-        state: &AppState,
+        snapshot: &ReplaysSnapshot,
+        local_library: &LocalReplayLibrary,
         maps: &MapIndex,
-        local_by_uid: Option<&HashMap<i32, usize>>,
+        offline: bool,
+    ) -> PreviewData {
+        self.preview_with(
+            maps,
+            &snapshot.resolved_maps,
+            &snapshot.coop_missions,
+            offline,
+            |uid| {
+                local_library
+                    .by_uid
+                    .get(&uid)
+                    .and_then(|&ix| local_library.entries.get(ix))
+                    .map(|local| local.map.as_str())
+            },
+        )
+    }
+
+    fn preview_with<'a>(
+        &self,
+        maps: &MapIndex,
+        resolved_maps: &HashMap<i32, String>,
+        missions: &[CoopMission],
+        offline: bool,
+        local_map: impl FnOnce(i32) -> Option<&'a str>,
     ) -> PreviewData {
         let mut map = self.game_map().to_owned();
         let mut small = None;
@@ -166,22 +204,13 @@ impl ReplayItem {
         let mut resolving = false;
         if let Self::Online(replay) = self {
             if incomplete_vault_map(&map) {
-                let local = match local_by_uid {
-                    Some(index) => index
-                        .get(&replay.uid)
-                        .and_then(|&ix| state.replays.local.get(ix))
-                        .filter(|local| !incomplete_vault_map(&local.map)),
-                    None => state.replays.local.iter().find(|local| {
-                        local.uid == Some(replay.uid) && !incomplete_vault_map(&local.map)
-                    }),
-                };
-                if let Some(local) = local {
-                    map.clone_from(&local.map);
+                if let Some(local) =
+                    local_map(replay.uid).filter(|name| !incomplete_vault_map(name))
+                {
+                    map = local.to_owned();
                 }
             }
-            if let Some(resolved) = state
-                .replays
-                .resolved_maps
+            if let Some(resolved) = resolved_maps
                 .get(&replay.uid)
                 .filter(|resolved| incomplete_vault_map(&map) && !resolved.is_empty())
             {
@@ -190,8 +219,8 @@ impl ReplayItem {
             resolving = generated_placeholder(&map)
                 && replay.replay_available
                 && replay.uid > 0
-                && !state.replays.resolved_maps.contains_key(&replay.uid)
-                && state.auth.mode != AuthMode::Offline;
+                && !resolved_maps.contains_key(&replay.uid)
+                && !offline;
             if !replay.map_thumbnail_url.is_empty() {
                 small = Some(replay.map_thumbnail_url.clone());
             }
@@ -202,9 +231,7 @@ impl ReplayItem {
                 .rsplit(['/', '\\'])
                 .find(|part| !part.is_empty())
                 .unwrap_or(&map);
-            state
-                .coop
-                .missions
+            missions
                 .iter()
                 .find(|mission| {
                     mission.map_folder_name.eq_ignore_ascii_case(name)
@@ -212,7 +239,7 @@ impl ReplayItem {
                 })
                 .or_else(|| {
                     (map.trim().is_empty() || map.eq_ignore_ascii_case("unknown map"))
-                        .then(|| coop_by_title(self.title(), &state.coop.missions))
+                        .then(|| coop_by_title(self.title(), missions))
                         .flatten()
                 })
         } else {
@@ -404,29 +431,152 @@ fn card_columns(viewport: f32, rail: f32) -> usize {
 }
 
 impl ReplaysView {
-    fn row_keys(&self, cx: &App) -> Vec<String> {
-        self.core.read(cx).read(|state| {
-            self.displayed
-                .iter()
-                .filter_map(|&index| match self.source {
-                    ReplaysSection::Online => state
-                        .replays
-                        .vault
-                        .get(index)
-                        .map(|replay| format!("online-{}", replay.uid)),
-                    ReplaysSection::Local => state
-                        .replays
-                        .local
-                        .get(index)
-                        .map(|replay| format!("local-{}", replay.path)),
-                    ReplaysSection::Live => state
-                        .lobby
-                        .live_games
-                        .get(index)
-                        .map(|game| format!("live-{}", game.id)),
-                })
-                .collect()
-        })
+    fn row_keys(&self, _cx: &App) -> Vec<String> {
+        self.displayed
+            .iter()
+            .filter_map(|&index| match self.source {
+                ReplaysSection::Online => self
+                    .snapshot
+                    .online
+                    .get(index)
+                    .map(|replay| format!("online-{}", replay.uid)),
+                ReplaysSection::Local => self
+                    .displayed_library
+                    .entries
+                    .get(index)
+                    .map(|replay| format!("local-{}", replay.path)),
+                ReplaysSection::Live => self
+                    .snapshot
+                    .live
+                    .get(index)
+                    .map(|game| format!("live-{}", game.id)),
+            })
+            .collect()
+    }
+
+    fn prepare_entry(&mut self, slot: usize, colors: &crate::theme::Tokens) -> Option<usize> {
+        if self.row_cache.entries.contains_key(&slot) {
+            #[cfg(test)]
+            {
+                self.row_cache.hits += 1;
+            }
+            return Some(slot);
+        }
+        let &index = self.displayed.get(slot)?;
+        let tiles = self.layout == CustomGameView::Tiles;
+        let item = match self.source {
+            ReplaysSection::Online => {
+                ReplayItem::Online(Arc::clone(self.snapshot.online.get(index)?))
+            }
+            ReplaysSection::Local => {
+                ReplayItem::Local(Arc::clone(self.displayed_library.entries.get(index)?))
+            }
+            ReplaysSection::Live => ReplayItem::Live(Arc::clone(self.snapshot.live.get(index)?)),
+        };
+        let group = if tiles || self.source == ReplaysSection::Live {
+            None
+        } else {
+            let group_by_day = self.groups_by_day();
+            let previous = slot
+                .checked_sub(1)
+                .and_then(|prev| self.displayed.get(prev))
+                .copied();
+            let day = |idx: usize| {
+                if !group_by_day {
+                    return None;
+                }
+                let time = match self.source {
+                    ReplaysSection::Online => {
+                        crate::datetime::parse_instant(&self.snapshot.online.get(idx)?.start_time)
+                    }
+                    ReplaysSection::Local => Some(
+                        search::local_timestamp(self.displayed_library.entries.get(idx)?).into(),
+                    )
+                    .filter(|timestamp| *timestamp > 0),
+                    ReplaysSection::Live => None,
+                };
+                time.map(crate::datetime::short_date)
+            };
+            let date = day(index);
+            result_group(slot, group_by_day, date.clone(), previous.and_then(day)).map(|label| {
+                let rows = &self.displayed[slot..];
+                let count = if group_by_day {
+                    rows.iter().take_while(|&&idx| day(idx) == date).count()
+                } else {
+                    rows.len()
+                };
+                (label, count)
+            })
+        };
+        let preview = item.preview_data_from_snapshot(
+            &self.snapshot,
+            &self.local_library,
+            &self.maps,
+            self.offline,
+        );
+        let live_map_size = matches!(item, ReplayItem::Live(_))
+            .then(|| {
+                crate::views::play::maps::compact_map_size_cached(
+                    &self.maps,
+                    &preview.map,
+                    &self.snapshot.installed_map_sizes,
+                    &self.snapshot.decoded_map_sizes,
+                )
+            })
+            .flatten();
+        let mut lookup_uid = None;
+        let teams = if tiles {
+            let online = item.uid().and_then(|id| {
+                if let Some(found) = self.snapshot.online_lookups.get(&id) {
+                    Some(found.as_ref())
+                } else {
+                    if matches!(item, ReplayItem::Live(_))
+                        && !self.snapshot.known_lookups.contains(&id)
+                    {
+                        lookup_uid = Some(id);
+                    }
+                    None
+                }
+            });
+            let local = match &item {
+                ReplayItem::Online(replay) => self
+                    .local_library
+                    .by_uid
+                    .get(&replay.uid)
+                    .and_then(|&ix| self.local_library.entries.get(ix))
+                    .map(|entry| entry.as_ref()),
+                _ => None,
+            };
+            let mut lineup = roster::lineup(&item, online, local);
+            roster::fill_live_ratings_cached(&mut lineup, &item, &self.snapshot.live_profiles);
+            self.snapshot.roster_style.prepare_card(&mut lineup, colors);
+            Rc::new(lineup)
+        } else {
+            Rc::new(Vec::new())
+        };
+        let host_color = match &item {
+            ReplayItem::Live(game) if !game.host.is_empty() => {
+                Some(self.snapshot.roster_style.name_color(&game.host, colors))
+            }
+            _ => None,
+        };
+        #[cfg(test)]
+        {
+            self.row_cache.builds += 1;
+        }
+        self.row_cache.entries.insert(
+            slot,
+            PreparedEntry {
+                item,
+                preview,
+                live_map_size,
+                teams,
+                host_color,
+                lookup_uid,
+                group,
+            },
+        );
+        Some(slot)
     }
 
     fn render_row(
@@ -436,98 +586,33 @@ impl ReplaysView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tiles = self.layout == CustomGameView::Tiles;
-        let (busy, tracking, entries) = self.core.read(cx).read(|state| {
-            let entries = self
-                .grid
-                .row(row)
-                .filter_map(|index| {
-                    let &index = self.displayed.get(index)?;
-                    let item = match self.source {
-                        ReplaysSection::Online => {
-                            ReplayItem::Online(state.replays.vault.get(index)?.clone())
-                        }
-                        ReplaysSection::Local => {
-                            ReplayItem::Local(state.replays.local.get(index)?.clone())
-                        }
-                        ReplaysSection::Live => {
-                            ReplayItem::Live(state.lobby.live_games.get(index)?.clone())
-                        }
-                    };
-                    let group = if tiles || self.source == ReplaysSection::Live {
-                        None
-                    } else {
-                        let group_by_day = self.groups_by_day();
-                        let previous = row
-                            .checked_sub(1)
-                            .and_then(|row| self.displayed.get(row))
-                            .copied();
-                        let day = |index: usize| {
-                            if !group_by_day {
-                                return None;
-                            }
-                            let time = match self.source {
-                                ReplaysSection::Online => crate::datetime::parse_instant(
-                                    &state.replays.vault.get(index)?.start_time,
-                                ),
-                                ReplaysSection::Local => Some(
-                                    search::local_timestamp(state.replays.local.get(index)?).into(),
-                                )
-                                .filter(|timestamp| *timestamp > 0),
-                                ReplaysSection::Live => None,
-                            };
-                            time.map(crate::datetime::short_date)
-                        };
-                        let date = day(index);
-                        result_group(row, group_by_day, date.clone(), previous.and_then(day)).map(
-                            |label| {
-                                let rows = &self.displayed[row..];
-                                let count = if group_by_day {
-                                    rows.iter().take_while(|&&index| day(index) == date).count()
-                                } else {
-                                    rows.len()
-                                };
-                                (label, count)
-                            },
-                        )
-                    };
-                    let preview =
-                        item.preview_data_indexed(state, &self.maps, Some(&self.local_by_uid));
-                    let mut lookup = None;
-                    let teams = if tiles {
-                        let online =
-                            item.uid()
-                                .and_then(|id| match state.replays.online_lookups.get(&id) {
-                                    Some(OnlineLookup::Found(replay)) => Some(replay.as_ref()),
-                                    None if matches!(item, ReplayItem::Live(_)) => {
-                                        lookup = Some(id);
-                                        None
-                                    }
-                                    _ => None,
-                                });
-                        let local = match &item {
-                            ReplayItem::Online(replay) => self
-                                .local_by_uid
-                                .get(&replay.uid)
-                                .and_then(|&ix| state.replays.local.get(ix)),
-                            _ => None,
-                        };
-                        let mut teams = roster::lineup(&item, online, local);
-                        roster::fill_live_ratings(&mut teams, &item, &state.social);
-                        teams
-                    } else {
-                        Vec::new()
-                    };
-                    Some((item, preview, teams, lookup, group))
-                })
-                .collect::<Vec<_>>();
-            (
-                matches!(state.replays.status, ReplayStatus::Connecting { .. }),
-                state.replays.live_tracking.clone(),
-                entries,
-            )
-        });
-        let mut cards = Vec::with_capacity(entries.len());
-        for (item, preview, teams, lookup, group) in entries {
+        let colors = tokens(cx).clone();
+        let language = crate::i18n::language();
+        self.row_cache
+            .sync_environment((colors.text, colors.muted, colors.surface), language);
+        let slots: Vec<usize> = self.grid.row(row).collect();
+        let mut prepared_slots = Vec::with_capacity(slots.len());
+        for slot in slots {
+            if let Some(slot) = self.prepare_entry(slot, &colors) {
+                prepared_slots.push(slot);
+            }
+        }
+        let busy = matches!(
+            self.snapshot.playback_status,
+            ReplayStatus::Connecting { .. }
+        );
+        let tracking = self.snapshot.live_tracking.clone();
+        let downloading_uid = match self.snapshot.download_status {
+            ReplayDownloadStatus::Downloading { uid, .. } => Some(uid),
+            _ => None,
+        };
+        let mut cards = Vec::with_capacity(prepared_slots.len());
+        for slot in prepared_slots {
+            let lookup = self
+                .row_cache
+                .entries
+                .get(&slot)
+                .and_then(|entry| entry.lookup_uid);
             if let Some(uid) = lookup.filter(|uid| self.live.asked.insert(*uid)) {
                 self.live.queue_lookup(uid, cx);
             }
@@ -536,9 +621,30 @@ impl ReplaysView {
                 tracking: tracking.as_ref(),
             };
             if tiles {
-                cards.push(self.card(item, preview, teams, actions, cx));
+                let Some(entry) = self.row_cache.entries.get(&slot) else {
+                    continue;
+                };
+                let item = entry.item.clone();
+                let preview = entry.preview.clone();
+                let live_map_size = entry.live_map_size.clone();
+                let teams = Rc::clone(&entry.teams);
+                cards.push(self.card(
+                    item,
+                    &preview,
+                    live_map_size.as_deref(),
+                    &teams,
+                    actions,
+                    cx,
+                ));
             } else {
-                let row = self.table_row(item, preview, actions, cx);
+                let Some(entry) = self.row_cache.entries.get(&slot) else {
+                    continue;
+                };
+                let item = entry.item.clone();
+                let preview = entry.preview.clone();
+                let host_color = entry.host_color;
+                let group = entry.group.clone();
+                let row = self.table_row(item, &preview, host_color, downloading_uid, actions, cx);
                 return div()
                     .w_full()
                     .flex()
@@ -593,7 +699,9 @@ impl ReplaysView {
     fn table_row(
         &mut self,
         item: ReplayItem,
-        preview: PreviewData,
+        preview: &PreviewData,
+        host_color: Option<Hsla>,
+        downloading_uid: Option<i32>,
         actions: CardActions<'_>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -624,7 +732,7 @@ impl ReplaysView {
                     let kind = live::game_type_label(&game.game_type);
                     format!("{} \u{b7} {kind}", preview.label)
                 }
-                _ => preview.label,
+                _ => preview.label.clone(),
             }),
             px(if live { 13. } else { 14. }),
             &colors,
@@ -715,7 +823,7 @@ impl ReplaysView {
                 name,
                 players,
                 rating,
-                host_cell(game, &self.core, &colors, cx),
+                host_cell(game, host_color.unwrap_or(colors.text), &self.core, &colors),
                 mods,
                 watch,
             ]
@@ -765,10 +873,7 @@ impl ReplaysView {
                 ReplayItem::Online(replay) => {
                     let uid = replay.uid;
                     if replay.replay_available {
-                        let downloading = self.core.read(cx).read(|state| matches!(
-                            &state.replays.download_status,
-                            ReplayDownloadStatus::Downloading { uid: running, .. } if *running == uid
-                        ));
+                        let downloading = downloading_uid == Some(uid);
                         action_row = action_row.child(
                             list_action("replay-row-download", "download", &colors)
                                 .tooltip(crate::i18n::label("replays.detail.download"))
@@ -1011,14 +1116,14 @@ impl ReplaysView {
     fn card(
         &mut self,
         item: ReplayItem,
-        preview: PreviewData,
-        teams: Vec<roster::Team>,
+        preview: &PreviewData,
+        live_map_size: Option<&str>,
+        teams: &[roster::Team],
         actions: CardActions<'_>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = tokens(cx).clone();
         let id = item.identity();
-        let is_live = matches!(item, ReplayItem::Live(_));
         let watched = self.watched.read(cx).contains(&item);
         let primary = self.card_watch(&item, &id, &actions, true, cx);
 
@@ -1031,10 +1136,9 @@ impl ReplaysView {
             item.title().to_owned()
         };
         let image = preview.image(&mut self.art, &self.core, &self.maps, false, cx);
-        let click = Rc::new(item);
-        let pointer = Rc::clone(&click);
-        let keyboard = Rc::clone(&click);
-        let accessibility_item = Rc::clone(&click);
+        let pointer = item.clone();
+        let keyboard = item.clone();
+        let accessibility_item = item.clone();
         let accessible = cx.weak_entity();
         let watched_border = colors.text;
         let card = div()
@@ -1077,21 +1181,22 @@ impl ReplaysView {
                         .update(cx, |marks, cx| marks.set(&pointer, true, cx));
                     this.send(pointer.watch(), cx);
                 } else {
-                    this.open_detail((*pointer).clone(), window, cx);
+                    this.open_detail(pointer.clone(), window, cx);
                 }
             }))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 if !event.keystroke.modifiers.modified()
                     && matches!(event.keystroke.key.as_str(), "enter" | "space")
                 {
-                    this.open_detail((*keyboard).clone(), window, cx);
+                    this.open_detail(keyboard.clone(), window, cx);
                     cx.stop_propagation();
                 }
             }))
             .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
-                let item = (*accessibility_item).clone();
+                let item = accessibility_item.clone();
                 let _ = accessible.update(cx, |this, cx| this.open_detail(item, window, cx));
             });
+        let click = &item;
         let count = click.player_count();
         let rating = click.rating();
         let additional = {
@@ -1099,7 +1204,7 @@ impl ReplaysView {
             // each, the label on hover and for screen readers. The date shows
             // the time of day on hover; the cell has no room for both.
             let started = click.timestamp();
-            let (real, game) = match click.as_ref() {
+            let (real, game) = match click {
                 ReplayItem::Online(replay) => {
                     (replay.duration_seconds, replay.game_duration_seconds)
                 }
@@ -1107,7 +1212,7 @@ impl ReplaysView {
                 ReplayItem::Live(_) => (None, None),
             };
             let mut host = None;
-            let facts = if let ReplayItem::Live(game) = click.as_ref() {
+            let facts = if let ReplayItem::Live(game) = click {
                 // `LiveReplayCards.tsx`: only what is known, the host last
                 // across both columns.
                 let mods = game.sim_mods.len();
@@ -1277,19 +1382,12 @@ impl ReplaysView {
         } else {
             &preview.label
         };
-        let map_size = is_live
-            .then(|| {
-                self.core.read(cx).read(|state| {
-                    crate::views::play::maps::compact_map_size(&self.maps, &preview.map, state)
-                })
-            })
-            .flatten();
-        let map_name = match map_size {
+        let map_name = match live_map_size {
             Some(size) => format!("{map_name} ({size})"),
             None => map_name.to_owned(),
         };
         let mut facts = vec![t_args("replays.card.onMap", &[("map", &map_name)])];
-        let note = match click.as_ref() {
+        let note = match click {
             ReplayItem::Online(replay) if !replay.replay_available => {
                 Some(t("replays.card.notUploaded"))
             }
@@ -1307,7 +1405,7 @@ impl ReplaysView {
             .font_weight(FontWeight::SEMIBOLD)
             .truncate()
             .child(title);
-        let reviews = match click.as_ref() {
+        let reviews = match click {
             ReplayItem::Online(replay) => {
                 replay
                     .reviews_count
@@ -1372,16 +1470,15 @@ impl ReplaysView {
                         .child(primary),
                 )
                 .when(!teams.is_empty(), |node| {
-                    node.child(roster::render(
+                    node.child(roster::render_card_prepared(
                         teams,
-                        false,
                         self.show_results && self.source == ReplaysSection::Online,
                         (!self.offline).then(|| roster::PlayerActions {
                             core: self.core.clone(),
                             replay_id: click.uid(),
                             close_replay: false,
                         }),
-                        self.core.read(cx),
+                        &colors,
                         cx,
                     ))
                 })
@@ -1507,24 +1604,17 @@ impl ReplaysView {
         if self.rewind_pending.take() {
             self.grid.list.scroll_to(ListOffset::default());
         }
-        let (status, playback, warning, more, pages, online_total, lobby) =
-            self.core.read(cx).read(|state| {
-                let replay = &state.replays;
-                let status = match self.source {
-                    ReplaysSection::Online => replay.vault_status.clone(),
-                    ReplaysSection::Local => replay.local_status.clone(),
-                    ReplaysSection::Live => VaultStatus::Ready,
-                };
-                (
-                    status,
-                    replay.status.clone(),
-                    replay.last_warning.clone(),
-                    replay.vault_has_more,
-                    replay.vault_total_pages,
-                    replay.vault_total_records,
-                    state.lobby.status,
-                )
-            });
+        let status = match self.source {
+            ReplaysSection::Online => self.snapshot.vault_status.clone(),
+            ReplaysSection::Local => self.snapshot.local_status.clone(),
+            ReplaysSection::Live => VaultStatus::Ready,
+        };
+        let playback = self.snapshot.playback_status.clone();
+        let warning = self.snapshot.last_warning.clone();
+        let more = self.snapshot.vault_has_more;
+        let pages = self.snapshot.vault_total_pages;
+        let online_total = self.snapshot.vault_total_records;
+        let lobby = self.snapshot.lobby_status;
         if self.source == ReplaysSection::Online && status == VaultStatus::Ready {
             crate::shell::results_drawn(faf_domain::state::Tab::Replays, false, cx);
         }
@@ -1590,7 +1680,9 @@ impl ReplaysView {
             );
         }
         let (empty, hint) = match self.source {
-            ReplaysSection::Local if status == VaultStatus::Loading => {
+            ReplaysSection::Local
+                if status == VaultStatus::Loading || self.local_search_task.is_some() =>
+            {
                 ("replays.local.scanning", None)
             }
             ReplaysSection::Local if self.local_watched_only => (
@@ -1839,11 +1931,7 @@ impl ReplaysView {
             ),
             ReplaysSection::Live => (
                 self.summary(None, None),
-                if self
-                    .core
-                    .read(cx)
-                    .read(|state| state.maps.vault_status == MapListStatus::Loading)
-                {
+                if self.snapshot.maps_vault_status == MapListStatus::Loading {
                     "replays.live.loadingPreviews"
                 } else {
                     "replays.live.selectGame"
@@ -2084,13 +2172,11 @@ impl ReplaysView {
         }
         if let ReplayItem::Local(replay) = &item {
             if replay.status == LocalReplayStatus::Unread {
-                let index = self.core.read(cx).read(|state| {
-                    state
-                        .replays
-                        .local
-                        .iter()
-                        .position(|record| record.path == replay.path)
-                });
+                let index = self
+                    .displayed_library
+                    .entries
+                    .iter()
+                    .position(|record| record.path == replay.path);
                 if let Some(index) = index {
                     let limit = (index + 1) as u32;
                     if limit > self.local_limit {
@@ -2105,15 +2191,7 @@ impl ReplaysView {
                 .uid()
                 .filter(|uid| *uid > 0 && !matches!(item, ReplayItem::Online(_)))
             {
-                let known = self.core.read(cx).read(|state| {
-                    matches!(
-                        state.replays.online_lookups.get(&uid),
-                        Some(
-                            OnlineLookup::Loading | OnlineLookup::Found(_) | OnlineLookup::Missing
-                        )
-                    )
-                });
-                if !known {
+                if !self.snapshot.known_lookups.contains(&uid) {
                     self.send(ReplayCommand::LookUpOnline { uid }, cx);
                 }
             }
@@ -2126,16 +2204,13 @@ impl ReplaysView {
 /// `LivePlayerName`: a name in a table cell does not say it has one.
 fn host_cell(
     game: &Game,
+    color: Hsla,
     core: &Entity<Core>,
     colors: &crate::theme::Tokens,
-    cx: &App,
 ) -> AnyElement {
     if game.host.is_empty() {
         return replay_cell(t("common.notAvailable"), None, px(12.), colors);
     }
-    let color = core
-        .read(cx)
-        .read(|state| roster::player_name_color(state, &game.host, colors));
     let menu = PlayerMenu::new(core, game.host.clone());
     let right = menu.clone();
     div()
@@ -2279,7 +2354,7 @@ mod tests {
             mission(3, "The Hunt", "hunt"),
             mission(4, "Bug", "bug"),
         ];
-        let replay = ReplayItem::Online(VaultReplay {
+        let replay = ReplayItem::Online(Arc::new(VaultReplay {
             uid: 42,
             title: "Operation Prime-Target 3/4".into(),
             map: "unknown map".into(),
@@ -2299,7 +2374,7 @@ mod tests {
             validity: String::new(),
             victory_condition: String::new(),
             leaderboard: String::new(),
-        });
+        }));
         let index = MapIndex::default();
         assert_eq!(replay.preview_data(&state, &index).label, "Prime Target");
         state.replays.resolved_maps.insert(42, "hunt".into());
@@ -2330,5 +2405,102 @@ mod tests {
             Some(t("replays.list.results"))
         );
         assert_eq!(result_group(1, false, Some("Today".into()), None), None);
+    }
+
+    #[::core::prelude::v1::test]
+    fn snapshot_preview_and_row_cache_avoid_deep_clones_and_invalidate() {
+        let mut state = AppState::default();
+        state.coop.missions = vec![mission(2, "Prime Target", "prime")];
+        state.replays.resolved_maps.insert(42, "hunt".into());
+        let vault = Arc::new(VaultReplay {
+            uid: 42,
+            title: "Operation Prime-Target".into(),
+            map: "unknown map".into(),
+            map_thumbnail_url: String::new(),
+            mod_name: "coop".into(),
+            start_time: String::new(),
+            end_time: String::new(),
+            replay_available: true,
+            duration_seconds: None,
+            game_duration_seconds: None,
+            teams: vec![],
+            average_rating: None,
+            quality: None,
+            reviews_average: None,
+            reviews_count: None,
+            game_version: None,
+            validity: String::new(),
+            victory_condition: String::new(),
+            leaderboard: String::new(),
+        });
+        let item = ReplayItem::Online(Arc::clone(&vault));
+        let cloned = item.clone();
+        // Cloning ReplayItem shares the underlying Arc with zero deep copies.
+        assert_eq!(Arc::strong_count(&vault), 3);
+        drop(cloned);
+        assert_eq!(Arc::strong_count(&vault), 2);
+
+        let snapshot = ReplaysSnapshot {
+            coop_missions: state.coop.missions.clone(),
+            resolved_maps: state.replays.resolved_maps.clone(),
+            ..Default::default()
+        };
+        let local_lib = LocalReplayLibrary::default();
+        let index = MapIndex::default();
+        assert_eq!(
+            item.preview_data_from_snapshot(&snapshot, &local_lib, &index, false)
+                .label,
+            item.preview_data(&state, &index).label
+        );
+
+        let mut cache = PreparedRowCache::default();
+        let dark = (
+            hsla(0., 0., 0.9, 1.),
+            hsla(0., 0., 0.6, 1.),
+            hsla(0., 0., 0.1, 1.),
+        );
+        let light = (
+            hsla(0., 0., 0.1, 1.),
+            hsla(0., 0., 0.4, 1.),
+            hsla(0., 0., 0.95, 1.),
+        );
+        cache.sync_environment(dark, "en");
+        cache.entries.insert(
+            0,
+            PreparedEntry {
+                item: item.clone(),
+                preview: item.preview_data_from_snapshot(&snapshot, &local_lib, &index, false),
+                live_map_size: None,
+                teams: Rc::new(Vec::new()),
+                host_color: None,
+                lookup_uid: None,
+                group: None,
+            },
+        );
+        assert_eq!(cache.entries.len(), 1);
+        cache.sync_environment(dark, "en");
+        assert_eq!(cache.entries.len(), 1);
+        cache.sync_environment(light, "en");
+        assert!(cache.entries.is_empty());
+        cache.entries.insert(
+            0,
+            PreparedEntry {
+                item,
+                preview: PreviewData {
+                    resolving: false,
+                    map: String::new(),
+                    label: String::new(),
+                    small: None,
+                    large: None,
+                },
+                live_map_size: None,
+                teams: Rc::new(Vec::new()),
+                host_color: None,
+                lookup_uid: None,
+                group: None,
+            },
+        );
+        cache.sync_environment(light, "de");
+        assert!(cache.entries.is_empty());
     }
 }

@@ -599,94 +599,10 @@ pub fn render_game_panels(
                 .into_any_element(),
             );
         }
-        group2.push(render_debugger(view, colors, cx));
     }
 
-    let core_mi = core.clone();
-    group2.push(
-        setting_row(
-            t("settings.game.multipleInstances"),
-            Some(t("settings.game.multipleInstancesHint")),
-            None,
-            None,
-            setting_switch(
-                "settings-game-multiple-instances",
-                prefs.allow_multiple_instances,
-                false,
-                t("settings.game.multipleInstances"),
-                move |allow_multiple_instances, _, cx| {
-                    dispatch_game(
-                        &core_mi,
-                        GamePreferencesPatch {
-                            allow_multiple_instances: Some(allow_multiple_instances),
-                            ..Default::default()
-                        },
-                        cx,
-                    );
-                },
-            ),
-            colors,
-        )
-        .into_any_element(),
-    );
-
-    let core_fa = core.clone();
-    group2.push(
-        setting_row(
-            t("settings.game.forceAffinity"),
-            Some(t("settings.game.forceAffinityHint")),
-            None,
-            None,
-            setting_switch(
-                "settings-game-force-affinity",
-                prefs.force_affinity,
-                false,
-                t("settings.game.forceAffinity"),
-                move |force_affinity, _, cx| {
-                    dispatch_game(
-                        &core_fa,
-                        GamePreferencesPatch {
-                            force_affinity: Some(force_affinity),
-                            ..Default::default()
-                        },
-                        cx,
-                    );
-                },
-            ),
-            colors,
-        )
-        .into_any_element(),
-    );
-
-    let core_pl = core.clone();
-    group2.push(
-        setting_row(
-            t("settings.game.pipeLiveReplay"),
-            Some(t("settings.game.pipeLiveReplayHint")),
-            None,
-            None,
-            setting_switch(
-                "settings-game-pipe-live-replay",
-                prefs.pipe_live_replay,
-                false,
-                t("settings.game.pipeLiveReplay"),
-                move |pipe_live_replay, _, cx| {
-                    dispatch_game(
-                        &core_pl,
-                        GamePreferencesPatch {
-                            pipe_live_replay: Some(pipe_live_replay),
-                            ..Default::default()
-                        },
-                        cx,
-                    );
-                },
-            ),
-            colors,
-        )
-        .into_any_element(),
-    );
-
     // Linux runtime (on non-Windows, or whenever backend reports a non-NotNeeded status)
+    // stays visible outside the collapsed Advanced fold so required setup warnings are never hidden.
     if game_needs_launch_wrapper() || view.linux_runtime != LinuxRuntimeStatus::NotNeeded {
         group2.push(
             render_linux_runtime_block(
@@ -699,134 +615,263 @@ pub fn render_game_panels(
         );
     }
 
-    // Launch wrapper
-    let wrapper_dirty =
-        view.game_ui.wrapper_input.read(cx).value().trim() != view.game_ui.persisted_wrapper;
-    let wrapper_hint = if game_needs_launch_wrapper() {
-        t("settings.game.launchWrapperHint")
-    } else {
-        t("settings.game.launchWrapperHintWindows")
-    };
-    let wrapper_note = if game_needs_launch_wrapper() {
-        t("settings.game.launchWrapperNote")
-    } else {
-        t("settings.game.launchWrapperNoteWindows")
-    };
-    group2.push(
-        setting_block(colors)
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.text)
-                    .child(t("settings.game.launchWrapperLabel")),
-            )
-            .child(
-                div()
-                    .max_w(px(520.))
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(wrapper_hint),
-            )
-            .child(
-                Input::new(&view.game_ui.wrapper_input)
-                    .small()
-                    .min_h(px(34.))
-                    .bg(colors.bg)
-                    .text_size(crate::text_scale::body())
-                    .aria_label(t("settings.game.launchWrapperLabel")),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(colors.space(3))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(12.))
-                            .text_color(colors.muted)
-                            .child(wrapper_note),
-                    )
-                    .child(
-                        crate::controls::button("settings-game-wrapper-save")
-                            .h(px(32.))
-                            .disabled(!wrapper_dirty)
-                            .label(t("settings.game.saveArguments"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.commit_launch_wrapper(cx);
-                            })),
-                    ),
+    let mut panels =
+        vec![settings_group("settings-group-game-main", None, group1, colors).into_any_element()];
+    if !group2.is_empty() {
+        panels.push(
+            settings_group(
+                "settings-group-game-launch",
+                Some(t("settings.game.group.launch")),
+                group2,
+                colors,
             )
             .into_any_element(),
+        );
+    }
+    let adv_hit = super::sections::keys_match(
+        &view.search_query,
+        &[
+            "settings.category.advanced",
+            "settings.game.fafDebugger",
+            "settings.game.fafDebuggerHint",
+            "settings.game.multipleInstances",
+            "settings.game.multipleInstancesHint",
+            "settings.game.forceAffinity",
+            "settings.game.forceAffinityHint",
+            "settings.game.pipeLiveReplay",
+            "settings.game.pipeLiveReplayHint",
+            "settings.game.launchWrapperLabel",
+            "settings.game.launchWrapperHint",
+            "settings.game.launchWrapperHintWindows",
+            "settings.game.argumentsLabel",
+            "settings.game.argumentsHint",
+        ],
     );
-
-    // Additional launch arguments
-    let args_dirty =
-        view.game_ui.arguments_textarea.read(cx).value() != view.game_ui.persisted_arguments;
-    group2.push(
-        setting_block(colors)
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.text)
-                    .child(t("settings.game.argumentsLabel")),
-            )
-            .child(
-                div()
-                    .max_w(px(520.))
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(t("settings.game.argumentsHint")),
-            )
-            .child(
-                Textarea::new(&view.game_ui.arguments_textarea)
-                    .aria_label(t("settings.game.additionalGameLaunch")),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(colors.space(3))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(12.))
-                            .text_color(colors.muted)
-                            .child(t("settings.game.argumentsNote")),
-                    )
-                    .child(
-                        crate::controls::button("settings-game-args-save")
-                            .h(px(32.))
-                            .disabled(!args_dirty)
-                            .label(t("settings.game.saveArguments"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.commit_additional_arguments(cx);
-                            })),
-                    ),
+    panels.push(view.fold(0, "settings.category.advanced", adv_hit, colors, cx));
+    if view.expanded(0, adv_hit) {
+        let mut advanced = Vec::new();
+        if cfg!(target_os = "windows") {
+            advanced.push(render_debugger(view, colors, cx));
+        }
+        let core_mi = core.clone();
+        advanced.push(
+            setting_row(
+                t("settings.game.multipleInstances"),
+                Some(t("settings.game.multipleInstancesHint")),
+                None,
+                None,
+                setting_switch(
+                    "settings-game-multiple-instances",
+                    prefs.allow_multiple_instances,
+                    false,
+                    t("settings.game.multipleInstances"),
+                    move |allow_multiple_instances, _, cx| {
+                        dispatch_game(
+                            &core_mi,
+                            GamePreferencesPatch {
+                                allow_multiple_instances: Some(allow_multiple_instances),
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                    },
+                ),
+                colors,
             )
             .into_any_element(),
-    );
+        );
 
-    // Group 3: Companion programs
-    let companions_group = render_companions_group(view, colors, cx);
+        let core_fa = core.clone();
+        advanced.push(
+            setting_row(
+                t("settings.game.forceAffinity"),
+                Some(t("settings.game.forceAffinityHint")),
+                None,
+                None,
+                setting_switch(
+                    "settings-game-force-affinity",
+                    prefs.force_affinity,
+                    false,
+                    t("settings.game.forceAffinity"),
+                    move |force_affinity, _, cx| {
+                        dispatch_game(
+                            &core_fa,
+                            GamePreferencesPatch {
+                                force_affinity: Some(force_affinity),
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                    },
+                ),
+                colors,
+            )
+            .into_any_element(),
+        );
 
-    vec![
-        settings_group("settings-group-game-main", None, group1, colors).into_any_element(),
-        settings_group(
-            "settings-group-game-launch",
-            Some(t("settings.game.group.launch")),
-            group2,
-            colors,
-        )
-        .into_any_element(),
-        companions_group.into_any_element(),
-    ]
+        let core_pl = core.clone();
+        advanced.push(
+            setting_row(
+                t("settings.game.pipeLiveReplay"),
+                Some(t("settings.game.pipeLiveReplayHint")),
+                None,
+                None,
+                setting_switch(
+                    "settings-game-pipe-live-replay",
+                    prefs.pipe_live_replay,
+                    false,
+                    t("settings.game.pipeLiveReplay"),
+                    move |pipe_live_replay, _, cx| {
+                        dispatch_game(
+                            &core_pl,
+                            GamePreferencesPatch {
+                                pipe_live_replay: Some(pipe_live_replay),
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                    },
+                ),
+                colors,
+            )
+            .into_any_element(),
+        );
+
+        // Launch wrapper
+        let wrapper_dirty =
+            view.game_ui.wrapper_input.read(cx).value().trim() != view.game_ui.persisted_wrapper;
+        let wrapper_hint = if game_needs_launch_wrapper() {
+            t("settings.game.launchWrapperHint")
+        } else {
+            t("settings.game.launchWrapperHintWindows")
+        };
+        let wrapper_note = if game_needs_launch_wrapper() {
+            t("settings.game.launchWrapperNote")
+        } else {
+            t("settings.game.launchWrapperNoteWindows")
+        };
+        let wrapper_title = t("settings.game.launchWrapperLabel");
+        advanced.push(
+            super::controls::searchable_block(
+                &[&wrapper_title, &wrapper_hint.clone()],
+                setting_block(colors)
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(colors.text)
+                            .child(t("settings.game.launchWrapperLabel")),
+                    )
+                    .child(
+                        div()
+                            .max_w(px(520.))
+                            .text_size(px(12.))
+                            .text_color(colors.muted)
+                            .child(wrapper_hint),
+                    )
+                    .child(
+                        Input::new(&view.game_ui.wrapper_input)
+                            .small()
+                            .min_h(px(34.))
+                            .bg(colors.bg)
+                            .text_size(crate::text_scale::body())
+                            .aria_label(t("settings.game.launchWrapperLabel")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(colors.space(3))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(12.))
+                                    .text_color(colors.muted)
+                                    .child(wrapper_note),
+                            )
+                            .child(
+                                crate::controls::button("settings-game-wrapper-save")
+                                    .h(px(32.))
+                                    .disabled(!wrapper_dirty)
+                                    .label(t("settings.game.saveArguments"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.commit_launch_wrapper(cx);
+                                    })),
+                            ),
+                    ),
+                colors,
+            )
+            .into_any_element(),
+        );
+
+        // Additional launch arguments
+        let args_dirty =
+            view.game_ui.arguments_textarea.read(cx).value() != view.game_ui.persisted_arguments;
+        let args_title = t("settings.game.argumentsLabel");
+        let args_hint = t("settings.game.argumentsHint");
+        advanced.push(
+            super::controls::searchable_block(
+                &[&args_title, &args_hint],
+                setting_block(colors)
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(colors.text)
+                            .child(t("settings.game.argumentsLabel")),
+                    )
+                    .child(
+                        div()
+                            .max_w(px(520.))
+                            .text_size(px(12.))
+                            .text_color(colors.muted)
+                            .child(t("settings.game.argumentsHint")),
+                    )
+                    .child(
+                        Textarea::new(&view.game_ui.arguments_textarea)
+                            .aria_label(t("settings.game.additionalGameLaunch")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(colors.space(3))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(12.))
+                                    .text_color(colors.muted)
+                                    .child(t("settings.game.argumentsNote")),
+                            )
+                            .child(
+                                crate::controls::button("settings-game-args-save")
+                                    .h(px(32.))
+                                    .disabled(!args_dirty)
+                                    .label(t("settings.game.saveArguments"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.commit_additional_arguments(cx);
+                                    })),
+                            ),
+                    ),
+                colors,
+            )
+            .into_any_element(),
+        );
+
+        panels.push(
+            settings_group("settings-game-advanced", None, advanced, colors).into_any_element(),
+        );
+    }
+    let comp_hit = super::sections::companion_matches(&view.search_query);
+    panels.push(view.fold(1, "settings.game.group.companions", comp_hit, colors, cx));
+    if view.expanded(1, comp_hit) {
+        panels.push(render_companions_group(view, colors, cx).into_any_element());
+    }
+    panels
 }
 
 /// The FAF debugger beside its switch: the copy on disk and its download.
@@ -1367,19 +1412,27 @@ fn companion_browse(
 }
 
 fn companion_field(label: String, control: impl IntoElement, colors: &Tokens) -> Div {
-    div()
+    let row = div()
         .flex()
+        .flex_wrap()
         .items_center()
-        .gap(colors.space(3))
+        .gap(colors.space(2))
         .child(
             div()
                 .flex_none()
                 .w(px(160.))
                 .text_size(px(12.))
                 .text_color(colors.muted)
-                .child(label),
+                .child(label.clone()),
         )
-        .child(div().flex_1().min_w_0().child(control))
+        .child(
+            div()
+                .flex_grow(1.)
+                .flex_basis(px(200.))
+                .min_w_0()
+                .child(control),
+        );
+    super::controls::searchable_block(&[&label], row, colors)
 }
 
 fn render_companions_group(
@@ -1765,12 +1818,7 @@ fn render_companions_group(
             .into_any_element(),
     );
 
-    settings_group(
-        "settings-group-game-companions",
-        Some(t("settings.game.group.companions")),
-        items,
-        colors,
-    )
+    settings_group("settings-group-game-companions", None, items, colors)
 }
 
 #[cfg(test)]

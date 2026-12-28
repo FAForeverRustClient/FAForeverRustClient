@@ -1680,18 +1680,18 @@ fn range_spec(low: Field) -> Option<(Field, f32, f32, f32, Unit)> {
     })
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct LocalFilters {
-    query: ReplayQuery,
+    pub(super) query: ReplayQuery,
     recorder: String,
     sim_mod: String,
-    note: String,
-    tags: Vec<String>,
+    pub(super) note: String,
+    pub(super) tags: Vec<String>,
     mode: &'static str,
     featured_mod: String,
     watchable: bool,
     status: Option<LocalReplayStatus>,
-    sort: usize,
+    pub(super) sort: usize,
 }
 
 impl LocalFilters {
@@ -1707,11 +1707,21 @@ impl LocalFilters {
         (self.sort, self.query.sort_descending)
     }
 
-    pub fn indices(
+    #[cfg(test)]
+    pub fn indices<T: std::borrow::Borrow<LocalReplay>>(
         &self,
-        replays: &[LocalReplay],
+        replays: &[T],
         maps: &MapIndex,
         social: &faf_domain::state::settings::SocialPreferences,
+    ) -> Vec<usize> {
+        self.indices_with_notes(replays, maps, &social.replay_notes)
+    }
+
+    pub fn indices_with_notes<T: std::borrow::Borrow<LocalReplay>>(
+        &self,
+        replays: &[T],
+        maps: &MapIndex,
+        replay_notes: &[faf_domain::state::settings::ReplayNote],
     ) -> Vec<usize> {
         let query = &self.query;
         let map = query.map.to_lowercase();
@@ -1724,7 +1734,7 @@ impl LocalFilters {
         let mut file_notes = HashMap::new();
         if filter_notes {
             // Preserve replay_note_for's first-match and game-before-path semantics.
-            for note in &social.replay_notes {
+            for note in replay_notes {
                 if note.replay_id > 0 {
                     game_notes.entry(note.replay_id).or_insert(note);
                 } else if let Some(path) = note.path.as_deref() {
@@ -1736,6 +1746,7 @@ impl LocalFilters {
             .iter()
             .enumerate()
             .filter_map(|(index, replay)| {
+                let replay = replay.borrow();
                 if (after.is_some() || until.is_some())
                     && !in_local_dates(
                         local_timestamp(replay).into(),
@@ -1815,7 +1826,7 @@ impl LocalFilters {
             .collect();
         if matches!(self.sort, 1 | 2) {
             let key = |&i: &usize| {
-                let replay = &replays[i];
+                let replay = replays[i].borrow();
                 if self.sort == 1 {
                     local_title(replay)
                 } else {
@@ -1832,7 +1843,7 @@ impl LocalFilters {
             return indices;
         }
         indices.sort_by(|&a, &b| {
-            let (left, right) = (&replays[a], &replays[b]);
+            let (left, right) = (replays[a].borrow(), replays[b].borrow());
             let order = match self.sort {
                 3 => local_player_count(left).cmp(&local_player_count(right)),
                 4 => left.file_size_bytes.cmp(&right.file_size_bytes),
