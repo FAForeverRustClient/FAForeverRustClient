@@ -1,13 +1,9 @@
 //! How big the authoritative state is, slice by slice, written to the client
 //! log now and then.
 //!
-//! Everything the client holds lives in one [`faf_domain::AppState`], and the
-//! webview mirrors all of it. Whether that is fine at a populated catalogue,
-//! and whether anything in it only ever grows over a long session, were
-//! questions a review could only raise: nothing measured them. This takes the
-//! state's serialised size per slice shortly after startup and again every
-//! half hour, so a session that ran all evening leaves its growth behind as
-//! numbers.
+//! Debug builds and release builds launched with `FAF_STATE_CENSUS=1` measure
+//! the serialised size of each slice of [`faf_domain::AppState`] after two
+//! minutes and every half hour thereafter to track growth over a session.
 //!
 //! The state is cloned under the read lock and measured outside it, so a
 //! writer waits for one copy, not for the serialising.
@@ -23,7 +19,16 @@ const FIRST_CENSUS_AFTER: Duration = Duration::from_secs(120);
 /// Every later one.
 const CENSUS_INTERVAL: Duration = Duration::from_secs(30 * 60);
 
+fn enabled(debug_build: bool, opt_in: Option<&str>) -> bool {
+    debug_build || opt_in == Some("1")
+}
+
 pub(super) fn spawn(sink: EventSink) {
+    let opt_in = std::env::var("FAF_STATE_CENSUS").ok();
+    if !enabled(cfg!(debug_assertions), opt_in.as_deref()) {
+        return;
+    }
+
     tokio::spawn(async move {
         tokio::time::sleep(FIRST_CENSUS_AFTER).await;
         let mut ticker = tokio::time::interval(CENSUS_INTERVAL);
@@ -121,6 +126,16 @@ fn serialized_size(value: &impl serde::Serialize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_census_requires_explicit_opt_in() {
+        assert!(!enabled(false, None));
+        assert!(!enabled(false, Some("0")));
+        assert!(!enabled(false, Some("")));
+        assert!(!enabled(false, Some("invalid")));
+        assert!(enabled(false, Some("1")));
+        assert!(enabled(true, None));
+    }
 
     #[test]
     fn every_slice_is_listed_largest_first_and_adds_up_to_about_the_total() {

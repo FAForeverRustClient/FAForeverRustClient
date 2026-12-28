@@ -84,6 +84,7 @@ Env toggles for local dev, set in the terminal or in `.env.local` (copy `.env.ex
 - `FAF_ICE_ADAPTER_PATH`: optional path override for the bundled `faf-pioneer`
 - `FAF_GAME_PATH`: path to `ForgedAlliance.exe` (its folder must hold `init_<mod>.lua`)
 - `FAF_CLIENT_VERSION`: client version reported to the lobby (defaults to the crate version)
+- `FAF_STATE_CENSUS=1` enables state size logging in release builds. Debug builds enable it by default. The first measurement runs two minutes after launch and repeats every 30 minutes.
 - `FAF_LOG`: optional `tracing` filter for client diagnostics (for example
   `faf_app=debug,faforever_rust_client_lib=info,warn`); the default records client info and all warnings
 - `FAF_ENVIRONMENT`: `production` (the default), `test` (`faforever.xyz`) or `local`
