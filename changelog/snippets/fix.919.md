@@ -1,0 +1,1 @@
+- Turning off opponent alerts now removes existing search offers immediately.

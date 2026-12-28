@@ -447,7 +447,6 @@ pub fn render_appearance_panels(
     let theme = view.settings.theme;
     let prefs = &view.settings.appearance;
     let browsing = &view.settings.browsing;
-    let chat = &view.settings.chat;
 
     // Group 1: Theme + Background
     let mut group1: Vec<AnyElement> = Vec::new();
@@ -853,6 +852,37 @@ pub fn render_appearance_panels(
         .into_any_element(),
     );
 
+    let reset = core.clone();
+    group2.push(
+        div()
+            .py(px(8.))
+            .child(
+                crate::controls::button("layout-reset")
+                    .label(t("settings.category.reset"))
+                    .on_click(move |_, _, cx| {
+                        let defaults = AppearancePreferences::default();
+                        dispatch_appearance(
+                            &reset,
+                            AppearancePreferencesPatch {
+                                density: Some(defaults.density),
+                                ui_scale: Some(defaults.ui_scale),
+                                game_tile_columns: Some(defaults.game_tile_columns),
+                                sidebar_width: Some(defaults.sidebar_width),
+                                replay_flags: Some(defaults.replay_flags),
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                        reset.read(cx).dispatch(SettingsCommand::PatchBrowsing {
+                            patch: Box::new(BrowsingPreferencesPatch {
+                                vault_page_size: Some(0),
+                                ..Default::default()
+                            }),
+                        });
+                    }),
+            )
+            .into_any_element(),
+    );
     // Group 3: Hover panels & motion
     let mut group3: Vec<AnyElement> = Vec::new();
     let core_hp = core.clone();
@@ -982,13 +1012,63 @@ pub fn render_appearance_panels(
         .into_any_element(),
     );
 
+    let reset = core.clone();
+    group3.push(
+        div()
+            .py(px(8.))
+            .child(
+                crate::controls::button("motion-reset")
+                    .label(t("settings.category.reset"))
+                    .on_click(move |_, _, cx| {
+                        let defaults = AppearancePreferences::default();
+                        dispatch_appearance(
+                            &reset,
+                            AppearancePreferencesPatch {
+                                reduce_motion: Some(defaults.reduce_motion),
+                                hover_panels: Some(defaults.hover_panels),
+                                hover_open_delay_ms: Some(defaults.hover_open_delay_ms),
+                                hover_close_delay_ms: Some(defaults.hover_close_delay_ms),
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                    }),
+            )
+            .into_any_element(),
+    );
+    vec![
+        settings_group("settings-group-appearance-theme", None, group1, colors).into_any_element(),
+        settings_group(
+            "settings-group-appearance-layout",
+            Some(t("settings.appearance.group.layout")),
+            group2,
+            colors,
+        )
+        .into_any_element(),
+        settings_group(
+            "settings-group-appearance-motion",
+            Some(t("settings.appearance.group.motion")),
+            group3,
+            colors,
+        )
+        .into_any_element(),
+    ]
+}
+
+pub(super) fn name_panel(
+    view: &super::SettingsView,
+    colors: &Tokens,
+    cx: &mut Context<super::SettingsView>,
+) -> AnyElement {
+    let core = &view.core;
+    let chat = &view.settings.chat;
     // Group 4: Name colors
     let mut group4: Vec<AnyElement> = Vec::new();
     let core_cn = core.clone();
     group4.push(
         setting_row(
             t("settings.chat.colorEveryName"),
-            None,
+            Some(t("settings.category.nameHint")),
             None,
             None,
             setting_switch(
@@ -1013,30 +1093,13 @@ pub fn render_appearance_panels(
     );
     group4.push(render_name_colors_block(view, colors, cx).into_any_element());
 
-    vec![
-        settings_group("settings-group-appearance-theme", None, group1, colors).into_any_element(),
-        settings_group(
-            "settings-group-appearance-layout",
-            Some(t("settings.appearance.group.layout")),
-            group2,
-            colors,
-        )
-        .into_any_element(),
-        settings_group(
-            "settings-group-appearance-motion",
-            Some(t("settings.appearance.group.motion")),
-            group3,
-            colors,
-        )
-        .into_any_element(),
-        settings_group(
-            "settings-group-appearance-colors",
-            Some(t("settings.appearance.group.nameColors")),
-            group4,
-            colors,
-        )
-        .into_any_element(),
-    ]
+    settings_group(
+        "settings-group-chat-colors",
+        Some(t("settings.appearance.group.nameColors")),
+        group4,
+        colors,
+    )
+    .into_any_element()
 }
 
 fn render_name_colors_block(

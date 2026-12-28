@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { CachedGameVersion, ChangelogRelease } from "../../ipc/bindings";
@@ -66,4 +66,34 @@ it("does not fetch a release index for development builds alone", () => {
   render(<GameCacheSettingsSection />);
   expect(sentCommands()).toHaveLength(0);
   expect(line(development.name).textContent).toContain(en["settings.game.cachedVersionDevelopment"]);
+});
+
+it("keeps installed, protected and required versions out of individual removal", async () => {
+  seed([
+    { ...version(3840), protected: false, requiredBy: "FAF Beta" },
+    { ...version(3839), protected: true },
+    version(3838),
+  ], [release("3840"), release("3839"), release("3838")]);
+  render(<GameCacheSettingsSection />);
+  expect(screen.getByText(en["settings.storage.requiredBy"].replace("{name}", "FAF Beta"))).toBeTruthy();
+  expect(screen.queryAllByText(en["settings.game.companions.remove"])).toHaveLength(0);
+  expect(screen.getAllByText(en["settings.storage.unmanaged"])).toHaveLength(1);
+  await userEvent.setup().click(screen.getByText(en["settings.storage.protect"]));
+  expect(sentCommands()).toEqual([{ kind: "Settings", command: { type: "protectGameVersion",
+    payload: { name: "FAF Build 3840", version: 3840, protect: true } } }]);
+});
+
+it("requires confirmation for a single build and for clearing all game files", async () => {
+  seed([{ ...version(3840), protected: false }], [release("3840")]);
+  render(<GameCacheSettingsSection />);
+  const user = userEvent.setup();
+  await user.click(screen.getByText(en["settings.storage.clearAll"]));
+  expect(screen.getByText(en["settings.storage.confirmAll"])).toBeTruthy();
+  await user.click(screen.getByText(en["common.cancel"]));
+  await user.click(screen.getByText(en["settings.game.companions.remove"]));
+  expect(screen.getByText(en["settings.storage.confirmOne"])).toBeTruthy();
+  expect(sentCommands()).toEqual([]);
+  await user.click(within(screen.getByRole("dialog")).getByText(en["settings.game.companions.remove"]));
+  expect(sentCommands()).toEqual([{ kind: "Settings", command: { type: "removeGameVersion",
+    payload: { name: "FAF Build 3840", version: 3840 } } }]);
 });

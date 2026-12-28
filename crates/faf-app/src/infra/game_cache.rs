@@ -31,6 +31,21 @@ impl GameCachePort for DiskGameCache {
         }
     }
 
+    async fn clear_temporary(&self) {
+        if let Some(root) = Self::root() {
+            super::game_updater::cache::clear_temporary(&root).await;
+        }
+    }
+
+    async fn manage_version(&self, name: String, version: i32, protect: Option<bool>) {
+        if let Some(root) = Self::root() {
+            let _ = tokio::task::spawn_blocking(move || {
+                super::game_updater::cache::manage_version(&root, &name, version, protect);
+            })
+            .await;
+        }
+    }
+
     async fn inspect(&self, install_dirs: &[PathBuf]) -> Option<GameCacheInfo> {
         let root = Self::root()?;
         Some(super::game_updater::inspect_game_cache(&root, install_dirs).await)

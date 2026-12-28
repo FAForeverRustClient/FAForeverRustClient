@@ -863,6 +863,9 @@ fn settings(command: &SettingsCommand) -> CommandPolicy {
         | SettingsCommand::CheckInstalls
         | SettingsCommand::RefreshGameCache
         | SettingsCommand::ClearGameCache
+        | SettingsCommand::ClearTemporaryGameFiles
+        | SettingsCommand::ProtectGameVersion { .. }
+        | SettingsCommand::RemoveGameVersion { .. }
         | SettingsCommand::AddCompanion { .. }
         | SettingsCommand::PatchCompanion { .. }
         | SettingsCommand::RemoveCompanion { .. }

@@ -19,6 +19,7 @@ pub(super) fn put_in_store(cache_dir: &Path, group: &str, bytes: &[u8]) -> Strin
 
 pub(super) fn build_entry(version: i32, files: &[(&str, &str, &str)]) -> CacheManifestEntry {
     CacheManifestEntry {
+        protected: false,
         featured_mod: "faf".to_string(),
         version: Some(version),
         resolved_version: version,

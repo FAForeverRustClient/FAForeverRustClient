@@ -1267,7 +1267,8 @@ pub fn settings_section_for_notification(section: &str) -> Option<SettingsSectio
     match section {
         "paths" | "folders" => Some(SettingsSection::Paths),
         "gameCache" | "cache" => Some(SettingsSection::Cache),
-        "updates" | "general" => Some(SettingsSection::General),
+        "updates" => Some(SettingsSection::Updates),
+        "general" => Some(SettingsSection::General),
         "appearance" => Some(SettingsSection::Appearance),
         "chat" => Some(SettingsSection::Chat),
         "notifications" => Some(SettingsSection::Notifications),
@@ -1441,7 +1442,7 @@ mod tests {
         );
         assert_eq!(
             settings_section_for_notification("updates"),
-            Some(SettingsSection::General)
+            Some(SettingsSection::Updates)
         );
         assert_eq!(
             settings_section_for_notification("notifications"),

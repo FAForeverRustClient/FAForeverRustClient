@@ -27,7 +27,7 @@ import { useTranslation } from "../../i18n/useTranslation";
 import type { MessageKey } from "../../i18n/catalog/en";
 import { formatShortDateTime } from "../../shared/format/dates";
 import { runsOnWindows } from "../../shared/platform";
-import { SettingsGroup, SettingsSwitch } from "./SettingControls";
+import { SettingsGroup, SettingsSwitch, useSettingsIndexEntry } from "./SettingControls";
 
 /** Mirrors `faf_domain::state::settings::MAX_COMPANION_PROGRAMS`. */
 const MAX_COMPANION_PROGRAMS = 16;
@@ -76,6 +76,7 @@ export function CompanionProgramsSettings() {
   const { t } = useTranslation();
   const companions = useAppStore((state) => state.state.settings.game.companions ?? []);
   const runs = useAppStore((state) => state.state.install.companions);
+  useSettingsIndexEntry(t("settings.game.companions.hint"), t("settings.game.companions.add"));
 
   const add = () =>
     ipc.run(
@@ -86,7 +87,10 @@ export function CompanionProgramsSettings() {
     );
 
   return (
-    <SettingsGroup title={t("settings.game.group.companions")} hint={t("settings.game.companions.hint")}>
+    <SettingsGroup>
+      <div className="setting-block">
+        <span className="muted">{t("settings.game.companions.hint")}</span>
+      </div>
       {companions.map((entry) => (
         <CompanionEntry
           key={entry.id}
@@ -262,6 +266,7 @@ function CompanionEntry({ entry, run }: { entry: CompanionProgram; run: Companio
  * only name one.
  */
 function Field({ label, group = false, children }: { label: string; group?: boolean; children: ReactNode }) {
+  useSettingsIndexEntry(label);
   const Row = group ? "div" : "label";
   return (
     <Row className="companion-field">

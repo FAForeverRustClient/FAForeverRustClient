@@ -7,6 +7,7 @@ use faf_domain::state::settings::{GamePreferencesPatch, MAX_KEPT_GENERATED_MAPS}
 use faf_domain::state::{CachedGameVersion, GameCacheInfo, GamePreferences, SettingsCommand};
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Disableable, Sizable, WindowExt};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -150,19 +151,152 @@ fn open_version_folder(name: &str) {
 
 // The panel lives only while the Cache page is mounted. A fresh visit
 // measures the directory again, while ordinary redraws reuse the result.
-#[derive(IntoElement, Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 enum CachePanel {
     Pictures,
     Responses,
     News,
 }
 
-impl RenderOnce for CachePanel {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        window.use_keyed_state(("settings-cache", self as usize), cx, move |_, cx| {
-            CacheUsage::request(self, false, cx)
+/// Keep the measurements and total in sync without rescanning on paint.
+pub(super) struct Storage {
+    panels: Vec<Entity<CacheUsage>>,
+    maps: UsageState,
+    _measurement: Task<()>,
+}
+
+impl Storage {
+    pub(super) fn new(maps_dir: String, cx: &mut Context<super::SettingsView>) -> Self {
+        let panels = [
+            CachePanel::Pictures,
+            CachePanel::Responses,
+            CachePanel::News,
+        ]
+        .into_iter()
+        .map(|kind| {
+            let panel = cx.new(|cx| CacheUsage::request(kind, false, cx));
+            cx.observe(&panel, |_, _, cx| cx.notify()).detach();
+            panel
+        })
+        .collect();
+        Self {
+            panels,
+            maps: UsageState::Pending,
+            _measurement: Self::measure_maps(maps_dir, cx),
+        }
+    }
+
+    fn measure_maps(maps_dir: String, cx: &mut Context<super::SettingsView>) -> Task<()> {
+        let task = cx.background_spawn(async move { generated_usage(&maps_dir) });
+        cx.spawn(async move |owner, cx| {
+            let result = task.await;
+            let _ = owner.update(cx, |view, cx| {
+                if let Some(storage) = &mut view.storage {
+                    storage.maps = result.map_or(UsageState::Failed, UsageState::Ready);
+                    cx.notify();
+                }
+            });
         })
     }
+
+    pub(super) fn remeasure_maps(
+        &mut self,
+        maps_dir: String,
+        cx: &mut Context<super::SettingsView>,
+    ) {
+        self.maps = UsageState::Pending;
+        self._measurement = Self::measure_maps(maps_dir, cx);
+    }
+
+    fn summary(&self, game: f64, colors: &Tokens, cx: &App) -> AnyElement {
+        let mut total = game;
+        let mut incomplete = false;
+        let mut rows = div().flex().flex_col().gap(px(6.)).py(px(12.));
+        let line = |key: &'static str, size: String| {
+            div()
+                .flex()
+                .justify_between()
+                .gap(px(8.))
+                .text_size(px(12.))
+                .child(div().text_color(colors.muted).child(t(key)))
+                .child(div().text_color(colors.text).child(size))
+        };
+        rows = rows.child(line("settings.game.cacheStorage", format_bytes(game)));
+        let mut measure = |state: &UsageState| match state {
+            UsageState::Ready(usage) => {
+                total += usage.bytes as f64;
+                format_bytes(usage.bytes as f64)
+            }
+            UsageState::Pending => {
+                incomplete = true;
+                "...".into()
+            }
+            UsageState::Failed => {
+                incomplete = true;
+                "N/A".into()
+            }
+        };
+        for panel in &self.panels {
+            let panel = panel.read(cx);
+            let name = match panel.kind {
+                CachePanel::Pictures => "settings.pictures.title",
+                CachePanel::Responses => "settings.responses.title",
+                CachePanel::News => "settings.newsCache.title",
+            };
+            rows = rows.child(line(name, measure(&panel.result)));
+        }
+        rows = rows.child(line("maps.generate.resultTitle", measure(&self.maps)));
+        if !incomplete {
+            rows = rows.child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .gap(px(8.))
+                    .pt(px(8.))
+                    .border_t_1()
+                    .border_color(colors.border)
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.text)
+                    .child(t("settings.storage.total"))
+                    .child(format_bytes(total)),
+            );
+        }
+        settings_group("cache-summary", None, vec![rows.into_any_element()], colors)
+            .into_any_element()
+    }
+}
+
+fn generated_usage(maps_dir: &str) -> std::io::Result<crate::http::disk::Usage> {
+    use faf_domain::protocol::map_generator::is_generated_map;
+    let mut usage = crate::http::disk::Usage::default();
+    let entries = match std::fs::read_dir(maps_dir) {
+        Ok(entries) => entries,
+        Err(e) if maps_dir.is_empty() || e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(usage)
+        }
+        Err(e) => return Err(e),
+    };
+    let mut pending = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() && is_generated_map(&entry.file_name().to_string_lossy()) {
+            pending.push(entry.path());
+        }
+    }
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let meta = entry.metadata()?;
+            if meta.is_dir() {
+                pending.push(entry.path());
+            } else if meta.is_file() {
+                usage.bytes += meta.len();
+                usage.files += 1;
+            }
+        }
+    }
+    Ok(usage)
 }
 
 struct CacheUsage {
@@ -291,7 +425,78 @@ impl Render for CacheUsage {
     }
 }
 
+fn confirm_removal(
+    core: Entity<Core>,
+    target: Option<(String, i32)>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if window.has_active_dialog(cx) {
+        return;
+    }
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let colors = crate::theme::tokens(cx).clone();
+        let owner = core.clone();
+        let selection = target.clone();
+        let title = target
+            .as_ref()
+            .map(|(name, _)| name.clone())
+            .unwrap_or_else(|| t("settings.storage.clearAll"));
+        let confirm_label = if target.is_some() {
+            t("settings.game.companions.remove")
+        } else {
+            t("settings.storage.clearAll")
+        };
+        dialog.title(title).width(px(490.)).child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(16.))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(px(19.))
+                        .text_color(colors.muted)
+                        .child(t(if target.is_some() {
+                            "settings.storage.confirmOne"
+                        } else {
+                            "settings.storage.confirmAll"
+                        })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(8.))
+                        .child(
+                            crate::controls::button("cancel-clear")
+                                .h(px(32.))
+                                .label(t("common.cancel"))
+                                .on_click(|_, window, cx| window.close_dialog(cx)),
+                        )
+                        .child(
+                            crate::controls::button("confirm-clear")
+                                .h(px(32.))
+                                .danger()
+                                .label(confirm_label)
+                                .on_click(move |_, window, cx| {
+                                    let command = match selection.clone() {
+                                        Some((name, version)) => {
+                                            SettingsCommand::RemoveGameVersion { name, version }
+                                        }
+                                        None => SettingsCommand::ClearGameCache,
+                                    };
+                                    owner.read(cx).dispatch(command);
+                                    window.close_dialog(cx);
+                                }),
+                        ),
+                ),
+        )
+    });
+}
+
 pub fn render_cache_panels(
+    storage: Option<&Storage>,
     core: &Entity<Core>,
     prefs: &GamePreferences,
     cache_info: &GameCacheInfo,
@@ -466,6 +671,7 @@ pub fn render_cache_panels(
     let core_clear = core.clone();
     let storage_actions = div()
         .flex()
+        .flex_wrap()
         .items_center()
         .gap(colors.space(2))
         .child(
@@ -481,16 +687,6 @@ pub fn render_cache_panels(
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.refresh_game_cache(cx);
                 })),
-        )
-        .child(
-            crate::controls::button("settings-cache-clear")
-                .h(px(32.))
-                .label(t("settings.game.clearCache"))
-                .on_click(move |_, _, cx| {
-                    core_clear
-                        .read(cx)
-                        .dispatch(SettingsCommand::ClearGameCache);
-                }),
         );
 
     let mut group2: Vec<AnyElement> = Vec::new();
@@ -528,7 +724,13 @@ pub fn render_cache_panels(
             };
             let open_name = ver.name.clone();
             let url = ver.url.clone();
+            let manager = core.clone();
+            let remove = core.clone();
+            let name = ver.name.clone();
+            let remove_name = name.clone();
+            let version = ver.version;
             let row = div()
+                .flex_wrap()
                 .flex()
                 .items_center()
                 .gap(colors.space(1))
@@ -544,10 +746,11 @@ pub fn render_cache_panels(
                             &[("name", &ver.name)],
                         ))
                         .flex()
-                        .flex_1()
-                        .min_w_0()
+                        .flex_grow(1.)
+                        .flex_wrap()
+                        .min_w(px(180.))
                         .items_center()
-                        .gap(colors.space(3))
+                        .gap(colors.space(2))
                         .min_h(px(32.))
                         .px(colors.space(2))
                         .rounded(colors.radius("sm"))
@@ -562,8 +765,8 @@ pub fn render_cache_panels(
                         )
                         .child(
                             div()
-                                .flex_1()
-                                .min_w_0()
+                                .flex_grow(1.)
+                                .min_w(px(120.))
                                 .truncate()
                                 .text_size(px(13.))
                                 .text_color(colors.text)
@@ -586,6 +789,60 @@ pub fn render_cache_panels(
                                 .child(format_bytes(ver.size_bytes)),
                         ),
                 )
+                .when_some(ver.protected, |row, protected| {
+                    row.child(
+                        crate::controls::button(("protect-version", ix))
+                            .small()
+                            .label(t(if protected {
+                                "settings.storage.release"
+                            } else {
+                                "settings.storage.protect"
+                            }))
+                            .on_click(move |_, _, cx| {
+                                manager
+                                    .read(cx)
+                                    .dispatch(SettingsCommand::ProtectGameVersion {
+                                        name: name.clone(),
+                                        version,
+                                        protect: !protected,
+                                    })
+                            }),
+                    )
+                    .when(!protected && ver.required_by.is_none(), |row| {
+                        row.child(
+                            crate::controls::button(("remove-version", ix))
+                                .small()
+                                .label(t("settings.game.companions.remove"))
+                                .on_click(move |_, window, cx| {
+                                    confirm_removal(
+                                        remove.clone(),
+                                        Some((remove_name.clone(), version)),
+                                        window,
+                                        cx,
+                                    )
+                                }),
+                        )
+                    })
+                })
+                .when_some(ver.required_by.as_deref(), |row, dependency| {
+                    row.child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(colors.muted)
+                            .child(t_args(
+                                "settings.storage.requiredBy",
+                                &[("name", dependency)],
+                            )),
+                    )
+                })
+                .when(ver.protected.is_none(), |row| {
+                    row.child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(colors.muted)
+                            .child(t("settings.storage.unmanaged")),
+                    )
+                })
                 .when_some(url, |d, href| {
                     d.child(
                         crate::controls::button(("settings-cache-ver-link", ix))
@@ -605,25 +862,83 @@ pub fn render_cache_panels(
     };
 
     group2.push(
-        setting_block(colors)
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.text)
-                    .child(t("settings.game.knownVersions")),
-            )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(t("settings.game.knownVersionsHint")),
-            )
-            .child(versions_body)
-            .into_any_element(),
+        super::controls::searchable_block(
+            &[
+                &t("settings.game.knownVersions"),
+                &t("settings.game.knownVersionsHint"),
+                &t("settings.storage.protect"),
+                &t("settings.storage.release"),
+            ],
+            setting_block(colors)
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(colors.text)
+                        .child(t("settings.game.knownVersions")),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(colors.muted)
+                        .child(t("settings.game.knownVersionsHint")),
+                )
+                .child(versions_body),
+            colors,
+        )
+        .into_any_element(),
     );
 
-    vec![
+    let temp_owner = core.clone();
+    let managed_text = t("settings.storage.managed");
+    let temp_text = t("settings.storage.temporary");
+    let clear_all_text = t("settings.storage.clearAll");
+    let cache_empty = cache_info.total_files == 0;
+    group2.push(
+        super::controls::searchable_block(
+            &[&managed_text, &temp_text, &clear_all_text],
+            setting_block(colors)
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(colors.muted)
+                        .child(managed_text.clone()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(8.))
+                        .child(
+                            crate::controls::button("settings-cache-temp")
+                                .h(px(32.))
+                                .label(temp_text.clone())
+                                .on_click(move |_, _, cx| {
+                                    temp_owner
+                                        .read(cx)
+                                        .dispatch(SettingsCommand::ClearTemporaryGameFiles)
+                                }),
+                        )
+                        .child(
+                            crate::controls::button("settings-cache-clear")
+                                .h(px(32.))
+                                .danger()
+                                .disabled(cache_empty)
+                                .label(clear_all_text.clone())
+                                .on_click(move |_, window, cx| {
+                                    confirm_removal(core_clear.clone(), None, window, cx)
+                                }),
+                        ),
+                ),
+            colors,
+        )
+        .into_any_element(),
+    );
+    let mut panels = Vec::new();
+    if let Some(storage) = storage {
+        panels.push(storage.summary(cache_info.total_size_bytes, colors, cx));
+    }
+    panels.extend([
         settings_group("settings-group-cache-prefs", None, group1, colors).into_any_element(),
         settings_group(
             "settings-group-cache-storage",
@@ -632,10 +947,21 @@ pub fn render_cache_panels(
             colors,
         )
         .into_any_element(),
-        CachePanel::Pictures.into_any_element(),
-        CachePanel::Responses.into_any_element(),
-        CachePanel::News.into_any_element(),
-    ]
+    ]);
+    if let Some(storage) = storage {
+        panels.extend(storage.panels.iter().map(|panel| {
+            let (title, hint) = match panel.read(cx).kind {
+                CachePanel::Pictures => (t("settings.pictures.title"), t("settings.pictures.hint")),
+                CachePanel::Responses => {
+                    (t("settings.responses.title"), t("settings.responses.hint"))
+                }
+                CachePanel::News => (t("settings.newsCache.title"), t("settings.newsCache.hint")),
+            };
+            super::controls::searchable_block(&[&title, &hint], panel.clone(), colors)
+                .into_any_element()
+        }));
+    }
+    panels
 }
 
 #[cfg(test)]
@@ -645,6 +971,8 @@ mod tests {
 
     fn sample_version(name: &str, version: i32, url: Option<&str>) -> CachedGameVersion {
         CachedGameVersion {
+            required_by: None,
+            protected: None,
             name: name.into(),
             version,
             file_count: 4,

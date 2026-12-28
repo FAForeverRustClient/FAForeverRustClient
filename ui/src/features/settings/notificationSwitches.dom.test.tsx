@@ -167,16 +167,16 @@ it("shows help only over the info icon, never over the label or control", async 
   expect(sentCommands()).toHaveLength(0);
 });
 
-it("indexes hidden help and lets the user read it without opening the delivery table", async () => {
+it("indexes hidden help and dismisses a clicked tooltip on window scroll", async () => {
   await mountNotifications();
-  const label = en["settings.notifications.delivery"];
-  const hint = en["settings.notifications.deliveryHint"];
+  const label = en["settings.notifications.duration"];
+  const hint = en["settings.notifications.durationHint"];
   const icon = screen.getByRole("button", { name: `ⓘ ${label}` });
   expect(sectionMatches("notifications", hint)).toBe(true);
+  expect(sectionMatches("notifications", en["settings.notifications.deliveryHint"])).toBe(true);
   expect(screen.queryByText(hint)).toBeNull();
   await userEvent.setup().click(icon);
   expect(screen.getByRole("tooltip").textContent).toBe(hint);
-  expect(icon.closest("details")?.open).toBe(false);
   fireEvent.scroll(window);
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
@@ -273,4 +273,27 @@ it("does not overwrite a newer sound choice when an older file import finishes l
     await Promise.resolve();
   });
   expect(sentCommands()).toEqual([]);
+});
+
+it("explains disabled draft channels and preserves overrides when draft alerts are switched on", async () => {
+  await mountNotifications();
+  const label = en["settings.notifications.draftTurn"];
+  const channel = label + ": " + en["settings.notifications.delivery.sound"];
+  const reason = en["settings.notifications.enableEvent"];
+  const input = screen.getByRole<HTMLInputElement>("checkbox", { name: channel + " (" + reason + ")" });
+  expect(input.disabled).toBe(true);
+  const preferences = useAppStore.getState().state.settings.notifications;
+  applyEvent({ kind: "Settings", event: { field: "notifications", value: {
+    ...preferences, draftTurn: true, delivery: { draftTurn: { sound: false, popup: null, desktop: null } },
+  } } });
+  const sound = screen.getByRole<HTMLInputElement>("checkbox", { name: channel });
+  expect(sound.disabled).toBe(false);
+  expect(sound.checked).toBe(false);
+  const picker = screen.getByRole<HTMLSelectElement>("combobox", {
+    name: en["settings.notifications.soundFor"].replace("{what}", label),
+  });
+  expect(picker.disabled).toBe(true);
+  await userEvent.setup().click(sound);
+  expect(sentCommands()).toEqual([{ kind: "Settings", command: { type: "patchNotifications",
+    payload: { patch: { delivery: { events: { draftTurn: { sound: true } } } } } } }]);
 });

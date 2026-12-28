@@ -1,8 +1,9 @@
-import type { AppearancePreferencesPatch, ChatPreferencesPatch, UiDensity } from "../../ipc/bindings";
+import { Button } from "../../design-system/Button";
+import { INITIAL_STATE } from "../../ipc/initialState";
+import type { AppearancePreferencesPatch, UiDensity } from "../../ipc/bindings";
 import { ipc } from "../../ipc/client";
 import { useAppStore } from "../../store/store";
 import { SettingRow, SettingsGroup, SettingsSwitch } from "./SettingControls";
-import { ChatNameColorSettings } from "./ChatNameColorSettings";
 import { ThemePicker } from "./ThemePicker";
 import { BackgroundSettings } from "./BackgroundSettings";
 import { useTranslation } from "../../i18n/useTranslation";
@@ -19,9 +20,6 @@ import {
 const save = (patch: AppearancePreferencesPatch) =>
   ipc.send({ kind: "Settings", command: { type: "patchAppearance", payload: { patch } } });
 
-/** The chat slice keeps its own two display settings; this register draws them. */
-const saveChat = (patch: ChatPreferencesPatch) =>
-  ipc.send({ kind: "Settings", command: { type: "patchChat", payload: { patch } } });
 
 /** Within `MIN_UI_SCALE`/`MAX_UI_SCALE` in the domain, which clamps anything else. */
 const UI_SCALES = [100, 125, 150, 175] as const;
@@ -113,7 +111,6 @@ export function AppearanceSettingsSection() {
       },
     });
   const activePageSize = browsing.vaultPageSize || DEFAULT_VAULT_PAGE_SIZE;
-  const chat = useAppStore((state) => state.state.settings.chat);
 
   return (
     <>
@@ -228,6 +225,11 @@ export function AppearanceSettingsSection() {
             label={t("settings.appearance.replayFlags")}
           />
         </SettingRow>
+        <div className="setting-block setting-block-actions"><Button onClick={() => {
+          const { density, uiScale, gameTileColumns, sidebarWidth, replayFlags } = INITIAL_STATE.settings.appearance;
+          void save({ density, uiScale, gameTileColumns, sidebarWidth, replayFlags });
+          void saveVaultPageSize(DEFAULT_VAULT_PAGE_SIZE);
+        }}>{t("settings.category.reset")}</Button></div>
       </SettingsGroup>
       <SettingsGroup title={t("settings.appearance.group.motion")}>
         <SettingRow
@@ -295,29 +297,12 @@ export function AppearanceSettingsSection() {
             label={t("settings.appearance.reduceMotion")}
           />
         </SettingRow>
+        <div className="setting-block setting-block-actions"><Button onClick={() => {
+          const { reduceMotion, hoverPanels, hoverOpenDelayMs, hoverCloseDelayMs } = INITIAL_STATE.settings.appearance;
+          void save({ reduceMotion, hoverPanels, hoverOpenDelayMs, hoverCloseDelayMs });
+        }}>{t("settings.category.reset")}</Button></div>
       </SettingsGroup>
-      <SettingsGroup title={t("settings.appearance.group.nameColors")}>
-        {/* The name colours, which are not a chat setting however they are
-            stored. `App` projects the friend and foe choices onto the document
-            root as `--color-friend` and `--color-foe`, and the only stylesheet
-            that consumes them is the lobby's: they paint the borders, badges and
-            player counts on the custom game tiles in the Play tab. Somebody who
-            recolours their friends is recolouring the client, and filing that
-            under Chat put it two registers away from what it visibly changes.
 
-            The generated-colour switch comes with them rather than staying
-            behind: it decides the colour of everyone the rules below do not
-            name, and splitting a rule from its fallback across two registers is
-            the arrangement this rewrite exists to end. */}
-        <SettingRow label={t("settings.chat.colorEveryName")}>
-          <SettingsSwitch
-            checked={chat.coloredNames}
-            onChange={(coloredNames) => void saveChat({ coloredNames })}
-            label={t("settings.chat.colorEveryName")}
-          />
-        </SettingRow>
-        <ChatNameColorSettings preferences={chat} onSave={(next) => void saveChat(next)} />
-      </SettingsGroup>
     </>
   );
 }
