@@ -168,6 +168,7 @@ impl RenderOnce for CachePanel {
 struct CacheUsage {
     kind: CachePanel,
     result: UsageState,
+    _inspection: Option<Task<()>>,
 }
 
 enum UsageState {
@@ -187,17 +188,24 @@ impl CacheUsage {
             };
             Some(crate::http::disk::Usage { bytes, files })
         });
-        cx.spawn(async move |view, cx| {
+        let ui_task = cx.spawn(async move |view, cx| {
             let usage = task.await;
             let _ = view.update(cx, |this, cx| {
                 this.result = usage.map_or(UsageState::Failed, UsageState::Ready);
                 cx.notify();
             });
-        })
-        .detach();
+        });
         Self {
             kind,
             result: UsageState::Pending,
+            // Leaving Settings may cancel a read, but must not cancel an
+            // explicit Clear before the background job reaches its worker.
+            _inspection: if clear {
+                ui_task.detach();
+                None
+            } else {
+                Some(ui_task)
+            },
         }
     }
 }

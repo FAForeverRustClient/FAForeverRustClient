@@ -1,0 +1,3 @@
+- Local replay searches in the native client no longer stall other views while filtering.
+- Scrolling and hovering replay lists in the native client uses less memory and fewer copies.
+- Pictures keep loading while the native client checks cached files in Settings.

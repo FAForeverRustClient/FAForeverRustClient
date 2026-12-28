@@ -150,6 +150,31 @@ pub(super) fn fill_live_ratings(teams: &mut [Team], item: &ReplayItem, social: &
     }
 }
 
+/// Snapshot-backed equivalent of [`fill_live_ratings`] so replay card rendering
+/// stays free of `AppState` locks.
+pub(super) fn fill_live_ratings_cached(
+    teams: &mut [Team],
+    item: &ReplayItem,
+    profiles: &HashMap<String, PlayerProfile>,
+) {
+    let ReplayItem::Live(game) = item else {
+        return;
+    };
+    if [&game.mod_name, &game.game_type]
+        .iter()
+        .any(|kind| kind.eq_ignore_ascii_case("coop"))
+    {
+        return;
+    }
+    for member in teams.iter_mut().flat_map(|team| &mut team.members) {
+        if member.rating.is_none() {
+            member.rating = profiles
+                .get(&member.name.to_lowercase())
+                .and_then(|profile| rating_for_game(profile, game));
+        }
+    }
+}
+
 fn merge_local(teams: &mut Vec<Team>, local: Option<&LocalReplay>) {
     let Some(local) = local else {
         return;
@@ -420,12 +445,30 @@ pub(super) fn is_sole_team(teams: &[Team]) -> bool {
 /// Resolve a player's nickname colour matching `usePlayerStyle` in
 /// `ui/src/shared/components/nameColors.tsx`.
 pub(in crate::views) fn player_name_color(state: &AppState, name: &str, colors: &Tokens) -> Hsla {
+    resolve_name_color(
+        name,
+        colors,
+        &state.settings.chat.name_colors,
+        state.settings.chat.colored_names,
+        state.auth.player.as_ref().map(|p| p.name.as_str()),
+        &state.social.friends,
+        &state.social.foes,
+    )
+}
+
+fn resolve_name_color(
+    name: &str,
+    colors: &Tokens,
+    name_colors: &faf_domain::state::settings::ChatNameColors,
+    colored_names: bool,
+    self_name: Option<&str>,
+    friends: &[String],
+    foes: &[String],
+) -> Hsla {
     if name.is_empty() {
         return colors.text;
     }
-    let chat = &state.settings.chat;
-    if let Some(color) = chat
-        .name_colors
+    if let Some(color) = name_colors
         .players
         .iter()
         .find(|(login, _)| login.eq_ignore_ascii_case(name))
@@ -433,20 +476,20 @@ pub(in crate::views) fn player_name_color(state: &AppState, name: &str, colors: 
     {
         return color;
     }
-    if let Some(self_name) = state.auth.player.as_ref().map(|p| p.name.as_str()) {
+    if let Some(self_name) = self_name {
         if name.eq_ignore_ascii_case(self_name) {
-            if let Some(color) = hex_color(&chat.name_colors.self_color) {
+            if let Some(color) = hex_color(&name_colors.self_color) {
                 return color;
             }
         }
     }
-    if state.social.is_friend(name) {
-        return hex_color(&chat.name_colors.friends).unwrap_or_else(|| colors.color("friend"));
+    if friends.iter().any(|f| f.eq_ignore_ascii_case(name)) {
+        return hex_color(&name_colors.friends).unwrap_or_else(|| colors.color("friend"));
     }
-    if state.social.is_foe(name) {
-        return hex_color(&chat.name_colors.foes).unwrap_or_else(|| colors.color("foe"));
+    if foes.iter().any(|f| f.eq_ignore_ascii_case(name)) {
+        return hex_color(&name_colors.foes).unwrap_or_else(|| colors.color("foe"));
     }
-    if chat.colored_names {
+    if colored_names {
         return colors.nick_color(name);
     }
     colors.text
@@ -904,6 +947,90 @@ fn format_signed(value: i32) -> String {
     }
 }
 
+/// Snapshot of social and chat-colour settings so replay cards and live host
+/// cells can resolve player colours and flags without acquiring `AppState`
+/// during rendering.
+#[derive(Default)]
+pub(super) struct RosterStyleSnapshot {
+    pub show_flags: bool,
+    colored_names: bool,
+    name_colors: faf_domain::state::settings::ChatNameColors,
+    self_name: Option<String>,
+    pub friends: Vec<String>,
+    foes: Vec<String>,
+    player_countries: HashMap<String, String>,
+}
+
+impl RosterStyleSnapshot {
+    pub fn from_state(state: &AppState) -> Self {
+        let show_flags = state.settings.appearance.replay_flags;
+        let player_countries = if show_flags {
+            state
+                .social
+                .players
+                .iter()
+                .filter(|player| !player.country.is_empty())
+                .map(|player| (player.login.to_lowercase(), player.country.clone()))
+                .collect()
+        } else {
+            HashMap::new()
+        };
+        Self {
+            show_flags,
+            colored_names: state.settings.chat.colored_names,
+            name_colors: state.settings.chat.name_colors.clone(),
+            self_name: state.auth.player.as_ref().map(|p| p.name.clone()),
+            friends: state.social.friends.clone(),
+            foes: state.social.foes.clone(),
+            player_countries,
+        }
+    }
+
+    pub fn relationships_changed(&self, state: &AppState) -> bool {
+        self.friends != state.social.friends || self.foes != state.social.foes
+    }
+
+    pub fn name_color(&self, name: &str, colors: &Tokens) -> Hsla {
+        resolve_name_color(
+            name,
+            colors,
+            &self.name_colors,
+            self.colored_names,
+            self.self_name.as_deref(),
+            &self.friends,
+            &self.foes,
+        )
+    }
+
+    pub fn prepare_card(&self, teams: &mut [Team], colors: &Tokens) {
+        for player in teams.iter_mut().flat_map(|team| &mut team.members) {
+            if !self.show_flags {
+                player.country = None;
+            }
+            if player.ai {
+                player.name_color = Some(colors.muted);
+                continue;
+            }
+            player.name_color = Some(self.name_color(&player.name, colors));
+            if self.show_flags && player.country.as_deref().is_none_or(str::is_empty) {
+                if let Some(country) = self.player_countries.get(&player.name.to_lowercase()) {
+                    player.country = Some(country.clone());
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn render_card_prepared(
+    teams: &[Team],
+    results: bool,
+    actions: Option<PlayerActions>,
+    colors: &Tokens,
+    cx: &App,
+) -> Div {
+    render_card(teams, results, actions, colors, cx)
+}
+
 pub(super) fn render(
     mut teams: Vec<Team>,
     detail: bool,
@@ -950,7 +1077,7 @@ pub(super) fn render(
     if detail {
         render_detail(teams, results, actions, &colors, cx)
     } else {
-        render_card(teams, results, actions, &colors, cx)
+        render_card(&teams, results, actions, &colors, cx)
     }
 }
 
@@ -1472,7 +1599,7 @@ fn render_detail_member(
 
 /// Compact roster inside a replay card (`ReplayCardRoster`).
 fn render_card(
-    teams: Vec<Team>,
+    teams: &[Team],
     results: bool,
     actions: Option<PlayerActions>,
     colors: &Tokens,
@@ -1480,7 +1607,7 @@ fn render_card(
 ) -> Div {
     let playing = teams.iter().filter(|team| team.id >= 0).count();
     let outcomes = if results {
-        team_outcomes(&teams)
+        team_outcomes(teams)
     } else {
         vec![Outcome::Unknown; teams.len()]
     };
@@ -1489,7 +1616,7 @@ fn render_card(
         .flex_wrap()
         .items_start()
         .gap(colors.space(2))
-        .children(teams.into_iter().zip(outcomes).map(|(team, outcome)| {
+        .children(teams.iter().zip(outcomes).map(|(team, outcome)| {
             let observer = team.id < 0;
             let label = team_label(team.id, playing);
             let sole = playing == 1;
@@ -1562,7 +1689,7 @@ fn render_card(
                                 })),
                         ),
                 )
-                .children(team.members.into_iter().enumerate().map(|(ix, member)| {
+                .children(team.members.iter().enumerate().map(|(ix, member)| {
                     let key = format!("card-{team_id}-{ix}");
                     let won = per_player && parse_outcome(&member.outcome) == Outcome::Victory;
                     render_card_member(
@@ -1585,7 +1712,7 @@ fn render_card(
 }
 
 fn render_card_member(
-    member: Member,
+    member: &Member,
     key: &str,
     observer: bool,
     results: bool,
@@ -1653,9 +1780,9 @@ fn render_card_member(
             )
         })
         .children(faction.map(|icon| div().flex_none().child(icon)))
-        .children(member.country.and_then(|country| {
-            let flag = crate::flags::flag(&country)?;
-            let label = crate::countries::country_label(&country);
+        .children(member.country.as_deref().and_then(|country| {
+            let flag = crate::flags::flag(country)?;
+            let label = crate::countries::country_label(country);
             Some(
                 div()
                     .id(SharedString::from(format!("replay-country-{key}")))
@@ -1685,7 +1812,7 @@ fn render_card_member(
                         aria_label: tip,
                         detail: false,
                         leading: Vec::new(),
-                        name: member.name,
+                        name: member.name.clone(),
                         name_color,
                         trailing: Vec::new(),
                     })
@@ -1695,7 +1822,7 @@ fn render_card_member(
                     .min_w_0()
                     .truncate()
                     .text_color(name_color)
-                    .child(member.name)
+                    .child(member.name.clone())
                     .into_any_element()
             },
         ))
@@ -1711,6 +1838,19 @@ mod tests {
         fill_live_ratings, merge_local, team_outcomes, winner_of, Member, Outcome, ReplayItem, Team,
     };
     use crate::i18n::{t, t_args};
+
+    #[test]
+    fn replay_colors_follow_relationships_even_without_flags() {
+        let mut state = super::AppState::default();
+        state.settings.appearance.replay_flags = false;
+        let old = super::RosterStyleSnapshot::from_state(&state);
+        state.social.friends.push("Alpha".into());
+        assert!(old.relationships_changed(&state));
+        let new = super::RosterStyleSnapshot::from_state(&state);
+        assert!(!new.relationships_changed(&state));
+        state.social.foes.push("Bravo".into());
+        assert!(new.relationships_changed(&state));
+    }
 
     fn side(id: i32, players: &[(&str, &str)]) -> Team {
         Team {
@@ -1821,7 +1961,11 @@ mod tests {
         };
         let ratings = |mod_name: &str| {
             let mut teams = lineup();
-            fill_live_ratings(&mut teams, &ReplayItem::Live(game(mod_name)), &social);
+            fill_live_ratings(
+                &mut teams,
+                &ReplayItem::Live(std::sync::Arc::new(game(mod_name))),
+                &social,
+            );
             teams[0]
                 .members
                 .iter()
