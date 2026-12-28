@@ -297,6 +297,7 @@ pub(super) fn path_rule(command: &AppCommand) -> PathRule<'_> {
             LeaderboardCommand::SetMode { mode: _ }
             | LeaderboardCommand::LoadCatalog
             | LeaderboardCommand::LoadRatings { query: _ }
+            | LeaderboardCommand::LoadDistribution { query: _ }
             | LeaderboardCommand::SelectLeague { league_id: _ }
             | LeaderboardCommand::SelectSeason { season_id: _ },
         )
