@@ -17,8 +17,10 @@
 //! launch order to act on (`services::lobby`). What it shares with the
 //! offline game, the updater's turn, is `services::preparation`.
 
+use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use faf_domain::state::{
     Game, GameLaunch, HostGameConfig, LobbyEvent, NotificationKind, PlayerProfile,
@@ -74,6 +76,43 @@ impl LaunchSession {
 /// relay stays at trace: it is per peer and per candidate.
 fn is_handshake_order(command: &str) -> bool {
     matches!(command, "HostGame" | "JoinGame")
+}
+
+/// How long the adapter has to be silent after the game's exit before the
+/// game's last messages count as passed on. Neither adapter says so itself.
+const LAST_WORDS_SILENCE: Duration = Duration::from_millis(250);
+
+/// The longest the exit waits for an adapter that keeps talking.
+const LAST_WORDS_LIMIT: Duration = Duration::from_secs(2);
+
+/// Pass the adapter's messages on until the game has exited, and then what it
+/// said before that and is still on its way through the adapter.
+async fn relay_until_exit(
+    mut from_adapter: mpsc::Receiver<RelayMsg>,
+    exit: impl Future<Output = ()>,
+    pass_on: impl Fn(RelayMsg),
+) {
+    let mut exit = std::pin::pin!(exit);
+    loop {
+        tokio::select! {
+            () = &mut exit => break,
+            msg = from_adapter.recv() => match msg {
+                Some(msg) => pass_on(msg),
+                None => {
+                    tracing::debug!("launcher: the adapter closed its side before the game exited");
+                    return exit.await;
+                }
+            },
+        }
+    }
+    let _ = tokio::time::timeout(LAST_WORDS_LIMIT, async {
+        while let Ok(Some(msg)) =
+            tokio::time::timeout(LAST_WORDS_SILENCE, from_adapter.recv()).await
+        {
+            pass_on(msg);
+        }
+    })
+    .await;
 }
 
 /// Run the launch chain. Emits `InGame` on success (returning the session) or
@@ -258,7 +297,7 @@ pub async fn start(
     //    The game's own `GameFull` is read on the way past: it is the one
     //    account of a full lobby that counts closed slots and AIs (#777).
     let lobby = ctx.ports.lobby.clone();
-    let mut to_lobby = session.to_lobby;
+    let to_lobby = session.to_lobby;
     let full_report = (init_mode == 0).then(|| {
         ctx.lobby.game_full_report(
             out,
@@ -267,24 +306,20 @@ pub async fn start(
             ctx.ports.process.supports_game_attention(),
         )
     });
-    tokio::spawn(async move {
-        tracing::debug!("launcher: adapter->lobby pump started");
-        while let Some(msg) = to_lobby.recv().await {
-            tracing::trace!(command = %msg.command, "launcher: adapter -> server lobby");
-            if msg.command == "GameState" {
-                let state = msg.args.first().and_then(Value::as_str).unwrap_or("?");
-                tracing::info!(state, "game -> server: game state");
-            }
-            if msg.command == "GameFull" {
-                tracing::info!("game -> server: the lobby is full");
-                if let Some(report) = &full_report {
-                    report.game_full();
-                }
-            }
-            lobby.send_game_relay(msg.command, msg.args);
+    let pass_on = move |msg: RelayMsg| {
+        tracing::trace!(command = %msg.command, "launcher: adapter -> server lobby");
+        if msg.command == "GameState" {
+            let state = msg.args.first().and_then(Value::as_str).unwrap_or("?");
+            tracing::info!(state, "game -> server: game state");
         }
-        tracing::debug!("launcher: adapter->lobby pump ended (adapter session channel closed)");
-    });
+        if msg.command == "GameFull" {
+            tracing::info!("game -> server: the lobby is full");
+            if let Some(report) = &full_report {
+                report.game_full();
+            }
+        }
+        lobby.send_game_relay(msg.command, msg.args);
+    };
 
     // 5. Notice when the game exits.
     //
@@ -296,6 +331,11 @@ pub async fn start(
     // `GameState Ended` goes to the server first, as the Python client does in
     // `GameSession._exited`. Without it the server still believes this player
     // is in the game, which is its own reason a rejoin can be refused.
+    //
+    // The pump and the exit are one task, because the server drops whatever a
+    // player sends after that `Ended`: beside each other, the exit of a game
+    // that closed right after its results could overtake them, and the match
+    // went unrated.
     let exit_ports = ctx.ports.clone();
     let exit_sink = out.clone();
     let exit_running_game = ctx.lobby.running_game_handle();
@@ -304,7 +344,7 @@ pub async fn start(
     let exit_stopped_by_failure = stopped_by_failure.clone();
     tokio::spawn(async move {
         tracing::debug!("launcher: game exit watcher started");
-        exit_ports.process.wait_for_exit().await;
+        relay_until_exit(to_lobby, exit_ports.process.wait_for_exit(), pass_on).await;
         tracing::info!("the game process exited; releasing the launch");
         tracing::debug!("sending GameState Ended to the server");
         exit_ports
