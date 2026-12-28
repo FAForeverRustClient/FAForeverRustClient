@@ -189,21 +189,24 @@ export interface RatingGraphMarker {
 export interface QueueRatingGraph {
   points: RatingGraphPoint[];
   marker: RatingGraphMarker | null;
-  /** The part of the axis you can be matched in, 1v1 only: `matchRange`. */
+  /** The part of the axis you can be matched in: `matchRange`. */
   range: MatchRange | null;
 }
 
 /**
- * The people waiting in a queue, as a smooth rating density curve.
+ * The people waiting in the 1v1 queue, as a smooth rating density curve.
  *
- * Returns `null` when the queue has no published search windows so an empty
- * queue renders no popover.
+ * Returns `null` for a team queue. The windows are built from means, which is
+ * what 1v1 matches on, while teams are balanced on the displayed rating, and
+ * that cannot be told from a mean. Also `null` when the queue has no published
+ * search windows, so an empty queue renders no popover.
  */
 export function queueRatingGraph(
   queue: MatchmakerQueue,
   rating: PlayerRatingSummary | null = null,
   failedPops = 0,
 ): QueueRatingGraph | null {
+  if (queue.teamSize !== 1) return null;
   const windows = windowsFor(queue, rating);
   const [from, to] = RATING_GRAPH_DOMAIN;
   const clamp = (value: number) => Math.min(to, Math.max(from, value));
@@ -239,10 +242,10 @@ export function queueRatingGraph(
     value: rawSamples[index] / peak,
   }));
 
-  // An uncertain or absent rating has no marker on the axis. In 1v1 the mean
+  // An uncertain or absent rating has no marker on the axis. It is the mean
   // the server matches on, so the marker is the middle of the range.
   const certain = rating !== null && rating.deviation !== null && rating.deviation <= UNCERTAIN_ABOVE;
-  const mean = !certain ? null : queue.teamSize === 1 ? matchmakingMean(rating) : rating.mean;
+  const mean = certain ? matchmakingMean(rating) : null;
   const markerRating = mean === null ? null : clamp(mean);
   const marker: RatingGraphMarker | null =
     markerRating === null
