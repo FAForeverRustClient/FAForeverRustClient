@@ -48,20 +48,35 @@ pub(super) enum Lookup {
 
 impl DiskCache {
     pub(crate) fn new(dir: PathBuf) -> io::Result<Self> {
+        // Bound consecutive foreground jobs while background age checks are
+        // pending so a continuous stream of lookups cannot starve Settings
+        // cache inspection or first-write cleanup.
+        const MAX_JOBS_BEFORE_CHECK: usize = 8;
         let (jobs, receiver) = mpsc::channel::<Job>();
         std::thread::Builder::new()
             .name("faf-picture-cache".into())
             .spawn(move || {
                 let mut store = Store::new(dir);
+                let mut jobs_since_check = 0usize;
                 loop {
-                    if store.age_checks.is_empty() {
+                    if !store.has_background_work() {
+                        jobs_since_check = 0;
                         let Ok(job) = receiver.recv() else { break };
                         job(&mut store);
+                    } else if jobs_since_check >= MAX_JOBS_BEFORE_CHECK {
+                        jobs_since_check = 0;
+                        store.step_background_work();
                     } else {
                         match receiver.try_recv() {
-                            Ok(job) => job(&mut store),
+                            Ok(job) => {
+                                jobs_since_check += 1;
+                                job(&mut store);
+                            }
                             Err(mpsc::TryRecvError::Disconnected) => break,
-                            Err(mpsc::TryRecvError::Empty) => store.check_one_old_file(),
+                            Err(mpsc::TryRecvError::Empty) => {
+                                jobs_since_check = 0;
+                                store.step_background_work();
+                            }
                         }
                     }
                 }
@@ -139,9 +154,11 @@ impl DiskCache {
             .send(Box::new(move |store| {
                 if clear {
                     store.generation = store.generation.wrapping_add(1);
+                    store.abort_pending_inspect();
+                    let _ = tx.send(store.scan(Scan::Clear).ok());
+                } else {
+                    store.start_inspect(tx);
                 }
-                let mode = if clear { Scan::Clear } else { Scan::Inspect };
-                let _ = tx.send(store.scan(mode).ok());
             }))
             .ok()?;
         rx.await.ok().flatten()
@@ -254,10 +271,16 @@ enum Scan {
     Clear,
 }
 
+struct PendingInspect {
+    waiters: Vec<oneshot::Sender<Option<Usage>>>,
+    failed: bool,
+}
+
 struct Store {
     dir: PathBuf,
     files: HashMap<String, Entry>,
     age_checks: Vec<String>,
+    pending_inspect: Option<PendingInspect>,
     bytes: u64,
     index: IndexState,
     generation: u64,
@@ -269,15 +292,78 @@ impl Store {
             dir,
             files: HashMap::new(),
             age_checks: Vec::new(),
+            pending_inspect: None,
             bytes: 0,
             index: IndexState::New,
             generation: 0,
         }
     }
 
+    fn has_background_work(&self) -> bool {
+        !self.age_checks.is_empty() || self.pending_inspect.is_some()
+    }
+
+    fn abort_pending_inspect(&mut self) {
+        if let Some(pending) = self.pending_inspect.take() {
+            for waiter in pending.waiters {
+                let _ = waiter.send(None);
+            }
+        }
+    }
+
+    fn start_inspect(&mut self, waiter: oneshot::Sender<Option<Usage>>) {
+        if let Some(pending) = &mut self.pending_inspect {
+            pending.waiters.push(waiter);
+            return;
+        }
+        match self.scan_directory(Scan::Inspect) {
+            Ok(failed) => {
+                self.pending_inspect = Some(PendingInspect {
+                    waiters: vec![waiter],
+                    failed,
+                });
+                if self.age_checks.is_empty() {
+                    self.finish_inspect();
+                }
+            }
+            Err(_) => {
+                let _ = waiter.send(None);
+            }
+        }
+    }
+
+    fn step_background_work(&mut self) {
+        if !self.age_checks.is_empty() {
+            self.check_one_old_file();
+        }
+        if self.age_checks.is_empty() && self.pending_inspect.is_some() {
+            self.finish_inspect();
+        }
+    }
+
+    fn finish_inspect(&mut self) {
+        let Some(pending) = self.pending_inspect.take() else {
+            return;
+        };
+        let room_err = self.make_room(0, 0).is_err();
+        let usage = if pending.failed || room_err {
+            self.index = IndexState::Unavailable;
+            None
+        } else {
+            self.index = IndexState::Ready;
+            Some(Usage {
+                bytes: self.bytes,
+                files: self.files.len(),
+            })
+        };
+        for waiter in pending.waiters {
+            let _ = waiter.send(usage);
+        }
+    }
+
     // Only touch files owned by this format. A crash can leave one unfinished
     // write. No game files or other cache directories are traversed.
-    fn scan(&mut self, mode: Scan) -> io::Result<Usage> {
+    fn scan_directory(&mut self, mode: Scan) -> io::Result<bool> {
         self.index = IndexState::Unavailable;
         self.files.clear();
         self.age_checks.clear();
@@ -308,16 +394,12 @@ impl Store {
             let metadata = item.metadata()?;
             let used = metadata.modified()?;
             let size = metadata.len();
-            let mut discard =
+            let discard =
                 mode == Scan::Clear || size <= HEADER as u64 || size > (MAX_BYTES + HEADER) as u64;
             if !discard && used.elapsed().unwrap_or_default().as_secs() >= MAX_AGE {
-                // Inspect needs exact post-cleanup counts. During the first
-                // write, let waiting image reads go ahead of header checks.
-                if mode == Scan::FirstWrite {
-                    self.age_checks.push(key.clone());
-                } else {
-                    discard = !kept_across_restarts(&item.path());
-                }
+                // Defer 8-byte header checks for both first-write indexing and
+                // Settings inspection so queued image reads run between checks.
+                self.age_checks.push(key.clone());
             }
             if discard {
                 if fs::remove_file(item.path()).is_ok() {
@@ -328,8 +410,27 @@ impl Store {
             self.files.insert(key, Entry { size, used });
             self.bytes += size;
         }
-        self.make_room(0, 0)?;
+        // Inspection must reclaim expired entries before evicting valid
+        // older icons. Concurrent writes still enforce both caps themselves.
+        if mode != Scan::Inspect {
+            self.make_room(0, 0)?;
+        }
+        self.index = IndexState::Ready;
+        Ok(failed)
+    }
+
+    fn scan(&mut self, mode: Scan) -> io::Result<Usage> {
+        let mut failed = self.scan_directory(mode)?;
+        if mode == Scan::Inspect {
+            while !self.age_checks.is_empty() {
+                if !self.check_one_old_file() {
+                    failed = true;
+                }
+            }
+            self.make_room(0, 0)?;
+        }
         if failed {
+            self.index = IndexState::Unavailable;
             return Err(io::Error::other("could not remove a cached picture"));
         }
         self.index = IndexState::Ready;
@@ -339,9 +440,9 @@ impl Store {
         })
     }
 
-    fn check_one_old_file(&mut self) {
+    fn check_one_old_file(&mut self) -> bool {
         let Some(key) = self.age_checks.pop() else {
-            return;
+            return true;
         };
         // A hit, eviction or replacement may have intervened. Lookups still
         // validate the full file, including its expiry, before returning it.
@@ -350,9 +451,14 @@ impl Store {
             .get(&key)
             .is_some_and(|entry| entry.used.elapsed().unwrap_or_default().as_secs() >= MAX_AGE)
             && !kept_across_restarts(&self.dir.join(&key))
+            && self.remove(&key).is_err()
         {
-            let _ = self.remove(&key);
+            if let Some(pending) = &mut self.pending_inspect {
+                pending.failed = true;
+            }
+            return false;
         }
+        true
     }
 
     fn remove(&mut self, key: &str) -> io::Result<()> {
@@ -781,6 +887,301 @@ mod tests {
         assert_eq!(reopened.age_checks.len(), 1);
         assert_eq!(reopened.scan(Scan::Clear).unwrap(), Usage::default());
         assert!(reopened.age_checks.is_empty());
+    }
+
+    fn write_raw_pic(dir: &std::path::Path, key: &str, expires: u64, body: &[u8], age_secs: u64) {
+        let expiry = expires.to_le_bytes();
+        let digest = Sha256::new()
+            .chain_update(expiry)
+            .chain_update(body)
+            .finalize();
+        let path = dir.join(key);
+        fs::write(&path, [&expiry[..], &digest[..], body].concat()).unwrap();
+        if age_secs > 0 {
+            let stamp = SystemTime::now() - std::time::Duration::from_secs(age_secs);
+            File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(stamp)
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn inspection_reclaims_expired_entries_before_evicting_stable_icons() {
+        let dir = tempfile::tempdir().unwrap();
+        // Sparse files with valid sizes and headers exceed the byte limit
+        // by a few headers. The oldest entry is a permanent icon.
+        let count = LIMIT / MAX_BYTES as u64;
+        for i in 0..count {
+            let path = dir.path().join(format!("{i:064x}.pic"));
+            let mut file = File::create(path).unwrap();
+            let expiry = if i == 1 { 0 } else { UNTIL_EVICTED };
+            file.write_all(&expiry.to_le_bytes()).unwrap();
+            file.set_len((MAX_BYTES + HEADER) as u64).unwrap();
+            file.set_modified(UNIX_EPOCH + std::time::Duration::from_secs(DAY * (i + 1)))
+                .unwrap();
+        }
+        let mut store = Store::new(dir.path().into());
+        let (tx, mut rx) = oneshot::channel();
+        store.start_inspect(tx);
+        while store.has_background_work() {
+            store.step_background_work();
+        }
+        let usage = rx.try_recv().unwrap().unwrap();
+        assert_eq!(usage.files, count as usize - 1);
+        assert!(store.files.contains_key(&format!("{:064x}.pic", 0)));
+        assert!(!store.files.contains_key(&format!("{:064x}.pic", 1)));
+    }
+
+    #[test]
+    fn cooperative_inspect_handles_mixed_entries_concurrent_saves_repeated_inspect_and_clear() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime();
+        let age_8d = 8 * DAY;
+        let permanent_url = "https://faforever.github.io/fa/assets/icons/perm.png";
+        let fresh_url = "https://content.faforever.com/fresh.png";
+        let late_url = "https://content.faforever.com/late-after-clear.png";
+        let save_during_url = "https://content.faforever.com/saved-during-inspect.png";
+        let key_of = |u: &str| format!("{:x}.pic", Sha256::digest(u.as_bytes()));
+
+        // Seed 64 expired old files, 16 permanent old files, 1 fresh file, 1 corrupt old file.
+        for i in 0..64u32 {
+            write_raw_pic(dir.path(), &format!("{i:064x}.pic"), 0, PNG, age_8d);
+        }
+        for i in 0..16u32 {
+            write_raw_pic(
+                dir.path(),
+                &format!("{:064x}.pic", 1000 + i),
+                UNTIL_EVICTED,
+                PNG,
+                age_8d,
+            );
+        }
+        write_raw_pic(
+            dir.path(),
+            &key_of(permanent_url),
+            UNTIL_EVICTED,
+            PNG,
+            age_8d,
+        );
+        write_raw_pic(dir.path(), &key_of(fresh_url), now() + DAY, PNG, 0);
+        // Corrupt header (< 8 bytes, still > HEADER? No, bad digest with old timestamp)
+        let bad_key = format!("{:064x}.pic", 9999u32);
+        let bad_path = dir.path().join(&bad_key);
+        fs::write(&bad_path, vec![0u8; HEADER + PNG.len()]).unwrap();
+        File::options()
+            .write(true)
+            .open(&bad_path)
+            .unwrap()
+            .set_modified(SystemTime::now() - std::time::Duration::from_secs(age_8d))
+            .unwrap();
+
+        let cache = DiskCache::new(dir.path().into()).unwrap();
+        rt.block_on(async {
+            let save_ticket = miss(&cache, save_during_url).await;
+
+            // Launch two concurrent inspections + concurrent lookup + concurrent save.
+            let insp1 = tokio::spawn({
+                let c = cache.clone();
+                async move { c.inspect(false).await }
+            });
+            let insp2 = tokio::spawn({
+                let c = cache.clone();
+                async move { c.inspect(false).await }
+            });
+            cache.save(save_ticket, now() + DAY, PNG);
+            let hit = cache.lookup(fresh_url).await;
+            assert!(matches!(hit, Some(Lookup::Hit(ref b, _)) if b == PNG));
+            let perm_hit = cache.lookup(permanent_url).await;
+            assert!(matches!(perm_hit, Some(Lookup::Hit(ref b, _)) if b == PNG));
+
+            let u1 = insp1.await.unwrap().expect("first inspect usage");
+            let u2 = insp2.await.unwrap().expect("second inspect usage");
+            // 16 numbered permanent + 1 permanent_url + 1 fresh_url + 1 save_during_url = 19.
+            let expected = Usage {
+                files: 19,
+                bytes: 19 * (HEADER + PNG.len()) as u64,
+            };
+            assert_eq!(u1, expected);
+            assert_eq!(u2, expected);
+            assert!(!dir.path().join(&bad_key).exists());
+
+            // Now seed 200 more old expired files and trigger Clear during an active inspect.
+            for i in 0..200u32 {
+                write_raw_pic(
+                    dir.path(),
+                    &format!("{:064x}.pic", 5000 + i),
+                    0,
+                    PNG,
+                    age_8d,
+                );
+            }
+            let late_ticket = miss(&cache, late_url).await;
+            let stale_inspect = tokio::spawn({
+                let c = cache.clone();
+                async move { c.inspect(false).await }
+            });
+            let clear_res = cache.inspect(true).await;
+            assert_eq!(clear_res, Some(Usage::default()));
+            // Late write from before Clear must be rejected.
+            cache.save(late_ticket, now() + DAY, PNG);
+            assert_eq!(cache.inspect(false).await, Some(Usage::default()));
+            // Stale inspect either completed before Clear or was aborted (None); never returns
+            // a bogus count after Clear has already wiped the directory if aborted.
+            let stale = stale_inspect.await.unwrap();
+            assert!(
+                stale.is_none() || stale.is_some_and(|u| u.files <= 19),
+                "stale inspect returned unexpected count: {stale:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn cooperative_inspect_does_not_starve_under_continuous_lookups() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime();
+        let age_8d = 8 * DAY;
+        let fresh_url = "https://content.faforever.com/hot-lookup.png";
+        let fresh_key = format!("{:x}.pic", Sha256::digest(fresh_url.as_bytes()));
+        write_raw_pic(dir.path(), &fresh_key, now() + DAY, PNG, 0);
+        for i in 0..256u32 {
+            write_raw_pic(dir.path(), &format!("{i:064x}.pic"), 0, PNG, age_8d);
+        }
+        let cache = DiskCache::new(dir.path().into()).unwrap();
+        rt.block_on(async {
+            let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let stop_reader = Arc::clone(&stop);
+            let reader_cache = cache.clone();
+            let reader = tokio::spawn(async move {
+                let mut count = 0usize;
+                while !stop_reader.load(std::sync::atomic::Ordering::Relaxed) {
+                    let hit = reader_cache.lookup(fresh_url).await;
+                    assert!(matches!(hit, Some(Lookup::Hit(_, _))));
+                    count += 1;
+                }
+                count
+            });
+            let usage =
+                tokio::time::timeout(std::time::Duration::from_secs(10), cache.inspect(false))
+                    .await
+                    .expect("inspect starved under continuous lookups")
+                    .expect("inspect succeeded");
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            let lookups = reader.await.unwrap();
+            assert!(lookups > 0);
+            assert_eq!(
+                usage,
+                Usage {
+                    files: 1,
+                    bytes: (HEADER + PNG.len()) as u64,
+                }
+            );
+        });
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cooperative_inspect_reports_failure_when_expired_file_cannot_be_removed() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime();
+        let locked_key = format!("{:064x}.pic", 77u32);
+        write_raw_pic(dir.path(), &locked_key, 0, PNG, 8 * DAY);
+        // Hold the file open with read sharing only (no FILE_SHARE_DELETE) so
+        // removing the expired file fails on Windows.
+        let _guard = File::options()
+            .read(true)
+            .share_mode(1)
+            .open(dir.path().join(&locked_key))
+            .unwrap();
+        let cache = DiskCache::new(dir.path().into()).unwrap();
+        assert_eq!(rt.block_on(cache.inspect(false)), None);
+        drop(_guard);
+        // Once unlocked, an explicit retry succeeds and cleans up the file.
+        assert_eq!(rt.block_on(cache.inspect(false)), Some(Usage::default()));
+    }
+
+    #[test]
+    #[ignore = "benchmarks Settings cache inspection lookup latency with 4,096 files"]
+    fn benchmark_settings_cache_inspection() {
+        let rt = runtime();
+        let hot_url = "https://content.faforever.com/bench-hot.png";
+        let hot_key = format!("{:x}.pic", Sha256::digest(hot_url.as_bytes()));
+        for (label, age_days) in [("fresh_4096", 0u64), ("aged_8d_4096", 8u64)] {
+            let dir = tempfile::tempdir().unwrap();
+            let age_secs = age_days * DAY;
+            write_raw_pic(dir.path(), &hot_key, now() + DAY, PNG, 0);
+            for i in 0..4095u32 {
+                // Half permanent, half expired on the aged fixture.
+                let expires = if age_days == 0 {
+                    now() + DAY
+                } else if i.is_multiple_of(2) {
+                    UNTIL_EVICTED
+                } else {
+                    0
+                };
+                write_raw_pic(dir.path(), &format!("{i:064x}.pic"), expires, PNG, age_secs);
+            }
+
+            // 1. Measure synchronous Scan::Inspect total duration (baseline behavior).
+            let sync_dir = tempfile::tempdir().unwrap();
+            write_raw_pic(sync_dir.path(), &hot_key, now() + DAY, PNG, 0);
+            for i in 0..4095u32 {
+                let expires = if age_days == 0 {
+                    now() + DAY
+                } else if i.is_multiple_of(2) {
+                    UNTIL_EVICTED
+                } else {
+                    0
+                };
+                write_raw_pic(
+                    sync_dir.path(),
+                    &format!("{i:064x}.pic"),
+                    expires,
+                    PNG,
+                    age_secs,
+                );
+            }
+            let mut sync_store = Store::new(sync_dir.path().into());
+            let sync_start = std::time::Instant::now();
+            let sync_usage = sync_store.scan(Scan::Inspect).unwrap();
+            let sync_us = sync_start.elapsed().as_micros();
+
+            // 2. Measure cooperative DiskCache::inspect(false) + concurrent queued lookups.
+            let cache = DiskCache::new(dir.path().into()).unwrap();
+            let (coop_usage, coop_us, mut lookup_us) = rt.block_on(async {
+                let start = std::time::Instant::now();
+                let inspect_task = tokio::spawn({
+                    let c = cache.clone();
+                    async move {
+                        let u = c.inspect(false).await;
+                        (u, start.elapsed().as_micros())
+                    }
+                });
+                let mut samples = Vec::with_capacity(64);
+                for _ in 0..64 {
+                    let t0 = std::time::Instant::now();
+                    let res = cache.lookup(hot_url).await;
+                    assert!(matches!(res, Some(Lookup::Hit(_, _))));
+                    samples.push(t0.elapsed().as_micros());
+                    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+                }
+                let (usage, total_us) = inspect_task.await.unwrap();
+                (usage.unwrap(), total_us, samples)
+            });
+            assert_eq!(coop_usage, sync_usage);
+            lookup_us.sort_unstable();
+            let median = lookup_us[lookup_us.len() / 2];
+            let p95 = lookup_us[(lookup_us.len() * 95) / 100];
+            let max = *lookup_us.last().unwrap();
+            println!(
+                "disk_inspect {label} files={} sync_total_us={sync_us} coop_total_us={coop_us} lookup_median_us={median} lookup_p95_us={p95} lookup_max_us={max}",
+                coop_usage.files
+            );
+        }
     }
 
     #[test]

@@ -1,0 +1,1 @@
+- The project page on GitHub also has a link to support the client's developers monthly on Patreon. The client itself does not change.

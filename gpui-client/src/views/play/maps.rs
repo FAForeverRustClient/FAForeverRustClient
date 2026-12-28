@@ -12,8 +12,8 @@ pub(super) use crate::map_bounds::{folder_version, official_map};
 use crate::map_bounds::{normalized_folder, official_details};
 use faf_domain::AppState;
 
-#[derive(Default)]
-pub(in crate::views) struct MapIndex(Rc<MapLookup>);
+#[derive(Clone, Default)]
+pub(in crate::views) struct MapIndex(Arc<MapLookup>);
 
 #[derive(Default)]
 struct MapLookup {
@@ -61,7 +61,7 @@ impl MapLookup {
 // All GPUI views are on the same thread. A weak reference lets the final
 // consumer release the catalogue and its lookup tables on logout or close.
 thread_local! {
-    static SHARED_MAPS: RefCell<std::rc::Weak<MapLookup>> = const { RefCell::new(std::rc::Weak::new()) };
+    static SHARED_MAPS: RefCell<std::sync::Weak<MapLookup>> = const { RefCell::new(std::sync::Weak::new()) };
 }
 
 impl MapIndex {
@@ -74,8 +74,8 @@ impl MapIndex {
             if let Some(index) = slot.upgrade().filter(|lookup| lookup.matches(maps)) {
                 return index;
             }
-            let index = Rc::new(MapLookup::build(maps));
-            *slot = Rc::downgrade(&index);
+            let index = Arc::new(MapLookup::build(maps));
+            *slot = Arc::downgrade(&index);
             index
         });
         true
@@ -136,6 +136,44 @@ pub(in crate::views) fn compact_map_size(
     state: &AppState,
 ) -> Option<String> {
     let (width, height) = map_cells(index, name, state)?;
+    format_compact_size(width, height)
+}
+
+/// Snapshot-backed equivalent of [`compact_map_size`] so replay card rendering
+/// can resolve live map dimensions without acquiring `AppState`.
+pub(in crate::views) fn compact_map_size_cached(
+    index: &MapIndex,
+    name: &str,
+    installed: &HashMap<String, (i32, i32)>,
+    decoded: &HashMap<String, i32>,
+) -> Option<String> {
+    let known = |width: i32, height: i32| (width > 0 && height > 0).then_some((width, height));
+    let folder = normalized_folder(name);
+    let (width, height) = decoded
+        .get(name)
+        .and_then(|&size| known(size, size))
+        .or_else(|| official_metadata(name).and_then(|(_, width, height)| known(width, height)))
+        .or_else(|| {
+            installed
+                .get(&folder)
+                .copied()
+                .or_else(|| {
+                    folder_version(&folder)
+                        .is_none()
+                        .then(|| installed.get(&base_folder_name(&folder)).copied())
+                        .flatten()
+                })
+                .and_then(|(w, h)| known(w, h))
+        })
+        .or_else(|| {
+            index
+                .find(name)
+                .and_then(|map| known(map.width, map.height))
+        })?;
+    format_compact_size(width, height)
+}
+
+fn format_compact_size(width: i32, height: i32) -> Option<String> {
     let (width, height) = (kilometres(width), kilometres(height));
     Some(if width == height {
         t_args("common.kilometres", &[("size", &width.to_string())])
@@ -152,7 +190,7 @@ pub(in crate::views) fn compact_map_size(
 
 /// The scenario can be padded to a power of two. Use the actual starting
 /// rectangle for display without changing the coordinate space of previews.
-pub(super) fn playable_cells(map: &InstalledMap) -> Option<(i32, i32)> {
+pub(in crate::views) fn playable_cells(map: &InstalledMap) -> Option<(i32, i32)> {
     let b = map.playable_bounds?;
     if b.x0 < 0 || b.z0 < 0 || b.x1 > map.width || b.z1 > map.height || b.x1 <= b.x0 || b.z1 <= b.z0
     {
@@ -1199,14 +1237,14 @@ mod tests {
         let mut maps = [map("Original")];
         assert!(first.refresh(&maps));
         assert!(second.refresh(&maps));
-        assert!(std::rc::Rc::ptr_eq(&first.0, &second.0));
+        assert!(std::sync::Arc::ptr_eq(&first.0, &second.0));
         assert!(!first.refresh(&maps));
         maps[0] = map("Edited");
         assert!(first.refresh(&maps));
         assert_eq!(first.display_name("custom.v0001"), "Edited");
         assert_eq!(second.display_name("custom.v0001"), "Original");
         assert!(second.refresh(&maps));
-        assert!(std::rc::Rc::ptr_eq(&first.0, &second.0));
+        assert!(std::sync::Arc::ptr_eq(&first.0, &second.0));
     }
 
     #[test]
