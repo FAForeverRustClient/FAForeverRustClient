@@ -166,7 +166,6 @@ type PlayerBuildSide = (
     Rc<FlowLayout>,
 );
 
-#[derive(Default)]
 pub(super) struct BuildOrderState {
     source_key: Option<String>,
     analysis: std::sync::Weak<ReplayAnalysis>,
@@ -176,10 +175,30 @@ pub(super) struct BuildOrderState {
     sides: HashMap<i32, PlayerBuildSide>,
     pub pair: Option<(i32, i32)>,
     pub window_choice: WindowChoice,
+    /// Horizontal scroll handles for the two player build-flow charts.
+    pub(super) flow_scrolls: [ScrollHandle; 2],
     /// `(player_source, lane_id)` currently hovered.
     pub hovered_lane: Option<(i32, i32)>,
     /// Keep just this marker mounted if scrolling moves it outside the clip.
-    hovered_node: Option<(i32, usize, usize)>,
+    pub(super) hovered_node: Option<(i32, usize, usize)>,
+}
+
+impl Default for BuildOrderState {
+    fn default() -> Self {
+        Self {
+            source_key: None,
+            analysis: std::sync::Weak::new(),
+            units: std::rc::Weak::new(),
+            catalogue: Rc::default(),
+            players: Vec::new(),
+            sides: HashMap::new(),
+            pair: None,
+            window_choice: WindowChoice::default(),
+            flow_scrolls: [ScrollHandle::new(), ScrollHandle::new()],
+            hovered_lane: None,
+            hovered_node: None,
+        }
+    }
 }
 
 impl BuildOrderState {
@@ -993,10 +1012,40 @@ impl ReplayInsightsDialog {
 
         div()
             .id(("bo-flow-scroll", side_ix))
+            .track_scroll(&self.build_order.flow_scrolls[side_ix])
             .role(Role::Image)
             .aria_label(summary)
             .w_full()
             .overflow_x_scroll()
+            .restrict_scroll_to_axis()
+            .on_scroll(cx.listener(move |this, event: &ScrollEvent, window, cx| {
+                let delta = event.delta.pixel_delta(window.line_height());
+                if should_consume_horizontal_scroll(delta, event.delta.precise()) {
+                    cx.stop_propagation();
+                }
+                if !delta.x.is_zero() {
+                    let mut changed = false;
+                    if this
+                        .build_order
+                        .hovered_node
+                        .is_some_and(|(src, _, _)| src == player_source)
+                    {
+                        this.build_order.hovered_node = None;
+                        changed = true;
+                    }
+                    if this
+                        .build_order
+                        .hovered_lane
+                        .is_some_and(|(src, _)| src == player_source)
+                    {
+                        this.build_order.hovered_lane = None;
+                        changed = true;
+                    }
+                    if changed {
+                        cx.notify();
+                    }
+                }
+            }))
             .bg(colors.bg)
             .border_1()
             .border_color(colors.border)
@@ -1012,6 +1061,19 @@ impl ReplayInsightsDialog {
             )
             .into_any_element()
     }
+}
+
+/// Pure horizontal scroll events (and horizontal-dominant discrete wheel
+/// inputs) stay inside the chart even at its left/right edges so they never
+/// leak into the outer dialog's vertical scroll container. Precise trackpad
+/// diagonals are axis-locked by GPUI's `restrict_scroll_to_axis`.
+fn should_consume_horizontal_scroll(delta: Point<Pixels>, precise: bool) -> bool {
+    let ax = delta.x.abs();
+    let ay = delta.y.abs();
+    if ax.is_zero() {
+        return false;
+    }
+    ay.is_zero() || (!precise && ax > ay)
 }
 
 fn info_note(icon_name: &str, text: String, cx: &App) -> Div {
@@ -1147,6 +1209,44 @@ mod tests {
     use faf_domain::state::ReplayArmy;
     use std::rc::Rc;
     use std::sync::Arc;
+
+    #[test]
+    fn horizontal_scroll_consumption_keeps_vertical_and_diagonal_trackpad_working() {
+        use super::should_consume_horizontal_scroll;
+        use gpui_kit::{point, px};
+        assert!(should_consume_horizontal_scroll(
+            point(px(-710.), px(0.)),
+            true
+        ));
+        assert!(should_consume_horizontal_scroll(
+            point(px(710.), px(0.)),
+            true
+        ));
+        assert!(should_consume_horizontal_scroll(
+            point(px(-40.), px(0.)),
+            false
+        ));
+        assert!(should_consume_horizontal_scroll(
+            point(px(-40.), px(-10.)),
+            false
+        ));
+        assert!(!should_consume_horizontal_scroll(
+            point(px(0.), px(-120.)),
+            false
+        ));
+        assert!(!should_consume_horizontal_scroll(
+            point(px(0.), px(-120.)),
+            true
+        ));
+        assert!(!should_consume_horizontal_scroll(
+            point(px(-10.), px(-40.)),
+            false
+        ));
+        assert!(!should_consume_horizontal_scroll(
+            point(px(-40.), px(-10.)),
+            true
+        ));
+    }
 
     #[test]
     fn flow_clip_keeps_edge_labels_and_updates_with_scroll() {
