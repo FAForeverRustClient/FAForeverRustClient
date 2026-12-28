@@ -100,6 +100,14 @@ pub(super) fn ring_segments(factions: &[GalacticWarFaction]) -> Vec<RingSegment>
         .collect()
 }
 
+/// The positions in `segments` from the largest share to the smallest, for the
+/// bar on each faction's card (#902). A tie keeps the gateway's order.
+pub(super) fn by_share(segments: &[RingSegment]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..segments.len()).collect();
+    order.sort_by_key(|&index| std::cmp::Reverse(segments[index].planets));
+    order
+}
+
 pub(super) fn planets_total(segments: &[RingSegment]) -> u32 {
     segments.iter().fold(0_u32, |total, segment| {
         total.saturating_add(segment.planets)
@@ -271,8 +279,8 @@ mod tests {
     use faf_domain::state::{GalacticWarFaction, GalacticWarSeason, GalacticWarStatistics};
 
     use super::{
-        cycle_age_in_days, faction_emblem_svg, faction_number, megabytes, online_commanders,
-        planets_total, ring_segments, sky, UNKNOWN_FACTION,
+        by_share, cycle_age_in_days, faction_emblem_svg, faction_number, megabytes,
+        online_commanders, planets_total, ring_segments, sky, UNKNOWN_FACTION,
     };
 
     fn faction(name: &str, planets: u32, online: u32) -> GalacticWarFaction {
@@ -351,6 +359,17 @@ mod tests {
 
         assert!(ring_segments(&[faction("UEF", 0, 0), faction("Aeon", 0, 0)]).is_empty());
         assert!(ring_segments(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_cards_bar_lists_the_largest_share_first_and_keeps_ties_as_sent() {
+        let segments = ring_segments(&[
+            faction("UEF", 304, 0),
+            faction("Aeon", 204, 0),
+            faction("Cybran", 434, 0),
+            faction("Seraphim", 204, 0),
+        ]);
+        assert_eq!(by_share(&segments), [2, 0, 1, 3]);
     }
 
     #[test]

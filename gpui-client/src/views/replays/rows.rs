@@ -508,7 +508,9 @@ impl ReplaysView {
                                 .and_then(|&ix| state.replays.local.get(ix)),
                             _ => None,
                         };
-                        roster::lineup(&item, online, local)
+                        let mut teams = roster::lineup(&item, online, local);
+                        roster::fill_live_ratings(&mut teams, &item, &state.social);
+                        teams
                     } else {
                         Vec::new()
                     };

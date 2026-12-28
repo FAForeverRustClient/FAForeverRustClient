@@ -428,7 +428,14 @@ fn displayed_rating_with_fields(
                 .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
         })
     };
-    displayed_points(numeric(mean_field)?, numeric(deviation_field)?)
+    let (mean, deviation) = (numeric(mean_field)?, numeric(deviation_field)?);
+    // The API answers 0 and 0 for a rating it has not recorded: every player
+    // of a game still running (#920) and of a co-op mission (#434). No real
+    // rating is that certain, so this is "unknown" and not a rating of zero.
+    if mean == 0.0 && deviation == 0.0 {
+        return None;
+    }
+    displayed_points(mean, deviation)
 }
 
 /// `game.relationships.reviewsSummary -> reviewsSummary.attributes`.
@@ -750,6 +757,16 @@ mod tests {
         assert_eq!(replay.teams[1].players[0].rating_change, None);
         assert_eq!(replay.teams[2].team, -1);
         assert_eq!(replay.teams[2].players[0].name, "Watcher");
+    }
+
+    #[test]
+    fn a_rating_the_api_has_not_recorded_is_unknown_rather_than_zero() {
+        // What a running game's player stats carry (#920).
+        let unrecorded = json!({ "beforeMean": 0.0, "beforeDeviation": 0.0 });
+        assert_eq!(displayed_rating_from_stat(&unrecorded), None);
+        // A new account really is rated 0, and says so with its deviation.
+        let newcomer = json!({ "beforeMean": 1500.0, "beforeDeviation": 500.0 });
+        assert_eq!(displayed_rating_from_stat(&newcomer), Some(0));
     }
 
     #[test]
