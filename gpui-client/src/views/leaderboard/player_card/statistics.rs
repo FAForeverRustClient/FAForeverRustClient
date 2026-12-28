@@ -9,6 +9,7 @@
 
 mod activity;
 mod ranked;
+mod summary;
 
 use std::collections::{HashMap, HashSet};
 
@@ -19,7 +20,7 @@ use gpui_kit::component::{Icon, IconName, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
-use super::parts::{self, Record3, StatTile};
+use super::parts::{self, Record3};
 use super::{CardTab, PlayerCard};
 use crate::i18n::{t, t_args};
 use crate::theme::tokens;
@@ -202,11 +203,12 @@ fn decided_rate(wins: i32, losses: i32) -> Option<f64> {
     (wins + losses > 0).then(|| f64::from(wins) / f64::from(wins + losses) * 100.)
 }
 
-/// A percentage to one decimal, or a dash for none.
+/// A percentage to one decimal, when a result is available.
 fn percent(value: Option<f64>) -> String {
-    value.map_or("\u{2013}".to_string(), |value| {
-        format!("{}%", format::decimal(value))
-    })
+    value.map_or_else(
+        || t("common.notAvailable"),
+        |value| format!("{}%", format::decimal(value)),
+    )
 }
 
 /// Hundredths of a rating point, signed, to two decimals as the tracker
@@ -230,7 +232,7 @@ fn signed_cell(hundredths: i32, cx: &App) -> AnyElement {
 
 /// The span of a streak's first and last days as months.
 fn streak_detail(first: &str, last: &str) -> String {
-    let month = |day: &str| day.get(..7).unwrap_or(day).to_string();
+    let month = |day: &str| period_label(day.get(..7).unwrap_or(day));
     if first.is_empty() {
         t("playerCard.stats.noGames")
     } else if month(first) == month(last) {
@@ -325,6 +327,9 @@ fn stats_table<T>(
     card: &PlayerCard,
     cx: &mut Context<PlayerCard>,
 ) -> AnyElement {
+    if rows.is_empty() {
+        return muted_line(t("playerCard.stats.noGames"), cx).into_any_element();
+    }
     let colors = tokens(cx).clone();
     let sort = card.statistics.sorts.get(id).copied();
     let order = match sort {
@@ -341,8 +346,8 @@ fn stats_table<T>(
         let cell = div()
             .flex()
             .items_center()
-            .px(colors.space(3))
-            .py(px(8.))
+            .px(px(6.))
+            .py(px(9.))
             .whitespace_nowrap();
         let cell = if index == 0 {
             cell.flex_1().min_w_0().pl(colors.space(4))
@@ -354,45 +359,58 @@ fn stats_table<T>(
     };
     let head = div()
         .flex()
-        .bg(colors.sidebar)
+        .bg(parts::tint(cx))
         .border_t_1()
         .border_b_1()
         .border_color(colors.border)
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(colors.subtle)
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(colors.muted)
         .children(columns.iter().enumerate().map(|(index, column)| {
             let active = sort.filter(|sort| sort.column == index);
             let first_descending = rows
                 .first()
                 .is_some_and(|row| matches!((column.key)(row), SortKey::Number(_)));
-            cell_box(index, column).py(px(7.)).child(
+            let toggle = move |card: &mut PlayerCard, cx: &mut Context<PlayerCard>| {
+                let sorts = &mut card.statistics.sorts;
+                let descending = sorts
+                    .get(id)
+                    .filter(|current| current.column == index)
+                    .map_or(first_descending, |current| !current.descending);
+                sorts.insert(
+                    id,
+                    Sort {
+                        column: index,
+                        descending,
+                    },
+                );
+                cx.notify();
+            };
+            cell_box(index, column).py(px(5.)).child(
                 div()
                     .id(SharedString::from(format!("{id}-sort-{index}")))
                     .role(Role::Button)
                     .aria_label(column.label.clone())
+                    .tab_index(0)
                     .flex()
+                    .min_w_0()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(3.))
+                    .min_h(px(22.))
                     .cursor_pointer()
                     .when(active.is_some(), |this| this.text_color(colors.text))
-                    .hover(|style| style.text_color(colors.text))
-                    .on_click(cx.listener(move |card, _, _, cx| {
-                        let sorts = &mut card.statistics.sorts;
-                        let next = match sorts.get(id) {
-                            Some(sort) if sort.column == index => Sort {
-                                column: index,
-                                descending: !sort.descending,
-                            },
-                            _ => Sort {
-                                column: index,
-                                descending: first_descending,
-                            },
-                        };
-                        sorts.insert(id, next);
-                        cx.notify();
+                    .hover(|style| style.text_color(colors.text).underline())
+                    .active(|style| style.opacity(0.75))
+                    .focus_visible(|style| style.text_color(colors.text).underline())
+                    .tooltip(parts::tip(column.label.clone()))
+                    .on_click(cx.listener(move |card, _, _, cx| toggle(card, cx)))
+                    .on_key_down(cx.listener(move |card, event: &KeyDownEvent, _, cx| {
+                        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                            toggle(card, cx);
+                            cx.stop_propagation();
+                        }
                     }))
-                    .child(column.label.to_uppercase())
+                    .child(div().truncate().child(column.label.clone()))
                     .when_some(active, |this, sort| {
                         this.child(
                             Icon::new(if sort.descending {
@@ -417,20 +435,33 @@ fn stats_table<T>(
             .text_size(px(12.))
             .hover(|style| style.bg(colors.surface_hover.opacity(0.55)))
             .children(columns.iter().enumerate().map(|(index, column)| {
-                cell_box(index, column).child((column.cell)(&rows[row], cx))
+                cell_box(index, column)
+                    .when(index == 0, |cell| cell.font_weight(FontWeight::MEDIUM))
+                    .child((column.cell)(&rows[row], cx))
             }))
     });
-    // `.player-tab-table`: the table runs to the card's sides, and to its
-    // foot when nothing follows it.
+    // Keep column alignment on narrow windows. Only the table scrolls sideways.
+    let minimum = 90.
+        + columns
+            .iter()
+            .skip(1)
+            .map(|column| column.width)
+            .sum::<f32>();
     div()
         .id(id)
-        .flex()
-        .flex_col()
         .min_w_0()
+        .overflow_x_scroll()
+        .restrict_scroll_to_axis()
         .mx(-colors.space(4))
         .when(last, |table| table.mb(-colors.space(4)))
-        .child(head)
-        .children(body)
+        .child(
+            div()
+                .min_w(px(minimum))
+                .flex()
+                .flex_col()
+                .child(head)
+                .children(body),
+        )
         .into_any_element()
 }
 
@@ -438,38 +469,47 @@ fn stats_table<T>(
 fn record_column<T: 'static>(label: String, record: fn(&T) -> Record3) -> Column<T> {
     Column::new(
         label,
-        96.,
+        110.,
         move |row| number_key(record(row).wins),
-        move |row, cx| parts::record_text(record(row), "\u{2013}", cx).into_any_element(),
+        move |row, cx| parts::record_text(record(row), " / ", cx).into_any_element(),
     )
 }
 
-/// Wins out of wins and losses, with the record as a bar; a row with neither
+/// Wins out of wins and losses. A row with neither
 /// sorts below every rate.
 fn rate_column<T: 'static>(label: String, record: fn(&T) -> Record3) -> Column<T> {
     Column::new(
         label,
-        120.,
+        104.,
         move |row| {
             let r = record(row);
             number_key(decided_rate(r.wins, r.losses).unwrap_or(-1.))
         },
         move |row, cx| {
             let r = record(row);
-            // `.player-rate-cell`: the rate over a 4 px bar of its record,
-            // right-aligned with the column.
+            let rate = decided_rate(r.wins, r.losses);
+            let colors = tokens(cx);
             div()
                 .flex()
-                .flex_col()
-                .min_w(px(64.))
-                .gap(px(4.))
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .child(percent(decided_rate(r.wins, r.losses))),
-                )
-                .child(parts::record_bar(r, 4., cx))
+                .items_center()
+                .gap(px(6.))
+                .when_some(rate, |row, rate| {
+                    row.child(
+                        div()
+                            .w(px(32.))
+                            .h(px(4.))
+                            .rounded_full()
+                            .bg(colors.border)
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded_full()
+                                    .bg(colors.muted)
+                                    .w(relative(rate as f32 / 100.)),
+                            ),
+                    )
+                })
+                .child(div().flex().justify_end().w(px(44.)).child(percent(rate)))
                 .into_any_element()
         },
     )
@@ -602,6 +642,161 @@ fn ensure_search(
     state._subscription = Some(subscription);
 }
 
+/// Let an entire table wrap to the next line before its columns get crowded.
+fn paired(left: AnyElement, right: AnyElement, minimum: f32, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_start()
+        .gap(tokens(cx).space(3))
+        .children([left, right].map(|body| {
+            div()
+                .flex_grow(1.)
+                .flex_basis(px(minimum))
+                .min_w_0()
+                .child(body)
+        }))
+}
+
+fn section(
+    title: String,
+    count: Option<String>,
+    action: Option<AnyElement>,
+    body: AnyElement,
+    cx: &App,
+) -> AnyElement {
+    let colors = tokens(cx);
+    parts::panel(cx)
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .overflow_hidden()
+        .p(colors.space(4))
+        .gap(colors.space(3))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .flex_wrap()
+                .gap(colors.space(2))
+                .child(
+                    div()
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .when_some(count, |head, count| {
+                    head.child(parts::count_chip(count, cx))
+                })
+                .when_some(action, |head, action| {
+                    head.child(div().ml_auto().child(action))
+                }),
+        )
+        .child(body)
+        .into_any_element()
+}
+
+/// The report holds up to twelve active months. Keep the plot chronological
+/// even when the table below is sorted by games, record or rating.
+fn monthly_chart(months: &[PlayerPeriodStat], cx: &App) -> Div {
+    let colors = tokens(cx);
+    let peak = months
+        .iter()
+        .map(|m| m.rating_delta_hundredths.unsigned_abs())
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    let half = 44.;
+    let axis = div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(half))
+        .h(px(1.))
+        .bg(colors.border_strong);
+    let bars = months.iter().enumerate().map(|(index, month)| {
+        let delta = month.rating_delta_hundredths;
+        let height = half * delta.unsigned_abs() as f32 / peak as f32;
+        let label = period_label(&month.period);
+        let tooltip = format!(
+            "{} \u{b7} {} {}",
+            label,
+            t("playerCard.stats.rating"),
+            signed_rating(delta)
+        );
+        let color = if delta > 0 { colors.ok } else { colors.error };
+        div()
+            .id(("monthly-rating", index))
+            .role(Role::Image)
+            .aria_label(tooltip.clone())
+            .flex()
+            .flex_col()
+            .items_center()
+            .flex_1()
+            .min_w_0()
+            .rounded(colors.radius("sm"))
+            .hover(|style| style.bg(colors.surface_hover.opacity(0.5)))
+            .tooltip(parts::tip(tooltip))
+            .child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .w_full()
+                    .h(px(half * 2. + 1.))
+                    .when(delta != 0, |plot| {
+                        plot.child(
+                            div()
+                                .mt(px(if delta > 0 { half - height } else { half + 1. }))
+                                .h(px(height))
+                                .w(relative(0.62))
+                                .max_w(px(32.))
+                                .bg(color.opacity(0.68))
+                                .when(delta > 0, |bar| bar.rounded_t(px(3.)))
+                                .when(delta < 0, |bar| bar.rounded_b(px(3.))),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .mt(px(4.))
+                    .text_size(px(11.))
+                    .text_color(colors.muted)
+                    .truncate()
+                    .max_w_full()
+                    .child(
+                        label
+                            .rsplit_once(' ')
+                            .map_or(label.as_str(), |(name, _)| name)
+                            .to_owned(),
+                    ),
+            )
+    });
+    let span = match (months.first(), months.last()) {
+        (Some(first), Some(last)) => t_args(
+            "playerCard.stats.monthRange",
+            &[
+                ("from", &period_label(&first.period)),
+                ("to", &period_label(&last.period)),
+            ],
+        ),
+        _ => String::new(),
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(colors.space(2))
+        .child(
+            div()
+                .flex()
+                .justify_between()
+                .text_color(colors.muted)
+                .text_size(px(12.))
+                .child(t("playerCard.stats.rating"))
+                .child(span),
+        )
+        .child(div().relative().flex().child(axis).children(bars))
+}
+
 /// The tracker's report: the figures, the queue, month and faction tables,
 /// teammates and opponents, and the improvement detector.
 fn performance(
@@ -612,96 +807,7 @@ fn performance(
 ) -> AnyElement {
     let colors = tokens(cx).clone();
     let report = &stats.report;
-    let summary = ranked::ranked_record(
-        stats,
-        ranked::leaderboard_total_games(Some(&profile.ratings)),
-    );
-    let streak = |size: i32, key: &str, none: &str| {
-        if size > 0 {
-            t_args(key, &[("count", &size.to_string())])
-        } else {
-            t(none)
-        }
-    };
-    let tiles = parts::stat_tiles(
-        vec![
-            StatTile::new(
-                t("playerCard.stats.loadedGames"),
-                format::number(stats.total_games.into()),
-            ),
-            StatTile::new(
-                t("playerCard.stats.rankedGames"),
-                format::number(summary.ranked_games.into()),
-            ),
-            StatTile::new(
-                t("playerCard.stats.unrankedGames"),
-                format::number(summary.unranked_games.into()),
-            ),
-            StatTile::new(
-                t("playerCard.stats.draws"),
-                format::number(summary.draws.into()),
-            ),
-            StatTile::new(
-                t("playerCard.stats.rankedRecord"),
-                format!(
-                    "{}\u{2013}{}",
-                    format::number(summary.wins.into()),
-                    format::number(summary.losses.into())
-                ),
-            )
-            .record(Record3 {
-                wins: summary.wins,
-                losses: summary.losses,
-                draws: summary.draws,
-            }),
-            StatTile::new(
-                t("playerCard.stats.rankedWinRate"),
-                percent(summary.win_rate),
-            ),
-            StatTile::new(
-                t("playerCard.stats.recentWinRate"),
-                percent((report.recent_decided > 0).then(|| {
-                    f64::from(report.recent_wins) / f64::from(report.recent_decided) * 100.
-                })),
-            ),
-            StatTile::new(
-                t("playerCard.stats.averageDuration"),
-                t_args(
-                    "playerCard.stats.minutes",
-                    &[(
-                        "minutes",
-                        &format::decimal(f64::from(report.average_minutes_tenths) / 10.),
-                    )],
-                ),
-            ),
-            StatTile::new(
-                t("playerCard.stats.maxWinStreak"),
-                streak(
-                    report.max_win_streak.size,
-                    "playerCard.stats.winStreak",
-                    "playerCard.stats.noWins",
-                ),
-            )
-            .detail(streak_detail(
-                &report.max_win_streak.first,
-                &report.max_win_streak.last,
-            )),
-            StatTile::new(
-                t("playerCard.stats.maxLossStreak"),
-                streak(
-                    report.max_loss_streak.size,
-                    "playerCard.stats.lossStreak",
-                    "playerCard.stats.noLosses",
-                ),
-            )
-            .detail(streak_detail(
-                &report.max_loss_streak.first,
-                &report.max_loss_streak.last,
-            )),
-        ],
-        5,
-        cx,
-    );
+    let overview = summary::performance(profile, stats, cx);
 
     // ---- Per queue, per month, per faction.
     use faf_domain::state::player_card::PlayerQueueStat;
@@ -719,7 +825,12 @@ fn performance(
                 t("playerCard.stats.queue"),
                 0.,
                 |q: &PlayerQueueStat| SortKey::Text(format::leaderboard_label(&q.queue)),
-                |q, _| format::leaderboard_label(&q.queue).into_any_element(),
+                |q, _| {
+                    div()
+                        .truncate()
+                        .child(format::leaderboard_label(&q.queue))
+                        .into_any_element()
+                },
             ),
             games_column(|q: &PlayerQueueStat| q.games),
             record_column(t("playerCard.stats.recordColumn"), queue_record),
@@ -804,29 +915,33 @@ fn performance(
         card,
         cx,
     );
-    let pair = |left: AnyElement, right: AnyElement| {
-        div()
-            .flex()
-            .gap(colors.space(3))
-            .items_start()
-            .child(div().flex_1().min_w_0().child(left))
-            .child(div().flex_1().min_w_0().child(right))
-    };
-    let card_of = |title: String, body: AnyElement, cx: &App| {
-        parts::tab_card(title, None, None, None, body, cx).into_any_element()
-    };
-
-    let tables = div()
+    let card_of = |title: String, body: AnyElement, cx: &App| section(title, None, None, body, cx);
+    let breakdown = div()
         .flex()
         .flex_col()
         .gap(colors.space(3))
-        .child(pair(
-            card_of(t("playerCard.stats.ratingGainTitle"), queues, cx),
-            card_of(t("playerCard.stats.monthlyTitle"), monthly, cx),
-        ))
+        .child(card_of(t("playerCard.stats.ratingGainTitle"), queues, cx))
         .child(card_of(t("playerCard.stats.factionsTitle"), factions, cx));
+    let timeline = div()
+        .flex()
+        .flex_col()
+        .gap(colors.space(3))
+        .when(report.months.len() >= 2, |timeline| {
+            timeline.child(monthly_chart(&report.months, cx))
+        })
+        .child(monthly);
+    let tables = paired(
+        breakdown.into_any_element(),
+        card_of(
+            t("playerCard.stats.monthlyTitle"),
+            timeline.into_any_element(),
+            cx,
+        ),
+        540.,
+        cx,
+    );
 
-    let relations = pair(
+    let relations = paired(
         relation_table(
             "stats-teammates",
             true,
@@ -845,6 +960,8 @@ fn performance(
             card,
             cx,
         ),
+        540.,
+        cx,
     );
 
     let worst_streak = (report.worst_loss_streak > 0).then(|| {
@@ -857,7 +974,6 @@ fn performance(
         .flex()
         .flex_wrap()
         .gap(colors.space(3))
-        .mt(colors.space(2))
         .child(period_insight(
             "best-months",
             true,
@@ -958,7 +1074,7 @@ fn performance(
         .flex()
         .flex_col()
         .gap(colors.space(3))
-        .child(tiles)
+        .child(overview)
         .child(tables)
         .child(relations)
         .child(card_of(
@@ -976,7 +1092,7 @@ fn faction_name(faction: i32, cx: &App) -> AnyElement {
         .items_center()
         .gap(tokens(cx).space(2))
         .child(faction_mark(faction, 16., cx))
-        .child(faction_label(faction))
+        .child(div().truncate().child(faction_label(faction)))
         .into_any_element()
 }
 
@@ -1131,15 +1247,13 @@ fn relation_table(
             })
             .into_any_element()
     };
-    parts::tab_card(
+    section(
         title,
         Some(format::number(rows.len() as i64)),
         search,
-        None,
         body,
         cx,
     )
-    .into_any_element()
 }
 
 /// An insight's panel: green for what went well, red for what went badly,
@@ -1148,26 +1262,25 @@ fn insight(good: bool, has_entries: bool, title: String, cx: &App) -> Div {
     let colors = tokens(cx).clone();
     let tone = if good { colors.ok } else { colors.error };
     div()
-        .flex_1()
-        .min_w(px(220.))
+        .flex_grow(1.)
+        .flex_basis(px(236.))
+        .min_w_0()
         .flex()
         .flex_col()
         .gap(colors.space(2))
         .p(colors.space(3))
-        .rounded(colors.radius("sm"))
-        .border_1()
-        .map(|this| {
-            if has_entries {
-                this.border_color(tone.opacity(0.4))
-                    .bg(colors.surface_raised.blend(tone.opacity(0.04)))
-            } else {
-                this.border_color(colors.border).bg(colors.surface_raised)
-            }
-        })
+        .rounded(colors.radius("md"))
+        .bg(parts::tint(cx))
         .child(
             div()
                 .text_size(px(13.))
                 .font_weight(FontWeight::SEMIBOLD)
+                .flex()
+                .items_center()
+                .gap(colors.space(2))
+                .when(has_entries, |head| {
+                    head.child(div().flex_none().size(px(6.)).rounded_full().bg(tone))
+                })
                 .child(title),
         )
 }
@@ -1363,10 +1476,10 @@ mod tests {
     fn says_a_streak_in_months() {
         let _guard = crate::i18n::lock_language();
         crate::i18n::set_language("en");
-        assert_eq!(streak_detail("2026-01-03", "2026-01-20"), "2026-01");
+        assert_eq!(streak_detail("2026-01-03", "2026-01-20"), "Jan 2026");
         assert_eq!(
             streak_detail("2025-12-30", "2026-01-02"),
-            "2025-12 to 2026-01"
+            "Dec 2025 to Jan 2026"
         );
     }
 }
