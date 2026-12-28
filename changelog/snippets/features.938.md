@@ -1,0 +1,1 @@
+- The Ratings leaderboard in the native client now includes a Distribution window showing player counts, median rating, and your rank across rating brackets.
