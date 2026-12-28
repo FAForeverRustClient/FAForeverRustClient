@@ -4066,9 +4066,8 @@ export type GenerationType =
 /**
  *  The option lists the generator itself reports (`--styles`, `--symmetries`, …).
  *
- *  Queried from the JAR rather than hardcoded, because they change between
- *  generator releases: the Java client's `GeneratorOptionsTask` does the same.
- *  Empty until [`MapGeneratorCommand::LoadOptions`] has run.
+ *  Starts with the built-in options. Each list is replaced when the selected
+ *  generator release answers [`MapGeneratorCommand::LoadOptions`].
  */
 export type GeneratorOptionLists = {
 	symmetries: string[],

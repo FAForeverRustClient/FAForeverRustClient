@@ -466,9 +466,11 @@ pub struct GeneratorOptions {
     pub resource_style: String,
     #[serde(default)]
     pub resource_styles: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "read_prop_style")]
+    #[specta(type = String)]
     pub prop_style: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "read_prop_styles")]
+    #[specta(type = Vec<String>)]
     pub prop_styles: Vec<String>,
     /// Reclaim density as a *bin index*, 0–127.
     ///
@@ -512,6 +514,26 @@ pub struct GeneratorOptions {
     /// Raw passthrough. When set it replaces every other option: the escape
     /// hatch both clients keep for generator flags newer than the client.
     pub command_line_args: String,
+}
+
+// Older clients offered BOULDERS before the JAR's option list arrived.
+// Repair saved settings and presets before validation and random selection.
+fn migrate_prop_style(value: String) -> String {
+    match value.as_str() {
+        "BOULDERS" => "BOULDER_FIELD".into(),
+        _ => value,
+    }
+}
+
+fn read_prop_style<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    String::deserialize(d).map(migrate_prop_style)
+}
+
+fn read_prop_styles<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    Ok(Vec::<String>::deserialize(d)?
+        .into_iter()
+        .map(migrate_prop_style)
+        .collect())
 }
 
 impl Default for GeneratorOptions {
@@ -1833,6 +1855,32 @@ mod tests {
         )
         .unwrap();
         assert_eq!(args, vec![".", "12345", "0.9.0", "mapname"]);
+    }
+
+    #[test]
+    fn saved_boulders_choices_use_the_generator_prop_style() {
+        for saved in [
+            GeneratorOptions {
+                prop_style: "BOULDERS".into(),
+                ..GeneratorOptions::default()
+            },
+            GeneratorOptions {
+                prop_styles: vec!["BOULDERS".into()],
+                ..GeneratorOptions::default()
+            },
+        ] {
+            let json = serde_json::to_string(&saved).unwrap();
+            let options: GeneratorOptions = serde_json::from_str(&json).unwrap();
+            let args = build_arguments(
+                version(1, 23, 0),
+                None,
+                &options,
+                VersionPolicy::default(),
+                FALLBACK_SEED,
+            )
+            .unwrap();
+            assert!(args.ends_with(&["--prop-style".into(), "BOULDER_FIELD".into()]));
+        }
     }
 
     #[test]
