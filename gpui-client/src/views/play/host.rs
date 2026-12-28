@@ -420,6 +420,7 @@ impl HostEditor {
                     } else {
                         vault.map_or(0, |map| map.height)
                     };
+                    let (width, height) = maps::playable_cells(map).unwrap_or((width, height));
                     catalog.push(CatalogEntry::new(
                         HostMap {
                             folder: map.folder_name.clone(),

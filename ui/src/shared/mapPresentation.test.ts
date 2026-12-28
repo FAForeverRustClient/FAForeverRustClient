@@ -260,6 +260,18 @@ describe("mapSize", () => {
     const generated = "neroxis_map_generator_1.21.2_ybufyzg64pai2_aqfqeai";
     expect(mapSize([], generated)).toBeNull();
     expect(mapSize([], generated, 512)?.compact).toBe("10 km");
+    const padded = { folderName: generated, displayName: generated, width: 1024, height: 1024 };
+    expect(mapSize([], generated, 832, padded)?.full).toBe("16.25 × 16.25 km");
+  });
+
+  it("uses the starting area for an installed map and rejects invalid rectangles", () => {
+    const map = {
+      folderName: "dualgap_adaptive.v0014", displayName: "DualGap Adaptive",
+      width: 1024, height: 1024, playableBounds: { x0: 0, z0: 201, x1: 1024, z1: 831 },
+    };
+    expect(mapSize([], map.folderName, undefined, map)?.full).toBe("20 × 12.3 km");
+    map.playableBounds.z1 = 1200;
+    expect(mapSize([], map.folderName, undefined, map)?.full).toBe("20 × 20 km");
   });
 
   it("says nothing rather than guessing", () => {

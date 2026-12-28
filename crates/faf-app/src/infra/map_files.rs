@@ -44,6 +44,11 @@ pub(super) fn script_area_name(path: &Path) -> Option<String> {
     playable_area_name(&read_lua(path).ok()?)
 }
 
+/// Lobby metadata can describe the starting area of an expanding map.
+pub(super) fn initial_script_area_name(path: &Path) -> Option<String> {
+    faf_domain::protocol::map_bounds::initial_playable_area_name(&read_lua(path).ok()?)
+}
+
 /// `Areas[area_name]` of the `_save.lua` at `path`.
 pub(super) fn read_named_area_from_save(path: &Path, area_name: &str) -> Option<Area> {
     named_area(&read_lua(path).ok()?, area_name)
