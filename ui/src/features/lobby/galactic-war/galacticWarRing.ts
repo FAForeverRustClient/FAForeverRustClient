@@ -40,6 +40,12 @@ export function factionNumber(name: string): number {
   return FACTION_NUMBER_BY_NAME[name.trim().toLowerCase()] ?? UNKNOWN_FACTION;
 }
 
+/** Largest share first, for the bar on each faction's card (#902). A tie keeps
+ *  the gateway's order. */
+export function byShare(segments: readonly RingSegment[]): RingSegment[] {
+  return [...segments].sort((left, right) => right.planets - left.planets);
+}
+
 /**
  * Arcs for the ring, in the order the gateway sent them.
  *

@@ -532,17 +532,18 @@ export function PlayerOverview({ profile, note, isMe = false, onOpenHistory, onO
         <section className="player-overview-card surface-panel is-facts">
           <CardHead>{t("playerCard.overview.accountEyebrow")}</CardHead>
           <FactsStrip
-            columns={4}
+            columns={profile.userAgent.trim() ? 4 : 3}
             groups={[{
               facts: [
                 { id: "id", label: t("playerCard.overview.playerId"), value: profile.playerId },
                 { id: "registered", label: t("playerCard.overview.registered"), value: displayDate(profile.registeredAt), unknown: !profile.registeredAt },
-                {
+                // Left out while the server has none on record, which since
+                // its move to the message broker is everybody (#625).
+                ...(profile.userAgent.trim() ? [{
                   id: "client",
                   label: t("playerCard.overview.client"),
-                  value: <span title={profile.userAgent || undefined}>{formatUserAgent(profile.userAgent)}</span>,
-                  unknown: !profile.userAgent.trim(),
-                },
+                  value: <span title={profile.userAgent}>{formatUserAgent(profile.userAgent)}</span>,
+                }] : []),
                 {
                   id: "timePlayed",
                   label: t("playerCard.stats.timePlayed"),

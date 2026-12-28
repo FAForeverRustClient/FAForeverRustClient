@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { GalacticWarFaction } from "../../../ipc/bindings";
-import { factionNumber, ringSegments } from "./galacticWarRing";
+import { byShare, factionNumber, ringSegments } from "./galacticWarRing";
 
 function faction(name: string, numPlanets: number, id = 0): GalacticWarFaction {
   return {
@@ -63,6 +63,15 @@ describe("the territory ring", () => {
     expect(segments.map((segment) => segment.name)).toEqual(["Seraphim", "UEF"]);
     expect(segments[0].color).toBe("var(--color-faction-seraphim)");
     expect(segments[1].color).toBe("var(--color-faction-uef)");
+  });
+
+  it("lists the shares of a card's bar from the largest, ties as sent", () => {
+    const segments = ringSegments([
+      faction("UEF", 304), faction("Aeon", 204), faction("Cybran", 434), faction("Seraphim", 204),
+    ]);
+
+    expect(byShare(segments).map((segment) => segment.name)).toEqual(["Cybran", "UEF", "Aeon", "Seraphim"]);
+    expect(segments[0].name).toBe("UEF");
   });
 
   it("draws nothing rather than four equal quarters when no planets are held", () => {

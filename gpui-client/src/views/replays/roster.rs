@@ -128,6 +128,28 @@ pub(super) fn lineup(
     teams
 }
 
+/// Give the players of a running game the ratings the lobby knows, on the board
+/// the game is played for. The vault records them only once the game is over
+/// (#920). A co-op mission rates nobody.
+pub(super) fn fill_live_ratings(teams: &mut [Team], item: &ReplayItem, social: &SocialState) {
+    let ReplayItem::Live(game) = item else {
+        return;
+    };
+    if [&game.mod_name, &game.game_type]
+        .iter()
+        .any(|kind| kind.eq_ignore_ascii_case("coop"))
+    {
+        return;
+    }
+    for member in teams.iter_mut().flat_map(|team| &mut team.members) {
+        if member.rating.is_none() {
+            member.rating = social
+                .player(&member.name)
+                .and_then(|profile| rating_for_game(profile, game));
+        }
+    }
+}
+
 fn merge_local(teams: &mut Vec<Team>, local: Option<&LocalReplay>) {
     let Some(local) = local else {
         return;
@@ -1683,8 +1705,11 @@ fn render_card_member(
 #[cfg(test)]
 mod tests {
     use faf_domain::state::replays::LocalReplayTeam;
+    use faf_domain::state::{Game, PlayerLobbyRating, PlayerProfile, SocialState};
 
-    use super::{merge_local, team_outcomes, winner_of, Member, Outcome, Team};
+    use super::{
+        fill_live_ratings, merge_local, team_outcomes, winner_of, Member, Outcome, ReplayItem, Team,
+    };
     use crate::i18n::{t, t_args};
 
     fn side(id: i32, players: &[(&str, &str)]) -> Team {
@@ -1741,6 +1766,71 @@ mod tests {
         );
     }
     use faf_domain::state::replays::{LocalReplay, LocalReplayPlayer, LocalReplayStatus};
+
+    #[test]
+    fn a_running_games_ratings_come_from_the_lobby_on_its_own_board() {
+        let game = |mod_name: &str| Game {
+            id: 1,
+            title: "Match".into(),
+            host: "Host".into(),
+            players: 2,
+            max_players: 2,
+            map: "scmp_009".into(),
+            mod_name: mod_name.into(),
+            average_rating: 1200,
+            rating_type: "tmm_3v3".into(),
+            password_protected: false,
+            visibility: "public".into(),
+            game_type: "matchmaker".into(),
+            launched_at: Some(10),
+            hosted_at: None,
+            rating_min: None,
+            rating_max: None,
+            enforce_rating_range: false,
+            teams: Default::default(),
+            sim_mods: Default::default(),
+        };
+        let rating = |leaderboard: &str, rating| PlayerLobbyRating {
+            leaderboard: leaderboard.into(),
+            rating,
+            ..Default::default()
+        };
+        let social = SocialState {
+            players: vec![PlayerProfile {
+                login: "Fret".into(),
+                global_rating: 900,
+                ratings: vec![rating("global", 900), rating("tmm_3v3", 1251)],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let lineup = || {
+            vec![Team {
+                id: 2,
+                members: vec![
+                    Member {
+                        name: "Fret".into(),
+                        ..Member::default()
+                    },
+                    Member {
+                        name: "Unknown".into(),
+                        ..Member::default()
+                    },
+                ],
+            }]
+        };
+        let ratings = |mod_name: &str| {
+            let mut teams = lineup();
+            fill_live_ratings(&mut teams, &ReplayItem::Live(game(mod_name)), &social);
+            teams[0]
+                .members
+                .iter()
+                .map(|member| member.rating)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ratings("faf"), [Some(1251), None]);
+        assert_eq!(ratings("coop"), [None, None]);
+    }
 
     #[test]
     fn replay_roster_enriches_renamed_players_and_keeps_local_ai() {
