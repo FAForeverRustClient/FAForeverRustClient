@@ -1,0 +1,1 @@
+- No visible changes: the build workflows pin their actions to commits, and releases are built without a shared package cache.
