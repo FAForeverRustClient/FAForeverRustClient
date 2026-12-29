@@ -93,19 +93,14 @@ async fn until_lobby(
     what: &str,
     done: impl Fn(&LobbyEvent) -> bool,
 ) {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            match events.recv().await {
-                Ok(AppEvent::Lobby(event)) if done(&event) => return,
-                Ok(AppEvent::Lobby(LobbyEvent::LaunchFailed { reason })) => {
-                    panic!("the launch failed: {reason}")
-                }
-                _ => {}
-            }
+    support::wait_for_event(events, what, |event| match event {
+        AppEvent::Lobby(event) if done(&event) => Some(()),
+        AppEvent::Lobby(LobbyEvent::LaunchFailed { reason }) => {
+            panic!("the launch failed: {reason}")
         }
+        _ => None,
     })
-    .await
-    .unwrap_or_else(|_| panic!("never saw {what}"));
+    .await;
 }
 
 #[tokio::test]
