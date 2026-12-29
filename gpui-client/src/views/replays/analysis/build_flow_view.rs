@@ -431,7 +431,7 @@ impl ReplayInsightsDialog {
             .role(Role::Group)
             .aria_label(crate::i18n::label("replays.buildOrder.windowAria"))
             .flex()
-            .gap(px(4.))
+            .gap(colors.space(2))
             .children(WindowChoice::ALL.into_iter().map(|choice| {
                 let selected = self.build_order.window_choice == choice;
                 crate::controls::button(("bo-window", choice as usize))

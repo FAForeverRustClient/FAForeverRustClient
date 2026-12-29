@@ -488,6 +488,8 @@ impl LeaderboardView {
             .role(Role::Group)
             .aria_label(crate::i18n::label("leaderboard.ratings.whichPlayers"))
             .flex()
+            .flex_wrap()
+            .gap(colors.space(2))
             .children([true, false].into_iter().map(|only| {
                 crate::controls::button(("leaderboard-activity", usize::from(only)))
                     .h(px(32.))

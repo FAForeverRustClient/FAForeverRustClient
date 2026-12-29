@@ -56,6 +56,36 @@ fn one_column(window: &Window) -> bool {
     f32::from(window.viewport_size().width) <= ONE_COLUMN_WIDTH
 }
 
+fn cached_ratings(state: &LeaderboardState) -> Option<u32> {
+    state
+        .ratings_cached_at
+        .filter(|_| state.mode == LeaderboardMode::Ratings)
+}
+
+pub(crate) fn cached_since(state: &LeaderboardState) -> Option<u32> {
+    state
+        .catalog_cached_at
+        .into_iter()
+        .chain(cached_ratings(state))
+        .min()
+}
+
+pub(crate) fn retry_cached(core: &Core) {
+    let (catalog, ratings) = core.read(|state| {
+        let board = &state.leaderboard;
+        (
+            board.catalog_cached_at.is_some(),
+            cached_ratings(board).map(|_| board.rating_query.clone()),
+        )
+    });
+    if catalog {
+        core.dispatch(LeaderboardCommand::LoadCatalog);
+    }
+    if let Some(query) = ratings {
+        core.dispatch(LeaderboardCommand::LoadRatings { query });
+    }
+}
+
 pub struct LeaderboardView {
     core: Entity<Core>,
     /// The leaderboard slice, copied on every change to it.
@@ -250,7 +280,7 @@ impl LeaderboardView {
             }
         });
         if became_active {
-            self.retry_cached(cx);
+            retry_cached(self.core.read(cx));
         }
         if former_names_changed {
             self.ratings.include_former_names = self.saved_former_names;
@@ -271,26 +301,6 @@ impl LeaderboardView {
             || avatars_changed
         {
             cx.notify();
-        }
-    }
-
-    fn cached_ratings(&self) -> Option<u32> {
-        self.state
-            .ratings_cached_at
-            .filter(|_| self.state.mode == LeaderboardMode::Ratings)
-    }
-
-    fn retry_cached(&self, cx: &App) {
-        if self.state.catalog_cached_at.is_some() {
-            self.send(LeaderboardCommand::LoadCatalog, cx);
-        }
-        if self.cached_ratings().is_some() {
-            self.send(
-                LeaderboardCommand::LoadRatings {
-                    query: self.state.rating_query.clone(),
-                },
-                cx,
-            );
         }
     }
 
@@ -430,7 +440,7 @@ impl Render for LeaderboardView {
         {
             crate::shell::results_drawn(
                 faf_domain::state::Tab::Leaderboard,
-                self.cached_ratings().is_some(),
+                self.state.ratings_cached_at.is_some(),
                 cx,
             );
         }
@@ -511,34 +521,6 @@ impl Render for LeaderboardView {
                                 .mb(px(4.))
                                 .on_click(|_, window, cx| explainer::open(window, cx)),
                         ),
-                )
-                .when_some(
-                    self.state
-                        .catalog_cached_at
-                        .into_iter()
-                        .chain(self.cached_ratings())
-                        .min(),
-                    |view, at| {
-                        view.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(colors.space(2))
-                                .text_color(colors.muted)
-                                .child(t_args(
-                                    "cache.stored",
-                                    &[("date", &crate::datetime::short_date_time(i64::from(at)))],
-                                ))
-                                .child(
-                                    crate::controls::button("leaderboard-refresh-cached")
-                                        .small()
-                                        .label(t("leaderboard.view.retry"))
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.retry_cached(cx)),
-                                        ),
-                                ),
-                        )
-                    },
                 )
                 .children(body.map(|body| {
                     div()
