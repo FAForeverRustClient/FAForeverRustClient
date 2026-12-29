@@ -625,10 +625,6 @@ impl ChatView {
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_conversation(login.clone(), window, cx);
                 }))
-                .on_mouse_down(MouseButton::Right, |_, _, cx| {
-                    // Let the sender's player menu win over the row's reply gesture.
-                    cx.stop_propagation();
-                })
                 .child(
                     div()
                         .id("text")
@@ -637,6 +633,8 @@ impl ChatView {
                         .hover(|sender| sender.underline())
                         .child(format!("{name}:")),
                 )
+                // The menu takes the right click before the row's reply does. A
+                // listener here that stops it would keep it from the menu too.
                 .context_menu(move |menu, _, cx| player_menu(menu, &view, &menu_name, cx))
                 .into_any_element()
         } else if message.kind == ChatMessageKind::Action && !continued {
