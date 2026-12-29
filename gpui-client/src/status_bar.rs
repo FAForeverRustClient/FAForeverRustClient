@@ -21,6 +21,7 @@ use crate::core::{Core, Slice, StateChanged};
 use crate::i18n::{t, t_args};
 use crate::theme::{icon, tokens};
 use crate::views::settings::{linux_runtime_install_step, open_check_dialog};
+use crate::views::{leaderboard, news};
 
 /// One thing the client is doing in the background.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,10 +50,27 @@ enum Task {
     Activities(Vec<Activity>),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CacheSource {
+    News,
+    Leaderboard(u32),
+}
+
+fn cache_source(state: &AppState) -> Option<CacheSource> {
+    match state.nav.active_tab {
+        Tab::News => Some(CacheSource::News),
+        Tab::Leaderboard => {
+            leaderboard::cached_since(&state.leaderboard).map(CacheSource::Leaderboard)
+        }
+        _ => None,
+    }
+}
+
 /// Everything the bar shows, copied out of the state.
 #[derive(Debug, Clone, PartialEq)]
 struct Model {
     version: String,
+    cache: Option<CacheSource>,
     lobby: LobbyStatus,
     chat: ChatStatus,
     player_name: Option<String>,
@@ -539,6 +557,7 @@ fn task_is_none(state: &AppState) -> bool {
 fn model_unchanged(current: &Model, state: &AppState) -> bool {
     current.lobby == state.lobby.status
         && current.chat == state.chat.status
+        && current.cache == cache_source(state)
         && current.version == state.session.backend_version
         && current.player_name.as_deref()
             == state
@@ -552,6 +571,7 @@ fn model_unchanged(current: &Model, state: &AppState) -> bool {
 
 fn model(state: &AppState) -> Model {
     Model {
+        cache: cache_source(state),
         version: state.session.backend_version.clone(),
         lobby: state.lobby.status,
         chat: state.chat.status,
@@ -563,13 +583,15 @@ fn model(state: &AppState) -> Model {
 pub struct StatusBar {
     core: Entity<Core>,
     model: Model,
-    _subscriptions: [Subscription; 2],
+    news: Entity<news::NewsLoader>,
+    _subscriptions: [Subscription; 3],
 }
 
 impl StatusBar {
     pub fn new(core: Entity<Core>, cx: &mut Context<Self>) -> Self {
         let subscription = cx.subscribe(&core, |this, core, event: &StateChanged, cx| {
             if ![
+                Slice::Nav,
                 Slice::Session,
                 Slice::Auth,
                 Slice::Lobby,
@@ -613,11 +635,18 @@ impl StatusBar {
             this.model = this.core.read(cx).read(model);
             cx.notify();
         });
+        let news = news::shared_loader(cx);
+        let news_changes = cx.observe(&news, |this, _, cx| {
+            if this.model.cache == Some(CacheSource::News) {
+                cx.notify();
+            }
+        });
         let model = core.read(cx).read(model);
         Self {
             core,
             model,
-            _subscriptions: [subscription, language],
+            news,
+            _subscriptions: [subscription, language, news_changes],
         }
     }
 
@@ -707,6 +736,48 @@ impl StatusBar {
             .accessibility_label(label.clone())
             .tooltip(label)
             .on_click(cx.listener(move |this, _, _, cx| this.send(command.clone(), cx)))
+    }
+
+    fn cache_notice(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let source = self.model.cache?;
+        let text = match source {
+            CacheSource::News => self.news.read(cx).cached_note()?,
+            CacheSource::Leaderboard(at) => t_args(
+                "cache.stored",
+                &[("date", &crate::datetime::short_date_time(i64::from(at)))],
+            ),
+        };
+        let row = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(tokens(cx).space(2))
+            .child(
+                div()
+                    .id("status-cached")
+                    .role(Role::Status)
+                    .aria_label(text.clone())
+                    .min_w_0()
+                    .truncate()
+                    .child(text.clone())
+                    .tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx)),
+            );
+        Some(
+            row.when(matches!(source, CacheSource::Leaderboard(_)), |row| {
+                row.child(
+                    crate::controls::button("leaderboard-refresh-cached")
+                        .ghost()
+                        .xsmall()
+                        .h(px(20.))
+                        .flex_none()
+                        .label(t("leaderboard.view.retry"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            leaderboard::retry_cached(this.core.read(cx))
+                        })),
+                )
+            }),
+        )
     }
 
     fn render_task(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1135,6 +1206,9 @@ impl Render for StatusBar {
                     .flex()
                     .flex_1()
                     .min_w_0()
+                    .items_center()
+                    .gap(colors.space(2))
+                    .children(self.cache_notice(cx))
                     .children(self.render_task(cx)),
             )
             .child(
@@ -1153,6 +1227,30 @@ mod tests {
     use super::*;
     // `gpui_kit::*` brings GPUI's own `test` attribute; the standard one is meant.
     use std::prelude::rust_2021::test;
+
+    #[test]
+    fn cache_notice_tracks_the_visible_board_and_tab() {
+        let mut state = AppState::default();
+        state.nav.active_tab = Tab::Leaderboard;
+        state.leaderboard.mode = LeaderboardMode::Ratings;
+        let fresh = model(&state);
+        assert_eq!(fresh.cache, None);
+        state.leaderboard.ratings_cached_at = Some(10);
+        state.leaderboard.catalog_cached_at = Some(20);
+        assert!(!model_unchanged(&fresh, &state));
+        assert_eq!(cache_source(&state), Some(CacheSource::Leaderboard(10)));
+        state.leaderboard.mode = LeaderboardMode::Leagues;
+        assert_eq!(cache_source(&state), Some(CacheSource::Leaderboard(20)));
+        state.leaderboard.catalog_cached_at = None;
+        assert_eq!(cache_source(&state), None);
+        state.leaderboard.mode = LeaderboardMode::Ratings;
+        let cached = model(&state);
+        state.nav.active_tab = Tab::News;
+        assert!(!model_unchanged(&cached, &state));
+        assert_eq!(cache_source(&state), Some(CacheSource::News));
+        state.nav.active_tab = Tab::Chat;
+        assert_eq!(cache_source(&state), None);
+    }
 
     #[test]
     fn shares_round_down_and_cap() {

@@ -406,7 +406,7 @@ fn filter_menu(
     };
     let rated = div()
         .flex()
-        .gap(px(2.))
+        .gap(colors.space(2))
         .children(
             [
                 (RatedFilter::All, "playerCard.results.filter.ratedAll"),
