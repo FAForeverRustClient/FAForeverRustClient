@@ -1,0 +1,1 @@
+- The player profile tab bar now aligns flush with the header and content below it.

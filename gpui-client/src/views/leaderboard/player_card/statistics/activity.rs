@@ -1,8 +1,8 @@
-//! The Statistics tab's Activity part (issue 748): when, how long and in
+//! The Activity tab (issue 748) shows when, how long and in
 //! which queue a player played. A port of
 //! `ui/src/features/player-card/PlayerActivityView.tsx` and the figures in
-//! `playerActivity.ts`. Everything is read off the scan the rest of the tab
-//! holds; the activity itself is built in `faf_domain::state::player_activity`.
+//! `playerActivity.ts`. The shared history scan supplies the activity data
+//! built in `faf_domain::state::player_activity`.
 
 use std::collections::BTreeMap;
 
