@@ -590,6 +590,7 @@ impl ModsView {
                                     } else {
                                         &this.vault_rows
                                     };
+                                    let scale = window.scale_factor();
                                     crate::http::pictures::ahead(
                                         list_id,
                                         range.clone(),
@@ -597,7 +598,14 @@ impl ModsView {
                                         rows.len(),
                                         window,
                                         cx,
-                                        |index| rows.get(index)?.thumbnail_url.clone(),
+                                        |index| {
+                                            let url = rows.get(index)?.thumbnail_url.as_deref()?;
+                                            Some(crate::http::pictures::fitted(
+                                                url,
+                                                PREVIEW_BOUND,
+                                                scale,
+                                            ))
+                                        },
                                     );
                                 }
                                 range
@@ -2792,6 +2800,10 @@ fn status_text(id: &'static str, message: String, error: bool, cx: &App) -> Stat
         .child(message)
 }
 
+/// The largest box a mod's logo is drawn in, the detail dialog's. One size for
+/// every place, so the dialog opens with the copy its card already loaded.
+const PREVIEW_BOUND: Size<Pixels> = size(px(260.), px(260.));
+
 fn preview(
     url: Option<&str>,
     name: &str,
@@ -2833,7 +2845,7 @@ fn preview(
                 // own proportions, which cut it off in a wider frame.
                 .child(
                     div().h_full().max_w_full().aspect_square().child(
-                        crate::http::pictures::img(url)
+                        crate::http::pictures::img_within(url, PREVIEW_BOUND)
                             .size_full()
                             .aspect_ratio(1.)
                             .object_fit(ObjectFit::Contain)

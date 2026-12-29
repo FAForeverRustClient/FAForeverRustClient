@@ -349,7 +349,7 @@ fn blur(image: Arc<RenderImage>) -> Arc<RenderImage> {
 
 /// The cache key of `url` drawn within `bound` at `scale`: the address with
 /// the box in device pixels as a fragment, which no request carries.
-fn fitted(url: &str, bound: Size<Pixels>, scale: f32) -> String {
+pub(crate) fn fitted(url: &str, bound: Size<Pixels>, scale: f32) -> String {
     if url.contains('#') {
         return url.to_owned();
     }
