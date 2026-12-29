@@ -22,6 +22,7 @@ use std::{
 
 use faf_domain::state::{
     settings::ChatPreferencesPatch, ChatCommand, ChatStatus, MapsCommand, SettingsCommand,
+    SettingsState,
 };
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -58,6 +59,8 @@ pub struct ChatView {
     core: Entity<Core>,
     model: ChatModel,
     held: HeldChanges,
+    /// The settings the model was last built with. See [`settings_changed`].
+    settings: SettingsState,
     today: (i64, u32, u32),
     log: ListState,
     log_scrollbar: crate::scrollbars::ListScrollbar,
@@ -285,6 +288,7 @@ impl ChatView {
             core,
             model: ChatModel::default(),
             held: HeldChanges::default(),
+            settings: SettingsState::default(),
             today: today_key(),
             log_scrollbar: crate::scrollbars::ListScrollbar::new(log.clone()),
             log,
@@ -421,6 +425,33 @@ impl ChatView {
         }
         let effective = combined_event.as_ref().or(event);
         let touched = |slice| effective.is_none_or(|event| event.touches(slice));
+        // Reading a line moves the channel's read marker, which is a setting
+        // too. Alone it must not cost the rebuild a real setting does.
+        let settings = touched(Slice::Settings) && {
+            let core = self.core.read(cx);
+            let changed = core.read(|state| settings_changed(&mut self.settings, &state.settings));
+            changed || combined_event.is_some()
+        };
+        let touched = |slice| match slice {
+            Slice::Settings => settings,
+            slice => touched(slice),
+        };
+        if effective.is_some()
+            && ![
+                Slice::Chat,
+                Slice::Settings,
+                Slice::Social,
+                Slice::Lobby,
+                Slice::Maps,
+                Slice::MapGenerator,
+                Slice::Nav,
+                Slice::Auth,
+            ]
+            .into_iter()
+            .any(touched)
+        {
+            return;
+        }
         // The open games change many times a second in a busy lobby, and
         // they reach Chat only as who is in which game.
         let lobby_only = touched(Slice::Lobby)
@@ -1231,6 +1262,17 @@ impl ChatView {
     }
 }
 
+/// Whether the settings differ from `held` in more than the read markers,
+/// which nothing here draws. Brings `held` up to date.
+fn settings_changed(held: &mut SettingsState, now: &SettingsState) -> bool {
+    held.chat.read_markers.clone_from(&now.chat.read_markers);
+    if held == now {
+        return false;
+    }
+    held.clone_from(now);
+    true
+}
+
 fn recent_rows(model: &ChatModel, shown: usize) -> Vec<usize> {
     model.visible_messages[model.visible_messages.len().saturating_sub(shown)..].to_vec()
 }
@@ -1300,6 +1342,20 @@ fn splice_matches(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_moved_read_marker_is_no_changed_setting() {
+        let mut held = super::SettingsState::default();
+        let mut now = held.clone();
+        now.chat
+            .read_markers
+            .insert("player#aeolus".into(), "2026-12-29T12:00:00Z".into());
+        assert!(!super::settings_changed(&mut held, &now));
+        now.chat.hide_foe_messages = !now.chat.hide_foe_messages;
+        now.chat.read_markers.clear();
+        assert!(super::settings_changed(&mut held, &now));
+        assert!(!super::settings_changed(&mut held, &now));
+    }
+
     #[test]
     fn chat_splices_preserve_measured_rows_across_filters_and_eviction() {
         // Old messages [A, hidden, B, C, D], retaining [hidden, B, D].
