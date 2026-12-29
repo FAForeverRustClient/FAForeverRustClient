@@ -125,22 +125,32 @@ impl Log {
     /// Record events until one matches, or fail after a generous timeout.
     async fn until(&mut self, what: &str, matches: impl Fn(&LobbyEvent) -> bool) {
         let seen = &mut self.seen;
-        support::wait_for_event(&mut self.events, what, |event| match event {
-            AppEvent::Lobby(event) => {
-                let found = matches(&event);
-                seen.push(event);
-                found.then_some(())
-            }
-            _ => None,
-        })
-        .await;
+        support::find_event(
+            &mut self.events,
+            Duration::from_secs(5),
+            |event| match event {
+                AppEvent::Lobby(event) => {
+                    let found = matches(&event);
+                    seen.push(event);
+                    found.then_some(())
+                }
+                _ => None,
+            },
+        )
+        .await
+        .unwrap_or_else(|| panic!("never saw {what}"));
     }
 
     /// Record whatever has already arrived.
     fn drain(&mut self) {
-        while let Ok(event) = self.events.try_recv() {
-            if let AppEvent::Lobby(event) = event {
-                self.seen.push(event);
+        loop {
+            match self.events.try_recv() {
+                Ok(AppEvent::Lobby(event)) => self.seen.push(event),
+                Ok(_) => {}
+                Err(broadcast::error::TryRecvError::Lagged(count)) => {
+                    panic!("lobby event log lagged by {count}")
+                }
+                Err(_) => break,
             }
         }
     }
@@ -509,7 +519,7 @@ async fn expect(
     what: &str,
     matches: impl Fn(&LobbyEvent) -> bool,
 ) {
-    support::wait_for_event(events, what, |event| match event {
+    support::wait_for_event_within(events, Duration::from_secs(5), what, |event| match event {
         AppEvent::Lobby(event) if matches(&event) => Some(()),
         _ => None,
     })
