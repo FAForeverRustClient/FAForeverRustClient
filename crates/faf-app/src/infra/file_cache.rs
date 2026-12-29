@@ -10,7 +10,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex, OnceLock};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -18,7 +18,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 /// The most entries kept.
 const MAX_ENTRIES: usize = 4096;
 
-const DISK_SCHEMA: u32 = 1;
+const DISK_SCHEMA: u32 = 2;
 const MAX_DISK_COMPRESSED_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DISK_JSON_BYTES: u64 = 32 * 1024 * 1024;
 
@@ -29,6 +29,7 @@ struct StoredEntry<T> {
     modified_secs: u64,
     modified_nanos: u32,
     size: u64,
+    text_bytes: usize,
     value: T,
 }
 
@@ -85,7 +86,7 @@ struct Entries<T> {
 pub(super) struct FileCache<T> {
     entries: Mutex<Entries<T>>,
     text_budget: usize,
-    dirty: AtomicBool,
+    dirty: Arc<AtomicBool>,
 }
 
 impl<T> Default for FileCache<T> {
@@ -103,7 +104,7 @@ impl<T> FileCache<T> {
                 text_bytes: 0,
             }),
             text_budget,
-            dirty: AtomicBool::new(false),
+            dirty: Arc::default(),
         }
     }
 }
@@ -142,6 +143,19 @@ impl<T: Clone> FileCache<T> {
 
     /// Copy the current cache contents in insertion order for persistence.
     pub fn snapshot(&self) -> Vec<(PathBuf, SystemTime, u64, T)> {
+        self.collect_entries(|path, (modified, size, value, _)| (path, modified, size, value))
+    }
+
+    fn snapshot_with_cost(&self) -> Vec<(PathBuf, SystemTime, u64, T, usize)> {
+        self.collect_entries(|path, (modified, size, value, cost)| {
+            (path, modified, size, value, cost)
+        })
+    }
+
+    fn collect_entries<U>(
+        &self,
+        map: impl Fn(PathBuf, (SystemTime, u64, T, usize)) -> U,
+    ) -> Vec<U> {
         let entries = self
             .entries
             .lock()
@@ -151,7 +165,7 @@ impl<T: Clone> FileCache<T> {
             .iter()
             .filter_map(|path| {
                 let entry = entries.values.get(path)?;
-                Some((path.clone(), entry.0, entry.1, entry.2.clone()))
+                Some(map(path.clone(), entry.clone()))
             })
             .collect()
     }
@@ -330,10 +344,20 @@ impl<T: Clone + DeserializeOwned> FileCache<T> {
             return;
         }
         for entry in stored.entries {
+            if entry.modified_nanos >= 1_000_000_000 || entry.text_bytes > self.text_budget {
+                continue;
+            }
             if let Some(modified) =
                 UNIX_EPOCH.checked_add(Duration::new(entry.modified_secs, entry.modified_nanos))
             {
-                self.insert_inner(entry.path, modified, entry.size, entry.value, 0, false);
+                self.insert_inner(
+                    entry.path,
+                    modified,
+                    entry.size,
+                    entry.value,
+                    entry.text_bytes,
+                    false,
+                );
             }
         }
     }
@@ -341,7 +365,7 @@ impl<T: Clone + DeserializeOwned> FileCache<T> {
 
 fn write_snapshot_sync<T: Serialize>(
     path: &Path,
-    snapshot: Vec<(PathBuf, SystemTime, u64, T)>,
+    snapshot: Vec<(PathBuf, SystemTime, u64, T, usize)>,
 ) -> Result<(), String> {
     let parent = path
         .parent()
@@ -350,13 +374,14 @@ fn write_snapshot_sync<T: Serialize>(
         .map_err(|error| format!("could not create file cache dir: {error}"))?;
     let entries: Vec<StoredEntry<T>> = snapshot
         .into_iter()
-        .filter_map(|(path, modified, size, value)| {
+        .filter_map(|(path, modified, size, value, text_bytes)| {
             let since = modified.duration_since(UNIX_EPOCH).ok()?;
             Some(StoredEntry {
                 path,
                 modified_secs: since.as_secs(),
                 modified_nanos: since.subsec_nanos(),
                 size,
+                text_bytes,
                 value,
             })
         })
@@ -393,20 +418,29 @@ impl<T: Clone + Serialize + Send + 'static> FileCache<T> {
         if !self.dirty.swap(false, Ordering::AcqRel) {
             return;
         }
-        let snapshot = self.snapshot();
-        if let Some(tx) = disk_worker() {
-            let _ = tx.try_send(Box::new(move || {
+        let Some(tx) = disk_worker() else {
+            self.dirty.store(true, Ordering::Release);
+            return;
+        };
+        let snapshot = self.snapshot_with_cost();
+        let dirty = self.dirty.clone();
+        if tx
+            .try_send(Box::new(move || {
                 if let Err(error) = write_snapshot_sync(&path, snapshot) {
+                    dirty.store(true, Ordering::Release);
                     tracing::warn!(%error, "could not store file metadata cache");
                 }
-            }));
+            }))
+            .is_err()
+        {
+            self.dirty.store(true, Ordering::Release);
         }
     }
 
     #[cfg(test)]
     pub fn save_disk_sync(&self, path: &Path) -> Result<(), String> {
         self.dirty.store(false, Ordering::Release);
-        write_snapshot_sync(path, self.snapshot())
+        write_snapshot_sync(path, self.snapshot_with_cost())
     }
 }
 
@@ -506,6 +540,21 @@ mod tests {
         );
         assert_eq!(PARSES.load(Ordering::Relaxed), 2);
         assert!(restarted.dirty.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn restored_text_counts_towards_the_next_eviction() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("metadata.zst");
+        let first = FileCache::with_text_budget(10);
+        first.insert_counted("old".into(), UNIX_EPOCH, 3, "old".to_owned(), 6);
+        first.save_disk_sync(&path).unwrap();
+        let restored = FileCache::with_text_budget(10);
+        restored.hydrate_from_disk(&path);
+        assert_eq!(restored.entries.lock().unwrap().text_bytes, 6);
+        restored.insert_counted("new".into(), UNIX_EPOCH, 5, "new".to_owned(), 5);
+        assert!(restored.get(Path::new("old"), UNIX_EPOCH, 3).is_none());
+        assert_eq!(restored.entries.lock().unwrap().text_bytes, 5);
     }
 
     #[test]
