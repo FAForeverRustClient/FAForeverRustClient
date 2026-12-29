@@ -8,23 +8,27 @@ use faf_domain::state::{CopySourceMaps, TourneyEvent, TourneyLoadStatus};
 use crate::runtime::{EventSink, ServiceCtx};
 
 pub(super) async fn load(ctx: &ServiceCtx, out: &EventSink) {
-    // Sent with every load rather than once at startup: it costs nothing, and
-    // the alternative is a tab whose images work only if the list was loaded
-    // through the one path that happened to announce it.
-    out.emit(TourneyEvent::AssetBase {
-        base: ctx.ports.tourney_read.asset_base(),
-    });
-    let shown = if let Some(mut cached) = ctx.ports.tourney_read.cached_list().await {
-        if !cached.is_empty() {
-            sort_events(&mut cached, crate::services::now_seconds());
-            out.emit(TourneyEvent::Loaded { events: cached });
-            true
-        } else {
-            out.emit(TourneyEvent::Loading);
-            false
-        }
+    // `AssetBase` is sent with every load rather than once at startup: it
+    // costs nothing, and the alternative is a tab whose images work only if
+    // the list was loaded through the one path that happened to announce it.
+    let cached = ctx
+        .ports
+        .tourney_read
+        .cached_list()
+        .await
+        .filter(|events| !events.is_empty());
+    let shown = if let Some(mut events) = cached {
+        out.emit(TourneyEvent::AssetBase {
+            base: ctx.ports.tourney_read.asset_base(),
+        });
+        sort_events(&mut events, crate::services::now_seconds());
+        out.emit(TourneyEvent::Loaded { events });
+        true
     } else {
         out.emit(TourneyEvent::Loading);
+        out.emit(TourneyEvent::AssetBase {
+            base: ctx.ports.tourney_read.asset_base(),
+        });
         false
     };
     match ctx.ports.tourney_read.list().await {
