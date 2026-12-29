@@ -797,6 +797,9 @@ impl AppLoop {
         // launcher gets to it, not in answer to a command.
         services::companions::spawn(ctx.clone(), self.sink.clone());
 
+        // And so is a game or replay that crashed.
+        services::game_crashes::spawn(ctx.clone(), self.sink.clone());
+
         let sink = self.sink.clone();
         // Admitted here, synchronously, as the command leaves its queue: see
         // `CommandAdmission` for why the place is taken before the task starts.

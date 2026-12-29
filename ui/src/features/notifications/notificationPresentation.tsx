@@ -34,6 +34,7 @@ export function actionLabel(action: NotificationAction | null): string | null {
     case "openTournamentDraft": return t("notifications.action.openDraft");
     // Labelled: the click joins a matchmaker queue.
     case "startSearch": return t("notifications.action.startSearch");
+    case "openGameLog": return t("notifications.action.openGameLog");
     case "openChat":
     case "openMatchmaking":
     case "openCustomGames":

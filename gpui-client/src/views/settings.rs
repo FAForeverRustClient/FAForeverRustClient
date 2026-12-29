@@ -26,7 +26,7 @@ mod sections;
 pub(crate) use appearance::TileGridMeasurement;
 pub(crate) use connectivity::open_check_dialog;
 pub(crate) use controls::{filling_segmented_control, segmented_control};
-pub(crate) use diagnostics::{open_log_dir, LogKind};
+pub(crate) use diagnostics::{open_log_dir, open_log_preview_dialog, read_game_log, LogKind};
 pub(crate) use game::linux_runtime_install_step;
 pub(crate) use paths::{open_client_folder_by_id, CLIENT_FOLDERS};
 

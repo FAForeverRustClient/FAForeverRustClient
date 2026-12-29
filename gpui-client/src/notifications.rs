@@ -1051,6 +1051,7 @@ impl NotificationCenter {
                 let copied = self.copied_id.as_deref() == Some(&item.id);
                 let item_act = item.clone();
                 let item_copy = item.clone();
+                let item_logs = item.clone();
                 let id_dis = item.id.clone();
                 let weak_a = cx.entity().downgrade();
                 let weak_d = cx.entity().downgrade();
@@ -1085,8 +1086,8 @@ impl NotificationCenter {
                                 center.copy_error_details(&item_copy, cx);
                             });
                         })),
-                        on_open_logs: Some(Rc::new(|_| {
-                            if let Ok(dir) = crate::diagnostics::log_directory() {
+                        on_open_logs: Some(Rc::new(move |_| {
+                            if let Ok(dir) = log_folder_for(&item_logs) {
                                 open_folder(&dir);
                             }
                         })),
@@ -1362,15 +1363,13 @@ fn run_action(
                 });
             }
             NotificationAction::OpenSettings { section } => {
-                core.read(cx)
-                    .dispatch(NavCommand::Select { tab: Tab::Settings });
-                if let Some(target) = section
+                let target = section
                     .as_deref()
-                    .and_then(settings_section_for_notification)
-                {
-                    core.read(cx)
-                        .dispatch(NavCommand::SelectSettingsSection { section: target });
-                }
+                    .and_then(settings_section_for_notification);
+                open_settings(core, target, cx);
+            }
+            NotificationAction::OpenGameLog { file_name } => {
+                open_game_log(core, file_name.clone(), window, cx);
             }
             NotificationAction::OpenEvent { occurrence_id } => {
                 core.read(cx)
@@ -1411,6 +1410,43 @@ fn run_action(
         id: item.id.clone(),
     });
     Ok(())
+}
+
+fn open_settings(core: &Entity<Core>, section: Option<SettingsSection>, cx: &App) {
+    let core = core.read(cx);
+    core.dispatch(NavCommand::Select { tab: Tab::Settings });
+    if let Some(section) = section {
+        core.dispatch(NavCommand::SelectSettingsSection { section });
+    }
+}
+
+/// Show a crashed game's log, with the known problems it holds above it. Only
+/// the newest logs are kept, so a notice from the history can name one that is
+/// gone: the page with those still there opens then.
+fn open_game_log(core: &Entity<Core>, file_name: String, window: &mut Window, cx: &mut App) {
+    let read =
+        cx.background_spawn(async move { crate::views::settings::read_game_log(&file_name) });
+    let core = core.clone();
+    window
+        .spawn(cx, async move |cx| {
+            let preview = read.await;
+            let _ = cx.update(|window, cx| match preview {
+                Some(preview) => {
+                    crate::views::settings::open_log_preview_dialog(preview, window, cx);
+                }
+                None => open_settings(&core, Some(SettingsSection::Diagnostics), cx),
+            });
+        })
+        .detach();
+}
+
+/// The folder "Open logs" shows for an error: the game's logs when it is about
+/// a crashed game, the client's own otherwise.
+fn log_folder_for(item: &ClientNotification) -> Result<std::path::PathBuf, String> {
+    match item.action {
+        Some(NotificationAction::OpenGameLog { .. }) => faf_app::infra::game_logs::directory(),
+        _ => crate::diagnostics::log_directory(),
+    }
 }
 
 fn open_folder(path: &std::path::Path) {
@@ -1473,6 +1509,15 @@ mod tests {
             "notifications.action.openGame",
             "notifications.action.openReview",
             "notifications.action.updateClient",
+            "notifications.action.openGameLog",
+            "notifications.msg.gameCrashed.title",
+            "notifications.msg.gameCrashed.body",
+            "notifications.msg.gameCrashedSound.title",
+            "notifications.msg.gameCrashedSound.body",
+            "notifications.msg.gameCrashedMinimized.title",
+            "notifications.msg.gameCrashedMinimized.body",
+            "notifications.msg.gameCrashedLibrary.title",
+            "notifications.msg.gameCrashedLibrary.body",
             "notifications.action.openDraft",
             "notifications.test.open",
             "notifications.test.title",

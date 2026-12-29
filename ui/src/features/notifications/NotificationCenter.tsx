@@ -108,6 +108,12 @@ async function runAction(item: ClientNotification, openGame: (id: number) => voi
           await ipc.settle({ kind: "ClientUpdate", command: { type: "install" } });
         }
         break;
+      case "openGameLog":
+        // The page that shows the newest game log with what it was found to
+        // hold, which after a crash is the crashed game's.
+        await ipc.settle({ kind: "Nav", command: { type: "select", payload: { tab: "settings" } } });
+        requestSettingsSection("diagnostics");
+        break;
       case "openSettings":
         await ipc.settle({ kind: "Nav", command: { type: "select", payload: { tab: "settings" } } });
         if (action.payload.section) {

@@ -49,6 +49,7 @@ pub fn action_label(action: Option<&NotificationAction>) -> Option<String> {
         NotificationAction::OpenTournamentDraft { .. } => "notifications.action.openDraft",
         // Labelled: the click joins a matchmaker queue.
         NotificationAction::StartSearch { .. } => "notifications.action.startSearch",
+        NotificationAction::OpenGameLog { .. } => "notifications.action.openGameLog",
         NotificationAction::OpenChat { .. }
         | NotificationAction::OpenMatchmaking
         | NotificationAction::OpenCustomGames

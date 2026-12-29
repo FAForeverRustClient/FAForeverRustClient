@@ -73,7 +73,7 @@ pub use mods::{LatestModVersion, ModPrepFailure, ModSearchPage, ModsPort};
 pub use notification_sounds::NotificationSoundsPort;
 pub use paths::PathsPort;
 pub use player_card::PlayerCardPort;
-pub use process::{DiscoveredInstallPaths, InstallPresence, ProcessPort};
+pub use process::{DiscoveredInstallPaths, GameCrash, InstallPresence, ProcessPort};
 #[cfg(not(target_os = "android"))]
 pub use process::{GameLaunchParams, ReplayMetadata};
 pub use replay::{

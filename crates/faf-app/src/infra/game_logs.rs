@@ -241,6 +241,19 @@ pub fn directory() -> Result<PathBuf, String> {
     Ok(super::cache_dir()?.join("game-logs"))
 }
 
+/// Where the log called `file_name` is, if the log folder has one. Only ever a
+/// file directly in that folder, whatever the name says.
+pub fn named(file_name: &str) -> Option<PathBuf> {
+    named_in(&directory().ok()?, file_name)
+}
+
+fn named_in(directory: &Path, file_name: &str) -> Option<PathBuf> {
+    let plain = faf_domain::protocol::folder_name::is_plain_folder_name(file_name);
+    (plain && file_name.ends_with(".log"))
+        .then(|| directory.join(file_name))
+        .filter(|path| path.is_file())
+}
+
 pub fn next_path(kind: &str, id: Option<i32>) -> Result<PathBuf, String> {
     let directory = directory()?;
     std::fs::create_dir_all(&directory)
@@ -337,6 +350,31 @@ mod tests {
         let file = std::fs::File::options().write(true).open(&path).unwrap();
         file.set_modified(UNIX_EPOCH + std::time::Duration::from_secs(1_000_000 + seconds))
             .unwrap();
+    }
+
+    #[test]
+    fn a_log_is_found_by_name_and_only_inside_the_folder() {
+        let root = scratch("named");
+        let logs = root.join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        write_log(&logs, "game-42-1-1.log", "info: game 42\n", 10);
+        write_log(&logs, "notes.txt", "not a log\n", 10);
+        write_log(&root, "outside.log", "elsewhere\n", 10);
+
+        assert_eq!(
+            named_in(&logs, "game-42-1-1.log"),
+            Some(logs.join("game-42-1-1.log"))
+        );
+        for name in [
+            "gone.log",
+            "notes.txt",
+            "../outside.log",
+            "..\\outside.log",
+            "",
+        ] {
+            assert_eq!(named_in(&logs, name), None, "{name:?}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

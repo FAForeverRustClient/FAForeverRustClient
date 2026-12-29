@@ -219,7 +219,9 @@ mod relay {
 
     use serde::{Deserialize, Serialize};
 
-    use crate::infra::windows_process::{Process, PROCESS_TERMINATE};
+    use crate::infra::windows_process::{
+        Process, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    };
 
     /// How long a launch waits for Steam. Signing in takes a fraction of a
     /// second; a Steam client that has not answered by now is not going to
@@ -451,7 +453,8 @@ mod relay {
             // The helper holds on to the game's process until it ends, so the
             // id cannot have been given to another one meanwhile.
             Some(Reply::Started { game_pid }) => {
-                match Process::open_with(game_pid, PROCESS_TERMINATE) {
+                let access = PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
+                match Process::open_with(game_pid, access) {
                     Ok(game) => Launch::Started(game),
                     Err(error) => Launch::Refused(format!(
                         "the game started, but the client cannot follow it: {error}"

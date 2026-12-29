@@ -40,7 +40,7 @@ use crate::infra::companions::{Companions, LaunchId};
 use crate::infra::steam_presence;
 #[cfg(not(target_os = "android"))]
 use crate::ports::GameLaunchParams;
-use crate::ports::{DiscoveredInstallPaths, InstallPresence, ProcessPort};
+use crate::ports::{DiscoveredInstallPaths, GameCrash, InstallPresence, ProcessPort};
 use crate::sync::LockExt;
 
 const MANAGED_EXE: &str = "ForgedAlliance.exe";
@@ -93,6 +93,31 @@ struct Running {
     exe: PathBuf,
     /// Which launch this is, for the companion programs it holds.
     launch: LaunchId,
+    /// The name of the log it was told to write, in the game log folder.
+    log_file: Option<String>,
+}
+
+/// A process that has ended, and the exit code it left when that can be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Ended {
+    code: Option<i32>,
+}
+
+impl From<std::process::ExitStatus> for Ended {
+    fn from(status: std::process::ExitStatus) -> Self {
+        // Ended by a signal there is no code. Shells write it as 128 and the
+        // signal's number, and so does this.
+        #[cfg(unix)]
+        let code = {
+            use std::os::unix::process::ExitStatusExt as _;
+            status
+                .code()
+                .or_else(|| status.signal().map(|signal| 128 + signal))
+        };
+        #[cfg(not(unix))]
+        let code = status.code();
+        Self { code }
+    }
 }
 
 /// The game's process, however it was started. With the methods of tokio's
@@ -120,11 +145,13 @@ impl GameHandle {
     }
 
     /// `Some` once the game has ended.
-    fn try_wait(&mut self) -> std::io::Result<Option<()>> {
+    fn try_wait(&mut self) -> std::io::Result<Option<Ended>> {
         match self {
-            Self::Child(child) => Ok(child.try_wait()?.map(|_status| ())),
+            Self::Child(child) => Ok(child.try_wait()?.map(Ended::from)),
             #[cfg(windows)]
-            Self::Relayed(game) => Ok((!game.still_running_after(0)).then_some(())),
+            Self::Relayed(game) => Ok((!game.still_running_after(0)).then(|| Ended {
+                code: game.exit_code(),
+            })),
             Self::Starting => Ok(None),
         }
     }
@@ -178,6 +205,8 @@ struct Launching {
     exe: PathBuf,
     /// The started process is a program that runs the game as its own child.
     through_a_program: bool,
+    /// See [`Running::log_file`].
+    log_file: Option<String>,
 }
 
 /// What starts a game that takes long to start.
@@ -359,10 +388,15 @@ pub struct GameProcess {
     /// holds its companions until the next replay has taken them over, or
     /// the replacement is given up (`ProcessPort::release_replay_replacement`).
     pending_replacement: Mutex<Option<LaunchId>>,
+    /// Every game and replay that ended by itself and with an error; see
+    /// [`ProcessPort::game_crashes`].
+    crashes: mpsc::UnboundedSender<GameCrash>,
+    crash_receiver: Mutex<Option<mpsc::UnboundedReceiver<GameCrash>>>,
 }
 
 impl GameProcess {
     pub fn new(config: GameConfig) -> Self {
+        let (crashes, crash_receiver) = mpsc::unbounded_channel();
         Self {
             launching: Mutex::new(()),
             config: Mutex::new(config),
@@ -384,6 +418,8 @@ impl GameProcess {
             companions: Arc::new(Companions::system()),
             next_launch: AtomicU64::new(1),
             pending_replacement: Mutex::new(None),
+            crashes,
+            crash_receiver: Mutex::new(Some(crash_receiver)),
         }
     }
 
@@ -785,6 +821,7 @@ impl GameProcess {
             launch,
             exe: exe.clone(),
             through_a_program,
+            log_file: log_file_name(&args),
         };
         // On Windows the Steam helper starts the game itself and is waited
         // for, which can take seconds.
@@ -839,6 +876,7 @@ impl GameProcess {
             launch,
             ref exe,
             through_a_program,
+            ref log_file,
         } = *launching;
         // Only replay launches may replace a running child. The game slot was
         // checked, and held if the start took long, so no other launch has it.
@@ -847,6 +885,7 @@ impl GameProcess {
             child,
             exe: install_key(exe),
             launch,
+            log_file: log_file.clone(),
         };
         let mut replaced = None;
         let mut moved = false;
@@ -906,6 +945,7 @@ impl GameProcess {
                 child: GameHandle::Starting,
                 exe: install_key(&launching.exe),
                 launch: launching.launch,
+                log_file: launching.log_file.clone(),
             };
             // A game that ended and is still in the slot: its watcher will not
             // know it for its own any more.
@@ -961,6 +1001,7 @@ impl GameProcess {
         self.beside.lock_or_recover().push(Beside { slot, running });
         let beside = self.beside.clone();
         let companions = self.companions.clone();
+        let crashes = self.crashes.clone();
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_millis(500)).await;
@@ -971,17 +1012,18 @@ impl GameProcess {
                         return;
                     };
                     match list[index].running.child.try_wait() {
-                        Ok(None) => false,
-                        // Ended, or a handle that can no longer say: either
-                        // way nothing will be heard from it again.
-                        Ok(Some(_)) | Err(_) => {
-                            list.swap_remove(index);
-                            true
-                        }
+                        Ok(None) => None,
+                        Ok(Some(ended)) => Some((list.swap_remove(index), Some(ended))),
+                        // A handle that can no longer say: nothing will be
+                        // heard from it again.
+                        Err(_) => Some((list.swap_remove(index), None)),
                     }
                 };
-                if ended {
+                if let Some((copy, ended)) = ended {
                     end_launch(companions, launch);
+                    if let Some(ended) = ended {
+                        report_exit(&crashes, ended, copy.running.log_file);
+                    }
                     return;
                 }
             }
@@ -1054,10 +1096,12 @@ impl GameProcess {
         // itself. `kill` does that on its own, and a replay replaced by the
         // next one hands them on (`hold_for_replacement`).
         let companions = self.companions.clone();
+        let crashes = self.crashes.clone();
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 let mut ended = None;
+                let mut exit = None;
                 let mut notify = false;
                 let finished = {
                     let mut guard = child.lock_or_recover();
@@ -1072,8 +1116,11 @@ impl GameProcess {
                         // watcher, so stop without notifying on its behalf.
                         Some(process) if process.launch != launch => true,
                         Some(process) => match process.child.try_wait() {
-                            Ok(Some(_status)) => {
+                            // Ended by itself: a game this client stops is
+                            // taken out of the slot first.
+                            Ok(Some(status)) => {
                                 ended = Some(process.launch);
+                                exit = Some((status, process.log_file.take()));
                                 *guard = None;
                                 notify = true;
                                 true
@@ -1096,6 +1143,9 @@ impl GameProcess {
                     }
                     if notify {
                         exited.notify_waiters();
+                    }
+                    if let Some((ended, log_file)) = exit {
+                        report_exit(&crashes, ended, log_file);
                     }
                     return;
                 }
@@ -1405,6 +1455,13 @@ impl ProcessPort for GameProcess {
         self.companions.take_reports()
     }
 
+    async fn game_crashes(&self) -> mpsc::UnboundedReceiver<GameCrash> {
+        self.crash_receiver
+            .lock_or_recover()
+            .take()
+            .unwrap_or_else(|| mpsc::unbounded_channel().1)
+    }
+
     fn game_argument_path(&self, path: &Path) -> String {
         let wrapped = !self
             .config
@@ -1473,6 +1530,37 @@ impl ProcessPort for GameProcess {
             end_launch(self.companions.clone(), pending);
         }
     }
+}
+
+/// Log how a process ended, and pass an exit code other than 0 on as a crash.
+/// That is the Java client's rule too: Forged Alliance leaves 0 when it is
+/// closed the ordinary way.
+///
+/// Through FAF's debugger or a launch command the code is that program's. The
+/// debugger hands on the game's, and so does Wine as far as it fits into the
+/// eight bits an exit code has outside Windows. An exit whose code cannot be
+/// read is no crash: saying nothing is better than an alarm about a game that
+/// ended well.
+fn report_exit(crashes: &mpsc::UnboundedSender<GameCrash>, ended: Ended, log_file: Option<String>) {
+    tracing::info!(exit_code = ?ended.code, "Forged Alliance has ended");
+    let Some(exit_code) = ended.code.filter(|code| *code != 0) else {
+        return;
+    };
+    let crashes = crashes.clone();
+    // A long game's log is megabytes to read through.
+    tokio::task::spawn_blocking(move || {
+        let issues = log_file
+            .as_deref()
+            .and_then(crate::infra::game_logs::named)
+            .and_then(|path| crate::infra::game_logs::analyzed_tail(&path, 0).ok())
+            .map(|(_, issues)| issues)
+            .unwrap_or_default();
+        let _ = crashes.send(GameCrash {
+            exit_code,
+            log_file,
+            issues,
+        });
+    });
 }
 
 /// `launch` is over: let go of its companion programs, and close those no
@@ -2129,6 +2217,17 @@ fn log_last(arguments: &[String]) -> Vec<String> {
     rest
 }
 
+/// The name of the log `arguments` tell the game to write. The name alone:
+/// the path is spelled the way the game sees it, which under Wine is not how
+/// this side opens it.
+fn log_file_name(arguments: &[String]) -> Option<String> {
+    let switch = arguments
+        .iter()
+        .position(|argument| argument.eq_ignore_ascii_case("/log"))?;
+    let name = arguments.get(switch + 1)?.rsplit(['/', '\\']).next()?;
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 /// The command line for a single-player launch.
 ///
 /// Mirrors the Java client's `LaunchCommandBuilder` for `launchOfflineGame`:
@@ -2556,6 +2655,7 @@ mod tests {
             child,
             exe: install_key(&exe),
             launch: 0,
+            log_file: None,
         });
 
         process.end_previous(Slot::Replay).await;
@@ -2609,6 +2709,7 @@ mod tests {
             child: GameHandle::Relayed(relayed),
             exe: PathBuf::from("managed-game"),
             launch: 0,
+            log_file: None,
         });
 
         process.kill();
@@ -2646,6 +2747,7 @@ mod tests {
                 launch: 1,
                 exe: PathBuf::from("managed-game"),
                 through_a_program: false,
+                log_file: None,
             },
         );
         let (entered, under_way) = std::sync::mpsc::channel();
@@ -2749,6 +2851,133 @@ mod tests {
         );
     }
 
+    /// A child that ends by itself with this exit code.
+    fn a_process_that_ends_with(code: i32) -> Child {
+        let mut command = if cfg!(windows) {
+            let mut command = Command::new("cmd");
+            command.args(["/C", &format!("exit {code}")]);
+            command
+        } else {
+            let mut command = Command::new("sh");
+            command.args(["-c", &format!("exit {code}")]);
+            command
+        };
+        #[cfg(windows)]
+        command.creation_flags(0x08000000);
+        command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("a child that ends")
+    }
+
+    fn running(child: GameHandle, launch: LaunchId) -> Running {
+        Running {
+            child,
+            exe: PathBuf::from("managed-game"),
+            launch,
+            log_file: Some(format!("no-such-game-{launch}.log")),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_game_a_replay_and_an_extra_copy_that_crash_are_each_reported() {
+        let process = GameProcess::new(GameConfig::default());
+        let mut crashes = process.game_crashes().await;
+        let ends_with = |code| GameHandle::Child(Box::new(a_process_that_ends_with(code)));
+
+        *process.game_child.lock().unwrap() = Some(running(ends_with(3), 1));
+        process.watch_for_exit(Slot::Game, 1);
+        *process.replay_child.lock().unwrap() = Some(running(ends_with(4), 2));
+        process.watch_for_exit(Slot::Replay, 2);
+        process.keep_beside(Slot::Game, running(ends_with(5), 3));
+
+        let mut reported = Vec::new();
+        for _ in 0..3 {
+            let crash = tokio::time::timeout(Duration::from_secs(20), crashes.recv())
+                .await
+                .expect("every crash is reported")
+                .expect("the launcher keeps reporting");
+            // A log that is not there leaves the cause open.
+            assert!(crash.issues.is_empty());
+            reported.push((crash.exit_code, crash.log_file.unwrap()));
+        }
+        reported.sort();
+        assert_eq!(
+            reported,
+            [
+                (3, "no-such-game-1.log".to_string()),
+                (4, "no-such-game-2.log".to_string()),
+                (5, "no-such-game-3.log".to_string()),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_game_closed_by_the_player_or_by_this_client_is_no_crash() {
+        let process = GameProcess::new(GameConfig::default());
+        let mut crashes = process.game_crashes().await;
+
+        // Closed the ordinary way: the exit is noticed, and that is all.
+        let closed = GameHandle::Child(Box::new(a_process_that_ends_with(0)));
+        *process.game_child.lock().unwrap() = Some(running(closed, 1));
+        process.watch_for_exit(Slot::Game, 1);
+        tokio::time::timeout(Duration::from_secs(20), process.wait_for_exit())
+            .await
+            .expect("the exit is noticed");
+
+        // Stopped by the client, which leaves an exit code other than 0.
+        *process.game_child.lock().unwrap() = Some(running(a_process_that_keeps_running(), 2));
+        process.watch_for_exit(Slot::Game, 2);
+        process.kill();
+        *process.replay_child.lock().unwrap() = Some(running(a_process_that_keeps_running(), 3));
+        process.watch_for_exit(Slot::Replay, 3);
+        process.stop_replay().await;
+
+        assert!(
+            tokio::time::timeout(Duration::from_millis(1500), crashes.recv())
+                .await
+                .is_err(),
+            "neither is a crash"
+        );
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn the_exit_code_of_a_game_the_steam_helper_started_can_be_read() {
+        use std::os::windows::io::{AsRawHandle as _, BorrowedHandle};
+
+        let mut child = std::process::Command::new("cmd")
+            .args(["/C", "exit 7"])
+            .spawn()
+            .unwrap();
+        // Sound: the child, and with it its handle, outlives the borrow.
+        let handle = unsafe { BorrowedHandle::borrow_raw(child.as_raw_handle()) };
+        let relayed =
+            crate::infra::windows_process::Process::from(handle.try_clone_to_owned().unwrap());
+        child.wait().unwrap();
+
+        let ended = GameHandle::Relayed(relayed).try_wait().unwrap();
+        assert_eq!(ended, Some(Ended { code: Some(7) }));
+    }
+
+    #[test]
+    fn the_log_is_known_by_its_name_however_its_path_is_spelled() {
+        let name = |path: &str| log_file_name(&["/nobugreport".into(), "/log".into(), path.into()]);
+        for path in [
+            "C:\\Users\\A Player\\game-logs\\game-42-1-1.log",
+            "Z:/home/player/game-logs/game-42-1-1.log",
+            "game-42-1-1.log",
+        ] {
+            assert_eq!(name(path).as_deref(), Some("game-42-1-1.log"), "{path}");
+        }
+        assert_eq!(name("C:\\logs\\"), None);
+        assert_eq!(log_file_name(&["/log".into()]), None);
+        assert_eq!(log_file_name(&["/nobugreport".into()]), None);
+    }
+
     #[tokio::test]
     async fn an_exit_observed_before_waiting_is_not_lost() {
         let process = GameProcess::new(GameConfig::default());
@@ -2765,6 +2994,7 @@ mod tests {
             child: GameHandle::Starting,
             exe: PathBuf::from("managed-replay"),
             launch,
+            log_file: None,
         };
         *process.replay_child.lock().unwrap() = Some(replay(1));
         let old = process.wait_for_replay_exit();
@@ -2793,11 +3023,13 @@ mod tests {
             child: game,
             exe: PathBuf::from("managed-game"),
             launch: 1,
+            log_file: None,
         });
         *process.replay_child.lock().unwrap() = Some(Running {
             child: replay,
             exe: PathBuf::from("managed-replay"),
             launch: 2,
+            log_file: None,
         });
         process.watch_for_exit(Slot::Replay, 2);
 
@@ -2828,6 +3060,7 @@ mod tests {
             child,
             exe: PathBuf::from("managed-game"),
             launch: 0,
+            log_file: None,
         });
 
         // A valid executable ensures refusal happens before any second spawn.
@@ -2863,6 +3096,7 @@ mod tests {
             child,
             exe: PathBuf::from("managed-game"),
             launch: 0,
+            log_file: None,
         });
 
         let executable = std::env::current_exe().unwrap();
@@ -2900,6 +3134,7 @@ mod tests {
                 child: a_process_that_keeps_running(),
                 exe: PathBuf::from("managed-game"),
                 launch: 0,
+                log_file: None,
             },
         );
 

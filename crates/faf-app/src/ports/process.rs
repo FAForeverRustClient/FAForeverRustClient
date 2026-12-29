@@ -6,9 +6,21 @@
 //! spawns the game; the fake is inert.
 
 use async_trait::async_trait;
+use faf_domain::protocol::log_analysis::LogIssue;
 use faf_domain::state::{CompanionOutcome, CompanionProgram, CompanionRun};
 use std::path::{Path, PathBuf};
 use tokio::sync::mpsc;
+
+/// A game or replay that ended by itself with an exit code other than 0.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameCrash {
+    pub exit_code: i32,
+    /// The name of its log in the game log folder, when it was told to write
+    /// one.
+    pub log_file: Option<String>,
+    /// The known problems that log shows.
+    pub issues: Vec<LogIssue>,
+}
 
 /// Parameters for one online game's launch. Not in the Android client, which
 /// plays offline only (`services::lobby`).
@@ -340,6 +352,14 @@ pub trait ProcessPort: Send + Sync {
     /// stays open for the life of the client. A launcher that starts nothing
     /// hands out a channel that is already closed.
     async fn companion_reports(&self) -> mpsc::UnboundedReceiver<CompanionRun> {
+        mpsc::unbounded_channel().1
+    }
+
+    /// Every game and replay this launcher started that crashed: live and
+    /// offline games, lessons, replays and extra copies alike. One this client
+    /// stopped itself is not among them. Called once at startup, as
+    /// [`Self::companion_reports`] is.
+    async fn game_crashes(&self) -> mpsc::UnboundedReceiver<GameCrash> {
         mpsc::unbounded_channel().1
     }
 

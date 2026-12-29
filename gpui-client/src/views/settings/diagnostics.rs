@@ -85,18 +85,28 @@ fn read_latest_log_in(directory: &Path) -> Result<Option<LogPreview>, String> {
     else {
         return Ok(None);
     };
-    let (content, issues) = faf_app::infra::game_logs::analyzed_tail(&path, 512 * 1024)?;
+    preview_of(&path).map(Some)
+}
+
+/// The game log called `file_name`, or `None` when it is gone or unreadable.
+pub fn read_game_log(file_name: &str) -> Option<LogPreview> {
+    let path = faf_app::infra::game_logs::named(file_name)?;
+    preview_of(&path).ok()
+}
+
+fn preview_of(path: &Path) -> Result<LogPreview, String> {
+    let (content, issues) = faf_app::infra::game_logs::analyzed_tail(path, 512 * 1024)?;
     let file_name = path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("diagnostic.log")
         .to_string();
-    Ok(Some(LogPreview {
+    Ok(LogPreview {
         file_name,
         lines: content.lines().map(SharedString::from).collect(),
         content: content.into(),
         issues,
-    }))
+    })
 }
 
 pub fn open_log_preview_dialog(preview: LogPreview, window: &mut Window, cx: &mut App) {
