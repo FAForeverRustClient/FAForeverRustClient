@@ -108,6 +108,7 @@ pub async fn update() -> Result<String, String> {
         .await
         .map_err(|error| format!("could not read the debugger's newest release: {error}"))?;
     let url = download_url(&release)?;
+    let published = published_checksum(&release)?;
 
     let response = http
         .get(&url)
@@ -145,6 +146,11 @@ pub async fn update() -> Result<String, String> {
     if !is_windows_program(&bytes) {
         return Err("the debugger download is not a Windows program".into());
     }
+    if !matches_checksum(&bytes, published) {
+        return Err(
+            "the downloaded debugger does not match the checksum published with the release".into(),
+        );
+    }
 
     tokio::fs::create_dir_all(&dir)
         .await
@@ -181,6 +187,10 @@ struct Release {
 #[derive(Debug, Deserialize)]
 struct Asset {
     name: String,
+    /// `sha256:<hex>`, which GitHub adds to every asset it takes in today.
+    /// The debugger's releases up to v1.25 are older than that and have none.
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 /// Where the release's program is, built from its tag rather than taken from
@@ -203,6 +213,33 @@ fn download_url(release: &Release) -> Result<String, String> {
         "{DOWNLOAD_PREFIX}{}/{EXECUTABLE}",
         release.tag_name
     ))
+}
+
+/// The checksum GitHub publishes for the release's program, or `None` when it
+/// publishes none. One this client cannot read is an error, not a missing one.
+fn published_checksum(release: &Release) -> Result<Option<[u8; 32]>, String> {
+    release
+        .assets
+        .iter()
+        .find(|asset| asset.name == EXECUTABLE)
+        .and_then(|asset| asset.digest.as_deref())
+        .map(|digest| {
+            crate::infra::client_update::sha256_digest(digest).ok_or_else(|| {
+                format!(
+                    "the debugger's newest release, {}, has a checksum this client cannot read",
+                    release.tag_name
+                )
+            })
+        })
+        .transpose()
+}
+
+/// Whether `bytes` are what was published, as far as a checksum says.
+fn matches_checksum(bytes: &[u8], published: Option<[u8; 32]>) -> bool {
+    published.is_none_or(|expected| {
+        let received: [u8; 32] = <sha2::Sha256 as sha2::Digest>::digest(bytes).into();
+        received == expected
+    })
 }
 
 /// A tag that can only ever be one path segment: `v1.25`, never `../x`.
@@ -234,6 +271,7 @@ mod tests {
                 .iter()
                 .map(|name| Asset {
                     name: (*name).into(),
+                    digest: None,
                 })
                 .collect(),
         }
@@ -279,6 +317,27 @@ mod tests {
         )
         .unwrap();
         assert!(download_url(&parsed).is_ok());
+        assert_eq!(published_checksum(&parsed), Ok(None));
+    }
+
+    #[test]
+    fn a_published_checksum_decides_whether_the_download_is_kept() {
+        let program = b"MZ program";
+        let hex: String = <sha2::Sha256 as sha2::Digest>::digest(program)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let mut release = release("v1.26", &["FADeepProbe.exe"]);
+        release.assets[0].digest = Some(format!("sha256:{hex}"));
+        let published = published_checksum(&release).unwrap();
+        assert!(published.is_some());
+        assert!(matches_checksum(program, published));
+        assert!(!matches_checksum(b"MZ another", published));
+        // None published, as for v1.25: there is nothing to compare with.
+        assert!(matches_checksum(program, None));
+
+        release.assets[0].digest = Some("sha256:short".into());
+        assert!(published_checksum(&release).is_err());
     }
 
     #[test]
