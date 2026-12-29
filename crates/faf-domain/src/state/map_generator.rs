@@ -180,9 +180,8 @@ pub fn preset_file_name(name: &str) -> Option<String> {
 
 /// The option lists the generator itself reports (`--styles`, `--symmetries`, …).
 ///
-/// Queried from the JAR rather than hardcoded, because they change between
-/// generator releases: the Java client's `GeneratorOptionsTask` does the same.
-/// Empty until [`MapGeneratorCommand::LoadOptions`] has run.
+/// Starts with the built-in options. Each list is replaced when the selected
+/// generator release answers [`MapGeneratorCommand::LoadOptions`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct GeneratorOptionLists {
@@ -294,102 +293,17 @@ impl GeneratorOptionLists {
     /// updated dynamically when [`MapGeneratorCommand::LoadOptions`] queries
     /// the specific JAR release.
     pub fn fallback() -> Self {
+        use crate::protocol::map_generator_name::{
+            BIOMES, MAP_STYLES, PROP_STYLES, RESOURCE_STYLES, SYMMETRIES, TERRAIN_STYLES,
+        };
+
         Self {
-            symmetries: vec![
-                "POINT2", "POINT3", "POINT4", "POINT5", "POINT6", "POINT7", "POINT8", "POINT9",
-                "POINT10", "POINT11", "POINT12", "POINT13", "POINT14", "POINT15", "POINT16", "XZ",
-                "ZX", "X", "Z", "QUAD", "DIAG", "NONE",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect(),
-            styles: vec![
-                "BASIC",
-                "BIG_ISLANDS",
-                "CENTER_LAKE",
-                "DROP_PLATEAU",
-                "FLOODED",
-                "HIGH_RECLAIM",
-                "LAND_BRIDGE",
-                "LITTLE_MOUNTAIN",
-                "LOW_MEX",
-                "MOUNTAIN_RANGE",
-                "MULTILEVEL",
-                "ONE_ISLAND",
-                "SMALL_ISLANDS",
-                "VALLEY",
-                "RIVERS",
-                "RIVERS_AND_OCEANS",
-                "FRACTAL_LAND",
-                "FRACTAL_PLATEAU",
-                "FRACTAL_NAVY",
-                "SETONISH",
-                "FORREST_SOMETHING",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect(),
-            terrain_styles: vec![
-                "ACCEL",
-                "BIG_ISLANDS",
-                "CENTER_ISLAND",
-                "CLEAN",
-                "CORRIDOR",
-                "DROP_PLATEAU",
-                "DUAL_GAP",
-                "FLOODED",
-                "GAP",
-                "GLACIER",
-                "HILLY",
-                "ISLANDS",
-                "LAND",
-                "LOW_PLATEAU",
-                "MOUNTAIN_RANGE",
-                "ONE_ISLAND",
-                "PASSES",
-                "PLATEAU",
-                "RAMP_PLATEAU",
-                "RIVERS",
-                "SCARRED",
-                "SLOPE",
-                "TUNDRA",
-                "VALLEY",
-                "WATER",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect(),
-            texture_styles: vec![
-                "BRIMSTONE",
-                "DESERT",
-                "FROST",
-                "LUSH",
-                "MARS",
-                "MOON",
-                "SAVANNAH",
-                "STEPPE",
-                "TUNDRA",
-                "WONDER",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect(),
-            resource_styles: vec!["BASIC", "DENSE", "EXPANSIVE", "SPARSE"]
-                .into_iter()
-                .map(String::from)
-                .collect(),
-            prop_styles: vec![
-                "BASIC",
-                "BOULDERS",
-                "FOREST",
-                "ROCKS",
-                "ROCK_FIELD",
-                "TREE_FIELD",
-                "WRECKAGE",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect(),
+            symmetries: SYMMETRIES.map(|(name, _)| name.to_owned()).into(),
+            styles: MAP_STYLES.map(String::from).into(),
+            terrain_styles: TERRAIN_STYLES.map(String::from).into(),
+            texture_styles: BIOMES.map(String::from).into(),
+            resource_styles: RESOURCE_STYLES.map(String::from).into(),
+            prop_styles: PROP_STYLES.map(String::from).into(),
         }
     }
 
@@ -962,6 +876,13 @@ mod tests {
 #[cfg(test)]
 mod version_option_tests {
     use super::*;
+
+    #[test]
+    fn fallback_offers_the_same_boulder_style_as_neroxis() {
+        let lists = GeneratorOptionLists::default();
+        assert!(lists.prop_styles.iter().any(|s| s == "BOULDER_FIELD"));
+        assert!(!lists.prop_styles.iter().any(|s| s == "BOULDERS"));
+    }
 
     #[test]
     fn a_style_the_release_does_not_have_is_named_before_the_run() {

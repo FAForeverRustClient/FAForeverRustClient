@@ -1,0 +1,2 @@
+- Generating a map with boulders now works even with older saved settings and presets.
+- Saved map generator settings no longer fail because of style names the generator never had.

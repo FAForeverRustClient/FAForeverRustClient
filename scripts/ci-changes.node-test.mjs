@@ -29,7 +29,7 @@ test("UI changes skip Rust compilation but generated contracts are still verifie
     assert.deepEqual(selectChecks([`ui/src/ipc/${generated}`]), { ...ui, bindings: true });
   }
   assert.deepEqual(selectChecks(["ui/src/ipc/client.ts"]), ui);
-  for (const fixture of ["reducer-conformance.json", "reducer-conformance-orderings.json"]) {
+  for (const fixture of ["reducer-conformance.json", "reducer-conformance-helpers.json", "reducer-conformance-orderings.json"]) {
     assert.deepEqual(selectChecks([`ui/src/store/__fixtures__/${fixture}`]), { ...ui, conformance: true });
   }
 });

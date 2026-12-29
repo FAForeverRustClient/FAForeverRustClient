@@ -67,7 +67,7 @@ export function selectChecks(paths) {
       if (GPUI_INPUTS.some((input) => input.test(path))) checks.gpui = true;
       // Both files `export-bindings` writes; the drift job regenerates both.
       if (/^ui\/src\/ipc\/(?:bindings|initialState)\.ts$/.test(path)) checks.bindings = true;
-      if (/^ui\/src\/store\/__fixtures__\/reducer-conformance(?:-orderings)?\.json$/.test(path)) {
+      if (/^ui\/src\/store\/__fixtures__\/reducer-conformance(?:-helpers|-orderings)?\.json$/.test(path)) {
         checks.conformance = true;
       }
       continue;
