@@ -1,0 +1,1 @@
+- No visible changes: integration test event waiters are consolidated into shared test helpers.
