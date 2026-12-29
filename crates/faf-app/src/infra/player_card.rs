@@ -791,29 +791,64 @@ fn own_avatars_in(doc: &JsonApiDoc) -> Vec<(String, AvailableAvatar)> {
 
 impl PlayerCardClient {
     /// The history scan behind both [`PlayerCardPort::load_map_stats`] and
-    /// its recent-games form, stopping after `max_games`.
+    /// its recent-games form, stopping after `max_games` unless a full history
+    /// is already cached for `player_id`.
     async fn scan_map_stats(
         &self,
         player_id: i32,
         max_games: usize,
     ) -> Result<PlayerMapStats, String> {
-        let token = self.token()?;
-        let mut games: Vec<PlayedGame> = Vec::new();
-        let mut truncated = false;
-        // The whole history comes partly from the last scan's cache: read up
-        // to the first game already known, and take the rest from there. Not
-        // for a scan of the recent games only, which is a page or ten and
-        // whose limit the cache would have to second-guess.
-        let full = max_games >= MAX_HISTORY_GAMES;
-        let cached = if full {
-            let api_base = self.config.api_base.clone();
+        let api_base = self.config.api_base.clone();
+        let cached =
             tokio::task::spawn_blocking(move || super::history_cache::load(&api_base, player_id))
                 .await
-                .unwrap_or_default()
+                .ok()
+                .flatten();
+        let api_base = self.config.api_base.clone();
+        let token = self.token()?;
+        self.scan_map_stats_with_cache(
+            player_id,
+            max_games,
+            cached,
+            |number| self.history_page(player_id, number, &token),
+            move |kept, truncated| {
+                let now = chrono::Utc::now();
+                super::history_cache::store(&api_base, player_id, &kept, truncated, now);
+            },
+        )
+        .await
+    }
+
+    async fn scan_map_stats_with_cache<F, Fut>(
+        &self,
+        player_id: i32,
+        max_games: usize,
+        cached: Option<super::history_cache::CachedHistory>,
+        fetch_page: F,
+        store: impl FnOnce(Vec<PlayedGame>, bool),
+    ) -> Result<PlayerMapStats, String>
+    where
+        F: Fn(usize) -> Fut,
+        Fut: std::future::Future<Output = Result<Vec<PlayedGame>, String>>,
+    {
+        let mut games: Vec<PlayedGame> = Vec::new();
+        let mut truncated = false;
+        let full = max_games >= MAX_HISTORY_GAMES;
+        // Once a player's full history has been cached on disk, even a default
+        // recent-games open reuses it: probe page 1 first so a player with
+        // fewer than one page of new games finishes in a single request and
+        // immediately gets full Activity, Milestones, Performance, and Maps.
+        let cached = cached.filter(|entry| !entry.games.is_empty());
+        let use_cache = cached.is_some();
+        let scan_limit = if use_cache {
+            MAX_HISTORY_GAMES
         } else {
-            Vec::new()
+            max_games
         };
-        let known = super::history_cache::ids(&cached);
+        let known = cached
+            .as_ref()
+            .map(|entry| super::history_cache::ids(&entry.games))
+            .unwrap_or_default();
         // The largest page the API has actually answered with. Asked-for and
         // given are different numbers here -- the server clamps `page[size]`
         // to its own limit and says so nowhere in the payload -- so "shorter
@@ -827,22 +862,26 @@ impl PlayerCardClient {
                 truncated = true;
                 break;
             }
+            // Probe only page 1 first when a cached history is available: most
+            // revisits overlap the cache on page 1 and need just one request.
+            let concurrency = if page == 1 && use_cache {
+                1
+            } else {
+                HISTORY_PAGE_CONCURRENCY
+            };
             // No more pages in a batch than the limit can use: a recent scan
             // of a thousand games is ten pages, not the twelve three full
             // batches would ask for. A server that pages shorter than asked
             // still gets there, a page at a time past the estimate.
-            let wanted_pages = max_games.div_ceil(HISTORY_PAGE_SIZE).max(page);
-            let last = (page + HISTORY_PAGE_CONCURRENCY - 1)
+            let wanted_pages = scan_limit.div_ceil(HISTORY_PAGE_SIZE).max(page);
+            let last = (page + concurrency - 1)
                 .min(MAX_HISTORY_PAGES)
                 .min(wanted_pages);
             // Several pages at once. A full history is seventy-odd requests,
             // and one at a time is the whole of why opening a profile took a
             // minute where faftracker took seconds against the same API; it
             // fetches four at a time for exactly this reason.
-            let batch = futures_util::future::try_join_all(
-                (page..=last).map(|number| self.history_page(player_id, number, &token)),
-            )
-            .await?;
+            let batch = futures_util::future::try_join_all((page..=last).map(&fetch_page)).await?;
 
             let mut ended = false;
             for rows in batch {
@@ -856,8 +895,15 @@ impl PlayerCardClient {
                     ended = true;
                 }
                 games.extend(rows);
-                if games.len() > max_games || (games.len() == max_games && !ended) {
-                    games.truncate(max_games);
+                if games.len() > scan_limit {
+                    games.truncate(scan_limit);
+                    truncated = true;
+                    break 'scan;
+                }
+                if ended {
+                    break;
+                }
+                if games.len() == scan_limit {
                     truncated = true;
                     break 'scan;
                 }
@@ -872,21 +918,22 @@ impl PlayerCardClient {
             page = last + 1;
         }
 
-        if full {
-            games = super::history_cache::merge(games, cached);
-            if games.len() > max_games {
-                games.truncate(max_games);
+        if let Some(cached) = cached {
+            games = super::history_cache::merge(games, cached.games);
+            if cached.truncated {
                 truncated = true;
             }
-            let api_base = self.config.api_base.clone();
-            let kept = games.clone();
-            let now = chrono::Utc::now();
-            // Off the runtime, and not waited for: thirty thousand games is a
-            // few megabytes of JSON and a disk flush, and the profile should
-            // not sit on "loading" for the sake of the next scan.
-            drop(tokio::task::spawn_blocking(move || {
-                super::history_cache::store(&api_base, player_id, &kept, now)
-            }));
+            if games.len() > scan_limit {
+                games.truncate(scan_limit);
+                truncated = true;
+            }
+        }
+
+        // Persist whenever we hold a full history (explicit full scan, cache
+        // upgrade, or a player whose entire history fit within the recent cap).
+        // Never cache a partial recent scan as a full history.
+        if full || use_cache || !truncated {
+            store(games.clone(), truncated);
         }
 
         Ok(PlayerMapStats {
@@ -2852,5 +2899,235 @@ mod map_stats_tests {
         assert_eq!(stats.total_games, 1);
         assert_eq!((stats.wins, stats.losses), (0, 0));
         assert_eq!(stats.unranked, 1);
+    }
+
+    fn played_game(id: i32, played_at: &str) -> PlayedGame {
+        PlayedGame {
+            game_id: id,
+            map: "Seton's Clutch".into(),
+            map_folder: "scmp_009.v0003".into(),
+            outcome: Outcome::Win,
+            rating_moved: true,
+            ladder: false,
+            played_at: played_at.into(),
+            queue: "global".into(),
+            rating_delta: Some(10.0),
+            started_at: played_at.into(),
+            duration_minutes: 20,
+            faction: Some(1),
+            teammates: Vec::new(),
+            opponents: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn cached_full_history_upgrades_recent_scans_and_probes_one_page_first() {
+        let client = PlayerCardClient::new(
+            PlayerCardConfig {
+                api_base: "https://api.example".into(),
+            },
+            crate::infra::session::TokenStore::new(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let now = chrono::DateTime::parse_from_rfc3339("2026-10-27T12:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+
+        // Five settled games across 3 pages of 2 rows each.
+        let initial_pages = [
+            vec![
+                played_game(5, "2026-10-20T12:00:00Z"),
+                played_game(4, "2026-10-19T12:00:00Z"),
+            ],
+            vec![
+                played_game(3, "2026-10-18T12:00:00Z"),
+                played_game(2, "2026-10-17T12:00:00Z"),
+            ],
+            vec![played_game(1, "2026-10-16T12:00:00Z")],
+        ];
+
+        // 1. Default recent scan (limit 2) without cache is truncated and does
+        // not write a partial cache entry.
+        let stats = client
+            .scan_map_stats_with_cache(
+                7,
+                2,
+                crate::infra::history_cache::load_at(dir.path(), "https://api.example", 7),
+                |page| {
+                    let rows = initial_pages.get(page - 1).cloned().unwrap_or_default();
+                    async move { Ok(rows) }
+                },
+                |kept, truncated| {
+                    crate::infra::history_cache::store_at(
+                        dir.path(),
+                        "https://api.example",
+                        7,
+                        &kept,
+                        truncated,
+                        now,
+                        8,
+                    )
+                    .unwrap();
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(stats.total_games, 2);
+        assert!(stats.truncated);
+        assert!(
+            crate::infra::history_cache::load_at(dir.path(), "https://api.example", 7).is_none(),
+            "a truncated recent scan must not be cached as a full history"
+        );
+
+        // 2. Full scan reads all 5 games and caches them.
+        let stats = client
+            .scan_map_stats_with_cache(
+                7,
+                MAX_HISTORY_GAMES,
+                crate::infra::history_cache::load_at(dir.path(), "https://api.example", 7),
+                |page| {
+                    let rows = initial_pages.get(page - 1).cloned().unwrap_or_default();
+                    async move { Ok(rows) }
+                },
+                |kept, truncated| {
+                    crate::infra::history_cache::store_at(
+                        dir.path(),
+                        "https://api.example",
+                        7,
+                        &kept,
+                        truncated,
+                        now,
+                        8,
+                    )
+                    .unwrap();
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(stats.total_games, 5);
+        assert!(!stats.truncated);
+
+        // 3. A subsequent default recent scan (limit 2) after one new game was
+        // played reuses the cached full history, probes ONLY page 1, and
+        // returns all 6 games with milestones intact (`truncated == false`).
+        let updated_pages = [
+            vec![
+                played_game(6, "2026-10-27T11:00:00Z"),
+                played_game(5, "2026-10-20T12:00:00Z"),
+            ],
+            vec![
+                played_game(4, "2026-10-19T12:00:00Z"),
+                played_game(3, "2026-10-18T12:00:00Z"),
+            ],
+        ];
+        let requested_pages = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let req_clone = requested_pages.clone();
+        let stats = client
+            .scan_map_stats_with_cache(
+                7,
+                2,
+                crate::infra::history_cache::load_at(dir.path(), "https://api.example", 7),
+                move |page| {
+                    req_clone.lock().unwrap().push(page);
+                    let rows = updated_pages.get(page - 1).cloned().unwrap_or_default();
+                    async move { Ok(rows) }
+                },
+                |kept, truncated| {
+                    crate::infra::history_cache::store_at(
+                        dir.path(),
+                        "https://api.example",
+                        7,
+                        &kept,
+                        truncated,
+                        now,
+                        8,
+                    )
+                    .unwrap();
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(*requested_pages.lock().unwrap(), [1]);
+        assert_eq!(stats.total_games, 6);
+        assert!(!stats.truncated);
+        assert_eq!(stats.report.activity.milestones.len(), 1);
+        assert_eq!(stats.report.activity.milestones[0].games, 1);
+        assert_eq!(
+            stats.report.activity.milestones[0].reached,
+            "2026-10-16T12:00:00+00:00"
+        );
+    }
+
+    #[tokio::test]
+    async fn complete_recent_scan_caches_history_and_truncated_cache_stays_truncated() {
+        let client = PlayerCardClient::new(
+            PlayerCardConfig {
+                api_base: "https://api.example".into(),
+            },
+            crate::infra::session::TokenStore::new(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let now = chrono::DateTime::parse_from_rfc3339("2026-10-27T12:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+
+        // A player with 3 games fits inside the recent scan cap (1,000), so
+        // the initial recent scan already holds their complete history and
+        // caches it.
+        let pages = [vec![
+            played_game(3, "2026-10-20T12:00:00Z"),
+            played_game(2, "2026-10-19T12:00:00Z"),
+            played_game(1, "2026-10-18T12:00:00Z"),
+        ]];
+        let stats = client
+            .scan_map_stats_with_cache(
+                9,
+                1_000,
+                None,
+                |page| {
+                    let rows = pages.get(page - 1).cloned().unwrap_or_default();
+                    async move { Ok(rows) }
+                },
+                |kept, truncated| {
+                    crate::infra::history_cache::store_at(
+                        dir.path(),
+                        "https://api.example",
+                        9,
+                        &kept,
+                        truncated,
+                        now,
+                        8,
+                    )
+                    .unwrap();
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(stats.total_games, 3);
+        assert!(!stats.truncated);
+        let cached = crate::infra::history_cache::load_at(dir.path(), "https://api.example", 9)
+            .expect("complete recent scan should be cached");
+        assert!(!cached.truncated);
+        assert_eq!(cached.games.len(), 3);
+
+        // A cached history that was itself capped (`truncated == true`) keeps
+        // reporting `truncated == true` on subsequent scans.
+        let stats = client
+            .scan_map_stats_with_cache(
+                9,
+                1_000,
+                Some(crate::infra::history_cache::CachedHistory {
+                    games: cached.games,
+                    truncated: true,
+                }),
+                |page| {
+                    let rows = pages.get(page - 1).cloned().unwrap_or_default();
+                    async move { Ok(rows) }
+                },
+                |_, _| {},
+            )
+            .await
+            .unwrap();
+        assert!(stats.truncated);
     }
 }
