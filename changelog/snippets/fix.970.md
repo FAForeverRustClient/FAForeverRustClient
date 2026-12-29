@@ -1,0 +1,1 @@
+- Map names from lobbies, live games and replays are checked before the client looks for the map on your computer.

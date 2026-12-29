@@ -596,12 +596,7 @@ fn installed_child_folder(
     root: &std::path::Path,
     folder_name: &str,
 ) -> Result<std::path::PathBuf, String> {
-    let plain = !folder_name.trim().is_empty()
-        && folder_name != "."
-        && folder_name != ".."
-        && !folder_name.contains(['/', '\\', ':'])
-        && !folder_name.chars().any(char::is_control);
-    if !plain {
+    if !faf_domain::protocol::folder_name::is_plain_folder_name(folder_name) {
         return Err(format!("'{folder_name}' is not a folder name"));
     }
     let exact = root.join(folder_name);

@@ -6,6 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
+use faf_domain::protocol::folder_name::is_plain_folder_name;
+
 use crate::infra::vault_install::{
     bounded_body, install_archive, validate_url, MAX_DOWNLOAD_BYTES,
 };
@@ -75,6 +77,21 @@ pub(crate) fn is_base_game_map(map_folder: &str) -> bool {
     }
 }
 
+/// Whether `map_folder` names a map to stage: `Ok(false)` for no map at all,
+/// and an error for a name that is not one folder's.
+///
+/// Asked before the name is joined to any directory. It comes from the lobby,
+/// a replay or the API, so it is checked here, where it becomes a path.
+fn names_a_map(map_folder: &str) -> Result<bool, String> {
+    if map_folder.is_empty() {
+        return Ok(false);
+    }
+    if !is_plain_folder_name(map_folder) {
+        return Err(format!("'{map_folder}' is not a map folder name"));
+    }
+    Ok(true)
+}
+
 /// Makes sure `map_folder` (e.g. `adaptive_gadostb.v0002`) is present in
 /// every directory FA's replay mode searches: downloading the map's zip
 /// from the public vault CDN and extracting it into each if it's missing
@@ -131,6 +148,9 @@ pub async fn ensure_live_map(
 ) -> Result<(), String> {
     if called_off.is_cancelled() {
         return Err(CALLED_OFF.to_string());
+    }
+    if !names_a_map(map_folder)? {
+        return Ok(());
     }
     // Answered before anything is looked for or announced. `stage_map` would
     // return untouched as well, but only after the dialog had said
@@ -310,6 +330,9 @@ async fn stage_map(
     dirs: &[PathBuf],
     map_folder: &str,
 ) -> Result<(), String> {
+    if !names_a_map(map_folder)? {
+        return Ok(());
+    }
     let versioned = is_vault_map_folder(map_folder);
     if !versioned && is_base_game_map(map_folder) {
         return Ok(()); // base/official map: ships with FA, not the vault
@@ -1080,6 +1103,48 @@ mod tests {
             threads.iter().all(|thread| *thread != runtime_thread),
             "the maps folder was read on the async runtime's own thread"
         );
+    }
+
+    #[tokio::test]
+    async fn a_map_name_is_checked_before_any_folder_is_looked_in() {
+        use crate::infra::game_updater::test_support::probe;
+
+        let temp = tempfile::tempdir().unwrap();
+        let maps = temp.path().join("maps");
+        // There, so that only the check can be what refuses the name.
+        std::fs::create_dir_all(maps.join("a").join("b.v0001")).unwrap();
+        probe::watch_looking(&maps);
+
+        for name in ["a/b.v0001", r"a\b.v0001", "a:b.v0001", "..", " "] {
+            let live = ensure_live_map(
+                &loopback(),
+                "http://127.0.0.1:1",
+                &maps,
+                name,
+                &|_| {},
+                &tokio_util::sync::CancellationToken::new(),
+            )
+            .await;
+            assert!(live.is_err(), "{name:?} was accepted for a live game");
+            let staged = stage_map(
+                &loopback(),
+                "http://127.0.0.1:1",
+                std::slice::from_ref(&maps),
+                name,
+            )
+            .await;
+            assert!(staged.is_err(), "{name:?} was accepted for a replay");
+        }
+        assert!(probe::looked_on(&maps).is_empty());
+    }
+
+    #[tokio::test]
+    async fn no_map_name_means_nothing_to_stage() {
+        // A replay whose header names no map is still played.
+        let temp = tempfile::tempdir().unwrap();
+        ensure_map_available(&loopback(), "http://127.0.0.1:1", temp.path(), "")
+            .await
+            .expect("there is no map to look for");
     }
 
     #[tokio::test]
