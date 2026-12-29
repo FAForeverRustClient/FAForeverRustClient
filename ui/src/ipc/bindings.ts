@@ -1996,10 +1996,9 @@ export type ClientUpdateCommand =
 /**
  *  Start the downloaded installer.
  *
- *  The client does **not** exit itself. On Windows an installer cannot
- *  replace a running executable, so the user has to close the client: the
- *  UI says so. Quitting on the user's behalf would risk killing a game
- *  launch or an upload that is still in flight.
+ *  On Windows an installer cannot replace a running executable, so both
+ *  clients exit once this reaches [`ClientUpdateStatus::Installing`]. The
+ *  service starts no installer during a game, a launch or a replay upload.
  */
 { type: "install" } |
 /**  Hide the banner for the release currently offered. */
