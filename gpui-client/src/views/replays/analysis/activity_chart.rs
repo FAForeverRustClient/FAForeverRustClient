@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
-use faf_domain::state::{ReplayAnalysis, ReplayOrder};
+use faf_domain::state::ReplayAnalysis;
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -36,7 +36,8 @@ pub(super) struct ActivityChartState {
     players: Vec<AnalysedPlayer>,
     series: Rc<BTreeMap<i32, ActivitySeries>>,
     peak: u32,
-    indexed_orders: Vec<ReplayOrder>,
+    /// Positions in the analysis's own orders.
+    indexed_orders: Vec<u32>,
     hidden: HashSet<i32>,
     pub(super) hover_tick: Option<u32>,
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -368,7 +369,12 @@ impl ActivityChartState {
             );
         };
 
-        let grouped = orders_in_window_indexed(&self.indexed_orders, tick, ACTIVITY_WINDOW_TICKS);
+        let grouped = orders_in_window_indexed(
+            &analysis.orders,
+            &self.indexed_orders,
+            tick,
+            ACTIVITY_WINDOW_TICKS,
+        );
         let to_tick = tick
             .saturating_add(ACTIVITY_WINDOW_TICKS)
             .min(analysis.ticks);

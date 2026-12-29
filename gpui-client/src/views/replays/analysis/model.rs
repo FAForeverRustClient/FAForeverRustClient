@@ -333,32 +333,36 @@ pub fn peak_of<'a>(series: impl IntoIterator<Item = &'a ActivitySeries>) -> u32 
 }
 
 /// Deduplicate consecutive identical `(source, tick, command)` orders and sort
-/// by tick so window queries run via binary search.
-pub fn index_orders(orders: &[ReplayOrder]) -> Vec<ReplayOrder> {
+/// by tick so window queries run via binary search. Gives their positions in
+/// `orders`, which can be a long list.
+pub fn index_orders(orders: &[ReplayOrder]) -> Vec<u32> {
     let mut previous: HashMap<i32, (u32, i32)> = HashMap::new();
     let mut indexed = Vec::new();
-    for order in orders {
+    for (position, order) in orders.iter().enumerate() {
         let last = previous.insert(order.source, (order.tick, order.command));
         if last != Some((order.tick, order.command)) {
-            indexed.push(order.clone());
+            indexed.push(position as u32);
         }
     }
-    indexed.sort_by_key(|order| order.tick);
+    indexed.sort_by_key(|&position| orders[position as usize].tick);
     indexed
 }
 
-/// Orders in `[from, from + window)` from a pre-indexed slice, grouped by
-/// source.
-pub fn orders_in_window_indexed(
-    indexed: &[ReplayOrder],
+/// Orders in `[from, from + window)` by the index [`index_orders`] made of
+/// them, grouped by source.
+pub fn orders_in_window_indexed<'a>(
+    orders: &'a [ReplayOrder],
+    indexed: &[u32],
     from: u32,
     window: u32,
-) -> BTreeMap<i32, Vec<&ReplayOrder>> {
-    let start = indexed.partition_point(|order| order.tick < from);
+) -> BTreeMap<i32, Vec<&'a ReplayOrder>> {
+    let tick = |position: &u32| orders[*position as usize].tick;
+    let start = indexed.partition_point(|position| tick(position) < from);
     let until = from.saturating_add(window);
-    let end = indexed.partition_point(|order| order.tick < until);
+    let end = indexed.partition_point(|position| tick(position) < until);
     let mut grouped: BTreeMap<i32, Vec<&ReplayOrder>> = BTreeMap::new();
-    for order in &indexed[start..end] {
+    for &position in &indexed[start..end] {
+        let order = &orders[position as usize];
         grouped.entry(order.source).or_default().push(order);
     }
     grouped
@@ -372,7 +376,7 @@ pub fn orders_in_window(
     window: u32,
 ) -> BTreeMap<i32, Vec<ReplayOrder>> {
     let indexed = index_orders(orders);
-    orders_in_window_indexed(&indexed, from, window)
+    orders_in_window_indexed(orders, &indexed, from, window)
         .into_iter()
         .map(|(source, list)| (source, list.into_iter().cloned().collect()))
         .collect()
