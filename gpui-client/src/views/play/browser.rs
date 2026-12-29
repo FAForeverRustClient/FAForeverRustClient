@@ -1862,15 +1862,20 @@ impl PlayView {
         let summary_row = |label: String, value: AnyElement| {
             div()
                 .flex()
-                .justify_between()
                 .gap(px(12.))
                 .py(px(8.))
                 .border_b_1()
                 .border_color(colors.border)
                 .text_size(px(12.))
-                .child(div().text_color(colors.muted).child(label))
-                .child(div().text_right().child(value))
+                .child(div().flex_none().text_color(colors.muted).child(label))
+                .child(div().flex_1().min_w_0().text_right().child(value))
         };
+        let map_name = div()
+            .id(("game-detail-map-name", id as usize))
+            .w_full()
+            .truncate()
+            .child(map.clone())
+            .tooltip(move |window, cx| Tooltip::new(map.clone()).build(window, cx));
         let section_title = |text: String| {
             div()
                 .mb(px(7.))
@@ -2071,7 +2076,10 @@ impl PlayView {
                     .mt(px(12.))
                     .border_t_1()
                     .border_color(colors.border)
-                    .child(summary_row(t("lobby.details.map"), map.into_any_element()))
+                    .child(summary_row(
+                        t("lobby.details.map"),
+                        map_name.into_any_element(),
+                    ))
                     .children(size.map(|size| {
                         summary_row(t("lobby.details.mapSize"), size.into_any_element())
                     }))
@@ -2083,6 +2091,20 @@ impl PlayView {
                     .child(summary_row(t("lobby.details.averageRating"), rating)),
             )
             .when(!mods.is_empty(), |node| {
+                let tag = |button: crate::controls::Button| {
+                    button
+                        .with_variant(Default::default())
+                        .small()
+                        .h(px(22.))
+                        .min_w_0()
+                        .max_w_full()
+                        .px(px(6.))
+                        .rounded(colors.radius("sm"))
+                        .border_color(colors.border)
+                        .bg(colors.surface_raised)
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::NORMAL)
+                };
                 node.child(
                     div()
                         .mt(px(10.))
@@ -2094,12 +2116,12 @@ impl PlayView {
                                 .items_center()
                                 .gap(px(6.))
                                 .children(mods.into_iter().enumerate().map(|(ix, name)| {
-                                    crate::views::mods::vault_link(
+                                    tag(crate::views::mods::vault_link(
                                         &self.core,
                                         ("detail-sim-mod", ix),
                                         name,
                                         false,
-                                    )
+                                    ))
                                 }))
                                 .when(game.sim_mods.len() > 4, |section| {
                                     let label = if expanded {
@@ -2111,10 +2133,10 @@ impl PlayView {
                                         )
                                     };
                                     section.child(
-                                        crate::controls::button("toggle-detail-mods")
-                                            .ghost()
-                                            .h(px(24.))
-                                            .px(px(6.))
+                                        tag(crate::controls::button("toggle-detail-mods"))
+                                            .bg(colors.surface_hover)
+                                            .text_color(colors.muted)
+                                            .font_weight(FontWeight::SEMIBOLD)
                                             .label(label)
                                             .aria_expanded(expanded)
                                             .on_click(cx.listener(move |this, _, _, cx| {
