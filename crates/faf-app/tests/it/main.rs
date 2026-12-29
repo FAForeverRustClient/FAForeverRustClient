@@ -77,6 +77,7 @@ mod repeated_installs;
 mod replay_analysis_cancellation;
 mod replay_download;
 mod reporting;
+mod results_before_exit;
 mod reviews;
 mod runtime_settings;
 mod settings_patches;
