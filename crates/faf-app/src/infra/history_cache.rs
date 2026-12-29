@@ -36,7 +36,7 @@ const MAX_CACHED_PLAYERS: usize = 24;
 
 /// Bumped whenever what a stored row means changes: the outcome rules in
 /// `game_outcome`, how `parse_history_games` folds a game, or the stored shape.
-const SCHEMA: u32 = 3;
+const SCHEMA: u32 = 4;
 
 /// How long after it was played a game is taken as settled.
 const SETTLE_HOURS: i64 = 48;
@@ -140,11 +140,13 @@ fn build_stored(
     truncated: bool,
     now: DateTime<Utc>,
 ) -> Option<Stored> {
-    let settled_games: Vec<StoredGame> = games
+    // Pages are sorted by start time, but settlement uses score time. Stop
+    // only at an unbroken suffix, or the next scan can skip a late score.
+    let start = games
         .iter()
-        .filter(|game| settled(game, now))
-        .map(StoredGame::from)
-        .collect();
+        .rposition(|game| !settled(game, now))
+        .map_or(0, |i| i + 1);
+    let settled_games: Vec<StoredGame> = games[start..].iter().map(StoredGame::from).collect();
     if settled_games.is_empty() {
         return None;
     }
@@ -279,17 +281,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let games = [
             // Yesterday: its rating journal may still be on its way.
-            game(3, "2026-10-26T20:00:00Z"),
+            game(5, "2026-10-26T20:00:00Z"),
+            game(4, "2026-10-24T20:00:00Z"),
+            // An earlier game finished later, so game 4 cannot stop a scan.
+            game(3, "2026-10-26T19:00:00Z"),
             game(2, "2026-10-20T20:00:00Z"),
             // No date at all: never taken as settled.
             game(1, ""),
         ];
-        store_at(dir.path(), "https://api", 7, &games, false, now(), 8).unwrap();
+        assert!(build_stored(7, &games, false, now()).is_none());
+        store_at(dir.path(), "https://api", 7, &games[..4], false, now(), 8).unwrap();
         let cached = load_at(dir.path(), "https://api", 7).expect("settled game cached");
         assert!(!cached.truncated);
         let read: Vec<i32> = cached.games.iter().map(|game| game.game_id).collect();
         assert_eq!(read, [2]);
-        assert_eq!(cached.games[0], games[1]);
+        assert_eq!(cached.games[0], games[3]);
     }
 
     #[test]

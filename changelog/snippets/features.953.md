@@ -1,2 +1,2 @@
-- Player profiles now automatically reuse cached full game histories and fetch only new games since the last scan.
+- Player profiles reuse full game histories and refresh recent games, including those with late scores.
 - Cached player histories are now compressed, capped to 24 players, and included in Settings (Storage).
