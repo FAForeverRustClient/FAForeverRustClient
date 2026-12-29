@@ -149,13 +149,15 @@ impl Card {
         // The web's `hiddenFeed`: a slot that a hidden result filled says
         // where it comes from rather than who, until the eye shows the pair.
         let feeds: [Option<&TourneyMatch>; 2] = std::array::from_fn(|slot| {
-            sides[slot].and(
+            // Only streamer mode hides results, and the search goes through
+            // every match of the event.
+            sides[slot].filter(|_| d.display.streamer).and_then(|_| {
                 matches::feeder(event, entry, slot as i32 + 1)
                     .filter(|(source, _)| {
                         d.display.masked(source) && !d.display.matchup_shown(&event.id, entry)
                     })
-                    .map(|(source, _)| source),
-            )
+                    .map(|(source, _)| source)
+            })
         });
         let visible_sides: [Option<&str>; 2] =
             std::array::from_fn(|slot| sides[slot].filter(|_| feeds[slot].is_none()));
