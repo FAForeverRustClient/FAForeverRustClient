@@ -1,0 +1,5 @@
+# The public keys whose signature an installer needs before a client runs it:
+# one per line, Ed25519, base64. docs/update-signing.md says how to make one.
+#
+# With no key here nothing is signed and nothing is checked. With one, every
+# release has to be signed, and a client built with this list installs no other.
