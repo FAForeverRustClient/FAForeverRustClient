@@ -1331,7 +1331,12 @@ fn match_slot(
     slot: i32,
     id: Option<&str>,
 ) -> String {
-    if let Some((source, key)) = feeder(event, entry, slot) {
+    // The search goes through every match of the event, and a known team is
+    // hidden in streamer mode only.
+    let source = (id.is_none() || display.streamer)
+        .then(|| feeder(event, entry, slot))
+        .flatten();
+    if let Some((source, key)) = source {
         if id.is_none() || (display.masked(source) && !display.matchup_shown(&event.id, entry)) {
             return t_args(key, &[("match", &match_table_label(event, source))]);
         }

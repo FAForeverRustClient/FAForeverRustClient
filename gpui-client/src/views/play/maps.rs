@@ -661,7 +661,9 @@ impl PreviewCache {
             }
         }
         if generated {
-            sources.push(ImageSource::from(generated_placeholder()));
+            sources.push(ImageSource::from(
+                crate::map_placeholder::generated_placeholder(),
+            ));
         } else if !offline {
             let (custom_preferred, custom_fallback) = if large {
                 (large_url, small_url)
@@ -1057,18 +1059,6 @@ impl Asset for StockPreview {
             Some(Arc::new(Image::from_bytes(ImageFormat::Png, bytes)))
         }
     }
-}
-
-fn generated_placeholder() -> Arc<Image> {
-    use std::sync::OnceLock;
-    static ART: OnceLock<Arc<Image>> = OnceLock::new();
-    ART.get_or_init(|| {
-        Arc::new(Image::from_bytes(
-            ImageFormat::Png,
-            include_bytes!("../../../../ui/public/assets/mapgen-placeholder.png").to_vec(),
-        ))
-    })
-    .clone()
 }
 
 // The two preview commands return PNG data URLs in AppState. Decode only

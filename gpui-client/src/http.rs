@@ -144,12 +144,12 @@ impl HttpClient for ImageClient {
     }
 
     fn send(&self, request: Request<AsyncBody>) -> BoxFuture<anyhow::Result<Response<AsyncBody>>> {
-        let url = request.uri().to_string();
-        if let Some(reason) = refusal(request.method(), &url) {
+        let named = request.uri().to_string();
+        if let Some(reason) = refusal(request.method(), &named) {
             return Box::pin(async move { Err(anyhow::anyhow!(reason)) });
         }
         // Here and not where a picture is named: its name is also its key.
-        let url = faf_app::infra::region::regional(&url).into_owned();
+        let url = faf_app::infra::region::regional(&named).into_owned();
         let client = self.client.clone();
         let downloads = request
             .extensions()
@@ -195,9 +195,10 @@ impl HttpClient for ImageClient {
                     None
                 };
                 // Queue before the request timeout starts, which reqwest
-                // counts from `send`.
+                // counts from `send`. By its name, which is how the queue
+                // knows the visible pictures.
                 let _permit = match &downloads {
-                    Some(queue) => Some(queue.acquire(&url).await?),
+                    Some(queue) => Some(queue.acquire(&named).await?),
                     None => None,
                 };
                 let client = client

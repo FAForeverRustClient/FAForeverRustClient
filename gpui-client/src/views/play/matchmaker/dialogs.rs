@@ -239,8 +239,14 @@ impl MapPoolDialog {
     ) -> Self {
         let subscription =
             cx.subscribe_in(&core, window, |this, _, event: &StateChanged, _, cx| {
-                if event.touches(Slice::Maps)
-                    || event.touches(Slice::Lobby)
+                // Of the lobby, the dialog shows the vetoes only.
+                let vetoes = event.touches(Slice::Lobby)
+                    && this
+                        .core
+                        .read(cx)
+                        .read(|state| state.lobby.vetoes != this.vetoes);
+                if vetoes
+                    || event.touches(Slice::Maps)
                     || event.touches(Slice::MapGenerator)
                     || event.touches(Slice::Install)
                 {
@@ -1039,8 +1045,7 @@ impl ExplainerDialog {
     fn new(core: Entity<Core>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let subscription =
             cx.subscribe_in(&core, window, |this, _, event: &StateChanged, _, cx| {
-                if event.touches(Slice::Lobby) {
-                    this.sync(cx);
+                if event.touches(Slice::Lobby) && this.sync(cx) {
                     cx.notify();
                 }
             });
@@ -1053,7 +1058,8 @@ impl ExplainerDialog {
         dialog
     }
 
-    fn sync(&mut self, cx: &App) {
+    /// Takes over the queues and says whether they changed.
+    fn sync(&mut self, cx: &App) -> bool {
         self.core.read(cx).read(|state| {
             let mut queues = state.lobby.matchmaker_queues.clone();
             queues.sort_by(|left, right| {
@@ -1061,8 +1067,10 @@ impl ExplainerDialog {
                     .cmp(&right.team_size)
                     .then_with(|| left.queue_name.cmp(&right.queue_name))
             });
+            let changed = self.queues != queues;
             self.queues = queues;
-        });
+            changed
+        })
     }
 }
 

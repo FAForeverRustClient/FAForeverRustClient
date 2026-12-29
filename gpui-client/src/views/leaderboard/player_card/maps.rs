@@ -10,7 +10,6 @@ mod ranked;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
 
 use faf_domain::state::maps::{base_folder_name, CatalogueMap};
 use faf_domain::state::{PlayerCardProfile, PlayerCardStatus, PlayerMapStat};
@@ -25,6 +24,7 @@ use super::{CardTab, PlayerCard};
 use crate::core::Core;
 use crate::i18n::{t, t_args, t_count};
 use crate::map_bounds::{normalized_folder, official_map};
+use crate::map_placeholder::generated_placeholder;
 use crate::theme::tokens;
 use crate::views::leaderboard::format;
 pub(super) use ranked::win_rate;
@@ -760,18 +760,6 @@ fn picture_chain(sources: &[ImageSource], placeholder: Rc<dyn Fn() -> AnyElement
         })
         .with_fallback(move || picture_chain(&rest, placeholder.clone()))
         .into_any_element()
-}
-
-/// The picture every generated map shows before it is drawn.
-fn generated_placeholder() -> Arc<Image> {
-    static ART: OnceLock<Arc<Image>> = OnceLock::new();
-    ART.get_or_init(|| {
-        Arc::new(Image::from_bytes(
-            ImageFormat::Png,
-            include_bytes!("../../../../../ui/public/assets/mapgen-placeholder.png").to_vec(),
-        ))
-    })
-    .clone()
 }
 
 #[cfg(test)]

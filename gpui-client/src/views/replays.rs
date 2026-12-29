@@ -35,11 +35,13 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::core::{Core, HeldChanges, LocalReplayLibrary, Slice, StateChanged};
+use crate::directory::Profiles;
 use crate::i18n::{t, t_args};
 use crate::theme::tokens;
 use crate::views::{
     maps::vault,
     play::maps::{MapIndex, PreviewCache},
+    saved_searches,
 };
 
 const SOURCES: [(ReplaysSection, &str); 3] = [
@@ -49,6 +51,8 @@ const SOURCES: [(ReplaysSection, &str); 3] = [
 ];
 const LOCAL_PAGE: usize = 100;
 const LOCAL_BATCH: u32 = 360;
+/// How often lobby events may draw the local list again, for its ages.
+const AGES_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// A replay another view asked to see: opened once the vault has found it.
 #[derive(Default)]
@@ -104,7 +108,8 @@ struct ReplaysSnapshot {
     pub installed_map_sizes: HashMap<String, (i32, i32)>,
     pub decoded_map_sizes: HashMap<String, i32>,
     pub roster_style: roster::RosterStyleSnapshot,
-    pub live_profiles: HashMap<String, PlayerProfile>,
+    /// Held on Live only, for the ratings of the players on its cards.
+    pub live_profiles: Option<Rc<Profiles>>,
 }
 
 struct PreparedEntry {
@@ -180,6 +185,8 @@ pub struct ReplaysView {
     local_limit: u32,
     local_game_running: bool,
     local_rescan: Option<Task<()>>,
+    /// When a lobby event last drew the local list again.
+    ages_drawn: std::time::Instant,
     /// Latest local replay library revision observed from `Core`.
     local_library: Arc<LocalReplayLibrary>,
     /// Exact library revision that `local_matches`, `local_watched`, and
@@ -281,6 +288,7 @@ impl ReplaysView {
             local_limit: LOCAL_BATCH,
             local_game_running: false,
             local_rescan: None,
+            ages_drawn: std::time::Instant::now(),
             local_library: Arc::clone(&initial_local),
             displayed_library: initial_local,
             replay_notes: Arc::new(Vec::new()),
@@ -386,7 +394,10 @@ impl ReplaysView {
         }
 
         let local_lobby = lobby && next_active && self.source == ReplaysSection::Local;
-        let live = self.source == ReplaysSection::Live && (lobby || social || mods);
+        // The lobby reports every change to any open game. Only the running ones
+        // and the connection are on the Live page.
+        let mut live = self.source == ReplaysSection::Live && (social || mods);
+        let live_lobby = self.source == ReplaysSection::Live && lobby;
         // A friend or foe change also affects cached name colors with flags off.
         let roster_changed = social
             && (self.snapshot.roster_style.show_flags
@@ -400,6 +411,7 @@ impl ReplaysView {
             || maps
             || settings
             || live
+            || live_lobby
             || local_lobby
             || roster_changed
             || other_relevant
@@ -420,7 +432,8 @@ impl ReplaysView {
         if local_library_changed {
             self.local_library = next_local;
         }
-        let (active, executed, game_running) = self.core.read(cx).read(|state| {
+        let core = self.core.read(cx);
+        let (active, executed, game_running) = core.read(|state| {
             if nav {
                 self.offline = state.auth.mode == AuthMode::Offline;
                 self.auth_account = state.auth.player.as_ref().map(|player| player.id);
@@ -537,22 +550,31 @@ impl ReplaysView {
                 }
             }
             if nav || lobby {
+                live |= live_lobby && self.snapshot.lobby_status != state.lobby.status;
                 self.snapshot.lobby_status = state.lobby.status;
-                if self.source == ReplaysSection::Live
+                let games = &state.lobby.live_games;
+                let same = self.snapshot.live.len() == games.len()
+                    && self
+                        .snapshot
+                        .live
+                        .iter()
+                        .zip(games)
+                        .all(|(old, new)| old.as_ref() == new);
+                if !same
+                    && self.source == ReplaysSection::Live
                     && (lobby
                         || previous != self.source
                         || became_active
                         || previous_account != self.auth_account)
                 {
+                    live |= live_lobby;
                     let old_by_id: HashMap<i32, Arc<Game>> = self
                         .snapshot
                         .live
                         .drain(..)
                         .map(|game| (game.id, game))
                         .collect();
-                    self.snapshot.live = state
-                        .lobby
-                        .live_games
+                    self.snapshot.live = games
                         .iter()
                         .map(|game| {
                             old_by_id
@@ -580,16 +602,16 @@ impl ReplaysView {
                 self.snapshot.roster_style = roster::RosterStyleSnapshot::from_state(state);
             }
             if self.source == ReplaysSection::Live {
-                if social || nav || became_active || self.snapshot.live_profiles.is_empty() {
-                    self.snapshot.live_profiles = state
-                        .social
-                        .players
-                        .iter()
-                        .map(|p| (p.login.to_lowercase(), p.clone()))
-                        .collect();
+                if social || nav || became_active || self.snapshot.live_profiles.is_none() {
+                    let old = self.snapshot.live_profiles.take().unwrap_or_default();
+                    self.snapshot.live_profiles = Some(Profiles::snapshot(
+                        &core.directory,
+                        &state.social.players,
+                        &old,
+                    ));
                 }
-            } else if !self.snapshot.live_profiles.is_empty() {
-                self.snapshot.live_profiles.clear();
+            } else {
+                self.snapshot.live_profiles = None;
             }
             self.layout = if self.source == ReplaysSection::Live {
                 state.settings.browsing.live_replay_view
@@ -735,6 +757,11 @@ impl ReplaysView {
         if active && self.source == ReplaysSection::Online && (nav || replays) {
             self.open_requested(window, cx);
         }
+        // The local cards say how long ago a game was played.
+        let ages_due = local_lobby && self.ages_drawn.elapsed() >= AGES_EVERY;
+        if ages_due {
+            self.ages_drawn = std::time::Instant::now();
+        }
         let ui_changed = previous != self.source
             || was_offline != self.offline
             || account_changed
@@ -746,7 +773,7 @@ impl ReplaysView {
             || live
             || other_relevant
             || flushed_other
-            || (self.source != ReplaysSection::Online && local_lobby)
+            || ages_due
             || roster_changed;
         if ui_changed {
             cx.notify();
@@ -1169,15 +1196,17 @@ impl Render for ReplaysView {
         let source = self.sources(cx);
         let search = match self.source {
             ReplaysSection::Online => {
-                let current = self.current_search(true, cx);
+                let current = saved_searches::any(&self.core, saved::ONLINE, cx)
+                    .then(|| self.current_search(true, cx));
                 self.online_form
-                    .render(&self.core, true, false, &current, cx)
+                    .render(&self.core, true, false, current.as_deref(), cx)
             }
             ReplaysSection::Local => {
-                let current = self.current_search(false, cx);
+                let current = saved_searches::any(&self.core, saved::LOCAL, cx)
+                    .then(|| self.current_search(false, cx));
                 let busy = self.playback_busy(cx);
                 self.local_form
-                    .render(&self.core, false, busy, &current, cx)
+                    .render(&self.core, false, busy, current.as_deref(), cx)
             }
             ReplaysSection::Live => self.live_panel(cx),
         };

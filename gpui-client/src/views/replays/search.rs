@@ -544,7 +544,7 @@ impl Form {
         core: &Entity<Core>,
         online: bool,
         busy: bool,
-        saved_as: &str,
+        saved_as: Option<&str>,
         cx: &mut Context<ReplaysView>,
     ) -> Div {
         let colors = tokens(cx).clone();
@@ -771,7 +771,7 @@ impl Form {
                 } else {
                     super::saved::LOCAL
                 },
-                Some(saved_as),
+                saved_as,
                 cx,
             )
             .on_click(

@@ -155,7 +155,7 @@ pub(super) fn fill_live_ratings(teams: &mut [Team], item: &ReplayItem, social: &
 pub(super) fn fill_live_ratings_cached(
     teams: &mut [Team],
     item: &ReplayItem,
-    profiles: &HashMap<String, PlayerProfile>,
+    profiles: Option<&crate::directory::Profiles>,
 ) {
     let ReplayItem::Live(game) = item else {
         return;
@@ -169,7 +169,7 @@ pub(super) fn fill_live_ratings_cached(
     for member in teams.iter_mut().flat_map(|team| &mut team.members) {
         if member.rating.is_none() {
             member.rating = profiles
-                .get(&member.name.to_lowercase())
+                .and_then(|profiles| profiles.get(&member.name.to_ascii_lowercase()))
                 .and_then(|profile| rating_for_game(profile, game));
         }
     }

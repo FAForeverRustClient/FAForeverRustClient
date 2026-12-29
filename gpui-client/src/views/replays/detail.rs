@@ -152,6 +152,8 @@ impl ReplayDetail {
                         .read(cx)
                         .read(|state| this.maps.refresh(&state.maps.vault));
                 }
+                // Of the lobby, a running game shows itself and any other replay nothing.
+                let mut game_changed = false;
                 if event.touches(Slice::Lobby) {
                     if let ReplayItem::Live(game) = &mut this.item {
                         let updated = this.core.read(cx).read(|state| {
@@ -160,13 +162,15 @@ impl ReplayDetail {
                                 .live_games
                                 .iter()
                                 .find(|item| item.id == game.id)
-                                .cloned()
+                                .map(|item| (*item != **game).then(|| item.clone()))
                         });
-                        if let Some(updated) = updated {
-                            *game = std::sync::Arc::new(updated);
-                        } else {
+                        let Some(updated) = updated else {
                             cx.defer_in(window, |_, window, cx| window.close_dialog(cx));
                             return;
+                        };
+                        if let Some(updated) = updated {
+                            *game = std::sync::Arc::new(updated);
+                            game_changed = true;
                         }
                     }
                 }
@@ -205,19 +209,19 @@ impl ReplayDetail {
                         }
                     }
                 }
-                if [
-                    Slice::Maps,
-                    Slice::Replays,
-                    Slice::Reviews,
-                    Slice::Settings,
-                    Slice::Social,
-                    Slice::Lobby,
-                    Slice::MapGenerator,
-                    Slice::Install,
-                    Slice::Coop,
-                ]
-                .into_iter()
-                .any(|slice| event.touches(slice))
+                if game_changed
+                    || [
+                        Slice::Maps,
+                        Slice::Replays,
+                        Slice::Reviews,
+                        Slice::Settings,
+                        Slice::Social,
+                        Slice::MapGenerator,
+                        Slice::Install,
+                        Slice::Coop,
+                    ]
+                    .into_iter()
+                    .any(|slice| event.touches(slice))
                 {
                     cx.notify();
                 }

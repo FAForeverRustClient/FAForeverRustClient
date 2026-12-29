@@ -195,19 +195,25 @@ fn activities(state: &AppState) -> Vec<Activity> {
         progress,
     } = &state.maps.install_status
     {
-        let folder = folder_name.to_lowercase();
+        // Progress arrives many times a second and the vault has thousands of
+        // maps, so their names are compared without a copy.
+        let folder: String = folder_name.chars().flat_map(char::to_lowercase).collect();
+        let is_it = |name: &str| {
+            let name = name.chars().flat_map(char::to_lowercase);
+            name.eq(folder.chars())
+        };
         let name = state
             .maps
             .vault
             .iter()
-            .find(|map| map.folder_name.to_lowercase() == folder)
+            .find(|map| is_it(&map.folder_name))
             .map(|map| map.display_name.clone())
             .unwrap_or_else(|| folder_name.clone());
         let removing = state
             .maps
             .installed
             .iter()
-            .any(|map| map.folder_name.to_lowercase() == folder);
+            .any(|map| is_it(&map.folder_name));
         push(
             "map-install",
             t_args(

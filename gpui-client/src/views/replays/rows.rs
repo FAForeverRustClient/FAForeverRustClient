@@ -548,7 +548,11 @@ impl ReplaysView {
                 _ => None,
             };
             let mut lineup = roster::lineup(&item, online, local);
-            roster::fill_live_ratings_cached(&mut lineup, &item, &self.snapshot.live_profiles);
+            roster::fill_live_ratings_cached(
+                &mut lineup,
+                &item,
+                self.snapshot.live_profiles.as_deref(),
+            );
             self.snapshot.roster_style.prepare_card(&mut lineup, colors);
             Rc::new(lineup)
         } else {

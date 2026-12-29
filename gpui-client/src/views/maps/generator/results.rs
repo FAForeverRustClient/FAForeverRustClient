@@ -7,21 +7,36 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use faf_domain::protocol::map_generator_name::DecodedMapName;
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{Sizable, WindowExt};
+use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::i18n::t;
+use crate::map_placeholder::generated_placeholder;
 use crate::theme::{icon, tokens};
 
 use super::controls::CONTROL_HEIGHT;
 use super::presentation::generator_parameters;
 use super::progress::{failure_notice, format_progress};
-use super::{generated_placeholder, GeneratorDialog};
+use super::GeneratorDialog;
+
+/// The kit's `Spinner`, turned by the window in the picture it already has.
+/// The kit's own draws the whole dialog again for every step.
+fn spinner(size: Pixels, color: Hsla) -> Svg {
+    svg()
+        .path("icons/loader.svg")
+        .flex_none()
+        .size(size)
+        .text_color(color)
+        .with_timed_transformation(
+            TimedTransformation::rotation(Duration::from_millis(800), Transformation::default())
+                .with_easing(Easing::EaseInOut),
+        )
+}
 
 impl GeneratorDialog {
     pub(super) fn render_results_pane(
@@ -55,11 +70,7 @@ impl GeneratorDialog {
                 .justify_center()
                 .gap(px(16.))
                 .p(px(24.))
-                .child(
-                    Spinner::new()
-                        .with_size(px(32.))
-                        .color(colors.color("faction-uef")),
-                )
+                .child(spinner(px(32.), colors.color("faction-uef")))
                 .child(
                     div()
                         .text_size(px(12.))

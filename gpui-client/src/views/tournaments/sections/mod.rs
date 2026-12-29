@@ -42,6 +42,7 @@ pub(in crate::views::tournaments) struct DetailUi {
     pub(in crate::views::tournaments) manage_notes: bool,
     pub(in crate::views::tournaments) manage_lists: super::super::manage::Lists,
     pub(super) audit_list: ListState,
+    map_grids: maps::Kept,
     _poll: Task<()>,
     _settings: Subscription,
 }
@@ -59,6 +60,12 @@ impl DetailUi {
         let settings = cx.subscribe(
             &core,
             move |this, core, event: &crate::core::StateChanged, cx| {
+                if event.touches(crate::core::Slice::Maps) {
+                    this.map_grids.forget_places();
+                }
+                if event.touches(crate::core::Slice::MapGenerator) {
+                    this.map_grids.forget_art();
+                }
                 if event.touches(crate::core::Slice::Tourney) {
                     let pinned = core.read(cx).read(|state| {
                         let tourney = &state.tourney;
@@ -162,6 +169,7 @@ impl DetailUi {
             manage_notes: false,
             manage_lists: super::super::manage::Lists::default(),
             audit_list: ListState::new(0, ListAlignment::Top, px(150.)),
+            map_grids: maps::Kept::default(),
             _poll: poll,
             _settings: settings,
         }
@@ -205,7 +213,7 @@ pub(super) fn render(
             Section::Chat => div().min_w_0().child(d.ui.read(cx).chat.clone()),
             Section::Log if organiser => audit_log(event, d, cx),
             Section::Manage if organiser => {
-                super::super::manage::render(event, s, d.core, d.ui, cx)
+                super::super::manage::render(event, s, &state.maps, d.core, d.ui, cx)
             }
             _ => return None,
         };
@@ -355,8 +363,7 @@ fn name_of(event: &Tourney, team_id: Option<&str>) -> String {
 
 fn audit_log(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
     let colors = d.colors;
-    let rows = event.audit_log.clone();
-    let len = rows.len();
+    let len = event.audit_log.len();
     stack(colors)
         .when(len == 0, |p| {
             p.child(muted(t("tournaments.log.none"), colors))
@@ -369,10 +376,18 @@ fn audit_log(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
                 state.reset(len);
             }
             let colors = colors.clone();
+            let core = d.core.clone();
             p.child(crate::scrollbars::variable(
                 state.clone(),
-                list(state, move |i, _, _| {
-                    let row = &rows[i];
+                list(state, move |i, _, cx| {
+                    // Only the entries on screen are copied.
+                    let row = core.read(cx).read(|state| {
+                        let event = state.tourney.open_event()?;
+                        event.audit_log.get(i).cloned()
+                    });
+                    let Some(row) = row else {
+                        return div().into_any_element();
+                    };
                     div()
                         .id(("tourney-audit-record", i))
                         .role(Role::ListItem)
@@ -400,9 +415,9 @@ fn audit_log(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
                                 .flex_none()
                                 .truncate()
                                 .font_weight(FontWeight(550.))
-                                .child(row.by.clone()),
+                                .child(row.by),
                         )
-                        .child(div().flex_1().min_w_0().child(row.text.clone()))
+                        .child(div().flex_1().min_w_0().child(row.text))
                         .into_any_element()
                 })
                 .h(px((len as f32 * 44.).clamp(80., 540.))),

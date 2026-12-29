@@ -506,11 +506,11 @@ impl InvitePlayerDialog {
                 }
             }),
             cx.subscribe_in(&core, window, |this, _, event: &StateChanged, _, cx| {
-                if event.touches(Slice::Social)
+                if (event.touches(Slice::Social)
                     || event.touches(Slice::Lobby)
-                    || event.touches(Slice::Auth)
+                    || event.touches(Slice::Auth))
+                    && this.sync(event, cx)
                 {
-                    this.sync(event, cx);
                     cx.notify();
                 }
             }),
@@ -566,34 +566,38 @@ impl InvitePlayerDialog {
         dialog
     }
 
-    fn sync(&mut self, event: &StateChanged, cx: &App) {
+    /// Takes over what changed and says whether anything the dialog shows did.
+    fn sync(&mut self, event: &StateChanged, cx: &App) -> bool {
         let social = event.touches(Slice::Social);
         let auth = event.touches(Slice::Auth);
         let lobby = event.touches(Slice::Lobby);
+        let mut changed = false;
+        let mut players_changed = false;
         self.core.read(cx).read(|state| {
             if auth {
-                self.self_id = state.auth.player.as_ref().map(|p| p.id);
+                let self_id = state.auth.player.as_ref().map(|p| p.id);
+                changed |= self.self_id != self_id;
+                self.self_id = self_id;
             }
             if social {
-                self.players = state.social.players.clone();
-                self.friends = state
-                    .social
-                    .friends
-                    .iter()
-                    .map(|name| name.to_lowercase())
-                    .collect();
+                if self.players != state.social.players {
+                    self.players = state.social.players.clone();
+                    players_changed = true;
+                }
+                let friends = state.social.friends.iter();
+                let friends: HashSet<String> = friends.map(|name| name.to_lowercase()).collect();
+                changed |= self.friends != friends;
+                self.friends = friends;
             }
             if lobby && !state.lobby.party.members.is_empty() {
-                self.party_member_ids = state
-                    .lobby
-                    .party
-                    .members
-                    .iter()
-                    .map(|m| m.player_id)
-                    .collect();
+                let members = state.lobby.party.members.iter();
+                let ids: HashSet<i32> = members.map(|m| m.player_id).collect();
+                changed |= self.party_member_ids != ids;
+                self.party_member_ids = ids;
             }
         });
-        if social {
+        changed |= players_changed;
+        if players_changed {
             let mut countries: Vec<String> = self
                 .players
                 .iter()
@@ -616,7 +620,8 @@ impl InvitePlayerDialog {
             clans.sort_by_cached_key(|tag| tag.to_lowercase());
             self.clans = clans;
         }
-        self.candidates_dirty = true;
+        self.candidates_dirty |= changed;
+        changed
     }
 
     fn ensure_candidates(&mut self, cx: &App) {

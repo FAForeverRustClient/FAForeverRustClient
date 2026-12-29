@@ -1,0 +1,3 @@
+- The client can no longer freeze when maps change while Manage Maps is open.
+- Long map lists of a tournament keep their scroll position.
+- With a regional mirror, the pictures on screen load first there too.

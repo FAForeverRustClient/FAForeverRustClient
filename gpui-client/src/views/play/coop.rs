@@ -9,6 +9,7 @@ use crate::menu::AccessibleMenu;
 use gpui_kit::component::scroll::ScrollableElement;
 use std::cmp::Ordering;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use crate::checkbox::Checkbox;
 use crate::controls::Button;
@@ -60,7 +61,9 @@ pub(super) struct CoopView {
     core: Entity<Core>,
     play: WeakEntity<PlayView>,
     search: Entity<InputState>,
+    /// Without its leaderboard, which is the next field.
     coop: CoopState,
+    leaderboard: Rc<Vec<CoopResult>>,
     status: LobbyStatus,
     join: JoinState,
     games: Vec<Game>,
@@ -109,6 +112,7 @@ impl CoopView {
             play,
             search,
             coop: CoopState::default(),
+            leaderboard: Rc::default(),
             status: LobbyStatus::Disconnected,
             join: JoinState::Idle,
             games: Vec::new(),
@@ -206,31 +210,42 @@ impl CoopView {
             return;
         }
 
+        // The lobby and the players change many times a minute, mostly in games
+        // and people this page does not show.
+        let mut changed = coop || maps || settings || preview;
+        let mut refilter = maps || settings;
         self.core.read(cx).read(|state| {
             if coop {
                 self.coop = state.coop.clone();
+                self.leaderboard = Rc::new(std::mem::take(&mut self.coop.leaderboard));
             }
             if lobby {
-                self.status = state.lobby.status;
-                self.join = state.lobby.join.clone();
-                self.games = state
-                    .lobby
-                    .games
-                    .iter()
-                    .filter(|game| is_open_coop_game(game))
-                    .cloned()
-                    .collect();
+                if self.status != state.lobby.status || self.join != state.lobby.join {
+                    self.status = state.lobby.status;
+                    self.join = state.lobby.join.clone();
+                    changed = true;
+                }
+                let games = || {
+                    let all = state.lobby.games.iter();
+                    all.filter(|game| is_open_coop_game(game))
+                };
+                if !games().eq(&self.games) {
+                    self.games = games().cloned().collect();
+                    changed = true;
+                    refilter = true;
+                }
             }
             if maps {
                 self.maps.refresh(&state.maps.vault);
             }
             if social {
-                self.foes = state
-                    .social
-                    .foes
-                    .iter()
-                    .map(|name| name.to_lowercase())
-                    .collect();
+                let foes = state.social.foes.iter();
+                let foes: HashSet<String> = foes.map(|name| name.to_lowercase()).collect();
+                if self.foes != foes {
+                    self.foes = foes;
+                    changed = true;
+                    refilter = true;
+                }
             }
             if settings {
                 if self.layout != state.settings.browsing.custom_games_view {
@@ -245,10 +260,12 @@ impl CoopView {
         if coop {
             self.sync_scenario_and_mission(cx);
         }
-        if lobby || maps || settings || social {
+        if refilter {
             self.filter(cx);
         }
-        cx.notify();
+        if changed {
+            cx.notify();
+        }
     }
 
     fn sync_scenario_and_mission(&mut self, cx: &App) {
@@ -1197,7 +1214,7 @@ impl CoopView {
         let description =
             translate_coop_mission_description(&mission.map_folder_name, &mission.description);
         let player_count = self.coop.player_count;
-        let leaderboard = self.coop.leaderboard.clone();
+        let leaderboard = self.leaderboard.clone();
         let leaderboard_len = leaderboard.len();
 
         div()

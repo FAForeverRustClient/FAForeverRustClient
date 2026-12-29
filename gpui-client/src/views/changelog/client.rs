@@ -265,12 +265,13 @@ impl ClientPanel {
         let Some(&note_index) = self.filtered.get(ix) else {
             return div().into_any_element();
         };
-        let Some(note) = self.notes.get(note_index).cloned() else {
+        let Some(version) = self.notes.get(note_index).map(|note| note.version.clone()) else {
             return div().into_any_element();
         };
-        let current = note.version == selection;
+        let current = version == selection;
         let tab_stop = selected_row.map_or(ix == 0, |row| row == ix);
-        let focus = self.focus_for(&note.version, cx).tab_stop(tab_stop);
+        let focus = self.focus_for(&version, cx).tab_stop(tab_stop);
+        let note = &self.notes[note_index];
         let date = note
             .published_at
             .as_deref()
@@ -281,8 +282,7 @@ impl ClientPanel {
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join(", ");
-        let version = note.version.clone();
-        let tags = self.tags(&note, &colors);
+        let tags = self.tags(note, &colors);
         let has_tags = !tags.is_empty();
         // `.changelog-release.is-client`: two-line layout with version and
         // date on line one, and install/update/pre-release tags underneath.

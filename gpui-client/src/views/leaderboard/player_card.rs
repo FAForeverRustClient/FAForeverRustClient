@@ -149,6 +149,39 @@ struct HistoryScan {
     visit: Option<(CardTab, i32)>,
 }
 
+/// What the card shows of the other players and the lobby, whose events come
+/// many times a minute and are mostly about somebody else.
+#[derive(Default, PartialEq)]
+struct Surroundings {
+    /// The player as the lobby knows them.
+    known: Option<PlayerProfile>,
+    presence: Option<(bool, String)>,
+    avatar_selection: AvatarListStatus,
+    /// These two colour every name on the Clan tab too.
+    friends: Vec<String>,
+    foes: Vec<String>,
+}
+
+impl Surroundings {
+    fn read(state: &AppState, profile: Option<&PlayerCardProfile>) -> Self {
+        Self {
+            known: profile.and_then(|profile| {
+                state
+                    .social
+                    .players
+                    .iter()
+                    .find(|player| player.id == profile.player_id)
+                    .or_else(|| state.social.player(&profile.login))
+                    .cloned()
+            }),
+            presence: profile.and_then(|profile| presence(state, &profile.login)),
+            avatar_selection: state.lobby.avatar_selection_status,
+            friends: state.social.friends.clone(),
+            foes: state.social.foes.clone(),
+        }
+    }
+}
+
 pub struct PlayerCard {
     core: Entity<Core>,
     /// The card's slice of the state, copied on every change to it.
@@ -156,6 +189,7 @@ pub struct PlayerCard {
     /// The loaded profile, shared so a tab can hold it while borrowing the
     /// card mutably.
     profile: Option<Rc<PlayerCardProfile>>,
+    surroundings: Surroundings,
     tab: CardTab,
     /// The tab the next loaded profile opens on (`takePlayerCardTab`).
     pending_tab: Option<CardTab>,
@@ -210,6 +244,7 @@ impl PlayerCard {
             core,
             card: PlayerCardState::default(),
             profile: None,
+            surroundings: Surroundings::default(),
             tab: CardTab::Overview,
             pending_tab: tab,
             tab_for: None,
@@ -238,17 +273,11 @@ impl PlayerCard {
 
     fn refresh(&mut self, event: &StateChanged, window: &mut Window, cx: &mut Context<Self>) {
         let own = event.touches(Slice::PlayerCard);
-        let others = [
-            Slice::Social,
-            Slice::Auth,
-            Slice::Lobby,
-            Slice::Maps,
-            Slice::Clan,
-            Slice::Settings,
-        ]
-        .into_iter()
-        .any(|slice| event.touches(slice));
-        if !own && !others {
+        let others = [Slice::Auth, Slice::Maps, Slice::Clan, Slice::Settings]
+            .into_iter()
+            .any(|slice| event.touches(slice));
+        let around = event.touches(Slice::Social) || event.touches(Slice::Lobby);
+        if !own && !others && !around {
             return;
         }
         if own {
@@ -265,7 +294,14 @@ impl PlayerCard {
                 window.close_dialog(cx);
             }
         }
-        cx.notify();
+        let surroundings = self.read(cx, |state| {
+            Surroundings::read(state, self.profile.as_deref())
+        });
+        // The open lookup lists every player who is online.
+        if own || others || self.lookup_open || surroundings != self.surroundings {
+            self.surroundings = surroundings;
+            cx.notify();
+        }
     }
 
     /// A new profile: its tab (Overview unless the opener asked for one), its
@@ -564,20 +600,13 @@ impl PlayerCard {
             .filter(|name| !name.is_empty())
             .or_else(|| Some(self.card.requested_login.clone()).filter(|name| !name.is_empty()))
             .unwrap_or_else(|| t("playerCard.fallbackName"));
-        let (known, me, friend, presence) = self.read(cx, |state| {
-            let known = profile.and_then(|profile| {
-                state
-                    .social
-                    .players
-                    .iter()
-                    .find(|player| player.id == profile.player_id)
-                    .or_else(|| state.social.player(&profile.login))
-                    .cloned()
-            });
+        let Surroundings {
+            known, presence, ..
+        } = &self.surroundings;
+        let (me, friend) = self.read(cx, |state| {
             let me = state.auth.player.as_ref().map(|player| player.id);
             let friend = profile.is_some_and(|profile| state.social.is_friend(&profile.login));
-            let presence = profile.and_then(|profile| presence(state, &profile.login));
-            (known, me, friend, presence)
+            (me, friend)
         });
         let is_me = profile.is_some_and(|profile| me == Some(profile.player_id));
         let name_color = self.read(cx, |state| {
@@ -708,7 +737,7 @@ impl PlayerCard {
                         .into_any_element(),
                 );
             }
-            if let Some((playing, title)) = &presence {
+            if let Some((playing, title)) = presence {
                 items.push(
                     div()
                         .id("player-card-presence")

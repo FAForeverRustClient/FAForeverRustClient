@@ -1,7 +1,7 @@
-use std::cell::Cell;
-use std::collections::HashSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use faf_domain::protocol::{map_generator::is_generated_map, map_generator_name};
 use faf_domain::state::tourney::{match_vault_map, BracketSide, PoolAction, TourneyMap};
@@ -12,6 +12,81 @@ use super::super::super::site::rich_document;
 use super::*;
 use crate::i18n::{t_args, t_plural};
 
+/// What the map grids of one event keep between draws.
+#[derive(Default)]
+pub(super) struct Kept {
+    lists: RefCell<HashMap<String, ListState>>,
+    /// Where the vault has the maps named here, with the version found there,
+    /// or `None` for one it lacks. Finding a map walks the whole catalogue.
+    places: RefCell<HashMap<String, Option<(usize, i32)>>>,
+    /// The previews of generated maps, read from their data URLs.
+    art: RefCell<HashMap<String, Arc<Image>>>,
+}
+
+impl Kept {
+    /// The maps changed, so the vault may have a map elsewhere or for the
+    /// first time.
+    pub(super) fn forget_places(&self) {
+        self.places.borrow_mut().clear();
+    }
+
+    pub(super) fn forget_art(&self) {
+        self.art.borrow_mut().clear();
+    }
+
+    /// [`record`], looked up once until the maps change.
+    fn record<'a>(
+        &self,
+        map: &TourneyMap,
+        state: &'a AppState,
+    ) -> Option<&'a faf_domain::state::VaultMap> {
+        let vault = &state.maps.vault;
+        let held = self.places.borrow().get(&map.name).copied();
+        match held {
+            Some(None) => return None,
+            // The state can be a step ahead of the event that clears this.
+            Some(Some((place, version))) => {
+                if let Some(found) = vault.get(place).filter(|m| m.version_id == version) {
+                    return Some(found);
+                }
+            }
+            None => {}
+        }
+        let found = record(map, state);
+        let place = found.and_then(|found| {
+            let place = vault.iter().position(|m| std::ptr::eq(&**m, found))?;
+            Some((place, found.version_id))
+        });
+        self.places.borrow_mut().insert(map.name.clone(), place);
+        found
+    }
+
+    /// The preview `data` of the generated map `name` as a picture.
+    fn art(&self, name: &str, data: &str) -> Option<Arc<Image>> {
+        let held = self.art.borrow().get(name).cloned();
+        if held.is_some() {
+            return held;
+        }
+        let bytes = crate::views::play::maps::png_data_bytes(data)?;
+        let art = Arc::new(Image::from_bytes(ImageFormat::Png, bytes));
+        self.art.borrow_mut().insert(name.to_owned(), art.clone());
+        Some(art)
+    }
+
+    /// The scroll state of the grid `key`, holding `rows` rows.
+    fn list(&self, key: &str, rows: usize) -> ListState {
+        let mut lists = self.lists.borrow_mut();
+        let list = lists
+            .entry(key.to_owned())
+            .or_insert_with(|| ListState::new(rows, ListAlignment::Top, px(220.)));
+        let old = list.item_count();
+        if old != rows {
+            list.splice(old.min(rows)..old, rows.saturating_sub(old));
+        }
+        list.clone()
+    }
+}
+
 pub(super) fn render(
     event: &Tourney,
     state: &AppState,
@@ -20,6 +95,7 @@ pub(super) fn render(
     cx: &Context<TournamentsView>,
 ) -> Div {
     let colors = d.colors;
+    let kept = &d.ui.read(cx).map_grids;
     let visible = event
         .map_db
         .iter()
@@ -214,7 +290,8 @@ pub(super) fn render(
                     .child(if maps.is_empty() {
                         muted(t("tournaments.pools.empty"), colors).into_any_element()
                     } else {
-                        grid(maps, event, state, d, organiser, only_pool)
+                        let key = format!("pool:{}", pool.id);
+                        grid(kept, &key, maps, event, state, d, organiser, only_pool)
                     })
                     .children(warning.map(|message| {
                         div()
@@ -248,7 +325,7 @@ pub(super) fn render(
                     .text_size(px(13.))
                     .into_any_element()
                 } else {
-                    grid(visible, event, state, d, organiser, true)
+                    grid(kept, "all", visible, event, state, d, organiser, true)
                 }),
         );
     }
@@ -331,7 +408,10 @@ struct Tile {
     base: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn grid(
+    kept: &Kept,
+    key: &str,
     maps: Vec<&TourneyMap>,
     event: &Tourney,
     state: &AppState,
@@ -349,7 +429,7 @@ pub(super) fn grid(
             let decoded = generated
                 .then(|| map_generator_name::decode(&map.name))
                 .flatten();
-            let vault = (!masked).then(|| record(map, state)).flatten();
+            let vault = (!masked).then(|| kept.record(map, state)).flatten();
             let picture = if masked {
                 None
             } else {
@@ -362,11 +442,7 @@ pub(super) fn grid(
                         return None;
                     }
                     let data = state.map_generator.previews.get(&map.name)?;
-                    let bytes = crate::views::play::maps::png_data_bytes(data)?;
-                    Some(ImageSource::from(Arc::new(Image::from_bytes(
-                        ImageFormat::Png,
-                        bytes,
-                    ))))
+                    kept.art(&map.name, data).map(ImageSource::from)
                 });
             let spec = map.spec.as_ref().filter(|_| !masked);
             let size = spec
@@ -479,8 +555,7 @@ pub(super) fn grid(
     }
     let len = tiles.len().div_ceil(columns);
     let palette = d.colors.clone();
-    let list = ListState::new(len, ListAlignment::Top, px(220.));
-    list_element(list, tiles, columns, palette, details, len)
+    list_element(kept.list(key, len), tiles, columns, palette, details, len)
 }
 
 fn list_element(
@@ -546,10 +621,12 @@ fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
                 .object_fit(ObjectFit::Contain)
                 .into_any_element()
         } else if map.generated {
-            img(ImageSource::from(generated_art()))
-                .size_full()
-                .object_fit(ObjectFit::Contain)
-                .into_any_element()
+            img(ImageSource::from(
+                crate::map_placeholder::generated_placeholder(),
+            ))
+            .size_full()
+            .object_fit(ObjectFit::Contain)
+            .into_any_element()
         } else {
             muted(
                 t(if map.masked {
@@ -775,15 +852,4 @@ fn map_size(w: u32, h: u32) -> String {
             .to_owned(),
     };
     format!("{}x{}", km(w), km(h))
-}
-
-fn generated_art() -> Arc<Image> {
-    static ART: OnceLock<Arc<Image>> = OnceLock::new();
-    ART.get_or_init(|| {
-        Arc::new(Image::from_bytes(
-            ImageFormat::Png,
-            include_bytes!("../../../../../ui/public/assets/mapgen-placeholder.png").to_vec(),
-        ))
-    })
-    .clone()
 }

@@ -33,18 +33,14 @@ const PATREON_LOGO: &str = "https://www.faforever.com/images/logos/patreon.png";
 /// (no `#fit=` resize), safe to warm directly into GPUI's picture cache.
 /// `DISCORD_LOGO` is bundled locally (`assets/news/discord.svg`) and skipped.
 pub(super) fn preload_icon_urls() -> Vec<String> {
-    vec![
-        TWITCH_LOGO.to_owned(),
-        YOUTUBE_LOGO.to_owned(),
-        PATREON_LOGO.to_owned(),
-    ]
+    vec![TWITCH_LOGO.to_owned(), YOUTUBE_LOGO.to_owned()]
 }
 
 /// Public `faforever.com` raster pictures rendered via `img_within` (`#fit=`),
 /// warmed into the disk cache only so startup does not decode and retain a
 /// redundant full-resolution copy alongside the viewport-fitted texture.
 pub(super) fn preload_disk_urls(feed: &Feed) -> Vec<String> {
-    let mut urls = vec![BACKGROUND.to_owned()];
+    let mut urls = vec![BACKGROUND.to_owned(), PATREON_LOGO.to_owned()];
     for post in feed.posts.iter().take(6) {
         if let Some(url) = &post.picture {
             urls.push(url.clone());
@@ -347,8 +343,8 @@ fn featured_story(post: &Post, measures: Measures) -> Stateful<Div> {
     linked(story, &post.title, post.link.as_deref(), BLACK, None)
 }
 
-fn logo(url: &'static str, width: f32, height: f32) -> Img {
-    crate::http::pictures::img(url)
+fn logo(picture: Img, width: f32, height: f32) -> Img {
+    picture
         .w(px(width))
         .h(px(height))
         .object_fit(ObjectFit::Contain)
@@ -366,7 +362,11 @@ fn follow(measures: Measures) -> Div {
                 .items_center()
                 .justify_center()
                 .bg(rgb(colors.0))
-                .child(logo(url, measures.logo * 1.45, measures.logo)),
+                .child(logo(
+                    crate::http::pictures::img(url),
+                    measures.logo * 1.45,
+                    measures.logo,
+                )),
             name,
             Some(link),
             colors.1,
@@ -375,6 +375,9 @@ fn follow(measures: Measures) -> Div {
     };
     let support = t("news.support");
     let report = t("news.reportBug");
+    // The site's file is 5834 pixels wide, 26 MB once decoded. In steps wide
+    // enough that a resized window almost never decodes it again.
+    let patreon = px((measures.patreon / 512.).ceil().max(1.) * 512.);
     div()
         .flex_1()
         .min_w_0()
@@ -414,7 +417,7 @@ fn follow(measures: Measures) -> Div {
                 .bg(rgb(PANEL))
                 .child(title(&support.to_uppercase(), measures.support).text_center())
                 .child(logo(
-                    PATREON_LOGO,
+                    crate::http::pictures::img_within(PATREON_LOGO, size(patreon, patreon * 0.204)),
                     measures.patreon,
                     measures.patreon * 0.204,
                 )),

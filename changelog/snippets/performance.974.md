@@ -1,0 +1,2 @@
+- Chat, Replays, player profiles, Coop and the matchmaker redraw only when something they show changes.
+- Mod logos, tournament maps and pictures in the training editor use less memory.

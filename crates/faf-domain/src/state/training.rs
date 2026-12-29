@@ -1098,6 +1098,42 @@ impl TrainingState {
 // Library: filtering
 // ---------------------------------------------------------------------------
 
+/// Whether a query selects `resource`. `needle` is the query's text in lower
+/// case. It is looked for last, because that costs the most.
+fn selects(
+    resource: &TrainingResource,
+    query: &TrainingQuery,
+    needle: &str,
+    profile: &TrainingProfile,
+) -> bool {
+    query
+        .level
+        .is_none_or(|level| resource.level == Some(level))
+        && query.kind.is_none_or(|kind| resource.kind == kind)
+        && query
+            .topic
+            .is_none_or(|topic| resource.topics.contains(&topic))
+        && resource.covers_mode(query.game_mode.trim())
+        && resource.covers_map(query.map.trim())
+        && (!query.my_rating_only
+            || profile
+                .rating_for(resource)
+                .is_none_or(|rating| resource.covers_rating(rating)))
+        && resource.matches_text(needle)
+}
+
+/// Whether a query selects anything at all.
+pub fn finds_any(
+    resources: &[TrainingResource],
+    query: &TrainingQuery,
+    profile: &TrainingProfile,
+) -> bool {
+    let needle = query.text.trim().to_lowercase();
+    resources
+        .iter()
+        .any(|resource| selects(resource, query, &needle, profile))
+}
+
 /// The resources a query selects, in catalogue order.
 ///
 /// Order is the catalogue's own rather than a relevance sort: the library is
@@ -1116,22 +1152,7 @@ pub fn filter_resources<'a>(
     let needle = query.text.trim().to_lowercase();
     resources
         .iter()
-        .filter(|resource| {
-            resource.matches_text(&needle)
-                && query
-                    .level
-                    .is_none_or(|level| resource.level == Some(level))
-                && query.kind.is_none_or(|kind| resource.kind == kind)
-                && query
-                    .topic
-                    .is_none_or(|topic| resource.topics.contains(&topic))
-                && resource.covers_mode(query.game_mode.trim())
-                && resource.covers_map(query.map.trim())
-                && (!query.my_rating_only
-                    || profile
-                        .rating_for(resource)
-                        .is_none_or(|rating| resource.covers_rating(rating)))
-        })
+        .filter(|resource| selects(resource, query, &needle, profile))
         .collect()
 }
 

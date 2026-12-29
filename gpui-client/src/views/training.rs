@@ -243,7 +243,14 @@ impl TrainingView {
                 if state.training.resources != self.training.resources {
                     self.series = model::series_index(&state.training.resources);
                 }
-                self.training = state.training.clone();
+                let mut training = state.training.clone();
+                // The same recording stays where it is, so the run drawn from
+                // it is not read again.
+                let held = &mut self.training.document.recording;
+                if training.document.recording == *held {
+                    training.document.recording = std::mem::take(held);
+                }
+                self.training = training;
             }
             // The queue and run map are only rendered on this tab. The
             // training slice itself still drives dialogs and query resets.

@@ -31,6 +31,7 @@ mod interface_scale;
 mod local_save;
 mod map3d;
 mod map_bounds;
+mod map_placeholder;
 mod menu;
 mod nav_history;
 mod notice;

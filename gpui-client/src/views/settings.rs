@@ -249,9 +249,15 @@ impl SettingsView {
         let mut touches_mapgen = event.touches(Slice::MapGenerator);
         let prev_map_size = self.last_map_size;
         if touches_lobby && self.active_tab == Tab::Settings {
+            // The settings list the queues by name. Who is in them and when they
+            // pop changes all the time.
+            let named = |queues: &[MatchmakerQueue]| {
+                let names = queues.iter().map(|q| (q.queue_name.clone(), q.team_size));
+                names.collect::<Vec<_>>()
+            };
             touches_lobby = self.core.read(cx).read(|state| {
                 self.in_game != (state.lobby.join == JoinState::InGame)
-                    || self.matchmaker_queues != state.lobby.matchmaker_queues
+                    || named(&self.matchmaker_queues) != named(&state.lobby.matchmaker_queues)
             });
         }
 
