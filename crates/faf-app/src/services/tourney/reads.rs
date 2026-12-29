@@ -11,12 +11,9 @@ pub(super) async fn load(ctx: &ServiceCtx, out: &EventSink) {
     // `AssetBase` is sent with every load rather than once at startup: it
     // costs nothing, and the alternative is a tab whose images work only if
     // the list was loaded through the one path that happened to announce it.
-    let cached = ctx
-        .ports
-        .tourney_read
-        .cached_list()
-        .await
-        .filter(|events| !events.is_empty());
+    let cached = ctx.ports.tourney_read.cached_list().await.filter(|events| {
+        !events.is_empty() && out.with_state(|state| state.tourney.events.is_empty())
+    });
     let shown = if let Some(mut events) = cached {
         out.emit(TourneyEvent::AssetBase {
             base: ctx.ports.tourney_read.asset_base(),
@@ -120,7 +117,12 @@ pub(super) async fn load_detail(tournament_id: &str, ctx: &ServiceCtx, out: &Eve
     let generation = ctx.tourney.detail_generation.begin();
     let profiles_generation = ctx.tourney.entrant_profiles_generation.begin();
 
-    let cached = ctx.ports.tourney_read.cached_detail(tournament_id).await;
+    let cached = ctx
+        .ports
+        .tourney_read
+        .cached_detail(tournament_id)
+        .await
+        .filter(|_| out.with_state(|state| state.tourney.open_event().is_none()));
     if !ctx.tourney.detail_generation.is_current(generation) {
         return;
     }

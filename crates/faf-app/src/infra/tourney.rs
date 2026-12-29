@@ -24,7 +24,7 @@ use faf_domain::protocol::tourney;
 use faf_domain::state::{
     Article, BracketConfig, ChatPost, ChatRoom, FfaReport, FormatDraft, HostingStatus, MapDraft,
     MatchReport, PoolDraft, QualifierRule, SeedOrder, SeriesDetail, SeriesDraft, Tourney,
-    TourneyDraft, TourneyPhase, TourneySeries, TourneyStatus, TourneyViewer,
+    TourneyDraft, TourneyPhase, TourneySeries, TourneyStatus,
 };
 use faf_domain::state::{CopySource, EntrantRatings, RatingCheck, TourneyPreset};
 use faf_domain::state::{FactionVetoConfig, RenameCheck, TourneyAdmin, TourneyFaction};
@@ -54,30 +54,71 @@ const LARGE_BODY_BYTES: usize = 256 * 1024;
 
 const CACHE_KIND: &str = "leaderboard";
 const CACHE_LIMIT: usize = 96;
-const LIST_CACHE_KEY: &str = "tourney-list";
+const LIST_CACHE_KEY: &str = "tourney-list-v2";
 
 fn detail_cache_key(tournament_id: &str) -> String {
-    format!("tourney-detail {tournament_id}")
+    format!("tourney-detail-v2 {tournament_id}")
+}
+
+// Shared between accounts. Publication is independent of the tournament phase.
+// Copy only public row fields, so new account fields stay out by default.
+fn public_row(event: &Tourney) -> Option<Tourney> {
+    if !event.published || matches!(event.status, TourneyStatus::Draft | TourneyStatus::Unknown) {
+        return None;
+    }
+    Some(Tourney {
+        id: event.id.clone(),
+        name: event.name.clone(),
+        published: true,
+        status: event.status,
+        category: event.category,
+        competition: event.competition,
+        bracket_kind: event.bracket_kind,
+        formation: event.formation,
+        team_size: event.team_size,
+        player_count: event.player_count,
+        team_count: event.team_count,
+        max_teams: event.max_teams,
+        event_date: event.event_date,
+        created_at: event.created_at,
+        signup_opens_at: event.signup_opens_at,
+        signup_closes_at: event.signup_closes_at,
+        series_id: event.series_id.clone(),
+        series_name: event.series_name.clone(),
+        series_colour: event.series_colour,
+        abandoned: event.abandoned,
+        ..Tourney::default()
+    })
 }
 
 fn public_tourney_list(events: &[Tourney]) -> Vec<Tourney> {
-    events
-        .iter()
-        .filter(|event| event.status != TourneyStatus::Draft)
-        .map(|event| {
-            let mut copy = event.clone();
-            copy.viewer = TourneyViewer::default();
-            copy
-        })
-        .collect()
+    events.iter().filter_map(public_row).collect()
 }
 
 fn public_finished_tourney(event: &Tourney) -> Option<Tourney> {
     if event.status != TourneyStatus::Finished || event.viewer.organiser {
         return None;
     }
-    let mut copy = event.clone();
-    copy.viewer = TourneyViewer::default();
+    let mut copy = public_row(event)?;
+    copy.description.clone_from(&event.description);
+    copy.champion_team_id.clone_from(&event.champion_team_id);
+    copy.swiss_order.clone_from(&event.swiss_order);
+    copy.players.clone_from(&event.players);
+    for player in &mut copy.players {
+        player.discord.clear();
+        player.note.clear();
+    }
+    copy.teams.clone_from(&event.teams);
+    for team in &mut copy.teams {
+        team.join_requests.clear();
+        team.invites.clear();
+    }
+    copy.matches.clone_from(&event.matches);
+    for game in &mut copy.matches {
+        game.pending_report = None;
+        game.veto = None;
+        game.faction_veto = None;
+    }
     Some(copy)
 }
 
@@ -405,9 +446,6 @@ impl TourneyReadPort for TourneyClient {
 
     async fn store_list(&self, events: &[Tourney]) {
         let public = public_tourney_list(events);
-        if public.is_empty() {
-            return;
-        }
         super::response_cache::write(
             CACHE_KIND,
             LIST_CACHE_KEY.into(),
@@ -1426,7 +1464,7 @@ impl TourneySitePort for TourneyClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use faf_domain::state::{PoolAction, PoolSide};
+    use faf_domain::state::{PoolAction, PoolSide, TourneyViewer};
     use serde_json::json;
 
     fn client(base: &str) -> TourneyClient {
@@ -1578,6 +1616,7 @@ mod tests {
     fn public_tourney_cache_strips_drafts_and_viewer_state() {
         let draft = Tourney {
             id: "draft".into(),
+            published: true,
             status: TourneyStatus::Draft,
             viewer: TourneyViewer {
                 logged_in: true,
@@ -1586,8 +1625,21 @@ mod tests {
             },
             ..Tourney::default()
         };
+        let participants = tourney::parse_tourney(&json!({
+            "id": "fin",
+            "name": "Final",
+            "players": [{"id":"p1", "name":"Player", "discord":"participant-only"}]
+        }))
+        .unwrap()
+        .players;
+        assert_eq!(participants[0].discord, "participant-only");
         let finished_public = Tourney {
+            players: participants,
             id: "fin".into(),
+            published: true,
+            chat_muted_me: true,
+            my_unread_count: 7,
+            my_mention_count: 3,
             status: TourneyStatus::Finished,
             viewer: TourneyViewer {
                 logged_in: true,
@@ -1600,6 +1652,7 @@ mod tests {
         };
         let finished_organiser = Tourney {
             id: "org".into(),
+            published: true,
             status: TourneyStatus::Finished,
             viewer: TourneyViewer {
                 logged_in: true,
@@ -1609,7 +1662,13 @@ mod tests {
             ..Tourney::default()
         };
 
+        let hidden = Tourney {
+            published: false,
+            ..finished_public.clone()
+        };
+        assert!(public_finished_tourney(&hidden).is_none());
         let listed = public_tourney_list(&[
+            hidden,
             draft.clone(),
             finished_public.clone(),
             finished_organiser.clone(),
@@ -1620,6 +1679,14 @@ mod tests {
 
         let stored = public_finished_tourney(&finished_public).expect("public finished cached");
         assert_eq!(stored.viewer, TourneyViewer::default());
+        assert!(listed.iter().all(|event| event.players.is_empty()));
+        assert_eq!(stored.players[0].name, "Player");
+        assert!(stored.players[0].discord.is_empty());
+        for event in listed.iter().chain([&stored]) {
+            assert!(!event.chat_muted_me);
+            assert_eq!(event.my_unread_count, 0);
+            assert_eq!(event.my_mention_count, 0);
+        }
         assert!(public_finished_tourney(&finished_organiser).is_none());
         assert!(public_finished_tourney(&draft).is_none());
     }
