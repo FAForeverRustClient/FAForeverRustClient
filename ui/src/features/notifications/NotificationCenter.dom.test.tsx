@@ -108,7 +108,8 @@ it("switches the event off from the toast and from the history", async () => {
 
 it("opens Diagnostics for a crashed game, where its log is", async () => {
   const item: ClientNotification = { id: "crash", kind: "error", title: "Forged Alliance crashed", body: "", action: { type: "openGameLog", payload: { fileName: "game-42-1-1.log" } }, text: null, read: false, createdAt: new Date().toISOString() };
-  seedStore((state) => ({ ...state, notifications: { items: [item] } }));
+  // An error raises no desktop popup unless every kind is to.
+  seedStore((state) => ({ ...state, settings: { ...state.settings, notifications: { ...state.settings.notifications, desktopAllKinds: true } }, notifications: { items: [item] } }));
   clearSentCommands();
   nativeMock.nextNotificationActivation.mockResolvedValueOnce(item);
   render(<NotificationCenter />);
