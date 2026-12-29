@@ -599,7 +599,6 @@ impl PlayView {
             .flex_col()
             .gap(px(12.))
             .child(self.toolbar(stacked, cx))
-            .children(self.join_status(cx))
             .child(crate::scrollbars::panel(
                 div()
                     .id("game-browser-split")

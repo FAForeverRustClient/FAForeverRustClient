@@ -41,7 +41,11 @@ enum Task {
         detail: String,
         progress: Option<u8>,
     },
-    Join(String, Option<String>),
+    Joining {
+        note: String,
+        cancel_label: &'static str,
+    },
+    JoinFailed(String),
     MatchFound(String),
     Matchmaking {
         label: String,
@@ -75,6 +79,7 @@ struct Model {
     chat: ChatStatus,
     player_name: Option<String>,
     task: Task,
+    show_join_progress: bool,
 }
 
 fn share_of(done: u64, total: u64) -> Option<u8> {
@@ -342,7 +347,12 @@ fn activities(state: &AppState) -> Vec<Activity> {
             Some(MapGeneratorCommand::Cancel.into()),
         );
     }
-    let searches: [(bool, &'static str, &str); 11] = [
+    let searches: [(bool, &'static str, &str); 12] = [
+        (
+            matches!(state.coop.catalog_status, CoopStatus::Loading),
+            "coop-missions",
+            "lobby.coop.loadingMissions",
+        ),
         (
             matches!(state.maps.browse_status, MapListStatus::Loading),
             "map-search",
@@ -423,23 +433,16 @@ fn task(state: &AppState) -> Task {
             }
         }
         JoinState::Joining { id, .. } => {
-            return Task::Join(
-                t_args("status.join.connecting", &[("id", &id.to_string())]),
-                None,
-            )
+            return Task::Joining {
+                note: t_args("status.join.connecting", &[("id", &id.to_string())]),
+                cancel_label: "lobby.joinProgress.cancel",
+            }
         }
         JoinState::Launched { launch } => {
-            return Task::Join(
-                t_args("status.join.launched", &[("name", &launch.name)]),
-                None,
-            )
-        }
-        JoinState::Failed { reason, .. } => {
-            let plain = crate::views::leaderboard::format::plain_error(reason);
-            return Task::Join(
-                t_args("status.join.failed", &[("reason", &plain)]),
-                Some(reason.clone()),
-            );
+            return Task::Joining {
+                note: t_args("status.join.launched", &[("name", &launch.name)]),
+                cancel_label: "lobby.joinProgress.cancelStarting",
+            }
         }
         _ => {}
     }
@@ -481,11 +484,16 @@ fn task(state: &AppState) -> Task {
         MatchmakingState::Idle | MatchmakingState::Cancelled { .. } => {}
     }
     let running = activities(state);
-    if running.is_empty() {
-        Task::None
-    } else {
-        Task::Activities(running)
+    if !running.is_empty() {
+        return Task::Activities(running);
     }
+    // A previous join failure must not hide a new task's Cancel button.
+    if let JoinState::Failed { reason, .. } | JoinState::LaunchFailed { reason } = &state.lobby.join
+    {
+        let plain = crate::errors::plain_error(reason);
+        return Task::JoinFailed(t_args("status.join.failed", &[("reason", &plain)]));
+    }
+    Task::None
 }
 
 /// Fast, zero-allocation check for whether any background activity is active.
@@ -558,6 +566,7 @@ fn model_unchanged(current: &Model, state: &AppState) -> bool {
     current.lobby == state.lobby.status
         && current.chat == state.chat.status
         && current.cache == cache_source(state)
+        && current.show_join_progress == state.settings.game.show_join_progress
         && current.version == state.session.backend_version
         && current.player_name.as_deref()
             == state
@@ -577,6 +586,7 @@ fn model(state: &AppState) -> Model {
         chat: state.chat.status,
         player_name: state.auth.player.as_ref().map(|player| player.name.clone()),
         task: task(state),
+        show_join_progress: state.settings.game.show_join_progress,
     }
 }
 
@@ -593,6 +603,8 @@ impl StatusBar {
             if ![
                 Slice::Nav,
                 Slice::Session,
+                Slice::Settings,
+                Slice::Coop,
                 Slice::Auth,
                 Slice::Lobby,
                 Slice::Chat,
@@ -797,10 +809,31 @@ impl StatusBar {
             .gap(colors.space(2))
             .min_w_0()
             .flex_1();
+        let join_controls = |row: Stateful<Div>, cancel_label: &str, cx: &mut Context<Self>| {
+            row.when(self.model.show_join_progress, |row| {
+                let title = t("lobby.joinProgress.title");
+                row.child(
+                    crate::controls::button("status-show-join")
+                        .ghost()
+                        .small()
+                        .size(px(20.))
+                        .icon(icon("info").size(px(13.)))
+                        .accessibility_label(title.clone())
+                        .tooltip(title)
+                        .on_click(|_, _, cx| crate::views::play::join_progress::show_dialog(cx)),
+                )
+            })
+            .child(self.cancel_button(
+                "status-cancel-join",
+                t(cancel_label),
+                LobbyCommand::CancelJoin.into(),
+                cx,
+            ))
+        };
         Some(match &self.model.task {
             Task::None => return None,
-            Task::Preparing { detail, progress } => row
-                .child(
+            Task::Preparing { detail, progress } => join_controls(
+                row.child(
                     label(format!("{} {detail}", t("status.matchSetup.label")))
                         .id("status-match-setup-label")
                         .text_color(colors.text)
@@ -815,15 +848,27 @@ impl StatusBar {
                     Some(detail),
                     *progress,
                     cx,
-                ))
-                .child(self.cancel_button(
-                    "status-cancel-join",
-                    t("lobby.joinProgress.cancel"),
-                    LobbyCommand::CancelJoin.into(),
-                    cx,
-                ))
+                )),
+                "lobby.joinProgress.cancel",
+                cx,
+            )
+            .into_any_element(),
+            Task::Joining { note, cancel_label } => {
+                join_controls(row.child(label(note.clone())), cancel_label, cx).into_any_element()
+            }
+            Task::JoinFailed(note) => row
+                .child(
+                    label(note.clone())
+                        .id("native-join-status")
+                        .role(Role::Alert)
+                        .aria_label(note.clone())
+                        .text_color(colors.error)
+                        .tooltip({
+                            let note = note.clone();
+                            move |window, cx| Tooltip::new(note.clone()).build(window, cx)
+                        }),
+                )
                 .into_any_element(),
-            Task::Join(note, _) => row.child(label(note.clone())).into_any_element(),
             Task::MatchFound(note) => row
                 .child(
                     label(note.clone())
@@ -1143,7 +1188,9 @@ impl Model {
         match &self.task {
             Task::None => String::new(),
             Task::Preparing { detail, .. } => format!("{} {detail}", t("status.matchSetup.label")),
-            Task::Join(note, _) | Task::MatchFound(note) => note.clone(),
+            Task::Joining { note, .. } | Task::JoinFailed(note) | Task::MatchFound(note) => {
+                note.clone()
+            }
             Task::Matchmaking { label, .. } => label.clone(),
             Task::Activities(list) => list[0].label.clone(),
         }
@@ -1288,6 +1335,66 @@ mod tests {
                 progress: Some(100)
             }
         );
+    }
+
+    #[test]
+    fn join_controls_follow_launch_state_even_with_dialog_disabled() {
+        let mut state = AppState::default();
+        state.settings.game.show_join_progress = false;
+        state.lobby.join = JoinState::Joining {
+            id: 7,
+            prepared: true,
+        };
+        let current = model(&state);
+        assert!(!current.show_join_progress);
+        assert!(matches!(
+            current.task,
+            Task::Joining {
+                cancel_label: "lobby.joinProgress.cancel",
+                ..
+            }
+        ));
+        state.lobby.join = JoinState::LaunchFailed {
+            reason: "failed".into(),
+        };
+        assert!(matches!(task(&state), Task::JoinFailed(_)));
+        state.lobby.join = JoinState::Idle;
+        assert_eq!(task(&state), Task::None);
+    }
+
+    #[test]
+    fn previous_join_failure_does_not_hide_replay_or_generator_cancel() {
+        let mut state = AppState::default();
+        state.lobby.join = JoinState::Failed {
+            id: 7,
+            reason: "closed".into(),
+        };
+        state.replays.status = ReplayStatus::Connecting {
+            launch: ReplayLaunch::Vault { uid: 8 },
+        };
+        let Task::Activities(list) = task(&state) else {
+            panic!("expected replay progress")
+        };
+        assert_eq!(list[0].cancel, Some(ReplayCommand::CancelWatch.into()));
+        state.replays.status = ReplayStatus::Idle;
+        state.map_generator.status = GeneratorStatus::Preparing;
+        let Task::Activities(list) = task(&state) else {
+            panic!("expected generator progress")
+        };
+        assert_eq!(list[0].cancel, Some(MapGeneratorCommand::Cancel.into()));
+    }
+
+    #[test]
+    fn coop_catalog_activity_appears_and_clears() {
+        let mut state = AppState::default();
+        let idle = model(&state);
+        state.coop.catalog_status = CoopStatus::Loading;
+        assert!(!model_unchanged(&idle, &state));
+        let loading = model(&state);
+        assert!(matches!(&loading.task, Task::Activities(list) if list[0].id == "coop-missions"));
+        state.coop.catalog_status = CoopStatus::Ready;
+        assert!(!model_unchanged(&loading, &state));
+        assert_eq!(model(&state), idle);
     }
 
     #[test]
