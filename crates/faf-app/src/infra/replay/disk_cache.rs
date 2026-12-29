@@ -6,7 +6,7 @@
 //!   thousands of unchanged `.fafreplay` files.
 //! - **Replay details and analysis** (`replay_analysis/<sha256>.json.zst`):
 //!   persists parsed [`ReplayDetails`] and [`ReplayAnalysis`] results keyed by
-//!   `(uid, file_size, modified)` so reopening a replay's details or analysis
+//!   `(path, uid, file_size, modified)` so reopening a replay's details or analysis
 //!   panel skips re-walking the binary command stream.
 //!
 //! Writes are atomic (temp file + rename) and bounded; corrupt or older-schema
@@ -30,6 +30,7 @@ const ANALYSIS_CACHE_LIMIT: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct FileStamp {
+    path_hash: [u8; 32],
     pub size: u64,
     pub modified_secs: u64,
     pub modified_nanos: u32,
@@ -41,6 +42,7 @@ impl FileStamp {
         let modified = meta.modified().ok()?;
         let since = modified.duration_since(UNIX_EPOCH).ok()?;
         Some(Self {
+            path_hash: Sha256::digest(path.as_os_str().as_encoded_bytes()).into(),
             size: meta.len(),
             modified_secs: since.as_secs(),
             modified_nanos: since.subsec_nanos(),
@@ -214,8 +216,8 @@ pub(super) fn save_local_index_async(
 
 fn artifact_key(kind: &str, uid: i32, stamp: FileStamp) -> String {
     format!(
-        "{kind}-v{ANALYSIS_SCHEMA} {uid} {} {}.{}",
-        stamp.size, stamp.modified_secs, stamp.modified_nanos
+        "{kind}-v{ANALYSIS_SCHEMA} {uid} {} {}.{} {:02x?}",
+        stamp.size, stamp.modified_secs, stamp.modified_nanos, stamp.path_hash
     )
 }
 
@@ -413,6 +415,7 @@ mod tests {
     fn analysis_and_details_round_trip_and_invalidate_on_stamp_change() {
         let dir = tempfile::tempdir().unwrap();
         let stamp = FileStamp {
+            path_hash: [1; 32],
             size: 50_000,
             modified_secs: 1_700_000_000,
             modified_nanos: 0,
@@ -446,6 +449,12 @@ mod tests {
             Some(analysis)
         );
 
+        let other_path = FileStamp {
+            path_hash: [2; 32],
+            ..stamp
+        };
+        assert!(read_artifact::<ReplayDetails>(dir.path(), "details", 99, other_path).is_none());
+        assert!(read_artifact::<ReplayAnalysis>(dir.path(), "analysis", 99, other_path).is_none());
         let changed = FileStamp {
             size: 50_001,
             ..stamp
@@ -459,6 +468,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         for uid in 1..=5 {
             let stamp = FileStamp {
+                path_hash: [1; 32],
                 size: 100 + uid as u64,
                 modified_secs: 1_700_000_000 + uid as u64,
                 modified_nanos: 0,
