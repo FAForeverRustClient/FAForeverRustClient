@@ -698,6 +698,7 @@ fn safe_map_target(root: &std::path::Path, folder_name: &str) -> Result<PathBuf,
 /// Scans `dir` for installed map folders: the testable body of
 /// [`MapsClient::list_installed`]/post-install rescans.
 async fn list_installed_dir(dir: &std::path::Path) -> Result<Vec<InstalledMap>, String> {
+    hydrate_map_metadata_caches().await;
     let mut entries = match tokio::fs::read_dir(dir).await {
         Ok(rd) => rd,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -798,6 +799,7 @@ async fn list_installed_dir(dir: &std::path::Path) -> Result<Vec<InstalledMap>, 
         futures_util::StreamExt::buffered(futures_util::stream::iter(reads), 8),
     )
     .await;
+    flush_map_metadata_caches();
     installed.sort_by(|a, b| a.display_name.cmp(&b.display_name));
     Ok(installed)
 }
@@ -1030,6 +1032,69 @@ pub(super) async fn read_preview_data_url(path: &std::path::Path) -> Option<Stri
     ))
 }
 
+fn map_metadata_cache_path(file_name: &str) -> Option<PathBuf> {
+    if cfg!(test) {
+        let _ = file_name;
+        return None;
+    }
+    super::cache_dir()
+        .ok()
+        .map(|root| root.join("file_metadata").join(file_name))
+}
+
+fn scenario_file_cache() -> &'static super::file_cache::FileCache<ScenarioInfo> {
+    static CACHE: std::sync::OnceLock<super::file_cache::FileCache<ScenarioInfo>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+fn script_area_file_cache() -> &'static super::file_cache::FileCache<Option<String>> {
+    static SCRIPTS: std::sync::OnceLock<super::file_cache::FileCache<Option<String>>> =
+        std::sync::OnceLock::new();
+    SCRIPTS.get_or_init(Default::default)
+}
+
+fn save_area_file_cache() -> &'static super::file_cache::FileCache<(String, Option<[f32; 4]>)> {
+    static SAVES: std::sync::OnceLock<super::file_cache::FileCache<(String, Option<[f32; 4]>)>> =
+        std::sync::OnceLock::new();
+    SAVES.get_or_init(Default::default)
+}
+
+async fn hydrate_map_metadata_caches() {
+    static HYDRATED: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
+    let _ = HYDRATED
+        .get_or_init(|| async {
+            let Some(scenarios_path) = map_metadata_cache_path("scenarios.zst") else {
+                return;
+            };
+            let scripts_path = map_metadata_cache_path("map_scripts.zst");
+            let saves_path = map_metadata_cache_path("map_saves.zst");
+            let _ = tokio::task::spawn_blocking(move || {
+                scenario_file_cache().hydrate_from_disk(&scenarios_path);
+                if let Some(path) = scripts_path {
+                    script_area_file_cache().hydrate_from_disk(&path);
+                }
+                if let Some(path) = saves_path {
+                    save_area_file_cache().hydrate_from_disk(&path);
+                }
+            })
+            .await;
+        })
+        .await;
+}
+
+fn flush_map_metadata_caches() {
+    if let Some(path) = map_metadata_cache_path("scenarios.zst") {
+        scenario_file_cache().flush_if_dirty_async(path);
+    }
+    if let Some(path) = map_metadata_cache_path("map_scripts.zst") {
+        script_area_file_cache().flush_if_dirty_async(path);
+    }
+    if let Some(path) = map_metadata_cache_path("map_saves.zst") {
+        save_area_file_cache().flush_if_dirty_async(path);
+    }
+}
+
 /// The first scenario file in `paths` that reads, of at most a few.
 ///
 /// A map folder has one. A folder of thousands that each fail to read (too
@@ -1037,9 +1102,7 @@ pub(super) async fn read_preview_data_url(path: &std::path::Path) -> Option<Stri
 /// the look stops after `MAX_CANDIDATES` and the map is listed by its folder
 /// name. Lossy UTF-8 keeps legacy Windows-1252 descriptions readable.
 async fn parse_first_scenario(paths: &[std::path::PathBuf]) -> Option<ScenarioInfo> {
-    static CACHE: std::sync::OnceLock<super::file_cache::FileCache<ScenarioInfo>> =
-        std::sync::OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
+    let cache = scenario_file_cache();
     for path in paths {
         if let Some(info) = cache
             .text_lossy(
@@ -1066,14 +1129,10 @@ fn cached_playable_bounds(
     width: i32,
     height: i32,
 ) -> Option<faf_domain::protocol::map_bounds::PlayableBounds> {
-    use super::file_cache::FileCache;
     use super::map_files::{initial_script_area_name, read_named_area_from_save};
     use faf_domain::protocol::navigation::Area;
-    static SCRIPTS: std::sync::OnceLock<FileCache<Option<String>>> = std::sync::OnceLock::new();
-    static SAVES: std::sync::OnceLock<FileCache<(String, Option<Area>)>> =
-        std::sync::OnceLock::new();
-    let scripts = SCRIPTS.get_or_init(Default::default);
-    let saves = SAVES.get_or_init(Default::default);
+    let scripts = script_area_file_cache();
+    let saves = save_area_file_cache();
     files.playable_bounds(
         map_type,
         width,
@@ -1088,14 +1147,19 @@ fn cached_playable_bounds(
                 .get_or_load(
                     path,
                     |(cached, _)| cached == name,
-                    || (name.to_owned(), read_named_area_from_save(path, name)),
+                    || {
+                        let rect = read_named_area_from_save(path, name)
+                            .map(|area| [area.x0, area.z0, area.x1, area.z1]);
+                        (name.to_owned(), rect)
+                    },
                 )
-                .and_then(|(_, area)| area)
+                .and_then(|(_, rect)| rect.map(|[x0, z0, x1, z1]| Area { x0, z0, x1, z1 }))
         },
     )
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct ScenarioInfo {
     pub name: Option<String>,
     pub width: i32,

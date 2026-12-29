@@ -7,12 +7,65 @@
 //! entry comes from a file at the read limit, while a real collection, whose
 //! files are a few kilobytes each, never reaches it.
 use std::collections::{HashMap, VecDeque};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::SystemTime;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 /// The most entries kept.
 const MAX_ENTRIES: usize = 4096;
+
+const DISK_SCHEMA: u32 = 1;
+const MAX_DISK_COMPRESSED_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_DISK_JSON_BYTES: u64 = 32 * 1024 * 1024;
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredEntry<T> {
+    path: PathBuf,
+    modified_secs: u64,
+    modified_nanos: u32,
+    size: u64,
+    value: T,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredFileCache<T> {
+    schema: u32,
+    entries: Vec<StoredEntry<T>>,
+}
+
+type DiskJob = Box<dyn FnOnce() + Send>;
+
+fn disk_worker() -> Option<&'static mpsc::SyncSender<DiskJob>> {
+    static QUEUE: OnceLock<Option<mpsc::SyncSender<DiskJob>>> = OnceLock::new();
+    QUEUE
+        .get_or_init(|| {
+            let (tx, rx) = mpsc::sync_channel::<DiskJob>(16);
+            std::thread::Builder::new()
+                .name("faf-file-cache".into())
+                .spawn(move || {
+                    for job in rx {
+                        job();
+                    }
+                })
+                .ok()?;
+            Some(tx)
+        })
+        .as_ref()
+}
+
+fn discard_disk_file(path: &Path) {
+    if let Err(error) = std::fs::remove_file(path) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!(kind = ?error.kind(), "could not discard an unusable file metadata cache");
+        }
+    }
+}
 
 /// The most bytes of parsed files the entries may stand for. A real
 /// `_scenario.lua` or `mod_info.lua` is a few kilobytes, so a full cache of
@@ -32,6 +85,7 @@ struct Entries<T> {
 pub(super) struct FileCache<T> {
     entries: Mutex<Entries<T>>,
     text_budget: usize,
+    dirty: AtomicBool,
 }
 
 impl<T> Default for FileCache<T> {
@@ -49,6 +103,7 @@ impl<T> FileCache<T> {
                 text_bytes: 0,
             }),
             text_budget,
+            dirty: AtomicBool::new(false),
         }
     }
 }
@@ -81,6 +136,7 @@ impl<T: Clone> FileCache<T> {
         if let Some(evicted) = entries.values.remove(path) {
             entries.text_bytes = entries.text_bytes.saturating_sub(evicted.3);
             entries.order.retain(|existing| existing != path);
+            self.dirty.store(true, Ordering::Release);
         }
     }
 
@@ -108,6 +164,18 @@ impl<T: Clone> FileCache<T> {
         size: u64,
         value: T,
         text_bytes: usize,
+    ) {
+        self.insert_inner(path, modified, size, value, text_bytes, true);
+    }
+
+    fn insert_inner(
+        &self,
+        path: PathBuf,
+        modified: SystemTime,
+        size: u64,
+        value: T,
+        text_bytes: usize,
+        mark_dirty: bool,
     ) {
         let mut entries = self
             .entries
@@ -139,6 +207,9 @@ impl<T: Clone> FileCache<T> {
             if let Some(evicted) = entries.values.remove(&oldest) {
                 entries.text_bytes -= evicted.3;
             }
+        }
+        if mark_dirty {
+            self.dirty.store(true, Ordering::Release);
         }
     }
 
@@ -221,6 +292,124 @@ impl<T: Clone> FileCache<T> {
     }
 }
 
+impl<T: Clone + DeserializeOwned> FileCache<T> {
+    /// Load previously persisted entries from `path` without marking the cache
+    /// dirty. Corrupt or older-schema files are discarded silently.
+    pub fn hydrate_from_disk(&self, path: &Path) {
+        let Ok(meta) = std::fs::symlink_metadata(path) else {
+            return;
+        };
+        if !meta.is_file() || meta.len() > MAX_DISK_COMPRESSED_BYTES {
+            if meta.is_file() {
+                discard_disk_file(path);
+            }
+            return;
+        }
+        let Ok(file) = std::fs::File::open(path) else {
+            return;
+        };
+        let decoded = (|| {
+            let capacity = (meta.len().saturating_mul(5)).min(MAX_DISK_JSON_BYTES) as usize;
+            let mut bytes = Vec::with_capacity(capacity);
+            zstd::stream::read::Decoder::new(file)
+                .ok()?
+                .take(MAX_DISK_JSON_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .ok()?;
+            if bytes.len() as u64 > MAX_DISK_JSON_BYTES {
+                return None;
+            }
+            serde_json::from_slice::<StoredFileCache<T>>(&bytes).ok()
+        })();
+        let Some(stored) = decoded else {
+            discard_disk_file(path);
+            return;
+        };
+        if stored.schema != DISK_SCHEMA {
+            discard_disk_file(path);
+            return;
+        }
+        for entry in stored.entries {
+            if let Some(modified) =
+                UNIX_EPOCH.checked_add(Duration::new(entry.modified_secs, entry.modified_nanos))
+            {
+                self.insert_inner(entry.path, modified, entry.size, entry.value, 0, false);
+            }
+        }
+    }
+}
+
+fn write_snapshot_sync<T: Serialize>(
+    path: &Path,
+    snapshot: Vec<(PathBuf, SystemTime, u64, T)>,
+) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "file cache path has no parent".to_string())?;
+    std::fs::create_dir_all(parent)
+        .map_err(|error| format!("could not create file cache dir: {error}"))?;
+    let entries: Vec<StoredEntry<T>> = snapshot
+        .into_iter()
+        .filter_map(|(path, modified, size, value)| {
+            let since = modified.duration_since(UNIX_EPOCH).ok()?;
+            Some(StoredEntry {
+                path,
+                modified_secs: since.as_secs(),
+                modified_nanos: since.subsec_nanos(),
+                size,
+                value,
+            })
+        })
+        .collect();
+    let stored = StoredFileCache {
+        schema: DISK_SCHEMA,
+        entries,
+    };
+    let json = serde_json::to_vec(&stored)
+        .map_err(|error| format!("could not encode file cache: {error}"))?;
+    if json.len() as u64 > MAX_DISK_JSON_BYTES {
+        return Err("file cache snapshot exceeds size limit".into());
+    }
+    let mut temp = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|error| format!("could not create file cache temp file: {error}"))?;
+    {
+        let mut encoder = zstd::stream::write::Encoder::new(&mut temp, 3)
+            .map_err(|error| format!("could not open file cache compressor: {error}"))?;
+        std::io::Write::write_all(&mut encoder, &json)
+            .map_err(|error| format!("could not compress file cache: {error}"))?;
+        encoder
+            .finish()
+            .map_err(|error| format!("could not finish file cache compression: {error}"))?;
+    }
+    temp.persist(path)
+        .map_err(|error| format!("could not publish file cache: {}", error.error))?;
+    Ok(())
+}
+
+impl<T: Clone + Serialize + Send + 'static> FileCache<T> {
+    /// Persist the current snapshot to `path` on the background worker if any
+    /// entry changed since the last flush.
+    pub fn flush_if_dirty_async(&self, path: PathBuf) {
+        if !self.dirty.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        let snapshot = self.snapshot();
+        if let Some(tx) = disk_worker() {
+            let _ = tx.try_send(Box::new(move || {
+                if let Err(error) = write_snapshot_sync(&path, snapshot) {
+                    tracing::warn!(%error, "could not store file metadata cache");
+                }
+            }));
+        }
+    }
+
+    #[cfg(test)]
+    pub fn save_disk_sync(&self, path: &Path) -> Result<(), String> {
+        self.dirty.store(false, Ordering::Release);
+        write_snapshot_sync(path, self.snapshot())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,5 +468,54 @@ mod tests {
         assert_eq!(entries.values.len(), 2);
         assert!(entries.values.contains_key(&paths[2]));
         assert!(entries.values.contains_key(&paths[3]));
+    }
+
+    #[tokio::test]
+    async fn disk_persistence_round_trips_and_skips_reparse_after_restart() {
+        static PARSES: AtomicUsize = AtomicUsize::new(0);
+        fn parse(text: &str) -> String {
+            PARSES.fetch_add(1, Ordering::Relaxed);
+            text.to_owned()
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("map_scenario.lua");
+        std::fs::write(&file, "ScenarioInfo = { name = 'Alpha' }").unwrap();
+        let cache_file = folder.path().join("scenarios.zst");
+
+        let first = FileCache::default();
+        assert_eq!(
+            first.text(&file, 1024, parse).await.as_deref(),
+            Some("ScenarioInfo = { name = 'Alpha' }")
+        );
+        assert_eq!(PARSES.load(Ordering::Relaxed), 1);
+        first.save_disk_sync(&cache_file).unwrap();
+
+        let restarted = FileCache::default();
+        restarted.hydrate_from_disk(&cache_file);
+        assert!(!restarted.dirty.load(Ordering::Acquire));
+        assert_eq!(
+            restarted.text(&file, 1024, parse).await.as_deref(),
+            Some("ScenarioInfo = { name = 'Alpha' }")
+        );
+        assert_eq!(PARSES.load(Ordering::Relaxed), 1);
+
+        std::fs::write(&file, "ScenarioInfo = { name = 'Beta' }").unwrap();
+        assert_eq!(
+            restarted.text(&file, 1024, parse).await.as_deref(),
+            Some("ScenarioInfo = { name = 'Beta' }")
+        );
+        assert_eq!(PARSES.load(Ordering::Relaxed), 2);
+        assert!(restarted.dirty.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn disk_persistence_discards_corrupt_cache_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache_file = folder.path().join("corrupt.zst");
+        std::fs::write(&cache_file, b"not zstd").unwrap();
+        let cache: FileCache<String> = FileCache::default();
+        cache.hydrate_from_disk(&cache_file);
+        assert!(!cache_file.exists());
+        assert!(cache.snapshot().is_empty());
     }
 }
