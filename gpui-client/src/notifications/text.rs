@@ -192,7 +192,19 @@ pub enum BodySegment {
     Link { label: String, url: String },
 }
 
-pub fn parse_body_segments(body: &str) -> Vec<BodySegment> {
+/// Whether a labelled link in this kind of notification reads as its label
+/// alone. The server's notices and the client's errors are the ones written
+/// with such links. The others can carry what a player typed, a chat message
+/// or a game's title, so there the address stands beside the label, as
+/// [`strip_html_tags`] writes it.
+pub fn labels_stand_alone(kind: NotificationKind) -> bool {
+    matches!(
+        kind,
+        NotificationKind::ServerNotice | NotificationKind::ServerWarning | NotificationKind::Error
+    )
+}
+
+pub fn parse_body_segments(body: &str, labels_stand_alone: bool) -> Vec<BodySegment> {
     let mut segments = Vec::new();
     let mut rest = body;
     while !rest.is_empty() {
@@ -204,8 +216,15 @@ pub fn parse_body_segments(body: &str) -> Vec<BodySegment> {
             }
             let after = &rest[tag_pos..];
             if let Some((label, url, consumed)) = parse_anchor_link(after) {
-                if is_safe_https_url(&url) {
+                if is_safe_https_url(&url) && (labels_stand_alone || label == url) {
                     segments.push(BodySegment::Link { label, url });
+                } else if is_safe_https_url(&url) {
+                    push_text(&mut segments, &format!("{label} ("));
+                    segments.push(BodySegment::Link {
+                        label: url.clone(),
+                        url,
+                    });
+                    push_text(&mut segments, ")");
                 } else {
                     push_text(&mut segments, &label);
                 }
@@ -415,7 +434,7 @@ mod tests {
             strip_html_tags("<a href=\"https://faforever.com\">https://faforever.com</a>"),
             "https://faforever.com"
         );
-        let segs = parse_body_segments("See https://faforever.com for details");
+        let segs = parse_body_segments("See https://faforever.com for details", true);
         assert_eq!(
             segs,
             vec![
@@ -426,6 +445,41 @@ mod tests {
                 },
                 BodySegment::Text(" for details".into()),
             ]
+        );
+    }
+
+    #[test]
+    fn a_labelled_link_shows_its_address_unless_the_server_wrote_it() {
+        assert!(labels_stand_alone(NotificationKind::ServerNotice));
+        assert!(!labels_stand_alone(NotificationKind::PrivateMessage));
+        assert!(!labels_stand_alone(NotificationKind::Mention));
+        assert!(!labels_stand_alone(NotificationKind::NewCustomGame));
+
+        let body = "Read <a href=\"https://faforever.com/rules\">the rules</a> first";
+        let link = |label: &str| BodySegment::Link {
+            label: label.into(),
+            url: "https://faforever.com/rules".into(),
+        };
+        assert_eq!(
+            parse_body_segments(body, true),
+            vec![
+                BodySegment::Text("Read ".into()),
+                link("the rules"),
+                BodySegment::Text(" first".into()),
+            ]
+        );
+        assert_eq!(
+            parse_body_segments(body, false),
+            vec![
+                BodySegment::Text("Read the rules (".into()),
+                link("https://faforever.com/rules"),
+                BodySegment::Text(") first".into()),
+            ]
+        );
+        // An address that is its own label is written once.
+        assert_eq!(
+            parse_body_segments("<a href='https://faforever.com/rules'></a>", false),
+            vec![link("https://faforever.com/rules")]
         );
     }
 }

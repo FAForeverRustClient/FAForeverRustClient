@@ -292,6 +292,10 @@ fn parse_rectangle(slice: &str) -> Option<Area> {
                     return Some(Area { x0, z0, x1, z1 });
                 }
             }
+        } else if bytes.get(j) == Some(&b'(') {
+            // A bracket that is never closed ends the search, as a table does
+            // in `find_table_assignment`: the file is broken from there on.
+            return None;
         } else {
             i = idx + "RECTANGLE".len();
         }
@@ -590,6 +594,28 @@ Scenario = {
         let nan_save =
             "Scenario = { Areas = { ['AREA_1'] = { ['rectangle'] = RECTANGLE(0, 0, NaN, 512) } } }";
         assert_eq!(named_area(nan_save, "AREA_1"), None);
+    }
+
+    #[test]
+    fn a_rectangle_that_is_never_closed_ends_the_search() {
+        let area = |body: &str| {
+            named_area(
+                &format!("Scenario = {{ Areas = {{ ['AREA_1'] = {{ {body} }} }} }}"),
+                "AREA_1",
+            )
+        };
+        assert_eq!(area("RECTANGLE( 1, 2, RECTANGLE(1, 2, 3, 4)"), None);
+
+        // The bare word is not a rectangle, and the one after it still counts.
+        assert_eq!(
+            area("RECTANGLE, ['rectangle'] = RECTANGLE(1, 2, 3, 4)"),
+            Some(Area {
+                x0: 1.0,
+                z0: 2.0,
+                x1: 3.0,
+                z1: 4.0,
+            })
+        );
     }
 
     #[test]

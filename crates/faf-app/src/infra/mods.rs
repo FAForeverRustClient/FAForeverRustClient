@@ -1639,7 +1639,18 @@ async fn update_active_mod_uids_at(
         )
     })?;
     let mut uids = parse_active_mod_uids(&contents);
+    let already_active = uids.clone();
     change(&mut uids);
+    // What the file already held goes back as it was; only a new entry has to
+    // fit between the quotes it is written in.
+    if uids
+        .iter()
+        .any(|uid| !already_active.contains(uid) && !fits_active_mods(uid))
+    {
+        return Err(
+            "a mod's uid has characters game.prefs cannot hold: leaving it untouched".into(),
+        );
+    }
     let updated = write_active_mod_uids(&contents, &uids);
     // Replaced in one step, never truncated and rewritten: a crash or power
     // loss halfway through a plain write left FA a cut-off file, and FA throws
@@ -1754,6 +1765,18 @@ fn append_block(contents: &str, block: &str) -> String {
     }
     updated.push_str(block);
     updated
+}
+
+/// Whether `uid` can stand between the quotes of an `active_mods` entry and be
+/// read back as itself, by the game and by [`closing_brace`], which counts the
+/// braces of the whole table.
+fn fits_active_mods(uid: &str) -> bool {
+    let braces = format!("{{{uid}}}");
+    !uid.is_empty()
+        && !uid
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\'' | '\\'))
+        && closing_brace(&braces) == Some(braces.len() - 1)
 }
 
 fn build_active_mods_block(uids: &[String]) -> String {
@@ -2604,6 +2627,44 @@ active_mods = {
         let uids = parse_active_mod_uids(&std::fs::read_to_string(&path).unwrap());
         assert!(uids.contains(&"mod-a".to_string()) && uids.contains(&"mod-b".to_string()));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_uid_is_checked_before_it_is_written_between_quotes() {
+        for uid in [
+            "9e8ea941-c306-4751-b367-f00000000005",
+            "{9e8ea941-c306-4751-b367-f00000000005}",
+            "my mod_1.2 [beta]",
+        ] {
+            assert!(fits_active_mods(uid), "{uid:?} was refused");
+            let written = write_active_mod_uids("", &[uid.to_string()]);
+            assert_eq!(parse_active_mod_uids(&written), vec![uid.to_string()]);
+        }
+        for uid in ["", "it's", "a\\b", "a\nb", "a}b", "}{"] {
+            assert!(!fits_active_mods(uid), "{uid:?} was accepted");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_uid_that_does_not_fit_leaves_the_prefs_as_they_were() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("game.prefs");
+        // An entry the client did not write stays, and stays switchable.
+        let original = "active_mods = {\n    ['kept\\-uid'] = true\n}\n";
+        std::fs::write(&path, original).unwrap();
+
+        update_active_mod_uids_at(path.clone(), |uids| uids.push("it's".into()))
+            .await
+            .expect_err("the uid does not fit");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+        update_active_mod_uids_at(path.clone(), |uids| uids.push("mod-a".into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            parse_active_mod_uids(&std::fs::read_to_string(&path).unwrap()),
+            vec!["kept\\-uid".to_string(), "mod-a".to_string()]
+        );
     }
 
     #[test]

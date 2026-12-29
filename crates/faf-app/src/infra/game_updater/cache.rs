@@ -442,7 +442,8 @@ fn clean_interrupted_files(root: &Path, downloads: &Path) {
 /// Only abandoned store/mirror/download writes older than 24 hours.
 pub(crate) async fn clear_temporary(root: &Path) {
     let root = root.to_owned();
-    let downloads = std::env::temp_dir().join(crate::infra::APP_SLUG);
+    let downloads =
+        crate::infra::scratch_dir().unwrap_or_else(|_| crate::infra::shared_scratch_dir());
     let _ = tokio::task::spawn_blocking(move || clean_interrupted_files(&root, &downloads)).await;
 }
 

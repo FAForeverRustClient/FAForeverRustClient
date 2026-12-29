@@ -24,8 +24,8 @@ pub(super) struct SpoolWriter {
 
 impl ReplaySpool {
     pub async fn create() -> Result<(Self, SpoolWriter), String> {
-        let (file, writer) = tokio::task::spawn_blocking(|| {
-            let root = std::env::temp_dir().join(super::APP_SLUG);
+        let root = super::scratch_dir()?;
+        let (file, writer) = tokio::task::spawn_blocking(move || {
             std::fs::create_dir_all(&root)?;
             let file = tempfile::Builder::new()
                 .prefix(".faf-replay-")

@@ -180,10 +180,22 @@ fn random_token() -> std::io::Result<String> {
 }
 
 /// Write the address beside the lock, replacing the previous one in one step.
+/// It holds the token, so only this user may read it.
 fn write_address(dir: &Path, address: &Address) -> std::io::Result<()> {
     let target = dir.join(ADDRESS_FILE);
     let partial = dir.join(format!("{ADDRESS_FILE}.partial"));
-    std::fs::write(&partial, address.encode())?;
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        // One left by an interrupted start would keep the rights it has.
+        let _ = std::fs::remove_file(&partial);
+        options.mode(0o600);
+    }
+    options
+        .open(&partial)?
+        .write_all(address.encode().as_bytes())?;
     std::fs::rename(partial, target)
 }
 
@@ -370,6 +382,26 @@ mod tests {
             }
         }
         drop(first);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_client_s_own_user_can_read_the_address() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = scratch("rights");
+        let partial = dir.join(format!("{ADDRESS_FILE}.partial"));
+        std::fs::write(&partial, "left over").unwrap();
+        std::fs::set_permissions(&partial, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let address = Address {
+            port: 1,
+            token: "token".into(),
+        };
+        write_address(&dir, &address).unwrap();
+        let written = dir.join(ADDRESS_FILE);
+        assert_eq!(std::fs::read_to_string(&written).unwrap(), "1 token");
+        let mode = std::fs::metadata(&written).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "{mode:o}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

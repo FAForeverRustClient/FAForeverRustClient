@@ -1,0 +1,2 @@
+- A link another player sends shows its full address in the notification.
+- On Linux, unfinished downloads are kept in the client's own cache instead of the shared temporary folder.

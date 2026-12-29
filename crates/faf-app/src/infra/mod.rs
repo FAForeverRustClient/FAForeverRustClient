@@ -363,6 +363,23 @@ pub fn cache_dir() -> Result<std::path::PathBuf, String> {
         .ok_or_else(|| "could not resolve a cache directory".to_string())
 }
 
+/// Where a download or a running replay is kept until the client is done with
+/// it: in the system's temporary folder, where that is the user's own. On Linux
+/// all users share `/tmp`, so there the folder is in the client's cache.
+pub(crate) fn scratch_dir() -> Result<std::path::PathBuf, String> {
+    if cfg!(target_os = "linux") {
+        cache_dir().map(|root| root.join("scratch"))
+    } else {
+        Ok(shared_scratch_dir())
+    }
+}
+
+/// The folder in the system's temporary one. Where [`scratch_dir`] is another,
+/// only what an earlier version left here is still cleaned up.
+pub(crate) fn shared_scratch_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join(APP_SLUG)
+}
+
 /// The client's data root: things the user would be annoyed to lose.
 ///
 /// Distinct from [`cache_dir`] on purpose. A cache is disposable by
@@ -1119,6 +1136,14 @@ pub fn ports_from_env() -> Ports {
 #[cfg(test)]
 mod identity_tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unfinished_downloads_are_kept_in_the_client_s_own_cache() {
+        let scratch = scratch_dir().unwrap();
+        assert!(scratch.starts_with(cache_dir().unwrap()));
+        assert_ne!(scratch, shared_scratch_dir());
+    }
 
     #[test]
     fn the_migration_never_overwrites_an_existing_directory() {

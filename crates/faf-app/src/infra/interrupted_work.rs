@@ -21,16 +21,13 @@ pub fn recover_interrupted_work(generator_output: &str) -> InterruptedCleanup {
     if let Ok(root) = super::data_dir() {
         collect(&root.join("galactic-war"), Artifact::Install, &mut cleanup);
     }
-    collect(
-        &std::env::temp_dir().join(super::APP_SLUG),
-        Artifact::Download,
-        &mut cleanup,
-    );
-    collect(
-        &std::env::temp_dir().join(super::APP_SLUG),
-        Artifact::ReplaySpool,
-        &mut cleanup,
-    );
+    let mut scratch = vec![super::shared_scratch_dir()];
+    scratch.extend(super::scratch_dir().ok());
+    scratch.dedup();
+    for root in &scratch {
+        collect(root, Artifact::Download, &mut cleanup);
+        collect(root, Artifact::ReplaySpool, &mut cleanup);
+    }
     collect(
         &super::map_generator::generator_dir(),
         Artifact::GeneratorDownload,

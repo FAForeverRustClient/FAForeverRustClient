@@ -21,8 +21,8 @@ use super::presentation::{
     NotificationTone,
 };
 use super::text::{
-    format_notification_time, notification_body, notification_body_detail, notification_title,
-    parse_body_segments, BodySegment,
+    format_notification_time, labels_stand_alone, notification_body, notification_body_detail,
+    notification_title, parse_body_segments, BodySegment,
 };
 
 /// Options controlling how [`render_notification_card`] renders one entry.
@@ -92,7 +92,11 @@ pub fn render_notification_card(
         .when_some(body_detail, |d, detail| {
             d.tooltip(move |window, cx| Tooltip::new(detail.clone()).build(window, cx))
         })
-        .child(render_formatted_body(&body_text, colors));
+        .child(render_formatted_body(
+            &body_text,
+            labels_stand_alone(item.kind),
+            colors,
+        ));
 
     let mut text_col = div()
         .flex()
@@ -388,8 +392,8 @@ fn render_action_chip(action: Option<&NotificationAction>, colors: &Tokens) -> O
     )
 }
 
-fn render_formatted_body(body: &str, colors: &Tokens) -> AnyElement {
-    let segments = parse_body_segments(body);
+fn render_formatted_body(body: &str, labels_stand_alone: bool, colors: &Tokens) -> AnyElement {
+    let segments = parse_body_segments(body, labels_stand_alone);
     let has_link = segments
         .iter()
         .any(|seg| matches!(seg, BodySegment::Link { .. }));
