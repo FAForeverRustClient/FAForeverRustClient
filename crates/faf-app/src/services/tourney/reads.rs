@@ -8,15 +8,29 @@ use faf_domain::state::{CopySourceMaps, TourneyEvent, TourneyLoadStatus};
 use crate::runtime::{EventSink, ServiceCtx};
 
 pub(super) async fn load(ctx: &ServiceCtx, out: &EventSink) {
-    out.emit(TourneyEvent::Loading);
-    // Sent with every load rather than once at startup: it costs nothing, and
-    // the alternative is a tab whose images work only if the list was loaded
-    // through the one path that happened to announce it.
-    out.emit(TourneyEvent::AssetBase {
-        base: ctx.ports.tourney_read.asset_base(),
+    // `AssetBase` is sent with every load rather than once at startup: it
+    // costs nothing, and the alternative is a tab whose images work only if
+    // the list was loaded through the one path that happened to announce it.
+    let cached = ctx.ports.tourney_read.cached_list().await.filter(|events| {
+        !events.is_empty() && out.with_state(|state| state.tourney.events.is_empty())
     });
+    let shown = if let Some(mut events) = cached {
+        out.emit(TourneyEvent::AssetBase {
+            base: ctx.ports.tourney_read.asset_base(),
+        });
+        sort_events(&mut events, crate::services::now_seconds());
+        out.emit(TourneyEvent::Loaded { events });
+        true
+    } else {
+        out.emit(TourneyEvent::Loading);
+        out.emit(TourneyEvent::AssetBase {
+            base: ctx.ports.tourney_read.asset_base(),
+        });
+        false
+    };
     match ctx.ports.tourney_read.list().await {
         Ok(mut events) => {
+            ctx.ports.tourney_read.store_list(&events).await;
             // Sorted here rather than in the view, because ordering is part of
             // the state every consumer shares.
             sort_events(&mut events, crate::services::now_seconds());
@@ -35,6 +49,9 @@ pub(super) async fn load(ctx: &ServiceCtx, out: &EventSink) {
             if let Some(tournament_id) = unopened {
                 load_detail(&tournament_id, ctx, out).await;
             }
+        }
+        Err(error) if shown => {
+            tracing::debug!(%error, "tournament list refresh failed; the stored list stays");
         }
         Err(error) => out.emit(TourneyEvent::LoadFailed {
             reason: error.to_string(),
@@ -99,7 +116,25 @@ fn rank(status: faf_domain::state::TourneyStatus) -> u8 {
 pub(super) async fn load_detail(tournament_id: &str, ctx: &ServiceCtx, out: &EventSink) {
     let generation = ctx.tourney.detail_generation.begin();
     let profiles_generation = ctx.tourney.entrant_profiles_generation.begin();
-    out.emit(TourneyEvent::DetailLoading);
+
+    let cached = ctx
+        .ports
+        .tourney_read
+        .cached_detail(tournament_id)
+        .await
+        .filter(|_| out.with_state(|state| state.tourney.open_event().is_none()));
+    if !ctx.tourney.detail_generation.is_current(generation) {
+        return;
+    }
+    let shown = if let Some(event) = cached {
+        out.emit(TourneyEvent::DetailLoaded {
+            event: Box::new(event),
+        });
+        true
+    } else {
+        out.emit(TourneyEvent::DetailLoading);
+        false
+    };
 
     let loaded = ctx.ports.tourney_read.detail(tournament_id).await;
     if !ctx.tourney.detail_generation.is_current(generation) {
@@ -109,6 +144,7 @@ pub(super) async fn load_detail(tournament_id: &str, ctx: &ServiceCtx, out: &Eve
     }
     match loaded {
         Ok(event) => {
+            ctx.ports.tourney_read.store_detail(&event).await;
             let accounts: Vec<i32> = event
                 .players
                 .iter()
@@ -118,6 +154,9 @@ pub(super) async fn load_detail(tournament_id: &str, ctx: &ServiceCtx, out: &Eve
                 event: Box::new(event),
             });
             load_entrant_profiles(&accounts, profiles_generation, ctx, out).await;
+        }
+        Err(error) if shown => {
+            tracing::debug!(%error, tournament_id, "tournament detail refresh failed; the stored event stays");
         }
         Err(error) => out.emit(TourneyEvent::DetailLoadFailed {
             reason: error.to_string(),
