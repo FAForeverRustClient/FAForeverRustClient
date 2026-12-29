@@ -1,0 +1,1 @@
+- Patch notes can still be cached when an older file is locked.
