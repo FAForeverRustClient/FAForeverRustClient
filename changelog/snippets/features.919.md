@@ -1,0 +1,3 @@
+- Settings now has a separate Updates section and highlights matching options as you search.
+- You can protect cached game versions from automatic cleanup and remove individual builds.
+- Notification settings show sound, in-client and desktop switches beside each event.

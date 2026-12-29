@@ -1,3 +1,4 @@
+import { EventReminders } from "./GeneralSettingsSection";
 import type {
   NotificationPreferencesPatch,
   NotificationSound,
@@ -20,8 +21,8 @@ import {
   soundFromOptionValue,
   soundOptionValue,
 } from "../notifications/notificationSound";
-import { DesktopNotificationSettings, EventDeliverySettings, MentionAtSetting, ToastDurationSetting } from "./NotificationDeliverySettings";
-import { SettingRow, SettingsGroup, SettingsSwitch } from "./SettingControls";
+import { DesktopNotificationSettings, EventChannels, MentionAtSetting, ToastDurationSetting } from "./NotificationDeliverySettings";
+import { SettingRow, SettingsGroup, SettingsSwitch, useSettingsIndexEntry } from "./SettingControls";
 import { NumberInput } from "../../design-system/NumberInput";
 import { MultiSelect } from "../../design-system/MultiSelect";
 import type { MessageKey } from "../../i18n";
@@ -269,9 +270,18 @@ export function NotificationsSettingsSection() {
     );
   }, [reloadSounds]);
 
+  useSettingsIndexEntry(
+    t("settings.notifications.group.sound"),
+    t("settings.notifications.group.inClient"),
+    t("settings.notifications.group.games"),
+    t("settings.notifications.group.chat"),
+    t("settings.notifications.group.community"),
+    t("settings.notifications.deliveryHint"),
+  );
+
   return (
     <>
-      <SettingsGroup>
+      <SettingsGroup title={t("settings.page.general.title")}>
         <SettingRow label={t("settings.notifications.enabled")}>
           <SettingsSwitch
             checked={preferences.enabled}
@@ -327,8 +337,8 @@ export function NotificationsSettingsSection() {
               update({ historyLifetimeSeconds: Math.min(86400, Math.max(0, Math.round(seconds))) })}
           />
         </SettingRow>
-      </SettingsGroup>
-      <SettingsGroup title={t("settings.notifications.group.sound")}>
+        <EventReminders />
+        <h5 className="settings-subheading">{t("settings.notifications.group.sound")}</h5>
         {/* Why a picked file was not kept: the wrong format, or too large. The
             dropdown it was picked from is in another group, so the reason goes
             at the top of the sound group, which owns all of them, rather than
@@ -441,8 +451,7 @@ export function NotificationsSettingsSection() {
             label={t("settings.notifications.flashTaskbar")}
           />
         </SettingRow>
-      </SettingsGroup>
-      <SettingsGroup title={t("settings.notifications.group.inClient")}>
+        <h5 className="settings-subheading">{t("settings.notifications.group.inClient")}</h5>
         <SettingRow label={t("settings.notifications.toastPositionLabel")}>
           <select
             className="settings-select"
@@ -459,15 +468,21 @@ export function NotificationsSettingsSection() {
           </select>
         </SettingRow>
       </SettingsGroup>
-      <SettingsGroup title={t("settings.notifications.group.games")}>
+      <SettingsGroup title={t("settings.category.events")}>
+        <div className="setting-block">
+          <span className="setting-hint">{t("settings.notifications.deliveryHint")}</span>
+        </div>
+        <h5 className="settings-subheading">{t("settings.notifications.group.games")}</h5>
         <SettingRow label={t("settings.notifications.matchFound")}>
-          <SoundChoice value={preferences.sounds.matchFound} disabled={mute || !preferences.matchFound} what={t("settings.notifications.matchFound")} onChange={(matchFound) => setSound({ matchFound })} custom={choosableSounds} onAdd={addSound} />
+          <SoundChoice value={preferences.sounds.matchFound} disabled={mute || !preferences.matchFound || preferences.delivery?.matchFound?.sound === false} what={t("settings.notifications.matchFound")} onChange={(matchFound) => setSound({ matchFound })} custom={choosableSounds} onAdd={addSound} />
           <SettingsSwitch checked={preferences.matchFound} disabled={!preferences.enabled} onChange={(matchFound) => update({ matchFound })} label={t("settings.notifications.matchFound")} />
         </SettingRow>
+        <EventChannels kind="matchFound" enabled={preferences.matchFound} label={t("settings.notifications.matchFound")} update={update} />
         <SettingRow label={t("settings.notifications.partyInvites")}>
-          <SoundChoice value={preferences.sounds.partyInvite} disabled={mute || !preferences.partyInvites} what={t("settings.notifications.partyInvites")} onChange={(partyInvite) => setSound({ partyInvite })} custom={choosableSounds} onAdd={addSound} />
+          <SoundChoice value={preferences.sounds.partyInvite} disabled={mute || !preferences.partyInvites || preferences.delivery?.partyInvite?.sound === false} what={t("settings.notifications.partyInvites")} onChange={(partyInvite) => setSound({ partyInvite })} custom={choosableSounds} onAdd={addSound} />
           <SettingsSwitch checked={preferences.partyInvites} disabled={!preferences.enabled} onChange={(partyInvites) => update({ partyInvites })} label={t("settings.notifications.partyInvites")} />
         </SettingRow>
+        <EventChannels kind="partyInvite" enabled={preferences.partyInvites} label={t("settings.notifications.partyInvites")} update={update} />
         {/* A list of queues beside the switch (#340): "for all queues, or one
             queue". The queues are the ones the server announces, plus any
             picked earlier that it has not announced this session, so a choice
@@ -508,13 +523,15 @@ export function NotificationsSettingsSection() {
           </div>
         </SettingRow>
         <SettingRow label={t("settings.notifications.draftTurn")} hint={t("settings.notifications.draftTurnHint")}>
-          <SoundChoice value={preferences.sounds.draftTurn} disabled={mute || !preferences.draftTurn} what={t("settings.notifications.draftTurn")} onChange={(draftTurn) => setSound({ draftTurn })} custom={choosableSounds} onAdd={addSound} />
+          <SoundChoice value={preferences.sounds.draftTurn} disabled={mute || !preferences.draftTurn || preferences.delivery?.draftTurn?.sound === false} what={t("settings.notifications.draftTurn")} onChange={(draftTurn) => setSound({ draftTurn })} custom={choosableSounds} onAdd={addSound} />
           <SettingsSwitch checked={preferences.draftTurn} disabled={!preferences.enabled} onChange={(draftTurn) => update({ draftTurn })} label={t("settings.notifications.draftTurn")} />
         </SettingRow>
+        <EventChannels kind="draftTurn" enabled={preferences.draftTurn} label={t("settings.notifications.draftTurn")} update={update} />
         <SettingRow label={t("settings.notifications.gameFull")}>
-          <SoundChoice value={preferences.sounds.gameFull} disabled={mute || !preferences.gameFull} what={t("settings.notifications.gameFull")} onChange={(gameFull) => setSound({ gameFull })} custom={choosableSounds} onAdd={addSound} />
+          <SoundChoice value={preferences.sounds.gameFull} disabled={mute || !preferences.gameFull || preferences.delivery?.gameFull?.sound === false} what={t("settings.notifications.gameFull")} onChange={(gameFull) => setSound({ gameFull })} custom={choosableSounds} onAdd={addSound} />
           <SettingsSwitch checked={preferences.gameFull} disabled={!preferences.enabled} onChange={(gameFull) => update({ gameFull })} label={t("settings.notifications.gameFull")} />
         </SettingRow>
+        <EventChannels kind="gameFull" enabled={preferences.gameFull} label={t("settings.notifications.gameFull")} update={update} />
         {/* On by default (#777): a lobby that fills again after somebody left
             is about to launch again. Off is the quiet minute #382 asked for. */}
         <SettingRow label={t("settings.notifications.gameFullRepeats")}
@@ -522,17 +539,20 @@ export function NotificationsSettingsSection() {
           <SettingsSwitch checked={preferences.gameFullRepeats} disabled={!preferences.enabled || !preferences.gameFull} onChange={(gameFullRepeats) => update({ gameFullRepeats })} label={t("settings.notifications.gameFullRepeats")} />
         </SettingRow>
         <SettingRow label={t("settings.notifications.gameLaunched")}>
-          <SoundChoice value={preferences.sounds.gameLaunched} disabled={mute || !preferences.gameLaunched} what={t("settings.notifications.gameLaunched")} onChange={(gameLaunched) => setSound({ gameLaunched })} custom={choosableSounds} onAdd={addSound} />
+          <SoundChoice value={preferences.sounds.gameLaunched} disabled={mute || !preferences.gameLaunched || preferences.delivery?.gameLaunched?.sound === false} what={t("settings.notifications.gameLaunched")} onChange={(gameLaunched) => setSound({ gameLaunched })} custom={choosableSounds} onAdd={addSound} />
           <SettingsSwitch checked={preferences.gameLaunched} disabled={!preferences.enabled} onChange={(gameLaunched) => update({ gameLaunched })} label={t("settings.notifications.gameLaunched")} />
         </SettingRow>
+        <EventChannels kind="gameLaunched" enabled={preferences.gameLaunched} label={t("settings.notifications.gameLaunched")} update={update} />
         <SettingRow label={t("settings.notifications.reviewReminder")} hint={t("settings.notifications.reviewReminderHint")}>
-          <SoundChoice value={preferences.sounds.reviewReminder} disabled={mute || !preferences.reviewReminder} what={t("settings.notifications.reviewReminder")} onChange={(reviewReminder) => setSound({ reviewReminder })} custom={choosableSounds} onAdd={addSound} />
+          <SoundChoice value={preferences.sounds.reviewReminder} disabled={mute || !preferences.reviewReminder || preferences.delivery?.reviewReminder?.sound === false} what={t("settings.notifications.reviewReminder")} onChange={(reviewReminder) => setSound({ reviewReminder })} custom={choosableSounds} onAdd={addSound} />
           <SettingsSwitch checked={preferences.reviewReminder} disabled={!preferences.enabled} onChange={(reviewReminder) => update({ reviewReminder })} label={t("settings.notifications.reviewReminder")} />
         </SettingRow>
+        <EventChannels kind="reviewReminder" enabled={preferences.reviewReminder} label={t("settings.notifications.reviewReminder")} update={update} />
         <SettingRow label={t("settings.notifications.newGames")} hint={t("settings.notifications.newGamesHint")}>
-          <SoundChoice value={preferences.sounds.newCustomGame} disabled={mute || !preferences.newCustomGames} what={t("settings.notifications.newGames")} onChange={(newCustomGame) => setSound({ newCustomGame })} custom={choosableSounds} onAdd={addSound} />
+          <SoundChoice value={preferences.sounds.newCustomGame} disabled={mute || !preferences.newCustomGames || preferences.delivery?.newCustomGame?.sound === false} what={t("settings.notifications.newGames")} onChange={(newCustomGame) => setSound({ newCustomGame })} custom={choosableSounds} onAdd={addSound} />
           <SettingsSwitch checked={preferences.newCustomGames} disabled={!preferences.enabled} onChange={(newCustomGames) => update({ newCustomGames })} label={t("settings.notifications.newGames")} />
         </SettingRow>
+        <EventChannels kind="newCustomGame" enabled={preferences.newCustomGames} label={t("settings.notifications.newGames")} update={update} />
         <SettingRow label={t("settings.notifications.friendsGamesOnly")}
           hint={t("settings.notifications.friendsGamesOnlyHint")}>
           <SettingsSwitch checked={preferences.newCustomGamesFriendsOnly} disabled={!preferences.enabled || !preferences.newCustomGames} onChange={(newCustomGamesFriendsOnly) => update({ newCustomGamesFriendsOnly })} label={t("settings.notifications.friendsGamesOnly")} />
@@ -543,31 +563,35 @@ export function NotificationsSettingsSection() {
         <SettingRow label={t("settings.notifications.mapGenerated")}>
           <SettingsSwitch checked={preferences.mapGenerated} disabled={!preferences.enabled} onChange={(mapGenerated) => update({ mapGenerated })} label={t("settings.notifications.mapGenerated")} />
         </SettingRow>
-      </SettingsGroup>
-      <SettingsGroup title={t("settings.notifications.group.chat")}>
+        <EventChannels kind="mapGenerated" enabled={preferences.mapGenerated} label={t("settings.notifications.mapGenerated")} update={update} />
+        <h5 className="settings-subheading">{t("settings.notifications.group.chat")}</h5>
         <SettingRow label={t("settings.notifications.privateMessages")}>
-          <SoundChoice value={preferences.sounds.privateMessage} disabled={mute || !preferences.privateMessages} what={t("settings.notifications.privateMessages")} onChange={(privateMessage) => setSound({ privateMessage })} custom={choosableSounds} onAdd={addSound} />
+          <SoundChoice value={preferences.sounds.privateMessage} disabled={mute || !preferences.privateMessages || preferences.delivery?.privateMessage?.sound === false} what={t("settings.notifications.privateMessages")} onChange={(privateMessage) => setSound({ privateMessage })} custom={choosableSounds} onAdd={addSound} />
           <SettingsSwitch checked={preferences.privateMessages} disabled={!preferences.enabled} onChange={(privateMessages) => update({ privateMessages })} label={t("settings.notifications.privateMessages")} />
         </SettingRow>
+        <EventChannels kind="privateMessage" enabled={preferences.privateMessages} label={t("settings.notifications.privateMessages")} update={update} />
         <SettingRow label={t("settings.notifications.mentions")}>
-          <SoundChoice value={preferences.sounds.mention} disabled={mute || !preferences.mentions} what={t("settings.notifications.mentions")} onChange={(mention) => setSound({ mention })} custom={choosableSounds} onAdd={addSound} />
+          <SoundChoice value={preferences.sounds.mention} disabled={mute || !preferences.mentions || preferences.delivery?.mention?.sound === false} what={t("settings.notifications.mentions")} onChange={(mention) => setSound({ mention })} custom={choosableSounds} onAdd={addSound} />
           <SettingsSwitch checked={preferences.mentions} disabled={!preferences.enabled} onChange={(mentions) => update({ mentions })} label={t("settings.notifications.mentions")} />
         </SettingRow>
+        <EventChannels kind="mention" enabled={preferences.mentions} label={t("settings.notifications.mentions")} update={update} />
         <MentionAtSetting update={update} />
-      </SettingsGroup>
-      <SettingsGroup title={t("settings.notifications.group.community")}>
+        <h5 className="settings-subheading">{t("settings.notifications.group.community")}</h5>
         <SettingRow label={t("settings.notifications.friendOnline")}>
-          <SoundChoice value={preferences.sounds.friendOnline} disabled={mute || !preferences.friendOnline} what={t("settings.notifications.friendOnline")} onChange={(friendOnline) => setSound({ friendOnline })} custom={choosableSounds} onAdd={addSound} />
+          <SoundChoice value={preferences.sounds.friendOnline} disabled={mute || !preferences.friendOnline || preferences.delivery?.friendOnline?.sound === false} what={t("settings.notifications.friendOnline")} onChange={(friendOnline) => setSound({ friendOnline })} custom={choosableSounds} onAdd={addSound} />
           <SettingsSwitch checked={preferences.friendOnline} disabled={!preferences.enabled} onChange={(friendOnline) => update({ friendOnline })} label={t("settings.notifications.friendOnline")} />
         </SettingRow>
+        <EventChannels kind="friendOnline" enabled={preferences.friendOnline} label={t("settings.notifications.friendOnline")} update={update} />
         <SettingRow label={t("settings.notifications.friendOffline")}>
-          <SoundChoice value={preferences.sounds.friendOffline} disabled={mute || !preferences.friendOffline} what={t("settings.notifications.friendOffline")} onChange={(friendOffline) => setSound({ friendOffline })} custom={choosableSounds} onAdd={addSound} />
+          <SoundChoice value={preferences.sounds.friendOffline} disabled={mute || !preferences.friendOffline || preferences.delivery?.friendOffline?.sound === false} what={t("settings.notifications.friendOffline")} onChange={(friendOffline) => setSound({ friendOffline })} custom={choosableSounds} onAdd={addSound} />
           <SettingsSwitch checked={preferences.friendOffline} disabled={!preferences.enabled} onChange={(friendOffline) => update({ friendOffline })} label={t("settings.notifications.friendOffline")} />
         </SettingRow>
+        <EventChannels kind="friendOffline" enabled={preferences.friendOffline} label={t("settings.notifications.friendOffline")} update={update} />
         <SettingRow label={t("settings.notifications.friendPlaying")}>
-          <SoundChoice value={preferences.sounds.friendPlaying} disabled={mute || !preferences.friendPlaying} what={t("settings.notifications.friendPlaying")} onChange={(friendPlaying) => setSound({ friendPlaying })} custom={choosableSounds} onAdd={addSound} />
+          <SoundChoice value={preferences.sounds.friendPlaying} disabled={mute || !preferences.friendPlaying || preferences.delivery?.friendPlaying?.sound === false} what={t("settings.notifications.friendPlaying")} onChange={(friendPlaying) => setSound({ friendPlaying })} custom={choosableSounds} onAdd={addSound} />
           <SettingsSwitch checked={preferences.friendPlaying} disabled={!preferences.enabled} onChange={(friendPlaying) => update({ friendPlaying })} label={t("settings.notifications.friendPlaying")} />
         </SettingRow>
+        <EventChannels kind="friendPlaying" enabled={preferences.friendPlaying} label={t("settings.notifications.friendPlaying")} update={update} />
         {/* No sound picker of its own: it is the same "live replay ready" event
             as a replay the player asked to be told about, and sounds as that
             does (under "Other" in the sound list). */}
@@ -575,9 +599,10 @@ export function NotificationsSettingsSection() {
           <SettingsSwitch checked={preferences.friendReplayReady ?? true} disabled={!preferences.enabled} onChange={(friendReplayReady) => update({ friendReplayReady })} label={t("settings.notifications.friendReplayReady")} />
         </SettingRow>
         <SettingRow label={t("settings.notifications.friendJoinedGame")}>
-          <SoundChoice value={preferences.sounds.friendJoinedGame ?? "chime"} disabled={mute || !(preferences.friendJoinedGame ?? true)} what={t("settings.notifications.friendJoinedGame")} onChange={(friendJoinedGame) => setSound({ friendJoinedGame })} custom={choosableSounds} onAdd={addSound} />
+          <SoundChoice value={preferences.sounds.friendJoinedGame ?? "chime"} disabled={mute || !(preferences.friendJoinedGame ?? true) || preferences.delivery?.friendJoinedGame?.sound === false} what={t("settings.notifications.friendJoinedGame")} onChange={(friendJoinedGame) => setSound({ friendJoinedGame })} custom={choosableSounds} onAdd={addSound} />
           <SettingsSwitch checked={preferences.friendJoinedGame ?? true} disabled={!preferences.enabled} onChange={(friendJoinedGame) => update({ friendJoinedGame })} label={t("settings.notifications.friendJoinedGame")} />
         </SettingRow>
+        <EventChannels kind="friendJoinedGame" enabled={preferences.friendJoinedGame ?? true} label={t("settings.notifications.friendJoinedGame")} update={update} />
         {/* No sound picker, deliberately: a stream is the one kind here that is
             not about this player's game, and a tone for it would be the client
             making a noise on FAF's behalf. Hidden in a client that cannot check,
@@ -588,9 +613,7 @@ export function NotificationsSettingsSection() {
           </SettingRow>
         ) : null}
       </SettingsGroup>
-      <SettingsGroup>
-        <EventDeliverySettings update={update} />
-      </SettingsGroup>
+
     </>
   );
 }

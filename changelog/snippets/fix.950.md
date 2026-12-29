@@ -1,0 +1,2 @@
+- Custom game details now show simulation mods as compact, clickable tags.
+- Long map names no longer overflow custom game details, and hovering shows the full name.

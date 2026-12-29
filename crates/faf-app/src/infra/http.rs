@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 static HTTP: OnceLock<reqwest::Client> = OnceLock::new();
 static NO_REDIRECT_HTTP: OnceLock<reqwest::Client> = OnceLock::new();
+static HTTPS_ONLY_DOWNLOAD_HTTP: OnceLock<reqwest::Client> = OnceLock::new();
 
 /// The whole-request deadline for an API call that fetches or writes a
 /// document, as opposed to moving a file.
@@ -30,15 +31,26 @@ pub(crate) const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
 /// what a stalled connection looks like. Applied to every client built here.
 pub(crate) const TRANSFER_STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// How long opening a connection (TCP and TLS) may take before it fails.
+/// How long opening a connection (DNS, TCP, and TLS) may take before it fails.
 ///
-/// A reachable FAF or GitHub server answers this in well under a second, and
-/// a machine with no network fails at once on DNS. What is left are packets
-/// that vanish, behind a firewall or a captive portal, and there every second
-/// of waiting is a second the startup screen stays up before the sign-in
-/// screen can offer to go offline. Five seconds still leaves a slow mobile
-/// line several round trips.
+/// A reachable FAF server answers this in well under a second, and a machine
+/// with no network fails at once on DNS. What is left are packets that vanish,
+/// behind a firewall or a captive portal, and there every second of waiting is
+/// a second the startup screen stays up before the sign-in screen can offer to
+/// go offline. Five seconds still leaves a slow mobile line several round
+/// trips.
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Connect budget for background and on-demand GitHub fetches and downloads
+/// ([`https_only_download_client`]).
+///
+/// `reqwest`'s connect timeout covers DNS resolution as well as TCP and TLS.
+/// On Windows with VPN or split-DNS configurations, cold DNS resolution for
+/// `api.github.com` (whose TTL is 60 seconds) can take 10 to 12 seconds before
+/// TCP even starts. None of the HTTPS-only download callers block the startup
+/// sign-in screen, so they keep the 15-second budget instead of failing every
+/// cold check at 5 seconds.
+pub(crate) const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// How long the server may take to answer once an upload's body is all sent.
 /// The vault unpacks and validates the archive before it replies, so this is
@@ -256,8 +268,8 @@ pub(crate) async fn send_checking_each_hop(
     Err("too many redirects".into())
 }
 
-/// A client for the two downloads whose bytes end up being executed: the client
-/// installer and the map generator's JAR.
+/// A shared client for downloads whose bytes end up being executed (client
+/// installers, map generator, Java ICE adapter, FA debugger, and Galactic War).
 ///
 /// FAF decided against signing these, on the grounds that fetching them over
 /// HTTPS from GitHub is enough: a man in the middle would need a valid
@@ -265,29 +277,39 @@ pub(crate) async fn send_checking_each_hop(
 /// the machine without bothering to fake a map generator. That reasoning is
 /// sound, and it rests entirely on the connection actually staying HTTPS.
 ///
-/// It did not. Both downloads start at a pinned `https://github.com/...` URL
-/// and are then followed through redirects by a client using reqwest's default
+/// It did not. Downloads start at a pinned `https://github.com/...` URL and
+/// are then followed through redirects by a client using reqwest's default
 /// policy, which does not refuse a downgrade. GitHub redirects release assets
 /// to its own CDN, so the hop is expected and has to be allowed; what must not
 /// be allowed is a hop to plain HTTP, where there is no certificate to present
 /// and the argument collapses.
 ///
-/// This policy follows redirects, and refuses any hop that is not HTTPS before
-/// the request is sent rather than after the bytes have arrived.
+/// This policy follows redirects, refuses any hop that is not HTTPS before the
+/// request is sent rather than after the bytes have arrived, and shares one
+/// process-wide connection pool like [`shared_http_client`] so startup GitHub
+/// lookups reuse connections.
 pub(crate) fn https_only_download_client() -> reqwest::Client {
-    client_builder()
-        .redirect(reqwest::redirect::Policy::custom(
-            |attempt| match redirect_verdict(attempt.url().scheme(), attempt.previous().len()) {
-                RedirectVerdict::Follow => attempt.follow(),
-                RedirectVerdict::TooManyHops => attempt.stop(),
-                RedirectVerdict::LeavesHttps => {
-                    let refused = HttpsDowngrade(attempt.url().to_string());
-                    attempt.error(refused)
-                }
-            },
-        ))
-        .build()
-        .expect("the HTTPS-only download client configuration is valid")
+    HTTPS_ONLY_DOWNLOAD_HTTP
+        .get_or_init(|| {
+            client_builder()
+                .connect_timeout(DOWNLOAD_CONNECT_TIMEOUT)
+                .redirect(reqwest::redirect::Policy::custom(
+                    |attempt| match redirect_verdict(
+                        attempt.url().scheme(),
+                        attempt.previous().len(),
+                    ) {
+                        RedirectVerdict::Follow => attempt.follow(),
+                        RedirectVerdict::TooManyHops => attempt.stop(),
+                        RedirectVerdict::LeavesHttps => {
+                            let refused = HttpsDowngrade(attempt.url().to_string());
+                            attempt.error(refused)
+                        }
+                    },
+                ))
+                .build()
+                .expect("the HTTPS-only download client configuration is valid")
+        })
+        .clone()
 }
 
 #[derive(Debug, PartialEq, Eq)]

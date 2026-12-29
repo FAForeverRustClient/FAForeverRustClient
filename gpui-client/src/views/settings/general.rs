@@ -11,6 +11,7 @@ use faf_domain::state::{
     ClientUpdateCommand, ClientUpdateState, ClientUpdateStatus, EventsPreferences, FilterMemory,
     GeneralPreferences, SettingsCommand, Tab, UpdatePreferences, WeekStart,
 };
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::Disableable;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -124,6 +125,7 @@ pub fn render_general_panel(
     core: &Entity<Core>,
     general: &GeneralPreferences,
     events: &EventsPreferences,
+    use_24_hour_time: bool,
     colors: &Tokens,
 ) -> Stateful<Div> {
     let mut rows: Vec<AnyElement> = Vec::new();
@@ -367,6 +369,29 @@ pub fn render_general_panel(
         .into_any_element(),
     );
 
+    let reset = core.clone();
+    rows.push(
+        div()
+            .py(px(8.))
+            .child(
+                crate::controls::button("navigation-reset")
+                    .label(t("settings.category.reset"))
+                    .on_click(move |_, _, cx| {
+                        dispatch_navigation(&reset, NavigationPreferences::default(), cx)
+                    }),
+            )
+            .into_any_element(),
+    );
+    rows.push(
+        div()
+            .text_size(px(12.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colors.muted)
+            .pt(px(14.))
+            .pb(px(6.))
+            .child(t("settings.category.region"))
+            .into_any_element(),
+    );
     // Calendar week start
     let core_ws = core.clone();
     rows.push(
@@ -402,52 +427,30 @@ pub fn render_general_panel(
         .into_any_element(),
     );
 
-    // Event reminders
-    let reminders_control: AnyElement = if events.reminders.is_empty() {
-        div()
-            .text_size(px(14.))
-            .text_color(colors.muted)
-            .child(t("settings.events.reminders.none"))
-            .into_any_element()
-    } else {
-        let core_rem = core.clone();
-        div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .child(t_count(
-                        "settings.events.reminders.count",
-                        events.reminders.len() as i64,
-                    )),
-            )
-            .child(
-                crate::controls::button("settings-clear-reminders")
-                    .h(px(32.))
-                    .label(t("settings.events.reminders.clear"))
-                    .on_click(move |_, _, cx| {
-                        dispatch_events(
-                            &core_rem,
-                            EventsPreferencesPatch {
-                                reminders: Some(Vec::new()),
-                                ..Default::default()
-                            },
-                            cx,
-                        );
-                    }),
-            )
-            .into_any_element()
-    };
+    // 24-hour time
+    let core_24 = core.clone();
     rows.push(
         setting_row(
-            t("settings.events.reminders.label"),
+            t("settings.chat.24HourTime"),
+            Some(t("settings.category.clockHint")),
             None,
             None,
-            None,
-            reminders_control,
+            setting_switch(
+                "settings-chat-24h",
+                use_24_hour_time,
+                false,
+                t("settings.chat.24HourTime"),
+                move |use_24_hour_time, _, cx| {
+                    super::chat::dispatch_chat(
+                        &core_24,
+                        faf_domain::state::settings::ChatPreferencesPatch {
+                            use_24_hour_time: Some(use_24_hour_time),
+                            ..Default::default()
+                        },
+                        cx,
+                    );
+                },
+            ),
             colors,
         )
         .into_any_element(),
@@ -490,6 +493,61 @@ pub fn render_general_panel(
     settings_group("settings-group-general", None, rows, colors)
 }
 
+pub(super) fn reminders(
+    core: &Entity<Core>,
+    events: &EventsPreferences,
+    colors: &Tokens,
+) -> AnyElement {
+    // Event reminders
+    let reminders_control: AnyElement = if events.reminders.is_empty() {
+        div()
+            .text_size(px(14.))
+            .text_color(colors.muted)
+            .child(t("settings.events.reminders.none"))
+            .into_any_element()
+    } else {
+        let core_rem = core.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap(colors.space(2))
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(colors.muted)
+                    .child(t_count(
+                        "settings.events.reminders.count",
+                        events.reminders.len() as i64,
+                    )),
+            )
+            .child(
+                crate::controls::button("settings-clear-reminders")
+                    .h(px(32.))
+                    .label(t("settings.events.reminders.clear"))
+                    .on_click(move |_, _, cx| {
+                        dispatch_events(
+                            &core_rem,
+                            EventsPreferencesPatch {
+                                reminders: Some(Vec::new()),
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                    }),
+            )
+            .into_any_element()
+    };
+
+    setting_row(
+        t("settings.events.reminders.label"),
+        None,
+        None,
+        None,
+        reminders_control,
+        colors,
+    )
+    .into_any_element()
+}
 pub fn render_updates_panel(
     core: &Entity<Core>,
     updates: &UpdatePreferences,
@@ -649,6 +707,10 @@ pub fn render_updates_panel(
     };
     let core_check = core.clone();
     let busy = client_update.status.is_busy();
+    let failure_detail = match &client_update.status {
+        ClientUpdateStatus::Failed { reason } if !reason.trim().is_empty() => Some(reason.clone()),
+        _ => None,
+    };
     let status_control = div()
         .flex()
         .items_center()
@@ -661,9 +723,15 @@ pub fn render_updates_panel(
                 .gap(px(2.))
                 .child(
                     div()
+                        .id("settings-updates-status-headline")
                         .text_size(px(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(tone_color)
+                        .when_some(failure_detail, |el, reason| {
+                            el.tooltip(move |window, cx| {
+                                Tooltip::new(reason.clone()).build(window, cx)
+                            })
+                        })
                         .child(headline),
                 )
                 .child(
@@ -695,15 +763,15 @@ pub fn render_updates_panel(
         .into_any_element(),
     );
 
-    // Back to the classic client, where the shared installer carries both.
+    // Back to the classic client, where 1.2.0 or 1.2.1 installed both.
     if faf_app::infra::client_choice::is_shared_install(ClientKind::Native) {
         let core_switch = core.clone();
         rows.push(
             setting_row(
                 t("settings.updates.client"),
-                Some(t("settings.updates.clientHintNative")),
+                Some(t("settings.updates.clientHintClassic")),
                 None,
-                None,
+                Some(t("settings.category.restart")),
                 crate::controls::button("settings-updates-classic-client")
                     .h(px(32.))
                     .label(t("settings.updates.useClassicClient"))
@@ -725,12 +793,7 @@ pub fn render_updates_panel(
         );
     }
 
-    settings_group(
-        "settings-group-updates",
-        Some(t("settings.section.updates.title")),
-        rows,
-        colors,
-    )
+    settings_group("settings-group-updates", None, rows, colors)
 }
 
 fn describe_update_status(update: &ClientUpdateState, colors: &Tokens) -> (String, Hsla) {

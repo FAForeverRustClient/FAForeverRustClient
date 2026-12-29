@@ -34,9 +34,26 @@ test("UI changes skip Rust compilation but generated contracts are still verifie
   }
 });
 
-test("Rust inputs and unknown paths run every check, including Markdown fixtures", () => {
+test("Rust sources run every check but the installer, including Markdown fixtures", () => {
   for (const path of [
-    "crates/faf-domain/src/protocol/fixtures/changelog.md", "src-tauri/tauri.conf.json",
+    "crates/faf-domain/src/protocol/fixtures/changelog.md", "crates/faf-app/src/lib.rs",
+    "crates/faf-domain/tests/conformance_fixtures.rs", "src-tauri/src/commands.rs",
+  ]) {
+    assert.deepEqual(selectChecks([path]), { ...all, installer: false }, path);
+  }
+  // The updater starts the installer. The order of the paths does not matter.
+  for (const path of [
+    "crates/faf-app/src/infra/client_update.rs", "crates/faf-app/src/infra/client_update/installer.rs",
+  ]) {
+    assert.deepEqual(selectChecks([path, "crates/faf-app/src/lib.rs"]), all, path);
+    assert.deepEqual(selectChecks(["crates/faf-app/src/lib.rs", path]), all, path);
+  }
+});
+
+test("manifests, packaging and unknown paths run every check", () => {
+  for (const path of [
+    "crates/faf-app/Cargo.toml", "src-tauri/tauri.conf.json", "src-tauri/tauri.native-installer.conf.json",
+    "src-tauri/windows/native-installer.nsh", "scripts/bundle-native-client.mjs",
     "Cargo.lock", ".cargo/config.toml", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
     "scripts/ci-changes.mjs", ".github/workflows/ci.yml", "vite.config.ts", "vendor/new.json",
     "docs/build-input.json", "new-directory/source.ts", "ui-other/source.ts", "docs/README.md.rs",
@@ -48,13 +65,11 @@ test("Rust inputs and unknown paths run every check, including Markdown fixtures
 
 test("the native client's changes build it alone", () => {
   assert.deepEqual(selectChecks(["gpui-client/src/shell.rs"]), { ...docs, gpui: true });
-  assert.deepEqual(selectChecks(["gpui-client/packaging/windows/installer.nsi"]), { ...docs, gpui: true });
-  assert.deepEqual(selectChecks(["gpui-client/src/main.rs"]), { ...docs, gpui: true, installer: true });
-  assert.deepEqual(selectChecks(["gpui-client/src/instance.rs"]), { ...docs, gpui: true, installer: true });
+  assert.deepEqual(selectChecks(["gpui-client/src/main.rs"]), { ...docs, gpui: true });
   assert.deepEqual(selectChecks(["gpui-client/Cargo.lock"]), { ...docs, gpui: true, installer: true });
-  assert.deepEqual(selectChecks(["gpui-client/src/diagnostics.rs"]), { ...docs, gpui: true, installer: true });
+  assert.deepEqual(selectChecks(["gpui-client/build.rs"]), { ...docs, gpui: true, installer: true });
   assert.deepEqual(selectChecks(["gpui-client/vendor/gpui-pre-windows/build.rs"]), { ...docs, gpui: true, installer: true });
-  assert.deepEqual(selectChecks(["gpui-client/src/shell.rs", "crates/faf-app/src/lib.rs"]), all);
+  assert.deepEqual(selectChecks(["gpui-client/src/shell.rs", "crates/faf-app/src/lib.rs"]), { ...all, installer: false });
 });
 
 test("web files the native client embeds build it too", () => {

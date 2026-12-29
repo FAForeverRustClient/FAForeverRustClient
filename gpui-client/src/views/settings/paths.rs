@@ -294,17 +294,36 @@ fn path_row(
     actions: Div,
     colors: &Tokens,
 ) -> Div {
+    let (hit, anchor) = super::controls::match_search(&[&label, &value]);
     div()
+        .relative()
+        .when_some(anchor, |row, anchor| {
+            row.child(
+                div()
+                    .absolute()
+                    .id("settings-search-hit")
+                    .anchor_scroll(Some(anchor)),
+            )
+        })
+        .when(hit, |d| {
+            d.bg(colors.surface_raised)
+                .border_l_2()
+                .border_color(colors.accent)
+                .pl(px(8.))
+        })
         .flex()
+        .flex_wrap()
         .items_center()
         .justify_between()
-        .gap(colors.space(3))
+        .gap_x(colors.space(3))
+        .gap_y(colors.space(2))
         .py(px(14.))
         .child(
             div()
                 .flex()
                 .flex_col()
-                .flex_1()
+                .flex_grow(1.)
+                .flex_basis(px(220.))
                 .min_w_0()
                 .gap(px(2.))
                 .child(

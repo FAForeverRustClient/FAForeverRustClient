@@ -486,17 +486,62 @@ pub fn render_connectivity_panels(
 ) -> Vec<AnyElement> {
     let core = &view.core;
     let prefs = &view.settings.connectivity;
-    let debug = &view.settings.debug;
     let connectivity = &view.connectivity;
     let in_game = view.in_game;
     let use_24_hour = view.settings.chat.use_24_hour_time;
 
-    vec![
+    let adv_hit = super::sections::keys_match(
+        &view.search_query,
+        &[
+            "settings.category.advanced",
+            "settings.connectivity.allowIpv6",
+            "settings.connectivity.allowIpv6Hint",
+        ],
+    );
+    let mut panels = vec![
         render_adapter_group(core, prefs, colors).into_any_element(),
-        render_ice_debug_group(core, debug, colors).into_any_element(),
+        view.fold(2, "settings.category.advanced", adv_hit, colors, cx),
+    ];
+    if view.expanded(2, adv_hit) {
+        let core_v6 = core.clone();
+        panels.push(
+            settings_group(
+                "settings-network-advanced",
+                None,
+                vec![setting_row(
+                    t("settings.connectivity.allowIpv6"),
+                    Some(t("settings.connectivity.allowIpv6Hint")),
+                    None,
+                    None,
+                    setting_switch(
+                        "settings-connectivity-ipv6",
+                        prefs.allow_ipv6,
+                        false,
+                        t("settings.connectivity.allowIpv6"),
+                        move |allow_ipv6, _, cx| {
+                            dispatch_connectivity(
+                                &core_v6,
+                                ConnectivityPreferencesPatch {
+                                    allow_ipv6: Some(allow_ipv6),
+                                    ..Default::default()
+                                },
+                                cx,
+                            );
+                        },
+                    ),
+                    colors,
+                )
+                .into_any_element()],
+                colors,
+            )
+            .into_any_element(),
+        );
+    }
+    panels.push(
         render_diagnostics_group(view, core, connectivity, in_game, use_24_hour, colors, cx)
             .into_any_element(),
-    ]
+    );
+    panels
 }
 
 fn render_adapter_group(
@@ -506,7 +551,7 @@ fn render_adapter_group(
 ) -> Stateful<Div> {
     let core_join = core.clone();
     let core_host = core.clone();
-    let core_v6 = core.clone();
+
     let host_adapter = prefs.hosting();
 
     settings_group(
@@ -573,122 +618,93 @@ fn render_adapter_group(
                 colors,
             )
             .into_any_element(),
-            setting_row(
-                t("settings.connectivity.allowIpv6"),
-                Some(t("settings.connectivity.allowIpv6Hint")),
-                None,
-                None,
-                setting_switch(
-                    "settings-connectivity-ipv6",
-                    prefs.allow_ipv6,
-                    false,
-                    t("settings.connectivity.allowIpv6"),
-                    move |allow_ipv6, _, cx| {
-                        dispatch_connectivity(
-                            &core_v6,
-                            ConnectivityPreferencesPatch {
-                                allow_ipv6: Some(allow_ipv6),
-                                ..Default::default()
-                            },
-                            cx,
-                        );
-                    },
-                ),
-                colors,
-            )
-            .into_any_element(),
         ],
         colors,
     )
 }
 
-fn render_ice_debug_group(
+pub(super) fn ice_debug_rows(
     core: &Entity<Core>,
     debug: &DebugPreferences,
     colors: &Tokens,
-) -> Stateful<Div> {
+) -> Vec<AnyElement> {
     let c1 = core.clone();
     let c2 = core.clone();
     let c3 = core.clone();
-    settings_group(
-        "settings-group-ice-debug",
-        Some(t("settings.section.debugWindows.title")),
-        vec![
-            setting_row(
+    vec![
+        setting_row(
+            t("settings.debug.iceAdapterDebugWindow"),
+            Some(t("settings.debug.iceAdapterDebugWindowHint")),
+            None,
+            None,
+            setting_switch(
+                "settings-debug-ice-debug",
+                debug.ice_adapter_debug_window,
+                false,
                 t("settings.debug.iceAdapterDebugWindow"),
-                Some(t("settings.debug.iceAdapterDebugWindowHint")),
-                None,
-                None,
-                setting_switch(
-                    "settings-debug-ice-debug",
-                    debug.ice_adapter_debug_window,
-                    false,
-                    t("settings.debug.iceAdapterDebugWindow"),
-                    move |ice_adapter_debug_window, _, cx| {
-                        dispatch_debug(
-                            &c1,
-                            DebugPreferencesPatch {
-                                ice_adapter_debug_window: Some(ice_adapter_debug_window),
-                                ..Default::default()
-                            },
-                            cx,
-                        );
-                    },
-                ),
-                colors,
-            )
-            .into_any_element(),
-            setting_row(
+                move |ice_adapter_debug_window, _, cx| {
+                    dispatch_debug(
+                        &c1,
+                        DebugPreferencesPatch {
+                            ice_adapter_debug_window: Some(ice_adapter_debug_window),
+                            ..Default::default()
+                        },
+                        cx,
+                    );
+                },
+            ),
+            colors,
+        )
+        .into_any_element(),
+        setting_row(
+            t("settings.debug.iceAdapterInfoWindow"),
+            Some(t("settings.debug.iceAdapterInfoWindowHint")),
+            None,
+            None,
+            setting_switch(
+                "settings-debug-ice-info",
+                debug.ice_adapter_info_window,
+                false,
                 t("settings.debug.iceAdapterInfoWindow"),
-                Some(t("settings.debug.iceAdapterInfoWindowHint")),
-                None,
-                None,
-                setting_switch(
-                    "settings-debug-ice-info",
-                    debug.ice_adapter_info_window,
-                    false,
-                    t("settings.debug.iceAdapterInfoWindow"),
-                    move |ice_adapter_info_window, _, cx| {
-                        dispatch_debug(
-                            &c2,
-                            DebugPreferencesPatch {
-                                ice_adapter_info_window: Some(ice_adapter_info_window),
-                                ..Default::default()
-                            },
-                            cx,
-                        );
-                    },
-                ),
-                colors,
-            )
-            .into_any_element(),
-            setting_row(
+                move |ice_adapter_info_window, _, cx| {
+                    dispatch_debug(
+                        &c2,
+                        DebugPreferencesPatch {
+                            ice_adapter_info_window: Some(ice_adapter_info_window),
+                            ..Default::default()
+                        },
+                        cx,
+                    );
+                },
+            ),
+            colors,
+        )
+        .into_any_element(),
+        setting_row(
+            t("settings.debug.iceAdapterConsoleWindow"),
+            Some(t("settings.debug.iceAdapterConsoleWindowHint")),
+            None,
+            None,
+            setting_switch(
+                "settings-debug-ice-console",
+                debug.ice_adapter_console_window,
+                false,
                 t("settings.debug.iceAdapterConsoleWindow"),
-                Some(t("settings.debug.iceAdapterConsoleWindowHint")),
-                None,
-                None,
-                setting_switch(
-                    "settings-debug-ice-console",
-                    debug.ice_adapter_console_window,
-                    false,
-                    t("settings.debug.iceAdapterConsoleWindow"),
-                    move |ice_adapter_console_window, _, cx| {
-                        dispatch_debug(
-                            &c3,
-                            DebugPreferencesPatch {
-                                ice_adapter_console_window: Some(ice_adapter_console_window),
-                                ..Default::default()
-                            },
-                            cx,
-                        );
-                    },
-                ),
-                colors,
-            )
-            .into_any_element(),
-        ],
-        colors,
-    )
+                move |ice_adapter_console_window, _, cx| {
+                    dispatch_debug(
+                        &c3,
+                        DebugPreferencesPatch {
+                            ice_adapter_console_window: Some(ice_adapter_console_window),
+                            ..Default::default()
+                        },
+                        cx,
+                    );
+                },
+            ),
+            colors,
+        )
+        .into_any_element(),
+    ]
 }
 
 impl ConnectivityUiState {

@@ -164,7 +164,6 @@ function JoinPreparationDialogContent({
       }}
       footStart={
         <Button
-          className="launch-progress-dismiss"
           title={t("lobby.joinProgress.dontShowAgainHint")}
           onClick={() => {
             void stopShowing();

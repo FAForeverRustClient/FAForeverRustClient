@@ -6,10 +6,11 @@
 //! GPUI side, naming the slices that changed, so a view refreshes only when
 //! something it shows did.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Mutex};
 
 use faf_app::App as CoreApp;
+use faf_domain::state::replays::{LocalReplay, ReplayEvent};
 use faf_domain::state::{AppState, AuthCommand, SessionCommand, SettingsCommand, SettingsEvent};
 use faf_domain::{AppCommand, AppEvent};
 use gpui_kit::*;
@@ -127,11 +128,61 @@ impl HeldChanges {
     }
 }
 
+/// Versioned, immutable snapshot of local replays shared with views without
+/// holding `AppState`'s read lock during searches, sorting, or rendering.
+#[derive(Default)]
+pub(crate) struct LocalReplayLibrary {
+    pub revision: u64,
+    pub entries: Vec<Arc<LocalReplay>>,
+    pub by_uid: HashMap<i32, usize>,
+}
+
+impl LocalReplayLibrary {
+    pub(crate) fn from_slice(revision: u64, replays: &[LocalReplay]) -> Self {
+        Self::from_entries(revision, replays.iter().cloned().map(Arc::new).collect())
+    }
+
+    fn from_entries(revision: u64, entries: Vec<Arc<LocalReplay>>) -> Self {
+        let mut by_uid = HashMap::with_capacity(entries.len());
+        for (ix, replay) in entries.iter().enumerate() {
+            if let Some(uid) = replay.uid {
+                by_uid.entry(uid).or_insert(ix);
+            }
+        }
+        Self {
+            revision,
+            entries,
+            by_uid,
+        }
+    }
+
+    // Mirror the domain reducer: a download replaces a matching path and
+    // moves to the front. Other records keep their identity and order.
+    fn replace_path(&self, path: &str, replacement: Option<&LocalReplay>) -> Self {
+        let mut entries =
+            Vec::with_capacity(self.entries.len() + usize::from(replacement.is_some()));
+        if let Some(replay) = replacement {
+            entries.push(Arc::new(replay.clone()));
+        }
+        entries.extend(self.entries.iter().filter(|r| r.path != path).cloned());
+        Self::from_entries(self.revision.wrapping_add(1), entries)
+    }
+
+    // Only the event bridge writes. Retain the old Arc until after unlocking
+    // so dropping a large, superseded library cannot block a UI reader.
+    fn update(slot: &Mutex<Arc<Self>>, build: impl FnOnce(&Self) -> Self) {
+        let current = slot.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let next = Arc::new(build(&current));
+        *slot.lock().unwrap_or_else(|p| p.into_inner()) = next;
+    }
+}
+
 /// The GPUI-side handle on the core. One per process, held as an entity so
 /// views can subscribe to [`StateChanged`].
 pub struct Core {
     app: Arc<CoreApp>,
     pub directory: crate::directory::Directory,
+    local_replays: Arc<Mutex<Arc<LocalReplayLibrary>>>,
     delivery_errors: mpsc::UnboundedSender<String>,
     startup_in_progress: bool,
     startup_error: Option<String>,
@@ -160,6 +211,20 @@ impl Core {
             Err(read) => read,
         };
         self.app.with_state(read)
+    }
+
+    /// Cheap, consistent snapshot of the local replay library. Updating it
+    /// happens on the event bridge thread outside `AppState`'s lock.
+    pub(crate) fn local_replays(&self) -> Arc<LocalReplayLibrary> {
+        #[cfg(debug_assertions)]
+        if self.dev.playing() {
+            return self
+                .read(|state| Arc::new(LocalReplayLibrary::from_slice(0, &state.replays.local)));
+        }
+        self.local_replays
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     /// Send a command. Results come back as state changes, never as a value.
@@ -289,6 +354,18 @@ impl Core {
             || self.app.lesson_result_pending()
     }
 
+    /// Whether the installer of an update has been started. It replaces this
+    /// program, so the client has to leave (`exit.rs`).
+    #[cfg(windows)]
+    pub fn update_started(&self) -> bool {
+        self.app.with_state(|state| {
+            matches!(
+                state.client_update.status,
+                faf_domain::state::ClientUpdateStatus::Installing
+            )
+        })
+    }
+
     /// Whether the last game's replay is still being uploaded.
     pub fn replay_upload_pending(&self) -> bool {
         self.app.replay_upload_pending()
@@ -352,9 +429,10 @@ pub fn start(cx: &mut gpui_kit::App) -> (Entity<Core>, Runtime) {
     let region = faf_app::infra::region::choose(settings.general.region);
     tracing::info!(?region, "FAF addresses");
     // GitHubUpdates captures the installer choice when ports_from_env runs.
-    // Only shared Windows installs use the classic client's installers.
-    if !faf_app::infra::client_choice::is_shared_install(faf_domain::native::ClientKind::Native) {
-        faf_app::infra::offer_native_beta_installers();
+    // On Windows this client is the one the release's installer carries; on
+    // Linux it is an archive that no installer may replace.
+    if !cfg!(windows) {
+        faf_app::infra::offer_no_installers();
     }
     let (core, runtime) = start_with_ports(faf_app::infra::ports_from_env, cx);
     runtime.0.spawn(async {
@@ -385,6 +463,12 @@ pub(crate) fn start_with_ports(
 
     let (tx, mut rx) = mpsc::unbounded_channel::<Slice>();
     let mut events = app.subscribe_shared();
+    let local_replays =
+        Arc::new(Mutex::new(Arc::new(app.with_state(|state| {
+            LocalReplayLibrary::from_slice(1, &state.replays.local)
+        }))));
+    let local_replays_bridge = Arc::clone(&local_replays);
+    let lag_app = app.clone();
     #[cfg(debug_assertions)]
     let dev = crate::dev::Tap::new(app.snapshot());
     #[cfg(debug_assertions)]
@@ -395,11 +479,41 @@ pub(crate) fn start_with_ports(
                 Ok(event) => {
                     #[cfg(debug_assertions)]
                     feed.event(event.clone());
+                    if let AppEvent::Replays(replay_event) = event.as_ref() {
+                        match replay_event {
+                            ReplayEvent::LocalLoaded { replays } => {
+                                LocalReplayLibrary::update(&local_replays_bridge, |current| {
+                                    LocalReplayLibrary::from_slice(
+                                        current.revision.wrapping_add(1),
+                                        replays,
+                                    )
+                                });
+                            }
+                            ReplayEvent::LocalDeleted { path } => {
+                                LocalReplayLibrary::update(&local_replays_bridge, |current| {
+                                    current.replace_path(path, None)
+                                });
+                            }
+                            ReplayEvent::VaultDownloaded { replay, .. } => {
+                                LocalReplayLibrary::update(&local_replays_bridge, |current| {
+                                    current.replace_path(&replay.path, Some(replay))
+                                });
+                            }
+                            _ => {}
+                        }
+                    }
                     slice_of(&event)
                 }
                 Err(RecvError::Lagged(_)) => {
                     #[cfg(debug_assertions)]
                     feed.snapshot(missed.snapshot());
+                    let replays = lag_app.with_state(|state| state.replays.local.clone());
+                    LocalReplayLibrary::update(&local_replays_bridge, |current| {
+                        LocalReplayLibrary::from_entries(
+                            current.revision.wrapping_add(1),
+                            replays.into_iter().map(Arc::new).collect(),
+                        )
+                    });
                     Slice::All
                 }
                 Err(RecvError::Closed) => break,
@@ -443,6 +557,7 @@ pub(crate) fn start_with_ports(
         Core {
             app,
             directory: Default::default(),
+            local_replays,
             delivery_errors,
             startup_in_progress: false,
             startup_error: None,

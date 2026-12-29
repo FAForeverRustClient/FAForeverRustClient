@@ -352,10 +352,9 @@ pub fn render_diagnostics_panels(
     }
 
     let core_mg = core.clone();
-    let mapgen_group = settings_group(
-        "settings-group-diag-mapgen",
-        Some(t("settings.section.debugWindows.title")),
-        vec![setting_row(
+    let mut debug_rows = super::connectivity::ice_debug_rows(core, debug, colors);
+    debug_rows.push(
+        setting_row(
             t("settings.debug.mapGeneratorWindow"),
             Some(t("settings.debug.mapGeneratorWindowHint")),
             None,
@@ -376,14 +375,28 @@ pub fn render_diagnostics_panels(
             ),
             colors,
         )
-        .into_any_element()],
+        .into_any_element(),
+    );
+    let debug_group = settings_group(
+        "settings-group-debug-windows",
+        Some(t("settings.section.debugWindows.title")),
+        debug_rows,
         colors,
     );
 
+    let perf_hit = super::sections::performance_matches(&view.search_query);
+    let perf_title = t("settings.perf.title");
+    let perf_hint = t("settings.perf.hint");
+
     vec![
         settings_group("settings-group-diagnostics", None, diag_rows, colors).into_any_element(),
-        super::performance::Performance.into_any_element(),
-        mapgen_group.into_any_element(),
+        super::controls::searchable_block(
+            &[&perf_title, &perf_hint],
+            super::performance::Performance(perf_hit),
+            colors,
+        )
+        .into_any_element(),
+        debug_group.into_any_element(),
     ]
 }
 

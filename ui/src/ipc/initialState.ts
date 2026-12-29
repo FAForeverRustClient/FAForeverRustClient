@@ -493,7 +493,13 @@ export const INITIAL_STATE: AppState = {
     "tiers": [],
     "seasonStatus": {
       "type": "idle"
-    }
+    },
+    "distributionQuery": null,
+    "distribution": null,
+    "distributionStatus": {
+      "type": "idle"
+    },
+    "distributionCachedAt": null
   },
   "playerCard": {
     "open": false,

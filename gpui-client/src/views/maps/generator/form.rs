@@ -1174,7 +1174,7 @@ impl GeneratorDialog {
                                                 div()
                                                     .flex()
                                                     .items_center()
-                                                    .gap(colors.space(1))
+                                                    .gap(colors.space(2))
                                                     .child(
                                                         crate::controls::button(("preset-apply", ix))
                                                             .flex_1()

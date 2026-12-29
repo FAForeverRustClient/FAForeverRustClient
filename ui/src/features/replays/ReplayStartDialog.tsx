@@ -126,7 +126,6 @@ export function ReplayStartDialog() {
       notice={reason === null ? null : { tone: "error", text: plainError(reason), title: reason }}
       footStart={failed ? null : (
         <Button
-          className="launch-progress-dismiss"
           title={t("replays.starting.dontShowAgainHint")}
           onClick={() => {
             void stopShowing();

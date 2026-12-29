@@ -49,9 +49,10 @@ const OVERRIDE_ENV: &str = "FAF_ICE_ADAPTER_JAR";
 /// was last asked, so a release FAF withdraws in favour of an older one is
 /// followed back.
 const CURRENT_FILE: &str = "current.txt";
-/// How long asking GitHub for the newest release may take. It is one small
-/// JSON answer; when it takes longer, GitHub is effectively unreachable.
-const LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long asking GitHub for the newest release may take. Exceeds
+/// `DOWNLOAD_CONNECT_TIMEOUT` (15 s) so a slow cold DNS lookup for
+/// `api.github.com` can complete before the lookup gives up.
+const LOOKUP_TIMEOUT: Duration = Duration::from_secs(20);
 /// How long the answer is good for. The client asks at startup, and again at
 /// a game start once this has passed, so a client left open for days still
 /// picks up a new adapter, without asking GitHub for every game: unsigned

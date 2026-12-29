@@ -1,5 +1,9 @@
-//! Which of the two clients the shared Windows installer carries is used: the
-//! native one or the classic (Tauri) one.
+//! Which of the two clients of a 1.2.0 or 1.2.1 installation on Windows is
+//! used: the native one or the classic (Tauri) one.
+//!
+//! Later installers carry the native client alone, under the classic one's
+//! executable name, and remove the second executable. Nothing here applies to
+//! them.
 //!
 //! Both executables sit in one folder and share its `natives/`. The classic
 //! one is what the shortcuts, `faf://` links, replay files and the updater
@@ -33,8 +37,7 @@ pub use faf_domain::native::{ClientChoice, ClientKind};
 /// The classic client's executable: the binary's name in
 /// `src-tauri/Cargo.toml`, which Tauri's installer keeps.
 const CLASSIC_EXE: &str = "faforever-rust-client.exe";
-/// The native client's, as `src-tauri/tauri.shared-installer.conf.json`
-/// installs it.
+/// The native client's, as 1.2.0 and 1.2.1 installed it.
 const NATIVE_EXE: &str = "faforever-client-native.exe";
 
 const CHOICE_FILE: &str = "client-choice";
@@ -503,21 +506,16 @@ mod tests {
         assert_eq!(place.classic_start(later), ClassicStart::Launch);
     }
 
-    /// The names here and in the installer's configuration are one contract.
+    /// The installer replaces the classic client under its name and removes
+    /// the second executable, so both names are one contract with it.
     #[test]
-    fn the_installer_installs_the_native_client_under_this_name() {
-        let config: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../src-tauri/tauri.shared-installer.conf.json"
-        ))
-        .expect("valid config");
-        assert_eq!(
-            config["bundle"]["resources"]["../gpui-client/target/release/faf-gpui.exe"],
-            NATIVE_EXE
-        );
+    fn the_installer_replaces_both_executables() {
         let manifest = include_str!("../../../../src-tauri/Cargo.toml");
         let binary = CLASSIC_EXE.trim_end_matches(".exe");
         assert!(manifest.contains(&format!("[[bin]]\nname = \"{binary}\"")));
-        let hooks = include_str!("../../../../src-tauri/windows/shared-installer.nsh");
-        assert!(hooks.contains(NATIVE_EXE));
+        let bundle = include_str!("../../../../scripts/bundle-native-client.mjs");
+        assert!(bundle.contains(&format!("\"{CLASSIC_EXE}\"")));
+        let hooks = include_str!("../../../../src-tauri/windows/native-installer.nsh");
+        assert!(hooks.contains(&format!("\"{NATIVE_EXE}\"")));
     }
 }

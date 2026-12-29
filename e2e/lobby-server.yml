@@ -1,0 +1,20 @@
+# What differs from the server's defaults, after FAF's own deployment
+# (`apps/faf-lobby-server/config/config.yaml` in FAForever/gitops-stack).
+LOG_LEVEL: "INFO"
+DB_SERVER: "mariadb"
+DB_NAME: "faf_lobby"
+DB_LOGIN: "root"
+DB_PASSWORD: "banana"
+MQ_SERVER: "rabbitmq"
+MQ_VHOST: "/faf-core"
+MQ_USER: "faf"
+MQ_PASSWORD: "banana"
+HYDRA_JWKS_URI: "http://jwks:8000/jwks.json"
+USE_POLICY_SERVER: false
+ALLOW_PASSWORD_LOGIN: false
+TRACK_PLAYER_STATE: false
+LADDER_1V1_OUTCOME_OVERRIDE: false
+LADDER_VIOLATIONS_ENABLED: false
+# The live queue waits up to 90 seconds between two searches for a match.
+QUEUE_POP_TIME_MIN: 5
+QUEUE_POP_TIME_MAX: 5

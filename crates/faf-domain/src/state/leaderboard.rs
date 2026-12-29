@@ -183,6 +183,185 @@ impl Default for RatingPage {
     }
 }
 
+/// Standard inclusive lower bounds (in rating points) used to bucket a
+/// rating board into uniform 100-point bands from `0` to `2400`, flanked by
+/// `< 0` and `2400+` open-ended tails.
+pub const RATING_DISTRIBUTION_THRESHOLDS: [i32; 25] = [
+    0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700,
+    1800, 1900, 2000, 2100, 2200, 2300, 2400,
+];
+
+/// Which rating board and activity window a distribution histogram describes.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RatingDistributionQuery {
+    pub leaderboard: String,
+    pub active_only: bool,
+}
+
+/// One rating bracket of a rating board's player distribution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RatingDistributionBucket {
+    /// Inclusive lower rating bound (`None` for the lowest open-ended tail).
+    pub min_rating: Option<i32>,
+    /// Exclusive upper rating bound (`None` for the highest open-ended tail).
+    pub max_rating: Option<i32>,
+    /// Players whose rating falls in this bracket.
+    pub count: i32,
+}
+
+impl RatingDistributionBucket {
+    /// Whether `rating` belongs to this bracket.
+    pub fn contains(&self, rating: i32) -> bool {
+        self.min_rating.is_none_or(|lo| rating >= lo)
+            && self.max_rating.is_none_or(|hi| rating < hi)
+    }
+}
+
+/// Player distribution across rating brackets for one rating leaderboard.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RatingDistribution {
+    pub leaderboard: String,
+    pub active_only: bool,
+    pub total_players: i32,
+    pub buckets: Vec<RatingDistributionBucket>,
+    /// Account that `own_rating` and `own_rank` belong to, so a cached copy
+    /// or an account switch can never attribute one player's mark to another.
+    #[serde(default)]
+    #[specta(optional)]
+    pub own_player_id: Option<i32>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub own_rating: Option<i32>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub own_rank: Option<i32>,
+}
+
+impl RatingDistribution {
+    /// Strip account-specific fields before persisting to a shared disk cache.
+    pub fn without_own_player(&self) -> Self {
+        Self {
+            own_player_id: None,
+            own_rating: None,
+            own_rank: None,
+            ..self.clone()
+        }
+    }
+
+    /// Bucket index containing `rating`, if any.
+    pub fn bucket_index_for(&self, rating: i32) -> Option<usize> {
+        self.buckets
+            .iter()
+            .position(|bucket| bucket.contains(rating))
+    }
+
+    /// Estimated median rating interpolated linearly across the 50th-percentile
+    /// bucket. Open-ended tails have no known width to interpolate across.
+    pub fn estimated_median_rating(&self) -> Option<i32> {
+        if self.total_players <= 0 || self.buckets.is_empty() {
+            return None;
+        }
+        let target = self.total_players as f64 * 0.5;
+        let mut seen = 0.0_f64;
+        for bucket in &self.buckets {
+            let count = bucket.count.max(0) as f64;
+            if seen + count >= target && count > 0.0 {
+                let frac = ((target - seen) / count).clamp(0.0, 1.0);
+                let estimate = match (bucket.min_rating, bucket.max_rating) {
+                    (Some(lo), Some(hi)) => lo as f64 + (hi - lo) as f64 * frac,
+                    _ => return None,
+                };
+                return Some(estimate.round() as i32);
+            }
+            seen += count;
+        }
+        None
+    }
+
+    /// Percentage of the ladder at or above `rank` (for example rank 150 of
+    /// 10,000 is `1.5`), clamped into `(0.0, 100.0]`.
+    pub fn top_percent(&self, rank: i32) -> Option<f64> {
+        if self.total_players <= 0 || rank <= 0 {
+            return None;
+        }
+        let pct = (rank as f64 / self.total_players as f64) * 100.0;
+        Some(pct.clamp(0.01, 100.0))
+    }
+
+    /// Cumulative share of players with ratings at or above `bucket_index`
+    /// (inclusive), as a percentage in `[0.0, 100.0]`.
+    pub fn bucket_top_percent(&self, bucket_index: usize) -> Option<f64> {
+        if self.total_players <= 0 || bucket_index >= self.buckets.len() {
+            return None;
+        }
+        let at_or_above: i64 = self.buckets[bucket_index..]
+            .iter()
+            .map(|b| i64::from(b.count.max(0)))
+            .sum();
+        if at_or_above <= 0 {
+            return Some(0.0);
+        }
+        let pct = (at_or_above as f64 / self.total_players as f64) * 100.0;
+        Some(pct.clamp(0.0, 100.0))
+    }
+}
+
+/// Convert `total` and ascending `(threshold, count_with_rating_ge_threshold)`
+/// pairs into non-negative rating buckets whose counts sum to `total`.
+///
+/// Enforces monotonic cumulative counts so concurrent ladder updates between
+/// count requests never yield negative bucket sizes.
+pub fn build_distribution_buckets(
+    total: i32,
+    cumulative_ge: &[(i32, i32)],
+) -> Vec<RatingDistributionBucket> {
+    let total = total.max(0);
+    if cumulative_ge.is_empty() {
+        return vec![RatingDistributionBucket {
+            min_rating: None,
+            max_rating: None,
+            count: total,
+        }];
+    }
+    let mut pairs: Vec<(i32, i32)> = cumulative_ge.to_vec();
+    pairs.sort_by_key(|(threshold, _)| *threshold);
+
+    let mut monotonic = Vec::with_capacity(pairs.len());
+    let mut ceiling = total;
+    for (threshold, count) in pairs {
+        let clamped = count.clamp(0, ceiling);
+        monotonic.push((threshold, clamped));
+        ceiling = clamped;
+    }
+
+    let mut buckets = Vec::with_capacity(monotonic.len() + 1);
+    let (first_t, first_ge) = monotonic[0];
+    buckets.push(RatingDistributionBucket {
+        min_rating: None,
+        max_rating: Some(first_t),
+        count: (total - first_ge).max(0),
+    });
+    for window in monotonic.windows(2) {
+        let (lo, lo_ge) = window[0];
+        let (hi, hi_ge) = window[1];
+        buckets.push(RatingDistributionBucket {
+            min_rating: Some(lo),
+            max_rating: Some(hi),
+            count: (lo_ge - hi_ge).max(0),
+        });
+    }
+    let (last_t, last_ge) = *monotonic.last().expect("non-empty");
+    buckets.push(RatingDistributionBucket {
+        min_rating: Some(last_t),
+        max_rating: None,
+        count: last_ge.max(0),
+    });
+    buckets
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SeasonLeaderboard {
@@ -234,6 +413,18 @@ pub struct LeaderboardState {
     pub season_entries: Vec<LeaderboardEntry>,
     pub tiers: Vec<LeaderboardTier>,
     pub season_status: LeaderboardStatus,
+    #[serde(default)]
+    #[specta(optional)]
+    pub distribution_query: Option<RatingDistributionQuery>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub distribution: Option<RatingDistribution>,
+    #[serde(default)]
+    pub distribution_status: LeaderboardStatus,
+    /// Unix seconds of the disk snapshot while a cached distribution is shown.
+    #[serde(default)]
+    #[specta(optional)]
+    pub distribution_cached_at: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -306,6 +497,21 @@ pub enum LeaderboardEvent {
     SeasonLoadFailed {
         reason: String,
     },
+    #[serde(rename_all = "camelCase")]
+    DistributionLoading {
+        query: RatingDistributionQuery,
+    },
+    #[serde(rename_all = "camelCase")]
+    DistributionLoaded {
+        #[serde(default)]
+        #[specta(optional)]
+        cached_at: Option<u32>,
+        distribution: RatingDistribution,
+    },
+    #[serde(rename_all = "camelCase")]
+    DistributionLoadFailed {
+        reason: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -319,6 +525,10 @@ pub enum LeaderboardCommand {
     #[serde(rename_all = "camelCase")]
     LoadRatings {
         query: RatingQuery,
+    },
+    #[serde(rename_all = "camelCase")]
+    LoadDistribution {
+        query: RatingDistributionQuery,
     },
     #[serde(rename_all = "camelCase")]
     SelectLeague {
@@ -424,6 +634,35 @@ pub fn reduce(state: &mut LeaderboardState, event: &LeaderboardEvent) {
                 reason: reason.clone(),
             };
         }
+        LeaderboardEvent::DistributionLoading { query } => {
+            if state.distribution_query.as_ref() != Some(query) {
+                state.distribution = None;
+                state.distribution_cached_at = None;
+            }
+            state.distribution_query = Some(query.clone());
+            state.distribution_status = LeaderboardStatus::Loading;
+        }
+        LeaderboardEvent::DistributionLoaded {
+            cached_at,
+            distribution,
+        } => {
+            state.distribution_query = Some(RatingDistributionQuery {
+                leaderboard: distribution.leaderboard.clone(),
+                active_only: distribution.active_only,
+            });
+            state.distribution = Some(distribution.clone());
+            state.distribution_cached_at = *cached_at;
+            state.distribution_status = if cached_at.is_some() {
+                LeaderboardStatus::Loading
+            } else {
+                LeaderboardStatus::Ready
+            };
+        }
+        LeaderboardEvent::DistributionLoadFailed { reason } => {
+            state.distribution_status = LeaderboardStatus::Failed {
+                reason: reason.clone(),
+            };
+        }
     }
 }
 
@@ -505,5 +744,60 @@ mod tests {
         assert_eq!(state.selected_league_id, Some(8));
         assert_eq!(state.selected_season_id, None);
         assert!(state.season_entries.is_empty());
+    }
+
+    #[test]
+    fn distribution_buckets_enforce_monotonicity_and_preserve_total() {
+        // Deliberately non-monotonic cumulative counts (e.g. ladder moved by 2
+        // players between requests) must never produce negative buckets.
+        let buckets = build_distribution_buckets(100, &[(0, 95), (500, 98), (1000, 40), (1500, 5)]);
+        assert_eq!(buckets.len(), 5);
+        assert_eq!(buckets[0].min_rating, None);
+        assert_eq!(buckets[0].max_rating, Some(0));
+        assert_eq!(buckets[0].count, 5);
+        assert_eq!(buckets[1].count, 0);
+        assert_eq!(buckets[2].count, 55);
+        assert_eq!(buckets[3].count, 35);
+        assert_eq!(buckets[4].min_rating, Some(1500));
+        assert_eq!(buckets[4].max_rating, None);
+        assert_eq!(buckets[4].count, 5);
+        let sum: i32 = buckets.iter().map(|b| b.count).sum();
+        assert_eq!(sum, 100);
+    }
+
+    #[test]
+    fn distribution_does_not_invent_a_median_inside_an_open_tail() {
+        for above in [0, 100] {
+            let dist = RatingDistribution {
+                total_players: 100,
+                buckets: build_distribution_buckets(100, &[(0, above), (2400, above)]),
+                ..RatingDistribution::default()
+            };
+            assert_eq!(dist.estimated_median_rating(), None);
+        }
+    }
+
+    #[test]
+    fn distribution_helpers_locate_bucket_median_and_percentile() {
+        let dist = RatingDistribution {
+            leaderboard: "global".into(),
+            active_only: true,
+            total_players: 100,
+            buckets: build_distribution_buckets(100, &[(0, 95), (500, 75), (1000, 25), (1500, 5)]),
+            own_player_id: Some(7),
+            own_rating: Some(1200),
+            own_rank: Some(10),
+        };
+        assert_eq!(dist.bucket_index_for(-50), Some(0));
+        assert_eq!(dist.bucket_index_for(0), Some(1));
+        assert_eq!(dist.bucket_index_for(1200), Some(3));
+        assert_eq!(dist.bucket_index_for(2100), Some(4));
+        assert_eq!(dist.estimated_median_rating(), Some(750));
+        assert_eq!(dist.top_percent(10), Some(10.0));
+        assert_eq!(dist.bucket_top_percent(3), Some(25.0));
+        let scrubbed = dist.without_own_player();
+        assert_eq!(scrubbed.own_player_id, None);
+        assert_eq!(scrubbed.own_rating, None);
+        assert_eq!(scrubbed.own_rank, None);
     }
 }

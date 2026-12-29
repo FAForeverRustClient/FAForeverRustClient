@@ -26,7 +26,7 @@ const NOTIFICATION_SECTIONS: Record<string, SectionKey> = {
   folders: "paths",
   // "How much disk is this using", which is the alert's whole subject.
   gameCache: "cache",
-  updates: "general",
+  updates: "updates",
   general: "general",
   appearance: "appearance",
   chat: "chat",

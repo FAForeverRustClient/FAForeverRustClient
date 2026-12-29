@@ -288,8 +288,8 @@ pub(super) fn summarise_decoded_name(decoded: &DecodedMapName) -> Vec<String> {
 }
 
 /// Labelled parameter rows for a decoded generated map (used in the results
-/// pane and enlarged preview footer).
-pub(super) fn generator_parameters(decoded: &DecodedMapName) -> Vec<(String, String)> {
+/// pane and in the footer of the enlarged previews, here and in Play).
+pub(in crate::views) fn generator_parameters(decoded: &DecodedMapName) -> Vec<(String, String)> {
     let mut rows = vec![
         (
             t("maps.generate.mapSize"),

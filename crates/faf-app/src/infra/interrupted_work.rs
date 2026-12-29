@@ -61,12 +61,16 @@ enum Artifact {
     Upload,
 }
 
+pub(super) fn is_vault_download(name: &str) -> bool {
+    name.strip_prefix(".faf-download-").is_some_and(|suffix| {
+        suffix.len() == 16 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
+}
+
 fn matches_artifact(name: &str, kind: Artifact) -> bool {
     match kind {
         Artifact::Install => super::vault_install::is_install_staging_name(name),
-        Artifact::Download => name.strip_prefix(".faf-download-").is_some_and(|suffix| {
-            suffix.len() == 16 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
-        }),
+        Artifact::Download => is_vault_download(name),
         Artifact::ReplaySpool => name.strip_prefix(".faf-replay-").is_some_and(|suffix| {
             suffix.len() == 16 && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric())
         }),

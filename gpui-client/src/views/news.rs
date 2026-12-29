@@ -36,7 +36,7 @@ enum State {
 
 /// Shared news hub loader started at application boot so the public news
 /// files and their pictures load in parallel with OAuth session restore.
-struct NewsLoader {
+pub(crate) struct NewsLoader {
     state: State,
     _load: Option<Task<()>>,
 }
@@ -149,6 +149,21 @@ pub(crate) fn preload(cx: &mut App) {
     cx.set_global(PreloadedNews(loader));
 }
 
+pub(crate) fn shared_loader(cx: &mut App) -> Entity<NewsLoader> {
+    if let Some(preloaded) = cx.try_global::<PreloadedNews>() {
+        return preloaded.0.clone();
+    }
+    let loader = cx.new(|_| NewsLoader::new());
+    cx.set_global(PreloadedNews(loader.clone()));
+    loader
+}
+
+impl NewsLoader {
+    pub(crate) fn cached_note(&self) -> Option<String> {
+        stored_since(&self.state).map(stored_note)
+    }
+}
+
 pub struct NewsView {
     _navigation: Subscription,
     _loader_observation: Subscription,
@@ -160,14 +175,7 @@ pub struct NewsView {
 
 impl NewsView {
     pub fn new(core: Entity<Core>, _window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let loader = cx
-            .try_global::<PreloadedNews>()
-            .map(|preloaded| preloaded.0.clone())
-            .unwrap_or_else(|| {
-                let loader = cx.new(|_| NewsLoader::new());
-                cx.set_global(PreloadedNews(loader.clone()));
-                loader
-            });
+        let loader = shared_loader(cx);
         let loader_observation = cx.observe(&loader, |_, _, cx| cx.notify());
         let active = |core: &Entity<Core>, cx: &App| {
             core.read(cx)
@@ -256,7 +264,6 @@ impl Render for NewsView {
             .overflow_hidden()
             .child(toolbar(
                 NEWS_HUB_URL,
-                stored_since(&self.loader.read(cx).state).map(stored_note),
                 Some(reload.into_any_element()),
                 &colors,
             ))
@@ -333,15 +340,8 @@ fn stored_note(since: std::time::SystemTime) -> String {
 }
 
 /// The web embed's strip: the page's origin at the start, the way out at the
-/// end (after `extra`, such as Reload), a hairline under both. `note` says the
-/// page is not current; it stands in the strip, whose height is fixed, so it
-/// never moves the page.
-fn toolbar(
-    url: &'static str,
-    note: Option<String>,
-    extra: Option<AnyElement>,
-    colors: &Tokens,
-) -> Div {
+/// end (after `extra`, such as Reload), a hairline under both.
+fn toolbar(url: &'static str, extra: Option<AnyElement>, colors: &Tokens) -> Div {
     div()
         .flex_none()
         .flex()
@@ -361,19 +361,6 @@ fn toolbar(
                 .text_color(colors.muted)
                 .child(host(url).to_string()),
         )
-        .children(note.map(|note| {
-            div()
-                .id("news-cached")
-                .role(Role::Status)
-                .aria_label(note.clone())
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(px(11.))
-                .line_height(relative(1.45))
-                .text_color(colors.muted)
-                .child(note)
-        }))
         .child(
             div()
                 .flex_none()

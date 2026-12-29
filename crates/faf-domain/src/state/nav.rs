@@ -95,6 +95,7 @@ pub enum SettingsSection {
     Cache,
     Connectivity,
     Diagnostics,
+    Updates,
 }
 
 /// The list open inside Changelog: FAForever's game patches, this client's own

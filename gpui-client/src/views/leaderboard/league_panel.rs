@@ -620,6 +620,8 @@ impl LeaderboardView {
             .unwrap_or(0)
             .max(1);
         const PLOT: f32 = 100.;
+        // Leave room for the count and the two 2 px insets on narrow charts.
+        let min_slot = if max < 100 { 18. } else { 24. };
         let placed = t_count("leaderboard.leagues.placedCount", entries.len() as i64);
         let chart = div()
             .id("leaderboard-distribution")
@@ -627,7 +629,9 @@ impl LeaderboardView {
             .aria_label(crate::i18n::label("leaderboard.leagues.population"))
             .flex()
             .items_end()
-            .gap(colors.space(1))
+            .gap(colors.space(2))
+            .overflow_x_scroll()
+            .restrict_scroll_to_axis()
             .px(colors.space(1))
             .mt(colors.space(1))
             .border_b_1()
@@ -635,20 +639,19 @@ impl LeaderboardView {
             .children(groups.into_iter().map(|(division, group)| {
                 let color = names::division_color(&division, cx);
                 let grandmaster = names::is_grandmaster(&division);
+                // Equal tier slots keep the extra gap exclusive to division boundaries.
                 div()
                     .flex()
                     .flex_col()
                     .items_center()
                     .flex_grow(group.len() as f32)
                     .flex_basis(px(0.))
-                    .min_w_0()
+                    .min_w(px(min_slot * group.len() as f32))
                     .gap(colors.space(1))
                     .child(
                         div()
                             .flex()
                             .w_full()
-                            .justify_between()
-                            .gap(px(2.))
                             .children(group.into_iter().map(|tier| {
                                 let count = counts.get(&tier.division_order).copied().unwrap_or(0);
                                 let height = if count == 0 {
@@ -671,13 +674,13 @@ impl LeaderboardView {
                                     .flex_col()
                                     .items_center()
                                     .flex_1()
-                                    .min_w(px(12.))
-                                    .max_w(px(28.))
+                                    .min_w_0()
                                     .tooltip(tip(format!("{name}: {count}")))
                                     .child(
                                         div()
                                             .h(px(PLOT + 4.))
                                             .w_full()
+                                            .px(px(2.))
                                             .flex()
                                             .flex_col()
                                             .justify_end()
@@ -693,6 +696,7 @@ impl LeaderboardView {
                                             .child(
                                                 div()
                                                     .w_full()
+                                                    .max_w(px(30.))
                                                     .h(px(height))
                                                     .rounded_t(colors.radius("sm"))
                                                     .bg(color)

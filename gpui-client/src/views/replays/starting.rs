@@ -337,10 +337,9 @@ impl ReplayStartDialog {
             .gap(colors.space(2))
             .px(colors.space(4))
             .pb(colors.space(4))
-            .child(div().flex_1().when(failed.is_none(), |start| {
+            .child(div().flex_1().flex().when(failed.is_none(), |start| {
                 start.child(
                     crate::controls::button("replay-starting-dont-show")
-                        .ghost()
                         .small()
                         .h(px(32.))
                         .label(crate::i18n::label("replays.starting.dontShowAgain"))

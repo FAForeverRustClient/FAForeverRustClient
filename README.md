@@ -215,6 +215,8 @@ them in [`docs/PROJECT_GUIDE.md`](docs/PROJECT_GUIDE.md#8-repository-guardrails)
 ## Support the developers
 
 If you enjoy the client, you can support its developers Seraphim-Noob and Nory on
-[Ko-fi](https://ko-fi.com/rustclientdevs). Contributions are split 50/50 between the two
-after fees. This is not a donation to FAForever itself, and it brings no perks: the client
-stays the same for everyone.
+[Ko-fi](https://ko-fi.com/rustclientdevs), or monthly on
+[Patreon](https://www.patreon.com/cw/rustclientdevs). Contributions on either are split 50/50
+between the two after fees. This is not a donation to FAForever itself. Patreon supporters
+get a role on our Discord as a thank you, but no advantages in the client: it stays free and
+the same for everyone.

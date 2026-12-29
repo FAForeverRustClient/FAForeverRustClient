@@ -1,0 +1,6 @@
+- Cached leaderboard results no longer shift down when the last update time and Retry appear.
+- News now shows its cached update time beside the client version.
+- The Ratings activity filters now have space between them.
+- The player results filters now have more space between buttons.
+- Replay analysis buttons have more space in the build order and heatmap views.
+- Map generator preset buttons are spaced farther apart.

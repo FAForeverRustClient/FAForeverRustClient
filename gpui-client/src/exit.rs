@@ -13,6 +13,10 @@
 //! - off: the client asks first, with the web client's warning
 //!   (`shell.exitGuard.*`). The tray's Quit asks too.
 //!
+//! An update that has started its installer exits too, without asking: the
+//! installer waits for this program to release its file, and starts the new
+//! version afterwards. The core starts none during a game.
+//!
 //! Every exit, however it comes, deletes the generated maps nobody kept, as
 //! the Tauri shell does.
 
@@ -257,8 +261,8 @@ impl MinimizedState for Window {
     }
 }
 
-/// Exit once the game a hidden client waits on has ended and its replay is up,
-/// and delete the generated maps nobody kept at every exit.
+/// Exit once an update's installer has started, or once the game a hidden
+/// client waits on has ended and its replay is up, and delete the generated maps nobody kept at every exit.
 pub fn watch(core: Entity<Core>, cx: &mut App) {
     let sweep_core = core.clone();
     cx.on_app_quit(move |cx| {
@@ -291,6 +295,15 @@ pub fn watch(core: Entity<Core>, cx: &mut App) {
                 Some(Err(reason)) => tracing::warn!(%reason, "kept the generated maps on exit"),
                 None => tracing::warn!("gave up removing generated maps on exit"),
             }
+        }
+    })
+    .detach();
+
+    #[cfg(windows)]
+    cx.subscribe(&core, |core, event: &crate::core::StateChanged, cx| {
+        if event.touches(crate::core::Slice::ClientUpdate) && core.read(cx).update_started() {
+            tracing::info!("the installer has started: exiting for the update");
+            cx.quit();
         }
     })
     .detach();
