@@ -1437,8 +1437,8 @@ impl PlayView {
     }
 
     /// The host's name colour, as chat would print it: a colour picked for
-    /// that player, then the own, friend and foe colours, then the shared
-    /// palette when coloured names are on.
+    /// that player, then the own, friend and foe colours, then the name's own
+    /// colour when coloured names are on.
     fn name_color(&self, name: &str, cx: &App) -> Hsla {
         let colors = tokens(cx);
         let names = &self.name_colors;
@@ -1459,14 +1459,7 @@ impl PlayView {
                 } else if self.foes.contains(&key) {
                     hex_color(&names.foes).unwrap_or_else(|| colors.color("foe"))
                 } else if self.colored_names && !name.is_empty() {
-                    let palette = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5"];
-                    let hash = name
-                        .bytes()
-                        .map(|byte| byte.to_ascii_lowercase())
-                        .fold(0usize, |hash, byte| {
-                            hash.wrapping_mul(31).wrapping_add(usize::from(byte))
-                        });
-                    colors.color(palette[hash % palette.len()])
+                    colors.nick_color(name)
                 } else {
                     colors.text
                 }
