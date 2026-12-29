@@ -1,0 +1,1 @@
+- Installed map and mod folders reopen across restarts without re-parsing unchanged metadata files.
