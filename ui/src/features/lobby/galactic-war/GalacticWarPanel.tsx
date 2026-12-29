@@ -183,8 +183,8 @@ export function GalacticWarPanel({
   const ownGuess = ownFaction ? factionNumber(ownFaction.name ?? "") : null;
   const ownNumber = ownGuess === factionNumber("") ? null : ownGuess;
   // The whole tab takes the player's faction as its theme: its colour for the
-  // accents, its emblem and texture behind the boards. Without one, the
-  // client's own accent and no texture.
+  // accents and for the nebula behind the boards. Without one, the client's
+  // own accent and a neutral nebula.
   const theme = ownNumber === null ? undefined : FACTION_NAMES[ownNumber]?.toLowerCase();
   const themeStyle =
     ownNumber === null ? undefined : ({ "--gw-theme": FACTION_COLORS[ownNumber] } as CSSProperties);
@@ -266,14 +266,12 @@ export function GalacticWarPanel({
       data-faction={theme}
       style={themeStyle}
     >
-      {/* The scenery behind the boards: a nebula in the faction's colour, a
-          field of stars over it, and a vignette. Decoration only, and drawn
-          under everything. */}
-      {ownNumber !== null ? (
-        <div className="gw-backdrop" aria-hidden="true">
-          <GalacticWarStarfield />
-        </div>
-      ) : null}
+      {/* The scenery behind the boards: a nebula in the faction's colour (a
+          neutral one without a faction), a field of stars over it, and a
+          vignette. Decoration only, and drawn under everything. */}
+      <div className="gw-backdrop" aria-hidden="true">
+        <GalacticWarStarfield />
+      </div>
       <aside className="gw-column gw-column-info">
         <header className="gw-column-head">
           <h3>{t("lobby.galacticWar.client.title")}</h3>

@@ -98,7 +98,10 @@ impl ReplaySortField {
             ReplaySortField::StartTime => "startTime",
             ReplaySortField::EndTime => "endTime",
             ReplaySortField::Duration => "replayTicks",
-            ReplaySortField::ReviewScore => "reviewsSummary.averageScore",
+            // Not the average: one five-star review would come before seven
+            // of them (#965). The lower bound counts both the score and how
+            // many gave it, and is what the map and mod vaults sort by.
+            ReplaySortField::ReviewScore => "reviewsSummary.lowerBound",
             ReplaySortField::Title => "name",
             ReplaySortField::Id => "id",
             ReplaySortField::VictoryCondition => "victoryCondition",
@@ -283,12 +286,19 @@ impl ReplayQuery {
     /// The API's `sort` parameter. A leading `-` means descending.
     pub fn sort_param(&self) -> String {
         let property = self.sort_by.property();
+        // Every replay with one five-star review has the same score, so the
+        // newest of them come first, and the pages do not overlap.
+        let property = if self.sort_by == ReplaySortField::ReviewScore {
+            format!("{property},-id")
+        } else {
+            property.to_owned()
+        };
         // Newest first whichever way the rating order points: the direction
         // is applied to the rows, not to the reading.
         if self.sort_descending || self.sort_by.sorts_locally() {
             format!("-{property}")
         } else {
-            property.to_string()
+            property
         }
     }
 
@@ -1330,9 +1340,9 @@ mod tests {
         q.sort_descending = false;
         assert_eq!(q.sort_param(), "startTime");
         q.sort_by = ReplaySortField::ReviewScore;
-        assert_eq!(q.sort_param(), "reviewsSummary.averageScore");
+        assert_eq!(q.sort_param(), "reviewsSummary.lowerBound,-id");
         q.sort_descending = true;
-        assert_eq!(q.sort_param(), "-reviewsSummary.averageScore");
+        assert_eq!(q.sort_param(), "-reviewsSummary.lowerBound,-id");
     }
 
     #[test]
@@ -1341,7 +1351,7 @@ mod tests {
             (ReplaySortField::StartTime, "startTime"),
             (ReplaySortField::EndTime, "endTime"),
             (ReplaySortField::Duration, "replayTicks"),
-            (ReplaySortField::ReviewScore, "reviewsSummary.averageScore"),
+            (ReplaySortField::ReviewScore, "reviewsSummary.lowerBound"),
             (ReplaySortField::Title, "name"),
             (ReplaySortField::Id, "id"),
             (ReplaySortField::VictoryCondition, "victoryCondition"),

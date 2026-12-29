@@ -674,8 +674,8 @@
 /* With a faction known, the tab is drawn in it: a glow from above, the
    faction's own texture and emblem behind the boards, a vignette, and its
    colour wherever the tab had the client's accent. Everything reads
-   `--gw-theme`, which the panel sets from the faction; without one these
-   rules do not apply and the tab keeps the client's look. */
+   `--gw-theme`, which the panel sets from the faction; without one the tab
+   keeps the client's look, over the same sky in a neutral colour. */
 .gw-layout {
   position: relative;
   isolation: isolate;
@@ -694,15 +694,15 @@
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
-  /* A nebula in the faction's colour, as clouds of different size and
-     strength rather than one even glow: the brightest above the dial, a
-     thinner drift along the left, a faint one low on the right, and the
-     edges sinking into the page. */
+  /* A nebula in the faction's colour, or a neutral one for a player without
+     a faction, as clouds of different size and strength rather than one even
+     glow: the brightest above the dial, a thinner drift along the left, a
+     faint one low on the right, and the edges sinking into the page. */
   background:
-    radial-gradient(ellipse 34% 30% at 50% 6%, color-mix(in srgb, var(--gw-theme) 30%, transparent), transparent 70%),
-    radial-gradient(ellipse 46% 26% at 22% 34%, color-mix(in srgb, var(--gw-theme) 13%, transparent), transparent 72%),
-    radial-gradient(ellipse 30% 40% at 84% 70%, color-mix(in srgb, var(--gw-theme) 10%, transparent), transparent 70%),
-    radial-gradient(ellipse 60% 22% at 60% 46%, color-mix(in srgb, var(--gw-theme) 6%, transparent), transparent 75%),
+    radial-gradient(ellipse 34% 30% at 50% 6%, color-mix(in srgb, var(--gw-theme, var(--color-muted)) 30%, transparent), transparent 70%),
+    radial-gradient(ellipse 46% 26% at 22% 34%, color-mix(in srgb, var(--gw-theme, var(--color-muted)) 13%, transparent), transparent 72%),
+    radial-gradient(ellipse 30% 40% at 84% 70%, color-mix(in srgb, var(--gw-theme, var(--color-muted)) 10%, transparent), transparent 70%),
+    radial-gradient(ellipse 60% 22% at 60% 46%, color-mix(in srgb, var(--gw-theme, var(--color-muted)) 6%, transparent), transparent 75%),
     radial-gradient(ellipse 120% 90% at 50% 50%, transparent 55%, color-mix(in srgb, var(--color-bg) 70%, transparent) 100%);
 }
 
@@ -721,9 +721,9 @@
 /* The boards and columns let the scenery through a little. Their outlines
    stay the client's own: the faction's colour is for the scenery, the dial
    and the cards, and on every panel edge it was too much of it. */
-.gw-layout.is-themed .gw-board,
-.gw-layout.is-themed .gw-column-info,
-.gw-layout.is-themed .gw-column-how {
+.gw-layout .gw-board,
+.gw-layout .gw-column-info,
+.gw-layout .gw-column-how {
   background: color-mix(in srgb, var(--color-surface) 70%, transparent);
   -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);

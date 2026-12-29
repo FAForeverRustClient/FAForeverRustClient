@@ -254,14 +254,19 @@ fn sort_duration(replay: &VaultReplay) -> Option<i32> {
     replay.game_duration_seconds.or(replay.duration_seconds)
 }
 
-/// Review scores are `f32`, which is not `Ord`. Hundredths as an integer keeps
-/// the ordering exact for the one decimal place a five-point scale carries,
-/// and drops a `NaN` into the "no value" bucket where it belongs.
+/// The API's `reviewsSummary.lowerBound`, worked out from the average and the
+/// count a row carries, as an integer because `f32` is not `Ord`.
+///
+/// It is the lower bound of the Wilson score interval, with each review
+/// counting as a positive share of 0 (one star) to 1 (five stars): the
+/// database's `update_game_reviews_summary`. A `NaN` average has no value.
 fn review_key(replay: &VaultReplay) -> Option<i32> {
-    replay
-        .reviews_average
-        .filter(|score| score.is_finite())
-        .map(|score| (score * 100.0).round() as i32)
+    let average = replay.reviews_average.filter(|score| score.is_finite())?;
+    let reviews = f64::from(replay.reviews_count.unwrap_or(1).max(1));
+    let positive = ((f64::from(average) - 1.0) / 4.0).clamp(0.0, 1.0);
+    let spread = (positive * (1.0 - positive) * reviews + 0.9604).sqrt();
+    let bound = (positive + (1.9208 - 1.96 * spread) / reviews) / (1.0 + 3.8416 / reviews);
+    Some((bound * 1_000_000.0).round() as i32)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -1775,6 +1780,21 @@ mod tests {
         let mut ascending = rows.clone();
         sort_vault_replays(&mut ascending, ReplaySortField::ReviewScore, false);
         assert_eq!(uids(&ascending), vec![3, 2, 1]);
+    }
+
+    #[test]
+    fn many_good_reviews_come_before_a_single_one() {
+        // Issue 965: seven times five stars stood below replays with one.
+        let mut rows = vec![row(1), row(2), row(3), row(4)];
+        for (replay, (average, count)) in
+            rows.iter_mut()
+                .zip([(5.0, 1), (5.0, 7), (4.5, 7), (5.0, 1)])
+        {
+            replay.reviews_average = Some(average);
+            replay.reviews_count = Some(count);
+        }
+        sort_vault_replays(&mut rows, ReplaySortField::ReviewScore, true);
+        assert_eq!(uids(&rows), vec![2, 3, 1, 4]);
     }
 
     #[test]

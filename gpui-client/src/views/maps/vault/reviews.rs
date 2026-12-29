@@ -4,7 +4,7 @@ use faf_domain::state::{
 };
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{Disableable, Selectable, WindowExt};
+use gpui_kit::component::{Disableable, WindowExt};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -32,15 +32,27 @@ pub(in crate::views) fn open(
     let view = cx.new(|cx| Reviews::new(core.clone(), target.clone(), window, cx));
     core.read(cx).dispatch(ReviewsCommand::Open { target });
     let core = core.clone();
-    window.open_dialog(cx, move |dialog, window, _| {
+    window.open_dialog(cx, move |dialog, window, cx| {
         let core = core.clone();
-        dialog
+        crate::controls::dialog_frame(dialog, cx)
             .title(title.clone())
-            .width((window.viewport_size().width - px(32.)).clamp(px(240.), px(640.)))
+            .width(dialog_width(window.viewport_size().width))
             .on_close(move |_, _, cx| core.read(cx).dispatch(ReviewsCommand::Close))
             .child(view.clone())
     });
 }
+
+fn dialog_width(viewport: Pixels) -> Pixels {
+    (viewport - px(32.)).clamp(px(240.), px(1040.))
+}
+
+/// Whether the ratings and the own review fit beside each other.
+fn side_by_side(viewport: Pixels) -> bool {
+    dialog_width(viewport) >= px(860.)
+}
+
+/// No star picked yet: none is lit and the review cannot be posted.
+const NO_SCORE: i32 = 0;
 
 struct Reviews {
     core: Entity<Core>,
@@ -90,7 +102,7 @@ impl Reviews {
             own: None,
             others: Vec::new(),
             can_write: false,
-            score: MAX_SCORE,
+            score: NO_SCORE,
             hover_score: None,
             text,
             grid: Grid::default(),
@@ -124,7 +136,7 @@ impl Reviews {
         self.grid
             .sync(1, self.others.iter().map(|review| review.id.to_string()));
         if own != self.own {
-            self.score = own.as_ref().map_or(MAX_SCORE, |review| review.score);
+            self.score = own.as_ref().map_or(NO_SCORE, |review| review.score);
             let value = own.as_ref().map_or("", |review| review.text.as_str());
             self.text
                 .update(cx, |text, cx| text.set_value(value, window, cx));
@@ -142,29 +154,33 @@ impl Reviews {
         let average = if self.summary.total == 0 {
             t("common.notAvailable")
         } else {
-            format!(
-                "{:.1} / {MAX_SCORE}",
-                self.summary.average_tenths as f32 / 10.
-            )
+            format!("{:.1}", self.summary.average_tenths as f32 / 10.)
         };
+        let rounded = (self.summary.average_tenths as f32 / 10.).round() as i32;
         div()
             .flex()
-            .gap(theme.space(4))
+            .gap(px(28.))
             .items_center()
-            .p(theme.space(3))
+            .px(px(24.))
+            .py(px(20.))
             .bg(theme.surface_raised)
             .rounded(theme.radius("md"))
             .child(
                 div()
+                    .flex_none()
+                    .min_w(px(104.))
                     .flex()
                     .flex_col()
-                    .gap(theme.space(1))
+                    .items_center()
+                    .gap(px(10.))
                     .child(
                         div()
-                            .text_size(px(20.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(34.))
+                            .line_height(relative(1.))
+                            .font_weight(FontWeight::BOLD)
                             .child(average),
                     )
+                    .child(stars(rounded, 15., theme))
                     .child(
                         div()
                             .text_size(px(12.))
@@ -175,41 +191,36 @@ impl Reviews {
                             )),
                     ),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.space(1))
-                    .children((MIN_SCORE..=MAX_SCORE).rev().map(|score| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(theme.space(2))
-                            .text_size(px(12.))
-                            .child(format!("{score} ★"))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .h(theme.space(1))
-                                    .rounded_full()
-                                    .bg(theme.border)
-                                    .child(
-                                        div()
-                                            .h_full()
-                                            .rounded_full()
-                                            .bg(theme.accent)
-                                            .w(relative(self.summary.percentage(score) / 100.)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .min_w(theme.space(4))
-                                    .text_color(theme.muted)
-                                    .child(self.summary.count(score).to_string()),
-                            )
-                    })),
-            )
+            .child(div().flex_1().flex().flex_col().gap(px(8.)).children(
+                (MIN_SCORE..=MAX_SCORE).rev().map(|score| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(theme.space(2))
+                        .text_size(px(12.))
+                        .child(format!("{score} ★"))
+                        .child(
+                            div()
+                                .flex_1()
+                                .h(px(8.))
+                                .rounded_full()
+                                .bg(theme.border)
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .rounded_full()
+                                        .bg(theme.color("rating"))
+                                        .w(relative(self.summary.percentage(score) / 100.)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .min_w(theme.space(4))
+                                .text_color(theme.muted)
+                                .child(self.summary.count(score).to_string()),
+                        )
+                }),
+            ))
     }
 
     fn editor(&self, cx: &mut Context<Self>) -> Div {
@@ -227,14 +238,17 @@ impl Reviews {
         div()
             .flex()
             .flex_col()
-            .gap(theme.space(2))
+            .gap(px(16.))
+            .p(px(20.))
+            .border_1()
+            .border_color(theme.border)
+            .rounded(theme.radius("md"))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .justify_between()
-                    .gap(theme.space(2))
+                    .gap(theme.space(3))
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(t(
                         if self.own.is_some() {
                             "reviews.yours"
@@ -247,35 +261,46 @@ impl Reviews {
                             .id("review-score-picker")
                             .role(Role::Group)
                             .aria_label(crate::i18n::label("reviews.yourScore"))
+                            // Leaving the row ends the preview, not leaving a
+                            // star: between two stars it would flicker.
+                            .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
+                                if !*hovered && view.hover_score.take().is_some() {
+                                    cx.notify();
+                                }
+                            }))
                             .flex()
-                            .gap(theme.space(1))
                             .children((MIN_SCORE..=MAX_SCORE).map(|score| {
+                                // Every star up to the score is lit, not only
+                                // the one that was pressed.
+                                let lit = score <= self.hover_score.unwrap_or(self.score);
                                 div()
                                     .id(("review-score-preview", score as usize))
                                     .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
                                         if *hovered && view.submit != ReviewSubmitStatus::Saving {
                                             view.hover_score = Some(score);
-                                        } else if view.hover_score == Some(score) {
-                                            view.hover_score = None;
+                                            cx.notify();
                                         }
-                                        cx.notify();
                                     }))
                                     .child(
                                         crate::controls::button(("review-score", score as usize))
-                                            .h(px(34.))
+                                            .h(px(32.))
+                                            .w(px(30.))
+                                            .px(px(0.))
                                             .ghost()
-                                            .label(
-                                                if score <= self.hover_score.unwrap_or(self.score) {
-                                                    "★"
-                                                } else {
-                                                    "☆"
-                                                },
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .text_color(if lit {
+                                                        theme.color("rating")
+                                                    } else {
+                                                        theme.subtle
+                                                    })
+                                                    .child(crate::theme::star(lit).size(px(22.))),
                                             )
                                             .accessibility_label(t_count(
                                                 "reviews.starsAria",
                                                 score.into(),
                                             ))
-                                            .selected(score == self.score)
                                             .toggled(score == self.score)
                                             .disabled(saving)
                                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -288,7 +313,7 @@ impl Reviews {
             )
             .child(
                 Textarea::new(&self.text)
-                    .h(px(92.))
+                    .h(px(104.))
                     .bg(tokens(cx).bg)
                     .aria_label(crate::i18n::label("reviews.placeholder"))
                     .readonly(saving),
@@ -319,7 +344,7 @@ impl Reviews {
                     .child(
                         button("review-submit", post_key)
                             .primary()
-                            .disabled(saving || length > 2000)
+                            .disabled(saving || length > 2000 || self.score < MIN_SCORE)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.send(
                                     ReviewsCommand::Submit {
@@ -357,38 +382,90 @@ impl Reviews {
         } else {
             review.player.clone()
         };
+        let text = review.text.trim();
         div()
             .id(("vault-review", index))
+            // A list row is only as wide as its content without this.
+            .w_full()
             .flex()
             .flex_col()
-            .gap(theme.space(1))
-            .p(theme.space(2))
-            .border_b_1()
-            .border_color(theme.border)
+            .gap(px(8.))
+            .py(px(16.))
+            .px(px(20.))
+            .when(index + 1 < self.others.len(), |row| {
+                row.border_b_1().border_color(theme.border)
+            })
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .gap(theme.space(2))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(player))
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        stars(review.score, 14., theme)
+                            .id(("vault-review-score", index))
+                            .role(Role::Image)
+                            .aria_label(score_label(&review.score.to_string())),
+                    )
                     .child(
                         div()
-                            .text_color(theme.muted)
-                            .child(score_label(&review.score.to_string())),
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(player),
                     )
-                    .when(!review.version.is_empty(), |row| {
-                        row.child(
+                    .when(!review.version.is_empty(), |header| {
+                        header.child(
                             div()
+                                .flex_none()
+                                .text_size(px(12.))
                                 .text_color(theme.muted)
                                 .child(t_args("reviews.version", &[("version", &review.version)])),
                         )
                     }),
             )
-            .when(!review.text.is_empty(), |row| {
-                row.child(review.text.clone())
+            .when(!text.is_empty(), |row| {
+                row.child(
+                    div()
+                        .w_full()
+                        .line_height(relative(1.6))
+                        .child(text.to_owned()),
+                )
             })
             .into_any_element()
     }
+}
+
+/// Five stars, the first `score` of them lit.
+fn stars(score: i32, size: f32, theme: &crate::theme::Tokens) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .gap(px(2.))
+        .children((MIN_SCORE..=MAX_SCORE).map(|step| {
+            let lit = step <= score;
+            div()
+                .flex()
+                .text_color(if lit {
+                    theme.color("rating")
+                } else {
+                    theme.subtle
+                })
+                .child(crate::theme::star(lit).size(px(size)))
+        }))
+}
+
+/// More reviews than this overflow the list however short they are, so only
+/// then does it need a height of its own and rows drawn on demand. Fewer
+/// take the room they need, without an empty box below them.
+const VIRTUAL_FROM: usize = 12;
+
+/// The list takes what a tall window has left beside the rest of the dialog,
+/// and never less than a quarter of a small one.
+fn list_height(viewport: Pixels, side_by_side: bool) -> Pixels {
+    let quarter = (viewport * 0.25).clamp(px(84.), px(220.));
+    let rest = px(if side_by_side { 480. } else { 672. });
+    (viewport - rest).clamp(quarter, px(480.))
 }
 
 fn score_label(score: &str) -> String {
@@ -405,6 +482,38 @@ impl Render for Reviews {
             t("reviews.noOthers")
         } else {
             t_count("reviews.otherReviews", self.others.len() as i64)
+        };
+        let side_by_side = side_by_side(window.viewport_size().width);
+        let height = list_height(window.viewport_size().height, side_by_side);
+        let count = self.others.len();
+        let rows = if count == 0 {
+            None
+        } else if count <= VIRTUAL_FROM {
+            let rows: Vec<_> = (0..count)
+                .map(|index| self.row(index, window, cx))
+                .collect();
+            Some(
+                crate::scrollbars::panel(
+                    div()
+                        .id("review-rows")
+                        .w_full()
+                        .max_h(height)
+                        .overflow_y_scroll()
+                        .children(rows),
+                    None,
+                )
+                .into_any_element(),
+            )
+        } else {
+            Some(
+                crate::scrollbars::variable(
+                    self.grid.list.clone(),
+                    list(self.grid.list.clone(), cx.processor(Self::row))
+                        .w_full()
+                        .h(height),
+                )
+                .into_any_element(),
+            )
         };
         let body = match self.status {
             ReviewsStatus::Idle | ReviewsStatus::Loading => div()
@@ -435,39 +544,79 @@ impl Render for Reviews {
             ReviewsStatus::Ready => div()
                 .flex()
                 .flex_col()
-                .gap(theme.space(3))
-                .child(self.distribution(cx))
-                .child(if self.can_write {
-                    self.editor(cx)
-                } else {
-                    div()
-                        .text_color(theme.muted)
-                        .child(crate::i18n::label("reviews.signIn"))
+                .gap(px(24.))
+                .child({
+                    let ratings = self.distribution(cx);
+                    let own = if self.can_write {
+                        self.editor(cx)
+                    } else {
+                        div()
+                            .text_color(theme.muted)
+                            .child(crate::i18n::label("reviews.signIn"))
+                    };
+                    if side_by_side && self.can_write {
+                        // Equal halves, as tall as the taller of the two.
+                        div()
+                            .flex()
+                            .gap(px(24.))
+                            .child(ratings.flex_1().min_w_0())
+                            .child(own.flex_1().min_w_0())
+                    } else {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(24.))
+                            .child(ratings)
+                            .child(own)
+                    }
                 })
                 .child(
                     div()
-                        .id("review-other-heading")
-                        .role(Role::Heading)
-                        .aria_level(2)
-                        .aria_label(other_heading.clone())
-                        .text_color(theme.muted)
-                        .child(other_heading),
-                )
-                .when(!self.others.is_empty(), |panel| {
-                    let height = (window.viewport_size().height * 0.25).clamp(px(84.), px(220.));
-                    panel.child(crate::scrollbars::variable(
-                        self.grid.list.clone(),
-                        list(self.grid.list.clone(), cx.processor(Self::row))
-                            .w_full()
-                            .h(height),
-                    ))
-                }),
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.))
+                        .child(
+                            div()
+                                .id("review-other-heading")
+                                .role(Role::Heading)
+                                .aria_level(2)
+                                .aria_label(other_heading.clone())
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(other_heading),
+                        )
+                        .children(rows.map(|rows| {
+                            div()
+                                .w_full()
+                                .overflow_hidden()
+                                .border_1()
+                                .border_color(theme.border)
+                                .rounded(theme.radius("md"))
+                                .child(rows)
+                        })),
+                ),
         };
         div()
             .flex()
             .flex_col()
-            .gap(theme.space(3))
-            .text_size(px(13.))
+            // On top of the 8 px the kit leaves below a dialog's title.
+            .pt(px(12.))
+            .text_size(px(14.))
             .child(body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::px;
+
+    use super::list_height;
+
+    #[test]
+    fn the_list_grows_with_the_window() {
+        for wide in [false, true] {
+            assert_eq!(list_height(px(600.), wide), px(150.));
+            assert!(list_height(px(1000.), wide) > px(220.));
+            assert_eq!(list_height(px(1385.), wide), px(480.));
+        }
     }
 }
