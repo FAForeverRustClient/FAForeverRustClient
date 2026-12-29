@@ -376,7 +376,7 @@ impl AttachProblem {
 #[derive(Clone)]
 pub struct Attachment {
     pub name: String,
-    pub bytes: Vec<u8>,
+    /// The picture as it was attached: the file's own bytes.
     pub image: Arc<Image>,
     pub size: usize,
 }
@@ -439,13 +439,8 @@ pub fn attach_bytes(file_name: &str, bytes: Vec<u8>) -> Result<Attachment, Attac
         let taken: HashSet<String> = held.iter().map(|a| a.name.clone()).collect();
         let name = image_name(file_name, kind, &taken);
         let size = bytes.len();
-        let image = Arc::new(Image::from_bytes(format, bytes.clone()));
-        let attachment = Attachment {
-            name,
-            bytes,
-            image,
-            size,
-        };
+        let image = Arc::new(Image::from_bytes(format, bytes));
+        let attachment = Attachment { name, image, size };
         held.push(attachment.clone());
         Ok(attachment)
     })
@@ -476,7 +471,7 @@ pub fn draft_images_for(body: &str) -> Vec<DraftImage> {
             .filter(|a| refers_to_image(body, &a.name))
             .map(|a| DraftImage {
                 name: a.name.clone(),
-                data: encode_base64(&a.bytes),
+                data: encode_base64(&a.image.bytes),
             })
             .collect()
     })
