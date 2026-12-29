@@ -17,6 +17,7 @@ use crate::ports::ReplayDetailsPort;
 
 use super::codec::open_replay_stream;
 use super::details::read_detailed_info;
+use super::disk_cache::{self, FileStamp};
 use super::library::ReplayLibrary;
 use super::names::is_replay_file_name;
 use super::vault::ReplayVault;
@@ -28,11 +29,17 @@ pub struct ReplayReader {
     library: ReplayLibrary,
     /// The last resort, for a replay that is on disk nowhere.
     vault: Arc<ReplayVault>,
+    /// Compressed disk cache for parsed details and analysis snapshots.
+    analysis_cache_dir: Option<PathBuf>,
 }
 
 impl ReplayReader {
     pub fn new(library: ReplayLibrary, vault: Arc<ReplayVault>) -> Self {
-        Self { library, vault }
+        Self {
+            library,
+            vault,
+            analysis_cache_dir: cache_dir().ok().map(|dir| dir.join("replay_analysis")),
+        }
     }
 
     /// The file to read for one replay: the caller's own path when it named
@@ -80,11 +87,27 @@ impl ReplayDetailsPort for ReplayReader {
         local_path: Option<PathBuf>,
     ) -> Result<ReplayDetails, String> {
         let path = self.replay_file_for(uid, local_path).await?;
+        let stamp = {
+            let p = path.clone();
+            tokio::task::spawn_blocking(move || FileStamp::from_path(&p))
+                .await
+                .ok()
+                .flatten()
+        };
+        if let (Some(dir), Some(stamp)) = (self.analysis_cache_dir.clone(), stamp) {
+            if let Some(cached) = disk_cache::load_details(dir, uid, stamp).await {
+                return Ok(cached);
+            }
+        }
 
         // Detail loading is intentionally deferred until the user asks for it,
         // but once requested it must expose the complete replay metadata: game
         // options, in-game chat, and the FAF version.
-        read_detailed_info(&path).await
+        let details = read_detailed_info(&path).await?;
+        if let (Some(dir), Some(stamp)) = (self.analysis_cache_dir.clone(), stamp) {
+            disk_cache::save_details_async(dir, uid, stamp, details.clone());
+        }
+        Ok(details)
     }
 
     async fn load_analysis(
@@ -110,7 +133,21 @@ impl ReplayDetailsPort for ReplayReader {
         }
         let _cancel_on_drop = CancelOnDrop(cancel.clone());
         let path = self.replay_file_for(uid, local_path).await?;
-        in_two_stages(
+        let stamp = {
+            let p = path.clone();
+            tokio::task::spawn_blocking(move || FileStamp::from_path(&p))
+                .await
+                .ok()
+                .flatten()
+        };
+        if !cancel.is_cancelled() {
+            if let (Some(dir), Some(stamp)) = (self.analysis_cache_dir.clone(), stamp) {
+                if let Some(cached) = disk_cache::load_analysis(dir, uid, stamp).await {
+                    return Ok(cached);
+                }
+            }
+        }
+        let analysis = in_two_stages(
             {
                 let cancel = cancel.clone();
                 move || {
@@ -120,13 +157,22 @@ impl ReplayDetailsPort for ReplayReader {
                     open_replay_stream(&path).map(|(_, stream)| stream)
                 }
             },
-            move |stream| {
-                crate::infra::replay_analysis::analyse_replay_stream_cancellable(
-                    uid, stream, &cancel,
-                )
+            {
+                let cancel = cancel.clone();
+                move |stream| {
+                    crate::infra::replay_analysis::analyse_replay_stream_cancellable(
+                        uid, stream, &cancel,
+                    )
+                }
             },
         )
-        .await?
+        .await??;
+        if !cancel.is_cancelled() {
+            if let (Some(dir), Some(stamp)) = (self.analysis_cache_dir.clone(), stamp) {
+                disk_cache::save_analysis_async(dir, uid, stamp, analysis.clone());
+            }
+        }
+        Ok(analysis)
     }
 }
 

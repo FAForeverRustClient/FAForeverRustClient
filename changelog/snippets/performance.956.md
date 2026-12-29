@@ -1,0 +1,2 @@
+- Local replay folders reopen across restarts without re-reading unchanged replay headers.
+- Reopening a replay's Details or Analysis view reuses its cached parse result instead of re-reading the command stream.

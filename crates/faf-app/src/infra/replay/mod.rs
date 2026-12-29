@@ -49,6 +49,7 @@ impl Drop for ReplacementGuard {
 
 mod codec;
 mod details;
+mod disk_cache;
 mod fake;
 mod library;
 mod live;
