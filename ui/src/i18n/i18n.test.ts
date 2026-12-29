@@ -130,13 +130,6 @@ const COOP_MAP_FOLDERS = [
   "faf_coop_operation_yath_aez", "faf_coop_prothyon_16", "faf_coop_theta_civilian_rescue",
 ] as const;
 
-const COOP_MAP_FOLDERS_USING_API_BRIEFINGS: readonly string[] = [
-  "faf_coop_operation_trident",
-  "faf_coop_operation_blockade",
-  "faf_coop_operation_holy_raid",
-  "faf_coop_operation_golden_crystals",
-] as const;
-
 describe("co-op mission catalogue lookup", () => {
   beforeEach(() => setLocale("ru"));
 
@@ -146,19 +139,16 @@ describe("co-op mission catalogue lookup", () => {
   });
 
   it.each(COOP_MAP_FOLDERS.filter(
-    (folder) => !COOP_MAP_FOLDERS_USING_API_BRIEFINGS.includes(folder),
+    (folder) => folder !== "faf_coop_operation_trident",
   ))("resolves the %s description by map folder", (folder) => {
     expect(translateCoopMissionDescription(folder, "API mission description"))
       .not.toBe("API mission description");
   });
 
-  it.each(COOP_MAP_FOLDERS_USING_API_BRIEFINGS)(
-    "keeps the API briefing for %s when Russian catalogue text is not a briefing",
-    (folder) => {
-      const apiBriefing = `API briefing for ${folder}`;
-      expect(translateCoopMissionDescription(folder, apiBriefing)).toBe(apiBriefing);
-    },
-  );
+  it("keeps the API briefing for Trident, which has only a catalogue title", () => {
+    expect(translateCoopMissionDescription("faf_coop_operation_trident", "API briefing"))
+      .toBe("API briefing");
+  });
 
   it("normalizes folder paths and version suffixes", () => {
     expect(translateCoopMissionName("maps/SCCA_Coop_R03.v0021", "Renamed by API"))
@@ -239,24 +229,16 @@ describe("locale helpers", () => {
 });
 
 describe("plural categories", () => {
-  it("uses the CLDR category Intl reports, not just one/other", () => {
-    // Russian needs four forms. Without this, "2 файла" and "5 файлов" would
-    // both render the `other` form and read as broken grammar to a native
-    // speaker, with nothing in the test suite noticing.
-    const message: Partial<Record<Intl.LDMLPluralRule, string>> & { other: string } = {
-      one: "{count} файл",
-      few: "{count} файла",
-      many: "{count} файлов",
-      other: "{count} файла",
-    };
-    const pick = (count: number): string => {
-      const category = new Intl.PluralRules("ru-RU").select(count);
-      return message[category] ?? message.other;
-    };
-    expect(pick(1)).toBe("{count} файл");
-    expect(pick(2)).toBe("{count} файла");
-    expect(pick(5)).toBe("{count} файлов");
-    expect(pick(21)).toBe("{count} файл");
+  it.each([
+    [1, "1 наблюдатель"],
+    [2, "2 наблюдателя"],
+    [5, "5 наблюдателей"],
+    [11, "11 наблюдателей"],
+    [14, "14 наблюдателей"],
+    [21, "21 наблюдатель"],
+    [22, "22 наблюдателя"],
+  ] as const)("uses the Russian observer form for %i", (count, expected) => {
+    expect(translateIn("ru", "replays.roster.observerCount", { count })).toBe(expected);
   });
 
   it("still resolves English and German with only one/other authored", () => {

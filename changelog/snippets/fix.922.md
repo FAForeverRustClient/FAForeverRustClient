@@ -1,0 +1,1 @@
+- The Russian client now translates contacts, replay commands and three more co-op briefings, and consistently labels commanders БМК. It also uses one word for logs and explains the Android engine app more clearly.
