@@ -1,0 +1,1 @@
+- Online Replays shows the last stored recent-games page immediately on open while refreshing from the server.

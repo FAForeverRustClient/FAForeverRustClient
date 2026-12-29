@@ -1,0 +1,2 @@
+- Settings -> Storage now shows and clears the replay cache (local replay index, parsed replay analyses, and temporary downloaded replays).
+- Public data cache in Settings -> Storage now includes the cached community events calendar and describes all cached public views.
