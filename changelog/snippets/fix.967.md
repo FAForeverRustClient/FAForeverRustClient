@@ -1,3 +1,4 @@
 - The Galactic War tab has its starry background again, also for players without a faction.
 - "Best reviewed" replays with many good reviews now come before those with a single one.
 - Reviews of maps, mods and replays use the full width and show stars, version and name in columns.
+- Writing a review in the native client lights every star you give, not only the last one.

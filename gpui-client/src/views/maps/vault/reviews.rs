@@ -4,7 +4,7 @@ use faf_domain::state::{
 };
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::{Disableable, Selectable, WindowExt};
+use gpui_kit::component::{Disableable, WindowExt};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -36,7 +36,7 @@ pub(in crate::views) fn open(
         let core = core.clone();
         dialog
             .title(title.clone())
-            .width((window.viewport_size().width - px(32.)).clamp(px(240.), px(640.)))
+            .width((window.viewport_size().width - px(32.)).clamp(px(240.), px(720.)))
             .on_close(move |_, _, cx| core.read(cx).dispatch(ReviewsCommand::Close))
             .child(view.clone())
     });
@@ -149,9 +149,9 @@ impl Reviews {
         };
         div()
             .flex()
-            .gap(theme.space(4))
+            .gap(px(24.))
             .items_center()
-            .p(theme.space(3))
+            .p(theme.space(4))
             .bg(theme.surface_raised)
             .rounded(theme.radius("md"))
             .child(
@@ -175,41 +175,36 @@ impl Reviews {
                             )),
                     ),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .gap(theme.space(1))
-                    .children((MIN_SCORE..=MAX_SCORE).rev().map(|score| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(theme.space(2))
-                            .text_size(px(12.))
-                            .child(format!("{score} ★"))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .h(theme.space(1))
-                                    .rounded_full()
-                                    .bg(theme.border)
-                                    .child(
-                                        div()
-                                            .h_full()
-                                            .rounded_full()
-                                            .bg(theme.accent)
-                                            .w(relative(self.summary.percentage(score) / 100.)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .min_w(theme.space(4))
-                                    .text_color(theme.muted)
-                                    .child(self.summary.count(score).to_string()),
-                            )
-                    })),
-            )
+            .child(div().flex_1().flex().flex_col().gap(px(6.)).children(
+                (MIN_SCORE..=MAX_SCORE).rev().map(|score| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(theme.space(2))
+                        .text_size(px(12.))
+                        .child(format!("{score} ★"))
+                        .child(
+                            div()
+                                .flex_1()
+                                .h(px(8.))
+                                .rounded_full()
+                                .bg(theme.border)
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .rounded_full()
+                                        .bg(theme.color("rating"))
+                                        .w(relative(self.summary.percentage(score) / 100.)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .min_w(theme.space(4))
+                                .text_color(theme.muted)
+                                .child(self.summary.count(score).to_string()),
+                        )
+                }),
+            ))
     }
 
     fn editor(&self, cx: &mut Context<Self>) -> Div {
@@ -227,7 +222,7 @@ impl Reviews {
         div()
             .flex()
             .flex_col()
-            .gap(theme.space(2))
+            .gap(theme.space(3))
             .child(
                 div()
                     .flex()
@@ -250,6 +245,9 @@ impl Reviews {
                             .flex()
                             .gap(theme.space(1))
                             .children((MIN_SCORE..=MAX_SCORE).map(|score| {
+                                // Every star up to the score is lit, not only
+                                // the one that was pressed.
+                                let lit = score <= self.hover_score.unwrap_or(self.score);
                                 div()
                                     .id(("review-score-preview", score as usize))
                                     .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
@@ -264,18 +262,20 @@ impl Reviews {
                                         crate::controls::button(("review-score", score as usize))
                                             .h(px(34.))
                                             .ghost()
-                                            .label(
-                                                if score <= self.hover_score.unwrap_or(self.score) {
-                                                    "★"
-                                                } else {
-                                                    "☆"
-                                                },
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .text_color(if lit {
+                                                        theme.color("rating")
+                                                    } else {
+                                                        theme.subtle
+                                                    })
+                                                    .child(crate::theme::star(lit).size(px(22.))),
                                             )
                                             .accessibility_label(t_count(
                                                 "reviews.starsAria",
                                                 score.into(),
                                             ))
-                                            .selected(score == self.score)
                                             .toggled(score == self.score)
                                             .disabled(saving)
                                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -365,12 +365,11 @@ impl Reviews {
             .w_full()
             .flex()
             .flex_col()
-            .gap(theme.space(1))
-            .py(theme.space(3))
-            .pl(theme.space(2))
-            .pr(theme.space(4))
-            .border_b_1()
-            .border_color(theme.border)
+            .gap(theme.space(2))
+            .p(theme.space(4))
+            .when(index + 1 < self.others.len(), |row| {
+                row.border_b_1().border_color(theme.border)
+            })
             .child(
                 div()
                     .flex()
@@ -420,7 +419,12 @@ impl Reviews {
                     ),
             )
             .when(!text.is_empty(), |row| {
-                row.child(div().w_full().child(text.to_owned()))
+                row.child(
+                    div()
+                        .w_full()
+                        .line_height(relative(1.55))
+                        .child(text.to_owned()),
+                )
             })
             .into_any_element()
     }
@@ -433,7 +437,7 @@ const VERSION_WIDTH: f32 = 84.;
 /// and never less than a quarter of a small one.
 fn list_height(viewport: Pixels) -> Pixels {
     let quarter = (viewport * 0.25).clamp(px(84.), px(220.));
-    (viewport * 0.8 - px(430.)).clamp(quarter, px(480.))
+    (viewport * 0.8 - px(490.)).clamp(quarter, px(480.))
 }
 
 fn score_label(score: &str) -> String {
@@ -480,7 +484,7 @@ impl Render for Reviews {
             ReviewsStatus::Ready => div()
                 .flex()
                 .flex_col()
-                .gap(theme.space(3))
+                .gap(px(20.))
                 .child(self.distribution(cx))
                 .child(if self.can_write {
                     self.editor(cx)
@@ -500,12 +504,20 @@ impl Render for Reviews {
                 )
                 .when(!self.others.is_empty(), |panel| {
                     let height = list_height(window.viewport_size().height);
-                    panel.child(crate::scrollbars::variable(
-                        self.grid.list.clone(),
-                        list(self.grid.list.clone(), cx.processor(Self::row))
+                    panel.child(
+                        div()
                             .w_full()
-                            .h(height),
-                    ))
+                            .overflow_hidden()
+                            .border_1()
+                            .border_color(theme.border)
+                            .rounded(theme.radius("md"))
+                            .child(crate::scrollbars::variable(
+                                self.grid.list.clone(),
+                                list(self.grid.list.clone(), cx.processor(Self::row))
+                                    .w_full()
+                                    .h(height),
+                            )),
+                    )
                 }),
         };
         div()
