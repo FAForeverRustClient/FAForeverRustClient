@@ -155,6 +155,7 @@ fn open_version_folder(name: &str) {
 enum CachePanel {
     Pictures,
     Responses,
+    Replays,
     News,
 }
 
@@ -170,6 +171,7 @@ impl Storage {
         let panels = [
             CachePanel::Pictures,
             CachePanel::Responses,
+            CachePanel::Replays,
             CachePanel::News,
         ]
         .into_iter()
@@ -241,6 +243,7 @@ impl Storage {
             let name = match panel.kind {
                 CachePanel::Pictures => "settings.pictures.title",
                 CachePanel::Responses => "settings.responses.title",
+                CachePanel::Replays => "settings.replaysCache.title",
                 CachePanel::News => "settings.newsCache.title",
             };
             rows = rows.child(line(name, measure(&panel.result)));
@@ -318,6 +321,7 @@ impl CacheUsage {
             let (bytes, files) = match kind {
                 CachePanel::Pictures => return cache?.inspect(clear).await,
                 CachePanel::Responses => faf_app::infra::inspect_response_cache(clear)?,
+                CachePanel::Replays => faf_app::infra::inspect_replay_cache(clear)?,
                 CachePanel::News => crate::views::news::inspect_cache(clear)?,
             };
             Some(crate::http::disk::Usage { bytes, files })
@@ -359,6 +363,11 @@ impl Render for CacheUsage {
                 "settings.responses.title",
                 "settings.responses.hint",
                 "settings.responses.clear",
+            ),
+            CachePanel::Replays => (
+                "settings.replaysCache.title",
+                "settings.replaysCache.hint",
+                "settings.replaysCache.clear",
             ),
             CachePanel::News => (
                 "settings.newsCache.title",
@@ -955,6 +964,10 @@ pub fn render_cache_panels(
                 CachePanel::Responses => {
                     (t("settings.responses.title"), t("settings.responses.hint"))
                 }
+                CachePanel::Replays => (
+                    t("settings.replaysCache.title"),
+                    t("settings.replaysCache.hint"),
+                ),
                 CachePanel::News => (t("settings.newsCache.title"), t("settings.newsCache.hint")),
             };
             super::controls::searchable_block(&[&title, &hint], panel.clone(), colors)

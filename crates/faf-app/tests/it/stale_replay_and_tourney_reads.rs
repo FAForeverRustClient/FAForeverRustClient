@@ -243,6 +243,68 @@ impl ReplayVaultPort for GatedVault {
     }
 }
 
+#[derive(Default)]
+struct LandingVault(Mutex<Option<VaultSearchResult>>);
+
+#[async_trait]
+impl ReplayVaultPort for LandingVault {
+    async fn cached_vault_landing(&self, _: &ReplayQuery) -> Option<VaultSearchResult> {
+        self.0.lock().unwrap().clone()
+    }
+
+    async fn store_vault_landing(&self, _: &ReplayQuery, result: &VaultSearchResult) {
+        *self.0.lock().unwrap() = Some(result.clone());
+    }
+
+    async fn search_vault(&self, _: ReplayQuery) -> Result<VaultSearchResult, String> {
+        if self.0.lock().unwrap().is_some() {
+            return Err("offline".into());
+        }
+        let mut live = vault_replay("live", Answer::Stale);
+        live.end_time.clear();
+        Ok(VaultSearchResult {
+            replays: vec![vault_replay("finished", Answer::Fresh), live],
+            total_pages: Some(1),
+            total_records: Some(2),
+        })
+    }
+
+    async fn list_featured_mods(&self) -> Result<Vec<String>, String> {
+        FakeReplay.list_featured_mods().await
+    }
+
+    async fn download_vault(&self, uid: i32) -> Result<LocalReplay, String> {
+        FakeReplay.download_vault(uid).await
+    }
+}
+
+#[tokio::test]
+async fn cached_landing_keeps_next_when_a_full_page_includes_live_games() {
+    let vault = Arc::new(LandingVault::default());
+    // The second client only has the saved page and a failed refresh.
+    for _ in 0..2 {
+        let app = start(Ports {
+            replay_vault: vault.clone(),
+            ..fake_ports()
+        });
+        run(
+            &app,
+            ReplayCommand::SearchVault {
+                query: Box::new(ReplayQuery {
+                    page_size: 2,
+                    ..ReplayQuery::default()
+                }),
+            },
+        )
+        .await;
+        let state = app.snapshot().replays;
+        assert_eq!(state.vault_status, VaultStatus::Ready);
+        assert_eq!(state.vault.len(), 1);
+        assert_eq!(state.vault[0].map, "finished");
+        assert!(state.vault_has_more);
+    }
+}
+
 fn vault_search(map: &str) -> ReplayCommand {
     ReplayCommand::SearchVault {
         query: Box::new(ReplayQuery {
