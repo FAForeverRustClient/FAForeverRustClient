@@ -242,12 +242,15 @@ impl ModsView {
             );
         }
         secondary.push(div().flex_1().into_any_element());
+        let current = crate::views::saved_searches::any(&self.core, SEARCH_KEY, cx)
+            .then(|| self.current_search(cx))
+            .flatten();
         secondary.push(
             crate::views::saved_searches::trigger(
                 "saved-mod-searches",
                 &self.core,
                 SEARCH_KEY,
-                self.current_search(cx).as_deref(),
+                current.as_deref(),
                 cx,
             )
             .on_click(cx.listener(|this, _, window, cx| this.open_saved_searches(window, cx)))

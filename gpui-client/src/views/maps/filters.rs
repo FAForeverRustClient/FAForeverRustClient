@@ -996,12 +996,14 @@ impl MapsView {
         };
         secondary.push(div().flex_1().into_any_element());
         if online {
+            let current = crate::views::saved_searches::any(&self.core, FILTER_KEYS[0], cx)
+                .then(|| self.current_search(cx));
             secondary.push(
                 crate::views::saved_searches::trigger(
                     "maps-saved-searches",
                     &self.core,
                     FILTER_KEYS[0],
-                    Some(&self.current_search(cx)),
+                    current.as_deref(),
                     cx,
                 )
                 .on_click(cx.listener(|view, _, window, cx| view.open_saved_searches(window, cx)))

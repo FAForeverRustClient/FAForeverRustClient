@@ -7,7 +7,7 @@ use crate::menu::AccessibleMenu;
 use std::collections::HashSet;
 
 use crate::checkbox::Checkbox;
-use faf_domain::state::training::{filter_resources, TrainingLevel};
+use faf_domain::state::training::{filter_resources, finds_any, TrainingLevel};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{Selectable, Sizable};
@@ -440,7 +440,7 @@ impl TrainingView {
     }
 
     fn would_find(&self, query: &TrainingQuery) -> bool {
-        !filter_resources(&self.training.resources, query, &self.training.profile).is_empty()
+        finds_any(&self.training.resources, query, &self.training.profile)
     }
 
     fn facets(

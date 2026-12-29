@@ -41,6 +41,7 @@ use crate::theme::tokens;
 use crate::views::{
     maps::vault,
     play::maps::{MapIndex, PreviewCache},
+    saved_searches,
 };
 
 const SOURCES: [(ReplaysSection, &str); 3] = [
@@ -1195,15 +1196,17 @@ impl Render for ReplaysView {
         let source = self.sources(cx);
         let search = match self.source {
             ReplaysSection::Online => {
-                let current = self.current_search(true, cx);
+                let current = saved_searches::any(&self.core, saved::ONLINE, cx)
+                    .then(|| self.current_search(true, cx));
                 self.online_form
-                    .render(&self.core, true, false, &current, cx)
+                    .render(&self.core, true, false, current.as_deref(), cx)
             }
             ReplaysSection::Local => {
-                let current = self.current_search(false, cx);
+                let current = saved_searches::any(&self.core, saved::LOCAL, cx)
+                    .then(|| self.current_search(false, cx));
                 let busy = self.playback_busy(cx);
                 self.local_form
-                    .render(&self.core, false, busy, &current, cx)
+                    .render(&self.core, false, busy, current.as_deref(), cx)
             }
             ReplaysSection::Live => self.live_panel(cx),
         };

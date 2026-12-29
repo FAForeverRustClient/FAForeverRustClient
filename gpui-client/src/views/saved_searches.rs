@@ -92,6 +92,15 @@ fn label(core: &Entity<Core>, list: &str, cx: &App) -> SharedString {
     }
 }
 
+/// Whether `list` holds a saved search the one on screen could match. Putting
+/// the search on screen in words costs more than asking.
+pub(in crate::views) fn any(core: &Entity<Core>, list: &str, cx: &App) -> bool {
+    core.read(cx).read(|state| {
+        let presets = &state.settings.browsing.search_presets;
+        presets.iter().any(|preset| preset.list == list)
+    })
+}
+
 /// The trigger every vault draws: the star, the count, and the hint.
 pub(in crate::views) fn trigger(
     id: impl Into<ElementId>,
