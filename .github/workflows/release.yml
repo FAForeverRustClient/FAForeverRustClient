@@ -72,6 +72,8 @@ concurrency:
 # pointer its owner (or whoever takes over their account) can move to any
 # commit at all. The comment after each pin names the release it was taken
 # from; moving to a newer one is a deliberate edit of both.
+#
+# No job here restores a cache: a release is built from the lockfiles alone.
 jobs:
   prepare:
     name: Check the version and open the draft
@@ -260,7 +262,6 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: lts/*
-          cache: 'pnpm'
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -337,7 +338,6 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: lts/*
-          cache: 'pnpm'
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -428,7 +428,6 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: lts/*
-          cache: 'pnpm'
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -573,7 +572,6 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: lts/*
-          cache: 'pnpm'
 
       - name: Install frontend dependencies
         if: steps.key.outputs.present == 'true'
