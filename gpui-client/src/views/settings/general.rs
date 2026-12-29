@@ -11,6 +11,7 @@ use faf_domain::state::{
     ClientUpdateCommand, ClientUpdateState, ClientUpdateStatus, EventsPreferences, FilterMemory,
     GeneralPreferences, SettingsCommand, Tab, UpdatePreferences, WeekStart,
 };
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::Disableable;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -706,6 +707,10 @@ pub fn render_updates_panel(
     };
     let core_check = core.clone();
     let busy = client_update.status.is_busy();
+    let failure_detail = match &client_update.status {
+        ClientUpdateStatus::Failed { reason } if !reason.trim().is_empty() => Some(reason.clone()),
+        _ => None,
+    };
     let status_control = div()
         .flex()
         .items_center()
@@ -718,9 +723,15 @@ pub fn render_updates_panel(
                 .gap(px(2.))
                 .child(
                     div()
+                        .id("settings-updates-status-headline")
                         .text_size(px(13.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(tone_color)
+                        .when_some(failure_detail, |el, reason| {
+                            el.tooltip(move |window, cx| {
+                                Tooltip::new(reason.clone()).build(window, cx)
+                            })
+                        })
                         .child(headline),
                 )
                 .child(

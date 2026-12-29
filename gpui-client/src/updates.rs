@@ -19,6 +19,7 @@ use faf_domain::state::{ClientRelease, ClientUpdateCommand, ClientUpdateStatus, 
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Sizable, WindowExt};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -539,11 +540,24 @@ impl Panel {
             })
             .when_some(
                 match status {
-                    ClientUpdateStatus::Failed { reason } => Some(plain_error(reason)),
+                    ClientUpdateStatus::Failed { reason } => {
+                        let detail = (!reason.trim().is_empty()).then(|| reason.clone());
+                        Some((plain_error(reason), detail))
+                    }
                     _ => None,
                 },
-                |panel, reason| {
-                    panel.child(div().text_color(colors.color("error-text")).child(reason))
+                |panel, (summary, detail)| {
+                    panel.child(
+                        div()
+                            .id("update-panel-error")
+                            .text_color(colors.color("error-text"))
+                            .when_some(detail, |el, raw| {
+                                el.tooltip(move |window, cx| {
+                                    Tooltip::new(raw.clone()).build(window, cx)
+                                })
+                            })
+                            .child(summary),
+                    )
                 },
             )
             .when(release.download_url.is_empty(), |panel| {
@@ -741,6 +755,12 @@ impl Render for GateBody {
                             )),
                     ),
             );
+        let failure_detail = match status {
+            ClientUpdateStatus::Failed { reason } if !reason.trim().is_empty() => {
+                Some(reason.clone())
+            }
+            _ => None,
+        };
         // Whatever the client is doing about it right now: the download, what
         // to do after it, or a failure with its way on. A failure leaves the
         // gate up and turns the primary button into a retry.
@@ -755,10 +775,16 @@ impl Render for GateBody {
                     .bg(colors.surface_raised.blend(colors.error.opacity(0.08)))
                     .child(
                         div()
+                            .id("update-gate-error")
                             .text_size(px(12.5))
                             .line_height(relative(1.45))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(colors.color("error-text"))
+                            .when_some(failure_detail, |el, raw| {
+                                el.tooltip(move |window, cx| {
+                                    Tooltip::new(raw.clone()).build(window, cx)
+                                })
+                            })
                             .children(status_text),
                     )
                     .child(

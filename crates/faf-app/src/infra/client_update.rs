@@ -293,6 +293,7 @@ impl GitHubUpdates {
         let response = self
             .http
             .get(&url)
+            .timeout(super::http::REQUEST_DEADLINE)
             .header(reqwest::header::USER_AGENT, USER_AGENT)
             .header(reqwest::header::ACCEPT, "application/vnd.github+json")
             .send()

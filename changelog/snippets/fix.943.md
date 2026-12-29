@@ -1,0 +1,3 @@
+- Client and ICE adapter update checks no longer time out prematurely on networks with slow DNS lookups.
+- Hovering a failed update message in Settings (General, Updates), the update notice, or the required update dialog now shows the error detail.
+- Client update and release-notes failures are now recorded in the client log.
