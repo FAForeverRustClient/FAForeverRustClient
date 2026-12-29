@@ -1,0 +1,2 @@
+- Past league seasons open directly from the local cache, and active seasons show the last stored standings while refreshing.
+- Player rating history charts reuse cached settled history and fetch only recent games on later opens.
