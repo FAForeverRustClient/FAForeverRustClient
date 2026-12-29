@@ -60,6 +60,7 @@ export function planLanes(selected, { quick = false } = {}) {
       command: ["cargo", "test", "-p", "faf-domain", "--test", "conformance_fixtures"],
       generates: [
         "ui/src/store/__fixtures__/reducer-conformance.json",
+        "ui/src/store/__fixtures__/reducer-conformance-helpers.json",
         "ui/src/store/__fixtures__/reducer-conformance-orderings.json",
       ],
     });

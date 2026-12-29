@@ -57,7 +57,6 @@ struct Fixture {
     /// session starts from a state the backend has never been in.
     initial: AppState,
     cases: Vec<Case>,
-    helpers: HelperFixture,
 }
 
 #[derive(Serialize)]
@@ -10838,7 +10837,7 @@ fn tutorial(id: i32) -> Tutorial {
     }
 }
 
-/// Writes the fixture. A test rather than a binary so it cannot go stale
+/// Writes the cases and, in a file of their own, the helpers. A test rather than a binary so it cannot go stale
 /// without someone noticing: `cargo test` regenerates it, and the frontend
 /// test then fails if the twin has not kept up.
 #[test]
@@ -10846,7 +10845,6 @@ fn writes_the_frontend_conformance_fixture() {
     let fixture = Fixture {
         initial: AppState::default(),
         cases: cases(),
-        helpers: helper_fixture(),
     };
     // Through `Value` on the way out, whose objects keep their keys sorted.
     // Several slices hold `HashMap`s (generated map previews, replay details,
@@ -10855,13 +10853,22 @@ fn writes_the_frontend_conformance_fixture() {
     // on a fixture nobody had changed. The frontend compares with `toEqual`,
     // which does not care about key order.
     let fixture = serde_json::to_value(&fixture).expect("the fixture must serialise");
-    let json = serde_json::to_string_pretty(&fixture).expect("the fixture must serialise");
+    let helpers = serde_json::to_value(helper_fixture()).expect("the helpers must serialise");
 
     let target =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/src/store/__fixtures__");
     std::fs::create_dir_all(&target).expect("could not create the fixture directory");
-    std::fs::write(target.join("reducer-conformance.json"), format!("{json}\n"))
-        .expect("could not write the fixture");
+    // Two files, because ESLint's type service reads no JSON file above 4 MiB
+    // and then reports every typed use of it. The helpers are what the tests
+    // use with inferred types.
+    for (name, value) in [
+        ("reducer-conformance.json", fixture),
+        ("reducer-conformance-helpers.json", helpers),
+    ] {
+        let json = serde_json::to_string_pretty(&value).expect("the fixture must serialise");
+        std::fs::write(target.join(name), format!("{json}\n"))
+            .expect("could not write the fixture");
+    }
 }
 
 /// Every case must actually exercise something: an empty sequence would pass

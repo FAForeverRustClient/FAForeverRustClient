@@ -515,13 +515,13 @@ jobs:
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
 
-      # Both fixtures come out of the same test run: the case fixture and the
-      # ordering fixture built from it. The frontend job reads them as checked
-      # in, so either one going stale would leave the TypeScript twins tested
+      # All fixtures come out of the same test run: the case fixture, the
+      # helper fixture and the ordering fixture built from the cases. The frontend job reads them as checked
+      # in, so any of them going stale would leave the TypeScript twins tested
       # against expectations Rust no longer has.
       - name: Regenerate reducer conformance fixtures
         run: |
-          for fixture in reducer-conformance.json reducer-conformance-orderings.json; do
+          for fixture in reducer-conformance.json reducer-conformance-helpers.json reducer-conformance-orderings.json; do
             if ! git ls-files --error-unmatch "ui/src/store/__fixtures__/$fixture" >/dev/null; then
               echo "::error file=ui/src/store/__fixtures__/$fixture::Reducer conformance fixture is not tracked. Add it before relying on this job."
               exit 1
@@ -534,7 +534,7 @@ jobs:
       - name: Fail if a fixture is out of date
         run: |
           stale=0
-          for fixture in reducer-conformance.json reducer-conformance-orderings.json; do
+          for fixture in reducer-conformance.json reducer-conformance-helpers.json reducer-conformance-orderings.json; do
             path="ui/src/store/__fixtures__/$fixture"
             if ! git diff --quiet -- "$path"; then
               git diff --stat -- "$path"

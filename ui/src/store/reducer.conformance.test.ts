@@ -52,6 +52,7 @@ import type {
 } from "../ipc/bindings";
 import type { BracketKind, FactionVetoConfig, MatchPlan, SwissCuts } from "../ipc/bindings";
 import fixture from "./__fixtures__/reducer-conformance.json";
+import helperFixture from "./__fixtures__/reducer-conformance-helpers.json";
 import { canLaunch, installTarget, updateAvailable } from "../shared/rules/galacticWarActions";
 import { adapterForGame } from "../shared/rules/iceAdapter";
 import { noteForPlayer } from "../shared/rules/playerNotes";
@@ -381,7 +382,7 @@ interface HelperFixture {
 
 const cases = fixture.cases as unknown as Case[];
 const initial = fixture.initial as unknown as AppState;
-const helpers = fixture.helpers as unknown as HelperFixture;
+const helpers = helperFixture as unknown as HelperFixture;
 
 describe("the frontend reducer matches the Rust one", () => {
   it("has cases to run", () => {
