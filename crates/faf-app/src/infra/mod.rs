@@ -1052,7 +1052,6 @@ impl OnlinePlay {
         let sessions = IceSessionMemory::default();
         let ice = Arc::new(SelectableIce::new(
             Arc::new(JavaAdapter::faf(tokens.clone()).remembering(sessions.clone())),
-            Arc::new(JavaAdapter::exp_faf(tokens.clone()).remembering(sessions.clone())),
             Arc::new(PioneerAdapter::faf(tokens.clone()).remembering(sessions.clone())),
         ));
         Self {

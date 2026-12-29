@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 use crate::checkbox::Checkbox;
 use crate::controls::Button;
-use faf_domain::state::lobby::{title_marks_exp_java_adapter, title_marks_go_adapter};
+use faf_domain::state::lobby::title_marks_go_adapter;
 use faf_domain::state::settings::{BrowsingPreferencesPatch, CustomGameBrowserPreferencesPatch};
 use faf_domain::state::{
     AuthCommand, CoopCommand, CoopMission, CoopResult, CoopScenario, CoopState, CoopStatus,
@@ -1720,9 +1720,6 @@ fn game_tags(game: &Game, cx: &App) -> Option<Div> {
     }
     if title_marks_go_adapter(&game.title) {
         tags.push(("lobby.browser.goAdapter", colors.muted));
-    }
-    if title_marks_exp_java_adapter(&game.title) {
-        tags.push(("lobby.browser.expJavaAdapter", colors.muted));
     }
     (!tags.is_empty()).then(|| {
         div()

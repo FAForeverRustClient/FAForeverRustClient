@@ -31,16 +31,14 @@ use super::controls::{
     NoticeAction, NoticeTone,
 };
 
-const JOIN_ADAPTERS: [(IceAdapter, &str); 4] = [
+const JOIN_ADAPTERS: [(IceAdapter, &str); 3] = [
     (IceAdapter::Dynamic, "settings.connectivity.dynamic"),
     (IceAdapter::Java, "settings.connectivity.java"),
-    (IceAdapter::ExpJava, "settings.connectivity.expJava"),
     (IceAdapter::Go, "settings.connectivity.go"),
 ];
 
-const HOST_ADAPTERS: [(IceAdapter, &str); 3] = [
+const HOST_ADAPTERS: [(IceAdapter, &str); 2] = [
     (IceAdapter::Java, "settings.connectivity.java"),
-    (IceAdapter::ExpJava, "settings.connectivity.expJava"),
     (IceAdapter::Go, "settings.connectivity.go"),
 ];
 
@@ -48,7 +46,6 @@ fn adapter_pref_label(adapter: IceAdapter) -> String {
     match adapter {
         IceAdapter::Dynamic => t("settings.connectivity.dynamic"),
         IceAdapter::Java => t("settings.connectivity.java"),
-        IceAdapter::ExpJava => t("settings.connectivity.expJava"),
         IceAdapter::Go => t("settings.connectivity.go"),
     }
 }
@@ -57,7 +54,6 @@ fn check_adapter_label(adapter: IceAdapter) -> String {
     match adapter {
         IceAdapter::Dynamic => t("settings.connectivityCheck.adapter.dynamic"),
         IceAdapter::Java => t("settings.connectivityCheck.adapter.java"),
-        IceAdapter::ExpJava => t("settings.connectivityCheck.adapter.expJava"),
         IceAdapter::Go => t("settings.connectivityCheck.adapter.go"),
     }
 }

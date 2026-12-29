@@ -20,8 +20,6 @@ pub enum IceAdapter {
     Dynamic,
     /// `faf-ice-adapter`, driven over JSON-RPC.
     Java,
-    /// Experimental Java adapter (v4.0.1).
-    ExpJava,
     /// Experimental faf-pioneer backend. Owns a local GPGNet relay the Java
     /// adapter has no equivalent of.
     Go,
@@ -32,7 +30,6 @@ impl IceAdapter {
         match self {
             Self::Dynamic => "Dynamic (follows the host)",
             Self::Java => "Java (faf-ice-adapter)",
-            Self::ExpJava => "Exp Java (faf-ice-adapter 4.0.1)",
             Self::Go => "Go (faf-pioneer)",
         }
     }
@@ -41,9 +38,6 @@ impl IceAdapter {
     pub fn for_game(self, title: &str) -> Self {
         match self {
             Self::Dynamic if crate::state::lobby::title_marks_go_adapter(title) => Self::Go,
-            Self::Dynamic if crate::state::lobby::title_marks_exp_java_adapter(title) => {
-                Self::ExpJava
-            }
             Self::Dynamic => Self::Java,
             chosen => chosen,
         }
@@ -59,10 +53,9 @@ impl IceAdapter {
 pub struct ConnectivityPreferences {
     /// The adapter games are joined on. `Dynamic` by default.
     pub adapter: IceAdapter,
-    /// The adapter games this client hosts run on: Java, ExpJava, or Go, Java by
-    /// default. Hosting on Go marks the title (see
-    /// `lobby::GO_ADAPTER_TITLE_TAG`) and hosting on ExpJava marks the title (see
-    /// `lobby::EXP_JAVA_ADAPTER_TITLE_TAG`) so a `Dynamic` joiner follows.
+    /// The adapter games this client hosts run on: Java or Go, Java by default.
+    /// Hosting on Go marks the title (see `lobby::GO_ADAPTER_TITLE_TAG`) so a
+    /// `Dynamic` joiner follows.
     pub host_adapter: IceAdapter,
     /// Version of the explicit adapter choice. Version zero was written by
     /// builds where Pioneer was the implicit/default path, so a stored `go`
@@ -71,7 +64,7 @@ pub struct ConnectivityPreferences {
     /// `java` from it is the default rather than a choice: version two moves it
     /// to `Dynamic`, which behaves the same for every unmarked game.
     pub selection_version: u8,
-    /// Whether the Java adapters may gather IPv6 candidates (#771).
+    /// Whether the Java adapter may gather IPv6 candidates (#771).
     ///
     /// Off by default, as in the Java client ("Allow the ICE adapter to use
     /// IPv6"): IPv6 causes connection issues for some players, and the
@@ -99,8 +92,32 @@ impl ConnectivityPreferences {
     pub fn hosting(&self) -> IceAdapter {
         match self.host_adapter {
             IceAdapter::Go => IceAdapter::Go,
-            IceAdapter::ExpJava => IceAdapter::ExpJava,
             _ => IceAdapter::Java,
+        }
+    }
+}
+
+/// An adapter as a settings file may name it.
+///
+/// `expJava` was a third adapter, since removed: a file that still names it
+/// reads as `Dynamic`, rather than failing to load. Kept apart from
+/// [`IceAdapter`] because the exported type cannot carry an alias.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum StoredIceAdapter {
+    #[default]
+    #[serde(alias = "expJava")]
+    Dynamic,
+    Java,
+    Go,
+}
+
+impl From<StoredIceAdapter> for IceAdapter {
+    fn from(stored: StoredIceAdapter) -> Self {
+        match stored {
+            StoredIceAdapter::Dynamic => Self::Dynamic,
+            StoredIceAdapter::Java => Self::Java,
+            StoredIceAdapter::Go => Self::Go,
         }
     }
 }
@@ -113,29 +130,27 @@ impl<'de> Deserialize<'de> for ConnectivityPreferences {
         #[derive(Default, Deserialize)]
         #[serde(rename_all = "camelCase", default)]
         struct Wire {
-            adapter: IceAdapter,
-            host_adapter: Option<IceAdapter>,
+            adapter: StoredIceAdapter,
+            host_adapter: Option<StoredIceAdapter>,
             selection_version: u8,
             allow_ipv6: bool,
         }
 
         let wire = Wire::deserialize(deserializer)?;
-        let adapter = match (wire.selection_version, wire.adapter) {
+        let adapter = match (wire.selection_version, IceAdapter::from(wire.adapter)) {
             // Pioneer was the implicit path then, not a choice.
             (0, IceAdapter::Go) => IceAdapter::Dynamic,
             // Java was the default until version two; Dynamic is Java for
-            // every game that is not marked as hosted on Go or ExpJava.
+            // every game that is not marked as hosted on Go.
             (0 | 1, IceAdapter::Java) => IceAdapter::Dynamic,
             (_, adapter) => adapter,
         };
         // Absent before hosting had its own choice. A player who had set Go
         // for everything meant hosting on it too.
-        let host_adapter = match wire.host_adapter {
+        let host_adapter = match wire.host_adapter.map(IceAdapter::from) {
             Some(IceAdapter::Go) => IceAdapter::Go,
-            Some(IceAdapter::ExpJava) => IceAdapter::ExpJava,
             Some(_) => IceAdapter::Java,
             None if adapter == IceAdapter::Go => IceAdapter::Go,
-            None if adapter == IceAdapter::ExpJava => IceAdapter::ExpJava,
             None => IceAdapter::Java,
         };
         Ok(Self {
@@ -272,23 +287,11 @@ mod tests {
             IceAdapter::Dynamic.for_game("Friday 4v4 [GO-ADAPTER]"),
             IceAdapter::Go
         );
-        assert_eq!(
-            IceAdapter::Dynamic.for_game("Friday 4v4 [exp-java-adapter]"),
-            IceAdapter::ExpJava
-        );
-        assert_eq!(
-            IceAdapter::Dynamic.for_game("Friday 4v4 [EXP-JAVA-ADAPTER]"),
-            IceAdapter::ExpJava
-        );
         assert_eq!(IceAdapter::Dynamic.for_game("Friday 4v4"), IceAdapter::Java);
         // An explicit choice is never second-guessed by the title.
         assert_eq!(
             IceAdapter::Java.for_game("Friday 4v4 [go-adapter]"),
             IceAdapter::Java
-        );
-        assert_eq!(
-            IceAdapter::ExpJava.for_game("Friday 4v4 [go-adapter]"),
-            IceAdapter::ExpJava
         );
         assert_eq!(IceAdapter::Go.for_game("Friday 4v4"), IceAdapter::Go);
 
@@ -324,6 +327,18 @@ mod tests {
             serde_json::from_str(r#"{"connectivity":{"adapter":"dynamic","selectionVersion":2}}"#)
                 .unwrap();
         assert_eq!(settings.connectivity.hosting(), IceAdapter::Java);
+    }
+
+    #[test]
+    fn the_removed_exp_java_choice_reads_as_the_defaults() {
+        // An unknown value would fail the whole settings file.
+        let settings: SettingsState = serde_json::from_str(
+            r#"{"connectivity":{"adapter":"expJava","hostAdapter":"expJava","selectionVersion":2,"allowIpv6":true}}"#,
+        )
+        .unwrap();
+        assert_eq!(settings.connectivity.adapter, IceAdapter::Dynamic);
+        assert_eq!(settings.connectivity.host_adapter, IceAdapter::Java);
+        assert!(settings.connectivity.allow_ipv6, "the rest is kept");
     }
 
     #[test]

@@ -55,7 +55,7 @@ function Assert-Client {
     if ((Get-FileHash -LiteralPath $client).Hash -ne $expected) {
         throw "The installed executable is not the native client that was built: $client"
     }
-    foreach ($name in 'faf-uid.exe', 'faf-pioneer.exe', 'exp-java-ice-adapter/faf-ice-adapter.jar', 'jre/bin/java.exe', 'steam/steam_api64.dll') {
+    foreach ($name in 'faf-uid.exe', 'faf-pioneer.exe', 'jre/bin/java.exe', 'steam/steam_api64.dll') {
         if (!(Test-Path -LiteralPath (Join-Path $install "natives/$name") -PathType Leaf)) {
             throw "Missing bundled helper: $name"
         }

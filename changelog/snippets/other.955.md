@@ -1,0 +1,1 @@
+- The experimental Exp Java connection adapter is gone. If you had chosen it, you now join on Dynamic and host on Java.

@@ -28,10 +28,6 @@
 //!
 //! `FAF_ICE_ADAPTER_JAR` still names a jar of one's own, and then nothing is
 //! fetched.
-//!
-//! The experimental adapter (`ice_java::default_exp_jar_path`) is not handled
-//! here: it is a fork's build that the settings and the lobby name by its
-//! version, 4.0.1, so it stays pinned and bundled.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

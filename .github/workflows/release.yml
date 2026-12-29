@@ -224,9 +224,8 @@ jobs:
       matrix:
         # No macOS. Forged Alliance itself does not run there, so a client that
         # cannot launch a game is not worth shipping, and the two jobs failed on
-        # every release anyway: `prepare:native` has no ICE adapter jar and no
-        # Java runtime for darwin, and Tauri will not bundle a resource that is
-        # not on disk. Two lines to put back if that ever changes.
+        # every release anyway: `prepare:native` has no Java runtime
+        # for darwin, and Tauri will not bundle a resource that is not on disk. Two lines to put back if that ever changes.
         # Windows gets the native client: see publish-windows.
         include:
           - platform: 'ubuntu-22.04'
@@ -267,10 +266,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # `beforeBuildCommand` is only the frontend bundle. The helpers the app
-      # ships as resources (faf-uid, faf-pioneer, the JRE, the experimental Java
-      # adapter; the official one is downloaded at runtime) are
-      # downloaded here, and without this step `natives/` is empty and they are
-      # silently missing from the installer.
+      # ships as resources (faf-uid, faf-pioneer, the JRE; the Java ICE adapter
+      # is downloaded at runtime) are downloaded here, and without this step
+      # `natives/` is empty and they are silently missing from the installer.
       - name: Prepare bundled helpers
         run: pnpm run prepare:native
 
@@ -459,9 +457,8 @@ jobs:
           # Relative paths here: Git Bash on Windows and the runner's
           # backslashed folders do not mix reliably.
           STAGE=stage
-          mkdir -p "$STAGE/natives/exp-java-ice-adapter" "$STAGE/natives/steam"
+          mkdir -p "$STAGE/natives/steam"
           cp natives/faf-uid* natives/faf-pioneer* "$STAGE/natives/"
-          cp natives/exp-java-ice-adapter/faf-ice-adapter.jar "$STAGE/natives/exp-java-ice-adapter/"
           cp -R natives/jre "$STAGE/natives/jre"
           cp vendor/steamworks/README.md "$STAGE/natives/steam/"
           cp vendor/steamworks/linux64/libsteam_api.so "$STAGE/natives/steam/"
@@ -583,7 +580,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # `pnpm exec`, not `pnpm run tauri`: the package script first downloads
-      # the desktop helpers (faf-uid, the ICE adapters, a Java runtime), which
+      # the desktop helpers (faf-uid, faf-pioneer, a Java runtime), which
       # an Android build has no use for.
       - name: Build the APK
         if: steps.key.outputs.present == 'true'
