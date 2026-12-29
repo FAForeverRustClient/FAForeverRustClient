@@ -17,7 +17,7 @@ use gpui_kit::*;
 
 use super::parts::{self, tip};
 use super::statistics::{
-    faction_color, faction_label, faction_mark, faction_records, played_hours, StatisticsView,
+    faction_color, faction_label, faction_mark, faction_records, played_hours,
 };
 use super::{CardTab, PlayerCard};
 use crate::i18n::{t, t_args};
@@ -689,7 +689,7 @@ fn head_action(
 }
 
 /// Which faction the player picks, as one bar split by games and a line per
-/// faction under it: the glance; Statistics is the detail.
+/// faction under it. Performance shows the full breakdown.
 fn faction_summary(
     profile: &PlayerCardProfile,
     cx: &mut Context<PlayerCard>,
@@ -706,8 +706,8 @@ fn faction_summary(
     }
     let action = head_action(
         "overview-all-statistics",
-        t("playerCard.factions.allStatistics"),
-        |card, cx| card.select_tab(CardTab::Statistics, cx),
+        t("playerCard.stats.viewPerformance"),
+        |card, cx| card.select_tab(CardTab::Performance, cx),
         cx,
     );
     let bar = div()
@@ -1153,7 +1153,7 @@ fn account_facts(
 /// The time played, once the whole history is in (issue 748). Counting it
 /// reads every game the player ever played, so opening a profile does not
 /// start that: the reader asks for it here, or already has by loading the
-/// whole history in Statistics. The number then opens Activity.
+/// whole history on another tab. The number then opens Activity.
 fn time_played(card: &PlayerCard, player_id: i32, cx: &mut Context<PlayerCard>) -> AnyElement {
     let colors = tokens(cx).clone();
     let whole = card.history_full(player_id);
@@ -1177,10 +1177,7 @@ fn time_played(card: &PlayerCard, player_id: i32, cx: &mut Context<PlayerCard>) 
             &[("hours", &played_hours(stats.report.played_minutes.into()))],
         );
         return link("overview-time-played", hours)
-            .on_click(cx.listener(|card, _, _, cx| {
-                card.statistics.view = StatisticsView::Activity;
-                card.select_tab(CardTab::Statistics, cx);
-            }))
+            .on_click(cx.listener(|card, _, _, cx| card.select_tab(CardTab::Activity, cx)))
             .into_any_element();
     }
     if whole && status == PlayerCardStatus::Loading {

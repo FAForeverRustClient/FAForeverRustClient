@@ -6,7 +6,7 @@
 //! layer, so it shows over whichever tab is active. Opening it again while it
 //! is shown swaps the profile instead of stacking a second dialog.
 //!
-//! Each tab is its own module and draws from the copy of
+//! Each tab draws from the copy of
 //! `AppState::player_card` held here (`PlayerCard::card`), plus its own state
 //! struct on `PlayerCard`. Other slices are read at render with
 //! [`PlayerCard::read`]; the card re-renders when any of them changes.
@@ -40,26 +40,27 @@ use crate::views::leaderboard::format;
 use crate::views::player_menu::PlayerMenu;
 use parts::tip;
 
-/// The card's sections, in the web client's order: games before the things
-/// about the person.
+/// The card's sections, with gameplay before account details.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CardTab {
     Overview,
     Ratings,
     Results,
     Maps,
-    Statistics,
+    Performance,
+    Activity,
     Achievements,
     Names,
     Clan,
 }
 
-const TABS: [(CardTab, &str); 8] = [
+const TABS: [(CardTab, &str); 9] = [
     (CardTab::Overview, "playerCard.tab.overview"),
     (CardTab::Ratings, "playerCard.tab.ratings"),
     (CardTab::Results, "playerCard.tab.results"),
     (CardTab::Maps, "playerCard.tab.maps"),
-    (CardTab::Statistics, "playerCard.tab.statistics"),
+    (CardTab::Performance, "playerCard.stats.viewPerformance"),
+    (CardTab::Activity, "playerCard.stats.viewActivity"),
     (CardTab::Achievements, "playerCard.tab.achievements"),
     (CardTab::Names, "playerCard.tab.names"),
     (CardTab::Clan, "playerCard.tab.clan"),
@@ -330,8 +331,7 @@ impl PlayerCard {
         &self.core
     }
 
-    // ---- The game history scan shared by Results, Maps, Statistics and the
-    // Overview's time played.
+    // ---- Game history shared by Results, Maps, Performance, Activity and Overview.
 
     /// Ask for `player_id`'s scan once per visit to `tab`, unless the state
     /// already holds it or it is loading.
@@ -885,7 +885,8 @@ impl PlayerCard {
                     .flex_none()
                     .flex()
                     .items_center()
-                    .px(px(14.))
+                    .px(px(10.))
+                    .when(index == 0, |tab| tab.pl_0())
                     .h(px(42.))
                     .mb(px(-1.))
                     .text_size(px(13.))
@@ -1133,7 +1134,9 @@ impl PlayerCard {
             CardTab::Ratings => ratings::render(self, &profile, window, cx),
             CardTab::Results => results::render(self, &profile, window, cx),
             CardTab::Maps => maps::render(self, &profile, window, cx),
-            CardTab::Statistics => statistics::render(self, &profile, window, cx),
+            CardTab::Performance | CardTab::Activity => {
+                statistics::render(self, &profile, window, cx)
+            }
             CardTab::Achievements => achievements::render(self, &profile, window, cx),
             CardTab::Names => self.names(&profile, cx),
             CardTab::Clan => clan::render(self, &profile, window, cx),
@@ -1229,7 +1232,6 @@ impl Render for PlayerCard {
                     .items_center()
                     .gap(colors.space(3))
                     .px(colors.space(4))
-                    .pl(px(30.))
                     .border_b_1()
                     .border_color(colors.border)
                     .when(narrow, |nav| {

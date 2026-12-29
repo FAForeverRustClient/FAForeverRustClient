@@ -1,4 +1,4 @@
-//! The header figures of the Statistics tab, as faftracker.xyz computes them:
+//! The header figures of the Performance tab, as faftracker.xyz computes them:
 //! a port of `ui/src/features/player-card/rankedRecord.ts`.
 //!
 //! The record itself is the backend's (`aggregate_map_stats`). What is left

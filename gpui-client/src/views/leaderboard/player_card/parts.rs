@@ -445,7 +445,7 @@ fn id_hash(id: &ElementId) -> u64 {
     hasher.finish()
 }
 
-/// The bar every history tab (Results, Maps, Statistics) opens on: how much
+/// The bar shared by Results, Maps, Performance and Activity shows how much
 /// of the player's history the figures cover, and the way to the rest. Only
 /// while part of the history is unread; `start` is the tab's own control for
 /// the whole view, drawn at the bar's start (or alone once all is read).
