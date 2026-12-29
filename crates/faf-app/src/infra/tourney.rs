@@ -24,7 +24,7 @@ use faf_domain::protocol::tourney;
 use faf_domain::state::{
     Article, BracketConfig, ChatPost, ChatRoom, FfaReport, FormatDraft, HostingStatus, MapDraft,
     MatchReport, PoolDraft, QualifierRule, SeedOrder, SeriesDetail, SeriesDraft, Tourney,
-    TourneyDraft, TourneyPhase, TourneySeries,
+    TourneyDraft, TourneyPhase, TourneySeries, TourneyStatus, TourneyViewer,
 };
 use faf_domain::state::{CopySource, EntrantRatings, RatingCheck, TourneyPreset};
 use faf_domain::state::{FactionVetoConfig, RenameCheck, TourneyAdmin, TourneyFaction};
@@ -51,6 +51,35 @@ const DEFAULT_API_BASE: &str = "https://tournaments.faforever.com";
 /// A request body past this size is an upload, and waits on
 /// [`UPLOAD_RESPONSE_DEADLINE`] rather than [`REQUEST_DEADLINE`].
 const LARGE_BODY_BYTES: usize = 256 * 1024;
+
+const CACHE_KIND: &str = "leaderboard";
+const CACHE_LIMIT: usize = 96;
+const LIST_CACHE_KEY: &str = "tourney-list";
+
+fn detail_cache_key(tournament_id: &str) -> String {
+    format!("tourney-detail {tournament_id}")
+}
+
+fn public_tourney_list(events: &[Tourney]) -> Vec<Tourney> {
+    events
+        .iter()
+        .filter(|event| event.status != TourneyStatus::Draft)
+        .map(|event| {
+            let mut copy = event.clone();
+            copy.viewer = TourneyViewer::default();
+            copy
+        })
+        .collect()
+}
+
+fn public_finished_tourney(event: &Tourney) -> Option<Tourney> {
+    if event.status != TourneyStatus::Finished || event.viewer.organiser {
+        return None;
+    }
+    let mut copy = event.clone();
+    copy.viewer = TourneyViewer::default();
+    Some(copy)
+}
 
 #[derive(Debug, Clone)]
 pub struct TourneyConfig {
@@ -366,6 +395,49 @@ impl TourneyReadPort for TourneyClient {
             .await?;
         tourney::parse_tourney(&document)
             .ok_or_else(|| RequestError::not_found("That tournament no longer exists."))
+    }
+
+    async fn cached_list(&self) -> Option<Vec<Tourney>> {
+        super::response_cache::read(CACHE_KIND, LIST_CACHE_KEY.into(), &self.config.api_base)
+            .await
+            .map(|cached| cached.value)
+    }
+
+    async fn store_list(&self, events: &[Tourney]) {
+        let public = public_tourney_list(events);
+        if public.is_empty() {
+            return;
+        }
+        super::response_cache::write(
+            CACHE_KIND,
+            LIST_CACHE_KEY.into(),
+            &self.config.api_base,
+            public,
+            CACHE_LIMIT,
+        );
+    }
+
+    async fn cached_detail(&self, tournament_id: &str) -> Option<Tourney> {
+        super::response_cache::read(
+            CACHE_KIND,
+            detail_cache_key(tournament_id),
+            &self.config.api_base,
+        )
+        .await
+        .map(|cached| cached.value)
+    }
+
+    async fn store_detail(&self, event: &Tourney) {
+        let Some(public) = public_finished_tourney(event) else {
+            return;
+        };
+        super::response_cache::write(
+            CACHE_KIND,
+            detail_cache_key(&event.id),
+            &self.config.api_base,
+            public,
+            CACHE_LIMIT,
+        );
     }
 
     async fn check_rating(&self, tournament_id: &str) -> Result<RatingCheck, RequestError> {
@@ -1500,5 +1572,55 @@ mod tests {
         let error = tourney_error(reqwest::StatusCode::BAD_REQUEST, "<html>nope");
         assert!(matches!(error, RequestError::Rejected(_)));
         assert!(error.message().contains("400"));
+    }
+
+    #[test]
+    fn public_tourney_cache_strips_drafts_and_viewer_state() {
+        let draft = Tourney {
+            id: "draft".into(),
+            status: TourneyStatus::Draft,
+            viewer: TourneyViewer {
+                logged_in: true,
+                organiser: true,
+                ..TourneyViewer::default()
+            },
+            ..Tourney::default()
+        };
+        let finished_public = Tourney {
+            id: "fin".into(),
+            status: TourneyStatus::Finished,
+            viewer: TourneyViewer {
+                logged_in: true,
+                organiser: false,
+                faf_id: Some(7),
+                faf_name: "Player".into(),
+                ..TourneyViewer::default()
+            },
+            ..Tourney::default()
+        };
+        let finished_organiser = Tourney {
+            id: "org".into(),
+            status: TourneyStatus::Finished,
+            viewer: TourneyViewer {
+                logged_in: true,
+                organiser: true,
+                ..TourneyViewer::default()
+            },
+            ..Tourney::default()
+        };
+
+        let listed = public_tourney_list(&[
+            draft.clone(),
+            finished_public.clone(),
+            finished_organiser.clone(),
+        ]);
+        assert_eq!(listed.len(), 2);
+        assert!(listed.iter().all(|t| t.status != TourneyStatus::Draft));
+        assert!(listed.iter().all(|t| t.viewer == TourneyViewer::default()));
+
+        let stored = public_finished_tourney(&finished_public).expect("public finished cached");
+        assert_eq!(stored.viewer, TourneyViewer::default());
+        assert!(public_finished_tourney(&finished_organiser).is_none());
+        assert!(public_finished_tourney(&draft).is_none());
     }
 }

@@ -64,13 +64,33 @@ pub async fn handle(cmd: CoopCommand, ctx: &ServiceCtx, out: &EventSink) {
 /// over a newer one.
 async fn load_catalog(ctx: &ServiceCtx, out: &EventSink) {
     let generation = ctx.coop.catalog_generation.begin();
-    out.emit(CoopEvent::CatalogLoading);
+    let cached = ctx.ports.coop.cached_catalog().await;
+    if !ctx.coop.catalog_generation.is_current(generation) {
+        return;
+    }
+    let shown = if let Some((scenarios, missions)) = cached {
+        if !missions.is_empty() || !scenarios.is_empty() {
+            out.emit(CoopEvent::CatalogLoaded {
+                scenarios,
+                missions,
+            });
+            preview_cached_leaderboard(ctx, out).await;
+            true
+        } else {
+            out.emit(CoopEvent::CatalogLoading);
+            false
+        }
+    } else {
+        out.emit(CoopEvent::CatalogLoading);
+        false
+    };
     let result = ctx.ports.coop.list_catalog().await;
     if !ctx.coop.catalog_generation.is_current(generation) {
         return;
     }
     match result {
         Ok((scenarios, missions)) => {
+            ctx.ports.coop.store_catalog(&scenarios, &missions).await;
             out.emit(CoopEvent::CatalogLoaded {
                 scenarios,
                 missions,
@@ -79,10 +99,37 @@ async fn load_catalog(ctx: &ServiceCtx, out: &EventSink) {
             // rather than re-deriving the same rule here.
             load_leaderboard(ctx, out).await;
         }
+        Err(error) if shown => {
+            tracing::debug!(%error, "co-op catalogue refresh failed; the stored list stays");
+        }
         Err(error) => out.emit(CoopEvent::CatalogLoadFailed {
             reason: error.to_string(),
             kind: error.kind(),
         }),
+    }
+}
+
+async fn preview_cached_leaderboard(ctx: &ServiceCtx, out: &EventSink) {
+    let (mission_id, player_count) =
+        out.with_state(|state| (state.coop.selected_mission_id, state.coop.player_count));
+    let Some(mission_id) = mission_id else {
+        return;
+    };
+    let generation = ctx.coop.leaderboard_generation.begin();
+    let cached = ctx
+        .ports
+        .coop
+        .cached_leaderboard(mission_id, player_count)
+        .await;
+    if !ctx.coop.leaderboard_generation.is_current(generation) {
+        return;
+    }
+    if let Some(results) = cached {
+        out.emit(CoopEvent::LeaderboardLoaded {
+            mission_id,
+            player_count,
+            results: rank_results(results),
+        });
     }
 }
 
@@ -94,7 +141,25 @@ async fn load_leaderboard(ctx: &ServiceCtx, out: &EventSink) {
     };
     let generation = ctx.coop.leaderboard_generation.begin();
 
-    out.emit(CoopEvent::LeaderboardLoading);
+    let cached = ctx
+        .ports
+        .coop
+        .cached_leaderboard(mission_id, player_count)
+        .await;
+    if !ctx.coop.leaderboard_generation.is_current(generation) {
+        return;
+    }
+    let shown = if let Some(results) = cached {
+        out.emit(CoopEvent::LeaderboardLoaded {
+            mission_id,
+            player_count,
+            results: rank_results(results),
+        });
+        true
+    } else {
+        out.emit(CoopEvent::LeaderboardLoading);
+        false
+    };
     let result = ctx
         .ports
         .coop
@@ -106,11 +171,20 @@ async fn load_leaderboard(ctx: &ServiceCtx, out: &EventSink) {
     match result {
         // Collapsing repeat runs and numbering them is a domain rule, not a
         // transport one: the server returns every completion.
-        Ok(results) => out.emit(CoopEvent::LeaderboardLoaded {
-            mission_id,
-            player_count,
-            results: rank_results(results),
-        }),
+        Ok(results) => {
+            ctx.ports
+                .coop
+                .store_leaderboard(mission_id, player_count, &results)
+                .await;
+            out.emit(CoopEvent::LeaderboardLoaded {
+                mission_id,
+                player_count,
+                results: rank_results(results),
+            });
+        }
+        Err(error) if shown => {
+            tracing::debug!(%error, mission_id, "co-op board refresh failed; the stored board stays");
+        }
         Err(error) => out.emit(CoopEvent::LeaderboardLoadFailed {
             reason: error.to_string(),
             kind: error.kind(),

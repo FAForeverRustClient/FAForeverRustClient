@@ -89,6 +89,20 @@ pub trait TourneyReadPort: Send + Sync {
     /// separate requests could return three views that disagree.
     async fn detail(&self, tournament_id: &str) -> Result<Tourney, RequestError>;
 
+    /// Last stored public tournament list, or `None`.
+    async fn cached_list(&self) -> Option<Vec<Tourney>> {
+        None
+    }
+
+    async fn store_list(&self, _events: &[Tourney]) {}
+
+    /// Last stored finished tournament detail, or `None`.
+    async fn cached_detail(&self, _tournament_id: &str) -> Option<Tourney> {
+        None
+    }
+
+    async fn store_detail(&self, _event: &Tourney) {}
+
     /// The verdict the signup gate would reach, without signing up.
     async fn check_rating(&self, tournament_id: &str) -> Result<RatingCheck, RequestError>;
 
