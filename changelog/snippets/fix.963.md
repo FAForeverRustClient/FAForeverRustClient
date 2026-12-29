@@ -1,0 +1,1 @@
+- The client refuses to install an update if its contents changed after download.
