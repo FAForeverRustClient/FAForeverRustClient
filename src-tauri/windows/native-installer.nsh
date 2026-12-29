@@ -11,9 +11,13 @@
 ; An update is started by the client it replaces, which is still closing.
 ; Windows keeps a running executable locked, so wait for both names. The old
 ; copy is deleted, the main one is only probed: Tauri's own check follows and
-; ends it when it does not close by itself.
+; ends it when it does not close by itself. The old copy gets the same check
+; after ten seconds: 1.2.0 and 1.2.1 start the installer and never close (#949).
+; That check ends it in an update and asks first when a person runs the
+; installer. It uses $R0 to $R3, so the count starts again after it.
 !macro FAF_WAIT_FOR_CLIENTS
   StrCpy $R2 0
+  StrCpy $R7 0
   ${While} ${FileExists} "$INSTDIR\${FAF_OLD_NATIVE}"
     ClearErrors
     Delete "$INSTDIR\${FAF_OLD_NATIVE}"
@@ -21,6 +25,12 @@
       ${Break}
     ${EndIf}
     IntOp $R2 $R2 + 1
+    ${If} $R7 = 0
+    ${AndIf} $R2 > 20
+      !insertmacro CheckIfAppIsRunning "${FAF_OLD_NATIVE}" "${PRODUCTNAME}"
+      StrCpy $R7 1
+      StrCpy $R2 0
+    ${EndIf}
     ${If} $R2 > 60
       MessageBox MB_OK|MB_ICONSTOP "FAForever Client is still running. Close it and try again." /SD IDOK
       Abort

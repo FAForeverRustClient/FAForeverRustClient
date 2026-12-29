@@ -354,6 +354,18 @@ impl Core {
             || self.app.lesson_result_pending()
     }
 
+    /// Whether the installer of an update has been started. It replaces this
+    /// program, so the client has to leave (`exit.rs`).
+    #[cfg(windows)]
+    pub fn update_started(&self) -> bool {
+        self.app.with_state(|state| {
+            matches!(
+                state.client_update.status,
+                faf_domain::state::ClientUpdateStatus::Installing
+            )
+        })
+    }
+
     /// Whether the last game's replay is still being uploaded.
     pub fn replay_upload_pending(&self) -> bool {
         self.app.replay_upload_pending()

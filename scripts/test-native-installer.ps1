@@ -92,16 +92,23 @@ New-Link $nativePin $oldNative
 New-Link $otherPin (Join-Path $env:SystemRoot 'notepad.exe')
 
 # As the client starts an update (client_update/installer.rs), without the
-# restart, and without a folder: it has to find the old installation. Both
-# executables are held open first, as by a client that is still closing.
-$locks = @($client, $oldNative | ForEach-Object { [System.IO.File]::Open($_, 'Open', 'Read', 'Read') })
+# restart, and without a folder: it has to find the old installation. The
+# classic client's file is held open first, as by a client that is still
+# closing. Under the native one's name runs a program that never closes, as
+# 1.2.0 and 1.2.1 do after starting an update: the installer has to end it.
+Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\ping.exe') -Destination $oldNative -Force
+$stuck = Start-Process -FilePath $oldNative -ArgumentList '-t 127.0.0.1' -WindowStyle Hidden -PassThru
+$lock = [System.IO.File]::Open($client, 'Open', 'Read', 'Read')
 try {
+    if ($stuck.WaitForExit(1000)) { throw 'The stand-in for the native client did not keep running.' }
     $upgrade = Start-Process -FilePath $setup[0].FullName -ArgumentList '/P /UPDATE' -PassThru
     if ($upgrade.WaitForExit(6000)) { throw 'The upgrade did not wait for the running client.' }
-    $locks[1].Dispose()
+    if ($stuck.HasExited) { throw 'The upgrade gave the running client no time to close.' }
+    if (!$stuck.WaitForExit(30000)) { throw 'The upgrade did not end a client that never closes.' }
     if ($upgrade.WaitForExit(3000)) { throw 'The upgrade waited for only one of the executables.' }
 } finally {
-    $locks | ForEach-Object { $_.Dispose() }
+    $lock.Dispose()
+    if (!$stuck.HasExited) { $stuck.Kill() }
 }
 Wait-Installer $upgrade 'The upgrade'
 Assert-Client
