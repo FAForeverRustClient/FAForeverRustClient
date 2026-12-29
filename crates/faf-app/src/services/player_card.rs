@@ -1,6 +1,10 @@
 //! Player-card orchestration. The port aggregates profile tabs; history stays lazy and pageable.
 
-use faf_domain::state::{AccountLookup, PlayerCardCommand, PlayerCardEvent};
+use chrono::{DateTime, Utc};
+use faf_domain::state::{
+    AccountLookup, PlayerCardCommand, PlayerCardEvent, RatingHistoryPage, RatingHistoryPeriod,
+    RatingHistoryPoint,
+};
 
 /// How many accounts the profile search suggests from the API. Ten was too
 /// few for a common start: the player being looked for was routinely the
@@ -86,7 +90,75 @@ pub async fn handle(command: PlayerCardCommand, ctx: &ServiceCtx, out: &EventSin
                 Some(_) => 100,
                 None => query.page_size.clamp(100, 10_000),
             };
+
+            // If we already hold this player's settled all-time rating journal
+            // for this board, fetch only entries since the newest settled point
+            // and slice the merged journal for the requested period / count.
+            if let Some((cached_points, cached_max)) = ctx
+                .ports
+                .player_card
+                .cached_rating_history(query.player_id, query.leaderboard_id)
+                .await
+            {
+                if !ctx.player_card.history_generation.is_current(generation) {
+                    return;
+                }
+                if let Some(since) = cached_points.last().map(|p| p.timestamp.as_str()) {
+                    out.emit(PlayerCardEvent::HistoryLoading {
+                        query: query.clone(),
+                        append: false,
+                    });
+                    let delta = ctx
+                        .ports
+                        .player_card
+                        .load_rating_history_since(query.player_id, query.leaderboard_id, since)
+                        .await;
+                    if !ctx.player_card.history_generation.is_current(generation) {
+                        return;
+                    }
+                    match delta {
+                        Ok(fresh) => {
+                            let merged = merge_rating_points(cached_points, fresh);
+                            let maximum = max_rating_point(cached_max, &merged);
+                            ctx.ports
+                                .player_card
+                                .store_rating_history(
+                                    query.player_id,
+                                    query.leaderboard_id,
+                                    &merged,
+                                    maximum.as_ref(),
+                                )
+                                .await;
+                            let points = slice_rating_points(
+                                &merged,
+                                query.period,
+                                query.latest_games,
+                                Utc::now(),
+                            );
+                            out.emit(PlayerCardEvent::HistoryLoaded {
+                                query,
+                                page: RatingHistoryPage {
+                                    points,
+                                    maximum,
+                                    page: 1,
+                                    total_pages: 1,
+                                },
+                                append: false,
+                            });
+                            return;
+                        }
+                        Err(reason) => {
+                            out.emit(PlayerCardEvent::HistoryLoadFailed { reason });
+                            return;
+                        }
+                    }
+                }
+            }
+
             let mut loaded = 0usize;
+            let collect_all = query.period == RatingHistoryPeriod::All;
+            let mut all_points: Vec<RatingHistoryPoint> = Vec::new();
+            let mut maximum: Option<RatingHistoryPoint> = None;
             // Every page of the period, in order, or as many as hold the newest
             // `latest_games`. `append` is the page number rather than a flag
             // from the caller: the first page replaces whatever the last period
@@ -108,15 +180,38 @@ pub async fn handle(command: PlayerCardCommand, ctx: &ServiceCtx, out: &EventSin
                     Ok(page) => {
                         let last_page = page.total_pages.max(1);
                         loaded += page.points.len();
+                        if collect_all {
+                            if page.maximum.is_some() {
+                                maximum = page.maximum.clone();
+                            }
+                            all_points.extend(page.points.iter().cloned());
+                        }
                         out.emit(PlayerCardEvent::HistoryLoaded {
                             query: query.clone(),
                             page,
                             append,
                         });
+                        let reached_end = query.page >= last_page;
                         let enough = query
                             .latest_games
                             .is_some_and(|count| loaded >= count as usize);
-                        if query.page >= last_page || enough {
+                        if reached_end {
+                            if collect_all && !all_points.is_empty() {
+                                let merged = merge_rating_points(Vec::new(), all_points);
+                                let peak = max_rating_point(maximum, &merged);
+                                ctx.ports
+                                    .player_card
+                                    .store_rating_history(
+                                        query.player_id,
+                                        query.leaderboard_id,
+                                        &merged,
+                                        peak.as_ref(),
+                                    )
+                                    .await;
+                            }
+                            break;
+                        }
+                        if enough {
                             break;
                         }
                         query.page += 1;
@@ -206,5 +301,130 @@ pub async fn handle(command: PlayerCardCommand, ctx: &ServiceCtx, out: &EventSin
                 }
             }
         }
+    }
+}
+
+fn merge_rating_points(
+    cached: Vec<RatingHistoryPoint>,
+    fresh: Vec<RatingHistoryPoint>,
+) -> Vec<RatingHistoryPoint> {
+    let mut merged = cached;
+    merged.extend(fresh);
+    merged.sort_by(|left, right| left.timestamp.cmp(&right.timestamp));
+    merged.dedup_by(|right, left| {
+        left.timestamp == right.timestamp
+            && left.mean.to_bits() == right.mean.to_bits()
+            && left.deviation.to_bits() == right.deviation.to_bits()
+    });
+    merged
+}
+
+fn max_rating_point(
+    existing: Option<RatingHistoryPoint>,
+    points: &[RatingHistoryPoint],
+) -> Option<RatingHistoryPoint> {
+    existing
+        .into_iter()
+        .chain(points.iter().cloned())
+        .max_by(|left, right| left.rating.total_cmp(&right.rating))
+}
+
+fn slice_rating_points(
+    points: &[RatingHistoryPoint],
+    period: RatingHistoryPeriod,
+    latest_games: Option<i32>,
+    now: DateTime<Utc>,
+) -> Vec<RatingHistoryPoint> {
+    let cutoff = match period {
+        RatingHistoryPeriod::Day => Some(now - chrono::Duration::days(1)),
+        RatingHistoryPeriod::Week => Some(now - chrono::Duration::weeks(1)),
+        RatingHistoryPeriod::Month => Some(now - chrono::Duration::days(30)),
+        RatingHistoryPeriod::Year => Some(now - chrono::Duration::days(365)),
+        RatingHistoryPeriod::All => None,
+    };
+    let mut filtered: Vec<RatingHistoryPoint> = match cutoff {
+        Some(cutoff) => points
+            .iter()
+            .filter(|point| {
+                DateTime::parse_from_rfc3339(&point.timestamp)
+                    .is_ok_and(|at| at.with_timezone(&Utc) >= cutoff)
+            })
+            .cloned()
+            .collect(),
+        None => points.to_vec(),
+    };
+    if let Some(limit) = latest_games.filter(|&count| count > 0) {
+        let keep = limit as usize;
+        if filtered.len() > keep {
+            let start = filtered.len() - keep;
+            filtered.drain(..start);
+        }
+    }
+    filtered
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn point(ts: &str, rating: f64) -> RatingHistoryPoint {
+        RatingHistoryPoint {
+            timestamp: ts.into(),
+            rating,
+            mean: rating + 300.0,
+            deviation: 100.0,
+        }
+    }
+
+    #[test]
+    fn merges_deduplicates_and_tracks_peak_across_cached_and_fresh_points() {
+        let cached = vec![
+            point("2026-09-01T00:00:00Z", 1400.0),
+            point("2026-10-20T00:00:00Z", 1600.0),
+        ];
+        let fresh = vec![
+            point("2026-10-20T00:00:00Z", 1600.0),
+            point("2026-10-27T10:00:00Z", 1550.0),
+        ];
+        let merged = merge_rating_points(cached, fresh);
+        assert_eq!(merged.len(), 3);
+        assert_eq!(
+            merged
+                .iter()
+                .map(|p| p.timestamp.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "2026-09-01T00:00:00Z",
+                "2026-10-20T00:00:00Z",
+                "2026-10-27T10:00:00Z",
+            ]
+        );
+        let peak = max_rating_point(Some(point("2025-01-01T00:00:00Z", 1700.0)), &merged)
+            .expect("peak preserved");
+        assert_eq!(peak.rating, 1700.0);
+        let higher = max_rating_point(None, &merged).expect("peak from merged");
+        assert_eq!(higher.rating, 1600.0);
+    }
+
+    #[test]
+    fn slices_by_period_and_latest_games() {
+        let now = DateTime::parse_from_rfc3339("2026-10-27T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let points = vec![
+            point("2025-01-01T00:00:00Z", 1200.0),
+            point("2026-10-10T00:00:00Z", 1300.0),
+            point("2026-10-25T00:00:00Z", 1400.0),
+            point("2026-10-27T10:00:00Z", 1500.0),
+        ];
+        let month = slice_rating_points(&points, RatingHistoryPeriod::Month, None, now);
+        assert_eq!(month.len(), 3);
+        let day = slice_rating_points(&points, RatingHistoryPeriod::Day, None, now);
+        assert_eq!(day.len(), 1);
+        assert_eq!(day[0].rating, 1500.0);
+        let latest = slice_rating_points(&points, RatingHistoryPeriod::All, Some(2), now);
+        assert_eq!(latest.len(), 2);
+        assert_eq!(latest[0].rating, 1400.0);
+        assert_eq!(latest[1].rating, 1500.0);
     }
 }

@@ -702,6 +702,77 @@ impl PlayerCardPort for PlayerCardClient {
         }
     }
 
+    async fn cached_rating_history(
+        &self,
+        player_id: i32,
+        leaderboard_id: i32,
+    ) -> Option<(Vec<RatingHistoryPoint>, Option<RatingHistoryPoint>)> {
+        super::rating_history_cache::load(&self.config.api_base, player_id, leaderboard_id).await
+    }
+
+    async fn load_rating_history_since(
+        &self,
+        player_id: i32,
+        leaderboard_id: i32,
+        since: &str,
+    ) -> Result<Vec<RatingHistoryPoint>, String> {
+        const MAX_DELTA_PAGES: i32 = 50;
+        let token = self.token()?;
+        let filter = format!(
+            "(gamePlayerStats.player.id=={player_id};leaderboard.id=={leaderboard_id};gamePlayerStats.scoreTime=isnull=false;gamePlayerStats.scoreTime=ge=\"{since}\")"
+        );
+        let mut points = Vec::new();
+        let mut page = 1i32;
+        loop {
+            let mut url = self.url("leaderboardRatingJournal")?;
+            url.query_pairs_mut()
+                .append_pair("filter", &filter)
+                .append_pair("include", "gamePlayerStats")
+                .append_pair("sort", "-gamePlayerStats.scoreTime")
+                .append_pair("page[number]", &page.to_string())
+                .append_pair("page[size]", "10000")
+                .append_pair("page[totals]", "yes");
+            let parsed = parse_history(
+                &self.get(url, &token).await?,
+                &RatingHistoryQuery {
+                    player_id,
+                    leaderboard_id,
+                    leaderboard: String::new(),
+                    period: RatingHistoryPeriod::All,
+                    page,
+                    page_size: 10_000,
+                    latest_games: None,
+                },
+            );
+            let last_page = parsed.total_pages.max(1);
+            let empty = parsed.points.is_empty();
+            points.extend(parsed.points);
+            if empty || page >= last_page || page >= MAX_DELTA_PAGES {
+                break;
+            }
+            page += 1;
+        }
+        points.sort_by(|left, right| left.timestamp.cmp(&right.timestamp));
+        Ok(points)
+    }
+
+    async fn store_rating_history(
+        &self,
+        player_id: i32,
+        leaderboard_id: i32,
+        points: &[RatingHistoryPoint],
+        maximum: Option<&RatingHistoryPoint>,
+    ) {
+        super::rating_history_cache::store(
+            &self.config.api_base,
+            player_id,
+            leaderboard_id,
+            points,
+            maximum,
+            chrono::Utc::now(),
+        );
+    }
+
     async fn load_map_stats(&self, player_id: i32) -> Result<PlayerMapStats, String> {
         self.scan_map_stats(player_id, MAX_HISTORY_GAMES).await
     }

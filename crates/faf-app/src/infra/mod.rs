@@ -144,6 +144,7 @@ pub mod player_card;
 pub mod png;
 #[cfg(windows)]
 pub(crate) mod process_list;
+mod rating_history_cache;
 pub mod region;
 pub(crate) mod registry;
 #[cfg(not(target_os = "android"))]
