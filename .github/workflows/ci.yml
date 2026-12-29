@@ -18,6 +18,10 @@ env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
 
+# The Rust caches are saved on develop only (`save-if` below). A pull request
+# restores develop's; one of its own would serve nobody else and push the
+# shared ones out of the repository's 10 GB.
+
 jobs:
   changes:
     name: Select relevant checks
@@ -47,6 +51,10 @@ jobs:
     # Failed/missing selection runs checks. A cancelled run stays cancelled.
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.rust != 'false') }}
     runs-on: ubuntu-latest
+    env:
+      # No line tables: nobody debugs these binaries, and building and linking
+      # them is most of this job. A panic still names its file and line.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
 
@@ -84,6 +92,8 @@ jobs:
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       - name: cargo test
         run: cargo test --workspace --all-targets
@@ -113,10 +123,20 @@ jobs:
   # reverse is caught above: a helper used only from cfg(windows) code is dead
   # code on Linux and fails `-D warnings` there.
   rust-windows:
-    name: Rust - Windows test + clippy
+    name: Rust - Windows ${{ matrix.check }}
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.rust != 'false') }}
+    # Clippy and the tests share no build output of the workspace's own crates,
+    # so on Windows, the slowest runners, each gets a runner of its own.
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [clippy, test]
     runs-on: windows-latest
+    env:
+      # No line tables: nobody debugs these binaries, and building and linking
+      # them is most of this job. A panic still names its file and line.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
 
@@ -128,30 +148,45 @@ jobs:
           components: clippy
 
       # The cache is keyed by runner OS, so this does not share or evict the
-      # Linux job's.
+      # Linux job's. The matrix is not part of the key by itself.
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.check }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
-      # Clippy first: it is the cheaper of the two and the likelier to fail on
-      # Windows-only code.
       - name: cargo clippy
+        if: matrix.check == 'clippy'
         run: cargo clippy --workspace --all-targets -- -D warnings -D clippy::print_stderr
 
       - name: cargo test
+        if: matrix.check == 'test'
         run: cargo test --workspace --all-targets
 
   # The native client (`gpui-client/`) is a Cargo workspace of its own, with
   # its own lockfile and target folder, so the jobs above never build it. It
   # is the Windows installer's client and ships separately on Linux.
   gpui:
-    name: Native client - ${{ matrix.os }} test + clippy
+    name: Native client - ${{ matrix.os }} ${{ matrix.check }}
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.gpui != 'false') }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Split on Windows only, as in the job above: this is the slowest
+        # check, and Linux finishes both well before Windows does.
+        include:
+          - os: ubuntu-latest
+            check: test + clippy
+          - os: windows-latest
+            check: clippy
+          - os: windows-latest
+            check: test
     runs-on: ${{ matrix.os }}
+    env:
+      # No line tables: nobody debugs these binaries, and building and linking
+      # them is most of this job. A panic still names its file and line.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     defaults:
       run:
         working-directory: gpui-client
@@ -190,15 +225,19 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: gpui-client
+          key: ${{ matrix.check }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       - name: cargo fmt
         if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
 
       - name: cargo clippy
+        if: matrix.check != 'test'
         run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: cargo test
+        if: matrix.check != 'clippy'
         run: cargo test --locked --all-targets
 
   # Use an isolated Windows runner because the upgrade registers file and
@@ -224,6 +263,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: gpui-client
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm run prepare:native
       - run: node scripts/check-java-runtime.mjs
@@ -268,6 +308,8 @@ jobs:
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -484,6 +526,8 @@ jobs:
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       - name: Regenerate TypeScript bindings and initial state
         run: cargo run -q -p faf-ipc --bin export-bindings
@@ -514,6 +558,8 @@ jobs:
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       # All fixtures come out of the same test run: the case fixture, the
       # helper fixture and the ordering fixture built from the cases. The frontend job reads them as checked
