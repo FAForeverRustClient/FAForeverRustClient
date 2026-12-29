@@ -15,7 +15,7 @@
 use async_trait::async_trait;
 use faf_domain::protocol::stun::IceUrl;
 use faf_domain::state::{
-    Contact, HostGameConfig, LobbyUnavailable, PlayerVeto, ProbeFailure, Relation,
+    Contact, HostGameConfig, LobbyUnavailable, ModeratorAction, PlayerVeto, ProbeFailure, Relation,
 };
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -106,6 +106,10 @@ impl LobbyPort for NoLobby {
     }
 
     fn send_game_relay(&self, _command: String, _args: Vec<Value>) {}
+
+    fn moderate(&self, _action: ModeratorAction) -> Result<(), LobbySendError> {
+        Err(Self::refusal())
+    }
 
     fn disconnect(&self) {}
 }

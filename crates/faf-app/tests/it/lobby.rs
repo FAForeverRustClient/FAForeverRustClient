@@ -15,9 +15,9 @@ use faf_app::ports::{
 };
 use faf_app::{App, Ports};
 use faf_domain::state::{
-    GameLaunch, HostGameConfig, JoinState, LobbyCommand, LobbyEvent, LobbyStatus, MatchmakingState,
-    NavCommand, NotificationEvent, NotificationKind, PlayMode, PlayerProfile, SettingsState,
-    SocialEvent, Tab,
+    FailureCause, GameLaunch, HostGameConfig, JoinState, LobbyCommand, LobbyEvent, LobbyStatus,
+    MatchmakingState, ModeratorAction, NavCommand, NotificationEvent, NotificationKind, PlayMode,
+    PlayerProfile, SettingsState, SocialEvent, Tab,
 };
 use faf_domain::AppEvent;
 
@@ -325,6 +325,92 @@ async fn connect_streams_game_snapshots() {
     let snap = app.snapshot();
     assert_eq!(snap.lobby.status, LobbyStatus::Connected);
     assert!(!snap.lobby.games.is_empty());
+}
+
+/// A moderator's requests go to the server as they were made. It answers
+/// neither of the first two, and a broadcast comes back to whoever sent it.
+#[tokio::test]
+async fn moderator_actions_reach_the_lobby_and_a_blank_broadcast_does_not() {
+    let lobby = FakeLobby::default();
+    let app = support::start(Ports {
+        lobby: Arc::new(lobby.clone()),
+        ..fake_ports()
+    });
+    let mut events = app.subscribe();
+    app.dispatch(LobbyCommand::Connect.into()).await.unwrap();
+    wait_for_initial_games(&mut events).await;
+
+    for action in [
+        ModeratorAction::CloseGame { player_id: 23 },
+        ModeratorAction::Disconnect { player_id: 23 },
+        ModeratorAction::Broadcast {
+            message: " \n ".into(),
+        },
+        ModeratorAction::Broadcast {
+            message: "  The server restarts at noon.\n".into(),
+        },
+    ] {
+        app.dispatch_and_wait(LobbyCommand::Moderate { action }.into())
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(
+        lobby.moderations(),
+        [
+            ModeratorAction::CloseGame { player_id: 23 },
+            ModeratorAction::Disconnect { player_id: 23 },
+            ModeratorAction::Broadcast {
+                message: "The server restarts at noon.".into(),
+            },
+        ]
+    );
+    support::until(&app, "the broadcast shown to its sender", |state| {
+        state
+            .notifications
+            .items
+            .iter()
+            .any(|item| item.body == "The server restarts at noon.")
+    })
+    .await;
+}
+
+/// The server never says whether it did what it was asked, so a request that
+/// did not even leave the client must not look like one that did.
+#[tokio::test]
+async fn a_moderator_action_that_was_not_sent_says_so() {
+    let lobby = FakeLobby::default();
+    let app = support::start(Ports {
+        lobby: Arc::new(lobby.clone()),
+        ..fake_ports()
+    });
+
+    app.dispatch_and_wait(
+        LobbyCommand::Moderate {
+            action: ModeratorAction::CloseGame { player_id: 23 },
+        }
+        .into(),
+    )
+    .await
+    .unwrap();
+
+    assert!(lobby.moderations().is_empty());
+    let failures = app.with_state(|state| {
+        state
+            .notifications
+            .items
+            .iter()
+            .filter_map(|item| item.text.clone())
+            .map(|text| (text.key, text.cause))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        failures,
+        [(
+            "notifications.msg.moderatorActionFailed".to_owned(),
+            Some(FailureCause::LobbyDisconnected)
+        )]
+    );
 }
 
 #[tokio::test]

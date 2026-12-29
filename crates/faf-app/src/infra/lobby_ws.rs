@@ -42,7 +42,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use faf_domain::protocol::lobby::{split_messages, ClientMessage, ServerMessage};
-use faf_domain::state::{HostGameConfig, PlayerVeto, Relation};
+use faf_domain::state::{HostGameConfig, ModeratorAction, PlayerVeto, Relation};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -446,6 +446,10 @@ impl LobbyPort for LobbyClient {
         if !self.send_message(ClientMessage::GameRelay { command, args }) {
             tracing::warn!(command = %name, "game relay message dropped because the lobby is disconnected");
         }
+    }
+
+    fn moderate(&self, action: ModeratorAction) -> Result<(), LobbySendError> {
+        self.try_send(Outgoing::Message(ClientMessage::Admin(action)))
     }
 
     fn disconnect(&self) {

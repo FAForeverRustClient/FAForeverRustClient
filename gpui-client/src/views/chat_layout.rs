@@ -308,6 +308,27 @@ impl ChatView {
             .mb(theme.space(2))
             .children(context_el)
             .when(hide_topic, |row| row.child(div().flex_1()))
+            .when(self.model.may_edit_topic(), |row| {
+                row.child(
+                    crate::controls::button("chat-topic-edit")
+                        // `.chat-head-button`: 30 px, 12 px text.
+                        .xsmall()
+                        .h(px(30.0))
+                        .px(px(10.0))
+                        .icon(icon("edit").size(px(14.0)))
+                        .label(crate::i18n::label("chat.topic.edit"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let channel = &this.model.active;
+                            crate::views::moderation::open_topic(
+                                &this.core,
+                                channel.name.clone(),
+                                channel.topic.clone(),
+                                window,
+                                cx,
+                            );
+                        })),
+                )
+            })
             .child(
                 crate::controls::button("chat-contacts")
                     // `.chat-head-button`: 30 px, 12 px text.

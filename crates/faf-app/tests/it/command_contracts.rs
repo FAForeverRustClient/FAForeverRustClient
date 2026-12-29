@@ -1211,6 +1211,9 @@ impl LobbyPort for CountingLobby {
     fn leave_party(&self) {
         self.inner.leave_party()
     }
+    fn moderate(&self, action: faf_domain::state::ModeratorAction) -> Result<(), LobbySendError> {
+        self.inner.moderate(action)
+    }
     fn kick_party_member(&self, player_id: i32) {
         self.inner.kick_party_member(player_id)
     }

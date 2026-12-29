@@ -1142,6 +1142,15 @@ export type ChatCommand =
  */
 { type: "loadEarlierHistory"; payload: {
 	channel: string,
+} } |
+/**
+ *  Give `channel` another topic, or none with an empty one. The chat
+ *  server takes it from a channel's operators and says so to everybody
+ *  in it; from anybody else it answers with an error line.
+ */
+{ type: "setTopic"; payload: {
+	channel: string,
+	topic: string,
 } } | { type: "disconnect" };
 
 export type ChatEvent = { type: "connecting" } |
@@ -5376,7 +5385,11 @@ export type LobbyCommand = { type: "connect" } | { type: "join"; payload: {
 	url: string | null,
 } } |
 /**  Stop the local FA process and connectivity adapter, if running. */
-{ type: "terminateGame" } | { type: "disconnect" };
+{ type: "terminateGame" } |
+/**  Use one of the moderator tools on the lobby server. */
+{ type: "moderate"; payload: {
+	action: ModeratorAction,
+} } | { type: "disconnect" };
 
 export type LobbyEvent = { type: "connecting" } | { type: "connected" } |
 /**
@@ -7004,6 +7017,31 @@ export type ModerationReportSummary = {
 	moderatorNotice: string,
 	status: string,
 };
+
+/**
+ *  What a moderator can have the lobby server do.
+ *
+ *  The server decides whether the account may (see
+ *  [`Player::may_kick_players`](super::Player::may_kick_players) and
+ *  [`Player::may_broadcast`](super::Player::may_broadcast)) and says nothing
+ *  either way: neither that it was done nor that it was refused.
+ */
+export type ModeratorAction =
+/**  Close the player's running Forged Alliance. */
+{ type: "closeGame"; payload: {
+	playerId: number,
+} } |
+/**  Close the player's connection to the lobby server. */
+{ type: "disconnect"; payload: {
+	playerId: number,
+} } |
+/**
+ *  Show a message to everybody connected to the lobby, the sender
+ *  included.
+ */
+{ type: "broadcast"; payload: {
+	message: string,
+} };
 
 export type ModsCommand = { type: "cancelVaultLoad" } |
 /**  Fetch the whole catalogue once. */

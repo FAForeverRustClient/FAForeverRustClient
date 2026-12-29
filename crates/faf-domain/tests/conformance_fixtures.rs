@@ -72,6 +72,7 @@ struct HelperFixture {
     replay_lookups_kept: ReplayLookupsKeptFixture,
     galactic_war_actions: Vec<GalacticWarActionCase>,
     ice_adapter_choices: Vec<IceAdapterChoiceCase>,
+    moderator_rights: Vec<ModeratorRightsCase>,
     tourney_rules: Vec<TourneyRuleCase>,
     tourney_open_events: Vec<TourneyOpenEventCase>,
     tourney_phase_legality: Vec<TourneyPhaseLegalityCase>,
@@ -346,6 +347,46 @@ struct IceAdapterChoiceCase {
     adapter: IceAdapter,
     title: String,
     expected: IceAdapter,
+}
+
+/// Which moderator tools an account's roles show.
+///
+/// The player menu has to read the roles as `Player::has_role` does, in
+/// either spelling, or a moderator is missing the tools in one client and has
+/// them in the other.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModeratorRightsCase {
+    roles: Vec<String>,
+    may_kick: bool,
+    may_broadcast: bool,
+}
+
+fn moderator_rights_cases() -> Vec<ModeratorRightsCase> {
+    [
+        &[][..],
+        &["ADMIN_KICK_SERVER"],
+        &["ROLE_ADMIN_KICK_SERVER"],
+        &[" role_admin_kick_server "],
+        &["ADMIN_BROADCAST_MESSAGE"],
+        &["ROLE_ADMIN_BROADCAST_MESSAGE"],
+        &["ADMIN_KICK_SERVER", "ADMIN_BROADCAST_MESSAGE"],
+        // Held by moderators as well, and neither of the two.
+        &["ROLE_WRITE_MESSAGE", "ADMIN_ACCOUNT_BAN"],
+    ]
+    .into_iter()
+    .map(|roles| {
+        let player = Player {
+            roles: roles.iter().map(|role| (*role).to_owned()).collect(),
+            ..Player::new(7, "Commander")
+        };
+        ModeratorRightsCase {
+            may_kick: player.may_kick_players(),
+            may_broadcast: player.may_broadcast(),
+            roles: player.roles,
+        }
+    })
+    .collect()
 }
 
 /// What the tournament panes gate their controls on.
@@ -3675,6 +3716,7 @@ fn helper_fixture() -> HelperFixture {
                 })
             })
             .collect(),
+        moderator_rights: moderator_rights_cases(),
         tourney_rules: tourney_rule_cases(),
         tourney_open_events: tourney_open_event_cases(),
         tourney_phase_legality: tourney_phase_legality_cases(),

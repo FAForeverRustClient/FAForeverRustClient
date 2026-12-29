@@ -18,6 +18,7 @@ pub mod login;
 pub mod map_3d;
 pub mod map_zoom;
 pub mod maps;
+pub(in crate::views) mod moderation;
 pub mod mods;
 pub(in crate::views) mod multi_select;
 pub mod news;

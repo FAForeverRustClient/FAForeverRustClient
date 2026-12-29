@@ -15,6 +15,18 @@ use specta::Type;
 /// user group.
 pub const ROLE_TOURNAMENT_DIRECTOR: &str = "TOURNAMENT_DIRECTOR";
 
+/// The permission the lobby server asks for before it closes somebody's game
+/// or their connection (`command_admin` in its `lobbyconnection.py`).
+pub const ROLE_KICK_PLAYERS: &str = "ADMIN_KICK_SERVER";
+
+/// The permission the lobby server asks for before it passes a message on to
+/// everybody connected.
+///
+/// The Java client shows its broadcast entry for `WRITE_MESSAGE` instead,
+/// which is not what the server checks: the server drops the message of an
+/// account that holds that one alone, and says nothing about it.
+pub const ROLE_BROADCAST: &str = "ADMIN_BROADCAST_MESSAGE";
+
 /// An authenticated FAF player. Grows later (country, avatar, ratings…).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -63,6 +75,16 @@ impl Player {
     /// Whether this session may create and manage tournaments.
     pub fn is_tournament_director(&self) -> bool {
         self.has_role(ROLE_TOURNAMENT_DIRECTOR)
+    }
+
+    /// Whether this session may close another player's game or connection.
+    pub fn may_kick_players(&self) -> bool {
+        self.has_role(ROLE_KICK_PLAYERS)
+    }
+
+    /// Whether this session may send a message to everybody connected.
+    pub fn may_broadcast(&self) -> bool {
+        self.has_role(ROLE_BROADCAST)
     }
 }
 
@@ -415,6 +437,22 @@ mod tests {
         let player = player_with_roles(&["ADMIN_MAP", "WRITE_AVATAR"]);
         assert!(!player.is_tournament_director());
         assert!(player.has_role("ADMIN_MAP"));
+    }
+
+    #[test]
+    fn the_moderator_tools_follow_the_roles_the_server_asks_for() {
+        let rights = |roles: &[&str]| {
+            let player = player_with_roles(roles);
+            (player.may_kick_players(), player.may_broadcast())
+        };
+        assert_eq!(rights(&[]), (false, false));
+        assert_eq!(rights(&["ADMIN_KICK_SERVER"]), (true, false));
+        assert_eq!(rights(&["ROLE_ADMIN_KICK_SERVER"]), (true, false));
+        assert_eq!(rights(&["ADMIN_BROADCAST_MESSAGE"]), (false, true));
+        assert_eq!(rights(&["ROLE_ADMIN_BROADCAST_MESSAGE"]), (false, true));
+        // What the Java client asks for, and the server does not.
+        assert_eq!(rights(&["ROLE_WRITE_MESSAGE"]), (false, false));
+        assert_eq!(rights(&["ADMIN_ACCOUNT_BAN"]), (false, false));
     }
 
     #[test]

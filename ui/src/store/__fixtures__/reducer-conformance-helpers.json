@@ -447,6 +447,64 @@
       "name": "custom and empty URL overrides"
     }
   ],
+  "moderatorRights": [
+    {
+      "mayBroadcast": false,
+      "mayKick": false,
+      "roles": []
+    },
+    {
+      "mayBroadcast": false,
+      "mayKick": true,
+      "roles": [
+        "ADMIN_KICK_SERVER"
+      ]
+    },
+    {
+      "mayBroadcast": false,
+      "mayKick": true,
+      "roles": [
+        "ROLE_ADMIN_KICK_SERVER"
+      ]
+    },
+    {
+      "mayBroadcast": false,
+      "mayKick": true,
+      "roles": [
+        " role_admin_kick_server "
+      ]
+    },
+    {
+      "mayBroadcast": true,
+      "mayKick": false,
+      "roles": [
+        "ADMIN_BROADCAST_MESSAGE"
+      ]
+    },
+    {
+      "mayBroadcast": true,
+      "mayKick": false,
+      "roles": [
+        "ROLE_ADMIN_BROADCAST_MESSAGE"
+      ]
+    },
+    {
+      "mayBroadcast": true,
+      "mayKick": true,
+      "roles": [
+        "ADMIN_KICK_SERVER",
+        "ADMIN_BROADCAST_MESSAGE"
+      ]
+    },
+    {
+      "mayBroadcast": false,
+      "mayKick": false,
+      "roles": [
+        "ROLE_WRITE_MESSAGE",
+        "ADMIN_ACCOUNT_BAN"
+      ]
+    }
+  ],
   "playerNoteLookups": [
     {
       "expected": "Map specialist",

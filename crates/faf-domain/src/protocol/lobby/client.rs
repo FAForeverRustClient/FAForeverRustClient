@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 
-use crate::state::{HostGameConfig, PlayerVeto, Relation};
+use crate::state::{HostGameConfig, ModeratorAction, PlayerVeto, Relation};
 
 /// One message from this client to the lobby server.
 ///
@@ -92,6 +92,8 @@ pub enum ClientMessage {
         command: String,
         args: Vec<Value>,
     },
+    /// A moderator tool. The server answers none of them.
+    Admin(ModeratorAction),
 }
 
 impl ClientMessage {
@@ -118,6 +120,7 @@ impl ClientMessage {
             Self::ListAvatars | Self::SelectAvatar { .. } => "avatar",
             Self::RestoreGameSession { .. } => "restore_game_session",
             Self::GameRelay { command, .. } => command,
+            Self::Admin(_) => "admin",
         }
     }
 
@@ -200,6 +203,7 @@ impl ClientMessage {
             Self::GameRelay { command, args } => {
                 json!({ "command": command, "target": "game", "args": args })
             }
+            Self::Admin(action) => admin_frame(action),
         }
     }
 
@@ -243,6 +247,21 @@ impl ClientMessage {
 /// not what matters, a frame arriving at all is.
 pub(super) fn ping_frame() -> Value {
     json!({ "command": "ping" })
+}
+
+/// The server's `command_admin`, which spells its three actions in three ways.
+fn admin_frame(action: &ModeratorAction) -> Value {
+    match action {
+        ModeratorAction::CloseGame { player_id } => {
+            json!({ "command": "admin", "action": "closeFA", "user_id": player_id })
+        }
+        ModeratorAction::Disconnect { player_id } => {
+            json!({ "command": "admin", "action": "closelobby", "user_id": player_id })
+        }
+        ModeratorAction::Broadcast { message } => {
+            json!({ "command": "admin", "action": "broadcast", "message": message })
+        }
+    }
 }
 
 pub(super) fn avatar_list_frame() -> Value {

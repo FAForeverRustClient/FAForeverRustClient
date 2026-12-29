@@ -413,6 +413,9 @@ export const en = {
   "chat.status.connected": "Connected",
   "chat.gameLink.unavailable": "That game is no longer available.",
   "chat.header.privateWith": "Private conversation with {name}",
+  "chat.topic.edit": "Edit topic",
+  "chat.topic.label": "Topic of {channel}",
+  "chat.topic.save": "Save topic",
   // Plural: German needs a different noun form here, which a ternary in the
   // component could not express.
   "chat.header.online": { one: "{count} person online", other: "{count} people online" },
@@ -599,6 +602,16 @@ export const en = {
   "chat.menu.removeFoe": "Remove foe",
   "chat.menu.kickFromParty": "Kick from party",
   "chat.menu.reportPlayer": "Report player",
+  "chat.menu.kickFromGame": "Kick from game",
+  "chat.menu.kickFromFaf": "Kick from FAF",
+  "chat.menu.broadcast": "Broadcast message",
+  "moderation.kickGame.title": "Kick {name} from the game?",
+  "moderation.kickGame.body": "Forged Alliance closes on {name}'s computer at once. The server does not say whether it worked.",
+  "moderation.kickFaf.title": "Kick {name} from FAF?",
+  "moderation.kickFaf.body": "{name} loses the connection to the FAF server at once. This is not a ban: they can connect again. The server does not say whether it worked.",
+  "moderation.broadcast.hint": "Everybody connected to FAF gets this as a message from the server, and so do you.",
+  "moderation.broadcast.label": "Message",
+  "moderation.broadcast.send": "Send to everybody",
 
   // Client update notice (sidebar) and gate.
   "updates.notice.available": "Update available",
@@ -4451,6 +4464,7 @@ export const en = {
   "notifications.msg.serverKill.title": "Game stopped by server",
   "notifications.msg.serverKick.title": "Disconnected by server",
   "notifications.msg.serverBanned.title": "Banned from FAF",
+  "notifications.msg.moderatorActionFailed.title": "Moderator action not sent",
   "notifications.msg.connectionRejected.title": "Lobby connection rejected",
   "notifications.msg.machineProofMissing.title": "Can't connect to FAF",
   "notifications.msg.machineProofMissing.body": "The client could not find faf-uid, which FAF needs to verify this computer. Reinstall the client, then connect again from the status bar.",

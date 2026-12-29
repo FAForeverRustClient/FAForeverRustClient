@@ -8,7 +8,9 @@ use super::notice::*;
 use super::player::*;
 use super::server::*;
 use super::*;
-use crate::state::{HostGameConfig, PartyState, PlayerVeto, RatingRange, Relation};
+use crate::state::{
+    HostGameConfig, ModeratorAction, PartyState, PlayerVeto, RatingRange, Relation,
+};
 
 /// An arrival time for the messages whose reading depends on one.
 fn noon() -> DateTime<Utc> {
@@ -963,6 +965,11 @@ fn every_client_message_is_one_line_under_its_command() {
             command: "GameState".into(),
             args: vec![json!("Lobby")],
         },
+        ClientMessage::Admin(ModeratorAction::CloseGame { player_id: 7 }),
+        ClientMessage::Admin(ModeratorAction::Disconnect { player_id: 7 }),
+        ClientMessage::Admin(ModeratorAction::Broadcast {
+            message: "Two\nlines".into(),
+        }),
     ];
     for message in messages {
         let encoded = message.encode();
@@ -1120,6 +1127,29 @@ fn party_commands_name_the_other_player_under_the_servers_three_keys() {
                 "map_pool_map_version_id": 91,
                 "veto_tokens_applied": 2,
             }],
+        })
+    );
+}
+
+#[test]
+fn moderator_actions_are_spelled_as_the_servers_admin_command_reads_them() {
+    assert_eq!(
+        ClientMessage::Admin(ModeratorAction::CloseGame { player_id: 7 }).to_value(),
+        json!({ "command": "admin", "action": "closeFA", "user_id": 7 })
+    );
+    assert_eq!(
+        ClientMessage::Admin(ModeratorAction::Disconnect { player_id: 7 }).to_value(),
+        json!({ "command": "admin", "action": "closelobby", "user_id": 7 })
+    );
+    assert_eq!(
+        ClientMessage::Admin(ModeratorAction::Broadcast {
+            message: "The server restarts in ten minutes.".into(),
+        })
+        .to_value(),
+        json!({
+            "command": "admin",
+            "action": "broadcast",
+            "message": "The server restarts in ten minutes.",
         })
     );
 }

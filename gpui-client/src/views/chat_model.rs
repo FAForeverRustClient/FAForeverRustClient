@@ -481,6 +481,16 @@ impl ChatModel {
         self.status == ChatStatus::Connected && !self.active.name.is_empty()
     }
 
+    /// Whether the open channel takes a new topic from us: the chat server
+    /// lets its operators change it, whom the roster marks as moderators.
+    pub fn may_edit_topic(&self) -> bool {
+        self.can_send()
+            && !self.active.is_private()
+            && self
+                .user(&self.username)
+                .is_some_and(ChatUser::is_moderator)
+    }
+
     /// How many members of the open channel are here: the chat server keeps
     /// the disconnected ones in the list, marked away.
     pub fn present_users(&self) -> usize {
@@ -644,7 +654,7 @@ pub(super) fn now_seconds() -> u32 {
 mod tests {
     use super::{ChatModel, Reuse};
     use faf_domain::state::{
-        AppState, ChatChannel, ChatMessage, ChatMessageKind, ChatUser, LobbyStatus,
+        AppState, ChatChannel, ChatMessage, ChatMessageKind, ChatStatus, ChatUser, LobbyStatus,
         MessageReactions,
     };
     use std::rc::Rc;
@@ -710,6 +720,23 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(counts(model), counts(&full));
+    }
+
+    #[test]
+    fn only_a_connected_channel_operator_may_edit_the_topic() {
+        let may_edit = |state: &AppState| ChatModel::from_state(state, "global").may_edit_topic();
+        let mut state = room_state(Vec::new());
+        state.chat.status = ChatStatus::Connected;
+        assert!(!may_edit(&state), "a member without an operator mode");
+
+        room(&mut state).users = vec![ChatUser::new("Self", "+"), ChatUser::new("QAI", "@")];
+        assert!(!may_edit(&state), "somebody else's operator mode");
+
+        room(&mut state).users = vec![ChatUser::new("self", "@")];
+        assert!(may_edit(&state));
+
+        state.chat.status = ChatStatus::Connecting;
+        assert!(!may_edit(&state), "no connection to send it over");
     }
 
     #[test]
