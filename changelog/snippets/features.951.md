@@ -1,0 +1,1 @@
+- Player profiles now show Performance and Activity as separate top-level tabs instead of switching inside Statistics.
