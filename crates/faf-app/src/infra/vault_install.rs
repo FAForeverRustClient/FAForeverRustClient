@@ -235,7 +235,7 @@ pub async fn bounded_body_to_file(
         return Err(too_large(subject, size, max_bytes));
     }
 
-    let directory = std::env::temp_dir().join(crate::infra::APP_SLUG);
+    let directory = crate::infra::scratch_dir()?;
     tokio::fs::create_dir_all(&directory)
         .await
         .map_err(|error| format!("could not create a download folder: {error}"))?;
