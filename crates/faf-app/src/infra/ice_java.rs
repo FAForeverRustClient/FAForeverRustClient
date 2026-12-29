@@ -12,9 +12,9 @@
 //!
 //! The official jar is FAForever's newest release, downloaded at runtime
 //! ([`ice_java_release`](crate::infra::ice_java_release)), or a jar of one's
-//! own in `FAF_ICE_ADAPTER_JAR`; the experimental one is bundled. Java comes
-//! from `FAF_JAVA_PATH` or the runtime search in `java_runtime`. Select with
-//! `FAF_ICE_ADAPTER_KIND=java` or the connectivity setting.
+//! own in `FAF_ICE_ADAPTER_JAR`. Java comes from `FAF_JAVA_PATH` or the runtime
+//! search in `java_runtime`. Select with `FAF_ICE_ADAPTER_KIND=java` or the
+//! connectivity setting.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,8 +48,6 @@ const PORT_ATTEMPTS: u32 = 3;
 pub struct JavaConfig {
     /// Path to the `java` executable.
     pub java_path: String,
-    /// Where `faf-ice-adapter.jar` comes from.
-    pub jar: AdapterJar,
     /// FAF API base (`api.faforever.com`); ICE servers come from `{base}/ice/session/game/{id}`.
     pub api_base: String,
     /// Private adapter diagnostics directory, outside the source/install tree.
@@ -60,16 +58,6 @@ impl JavaConfig {
     pub fn faf() -> Self {
         Self {
             java_path: super::java_runtime::preferred_java_path(),
-            jar: AdapterJar::LatestRelease,
-            api_base: env_or("FAF_API_BASE", "https://api.faforever.com"),
-            log_dir: log_directory().to_string_lossy().into_owned(),
-        }
-    }
-
-    pub fn exp_faf() -> Self {
-        Self {
-            java_path: super::java_runtime::preferred_java_path(),
-            jar: AdapterJar::Bundled(default_exp_jar_path()),
             api_base: env_or("FAF_API_BASE", "https://api.faforever.com"),
             log_dir: log_directory().to_string_lossy().into_owned(),
         }
@@ -82,53 +70,6 @@ impl JavaConfig {
 /// folders.
 pub fn log_directory() -> PathBuf {
     PathBuf::from(env_or("FAF_ICE_LOG_DIR", default_log_dir()))
-}
-
-/// Where an adapter's jar comes from.
-#[derive(Debug, Clone)]
-pub enum AdapterJar {
-    /// FAForever's newest release, fetched when a game starts: see
-    /// [`ice_java_release`](crate::infra::ice_java_release).
-    LatestRelease,
-    /// A jar shipped with the client, found once at startup. Empty when it is
-    /// not installed.
-    Bundled(String),
-}
-
-pub(crate) fn default_exp_jar_path() -> String {
-    if let Ok(path) = std::env::var("FAF_EXP_JAVA_ICE_ADAPTER_JAR") {
-        if !path.trim().is_empty() {
-            return path;
-        }
-    }
-
-    // Never the working directory: see `infra::helper_search_roots`. This jar
-    // is handed to a JVM, so a stray copy in a folder the client was started
-    // from is code execution.
-    let roots = crate::infra::helper_search_roots();
-
-    resolve_exp_jar_from_roots(&roots)
-        .map(|path| path.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-fn resolve_exp_jar_from_roots(roots: &[PathBuf]) -> Option<PathBuf> {
-    roots
-        .iter()
-        .flat_map(|root| {
-            [
-                root.join("natives")
-                    .join("exp-java-ice-adapter")
-                    .join("faf-ice-adapter.jar"),
-                root.join("resources")
-                    .join("natives")
-                    .join("exp-java-ice-adapter")
-                    .join("faf-ice-adapter.jar"),
-                root.join("exp-java-ice-adapter")
-                    .join("faf-ice-adapter.jar"),
-            ]
-        })
-        .find(|candidate| candidate.is_file())
 }
 
 fn default_log_dir() -> String {
@@ -213,10 +154,6 @@ impl JavaAdapter {
 
     pub fn faf(tokens: TokenStore) -> Self {
         Self::new(JavaConfig::faf(), tokens)
-    }
-
-    pub fn exp_faf(tokens: TokenStore) -> Self {
-        Self::new(JavaConfig::exp_faf(), tokens)
     }
 
     /// Share the session memory the connectivity check reads.
@@ -796,16 +733,10 @@ impl IcePort for JavaAdapter {
         };
         // Before the game is launched: without a jar there is no game to
         // join. Instant whenever a jar is on disk; see `jar_for_launch`.
-        let jar_path = match &self.config.jar {
-            AdapterJar::Bundled(path) if path.is_empty() => {
-                return Err("the optional Java ICE adapter is not installed".into());
-            }
-            AdapterJar::Bundled(path) => path.clone(),
-            AdapterJar::LatestRelease => crate::infra::ice_java_release::jar_for_launch()
-                .await?
-                .to_string_lossy()
-                .into_owned(),
-        };
+        let jar_path = crate::infra::ice_java_release::jar_for_launch()
+            .await?
+            .to_string_lossy()
+            .into_owned();
         // Whatever an earlier game left starting is no use to this one.
         self.halt_bring_up();
 
@@ -1912,23 +1843,6 @@ mod tests {
                 adapter_version: "3".into(),
                 ..RelaySnapshot::default()
             })
-        );
-    }
-
-    #[test]
-    fn finds_the_experimental_adapter_in_the_development_native_directory() {
-        let directory = tempfile::tempdir().unwrap();
-        let jar = directory
-            .path()
-            .join("natives")
-            .join("exp-java-ice-adapter")
-            .join("faf-ice-adapter.jar");
-        std::fs::create_dir_all(jar.parent().unwrap()).unwrap();
-        std::fs::write(&jar, b"test adapter").unwrap();
-
-        assert_eq!(
-            resolve_exp_jar_from_roots(&[directory.path().to_path_buf()]),
-            Some(jar)
         );
     }
 }

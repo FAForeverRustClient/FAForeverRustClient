@@ -107,7 +107,7 @@ pub trait IcePort: Send + Sync {
     fn set_debug_windows(&self, _windows: IceDebugWindows) {}
 
     /// Whether the next launch may use IPv6 (#771). Pushed by the settings
-    /// service like [`IcePort::set_backend`]; only the Java adapters have the
+    /// service like [`IcePort::set_backend`]; only the Java adapter has the
     /// switch.
     fn set_allow_ipv6(&self, _allow: bool) {}
 

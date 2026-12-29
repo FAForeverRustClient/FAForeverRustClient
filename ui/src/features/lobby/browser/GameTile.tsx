@@ -86,12 +86,12 @@ export const GameTile = memo(function GameTile({
     showSocial,
     hideSocial,
   } = useGameSocialPosition(game.id);
-  const { title: shownTitle, goAdapter, expJavaAdapter } = splitGoAdapterTitle(game.title);
+  const { title: shownTitle, goAdapter } = splitGoAdapterTitle(game.title);
   const age = formatAge(game.hostedAt, now);
   // Co-op is its tab's own mode as FAF is the Custom tab's.
   const otherMod = game.modName && !["faf", "coop"].includes(game.modName.toLowerCase()) ? game.modName : null;
   const hasFlags = game.ratingMin !== null || game.ratingMax !== null || unranked || simModCount > 0
-    || otherMod !== null || friends.length > 0 || foes.length > 0 || goAdapter || expJavaAdapter;
+    || otherMod !== null || friends.length > 0 || foes.length > 0 || goAdapter;
 
   return (
     <article
@@ -256,7 +256,6 @@ export const GameTile = memo(function GameTile({
               </i>
             )}
             {goAdapter && <i className="go-adapter" title={t("lobby.browser.goAdapterTitle")}>{t("lobby.browser.goAdapter")}</i>}
-            {expJavaAdapter && <i className="go-adapter" title={t("lobby.browser.expJavaAdapterTitle")}>{t("lobby.browser.expJavaAdapter")}</i>}
           </FittingChips>
         )}
         {/* Who can still get in, at the bottom: whether there is room reads

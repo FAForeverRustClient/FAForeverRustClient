@@ -11,10 +11,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use faf_domain::state::lobby::{
-    title_marks_exp_java_adapter, title_marks_go_adapter, EXP_JAVA_ADAPTER_TITLE_TAG,
-    GO_ADAPTER_TITLE_TAG,
-};
+use faf_domain::state::lobby::{title_marks_go_adapter, GO_ADAPTER_TITLE_TAG};
 use faf_domain::state::settings::GamePreferencesPatch;
 use faf_domain::state::{
     Game, GameLaunch, IceAdapter, JoinState, LobbyCommand, MatchmakingState, PreparationPhase,
@@ -130,14 +127,11 @@ pub enum AdapterNote {
     HostOnGo,
     GoAgainstHost,
     JavaAgainstHost,
-    HostOnExpJava,
-    ExpJavaAgainstHost,
-    JavaAgainstExpJavaHost,
 }
 
 impl AdapterNote {
     pub fn is_info(self) -> bool {
-        matches!(self, Self::HostOnGo | Self::HostOnExpJava)
+        matches!(self, Self::HostOnGo)
     }
 
     pub fn i18n_key(self) -> &'static str {
@@ -145,9 +139,6 @@ impl AdapterNote {
             Self::HostOnGo => "lobby.joinProgress.adapter.hostOnGo",
             Self::GoAgainstHost => "lobby.joinProgress.adapter.goAgainstHost",
             Self::JavaAgainstHost => "lobby.joinProgress.adapter.javaAgainstHost",
-            Self::HostOnExpJava => "lobby.joinProgress.adapter.hostOnExpJava",
-            Self::ExpJavaAgainstHost => "lobby.joinProgress.adapter.expJavaAgainstHost",
-            Self::JavaAgainstExpJavaHost => "lobby.joinProgress.adapter.javaAgainstExpJavaHost",
         }
     }
 }
@@ -156,41 +147,25 @@ impl AdapterNote {
 /// domain's `IceAdapter::for_game` and title-tag helpers directly.
 pub fn adapter_note_of(adapter: IceAdapter, title: &str) -> Option<AdapterNote> {
     let go_mark = title_marks_go_adapter(title);
-    let exp_mark = !go_mark && title_marks_exp_java_adapter(title);
     match adapter.for_game(title) {
         IceAdapter::Go => Some(if go_mark {
             AdapterNote::HostOnGo
         } else {
             AdapterNote::GoAgainstHost
         }),
-        IceAdapter::ExpJava => Some(if exp_mark {
-            AdapterNote::HostOnExpJava
-        } else {
-            AdapterNote::ExpJavaAgainstHost
-        }),
-        IceAdapter::Java | IceAdapter::Dynamic => {
-            if go_mark {
-                Some(AdapterNote::JavaAgainstHost)
-            } else if exp_mark {
-                Some(AdapterNote::JavaAgainstExpJavaHost)
-            } else {
-                None
-            }
-        }
+        IceAdapter::Java | IceAdapter::Dynamic => go_mark.then_some(AdapterNote::JavaAgainstHost),
     }
 }
 
-/// Strip `[go-adapter]` or `[exp-java-adapter]` from a lobby title for display.
+/// Strip `[go-adapter]` from a lobby title for display.
 pub fn strip_adapter_tag(title: &str) -> String {
     let lower = title.to_ascii_lowercase();
-    for tag in [GO_ADAPTER_TITLE_TAG, EXP_JAVA_ADAPTER_TITLE_TAG] {
-        let tag_lower = tag.to_ascii_lowercase();
-        if let Some(at) = lower.find(&tag_lower) {
-            let mut combined = String::with_capacity(title.len());
-            combined.push_str(&title[..at]);
-            combined.push_str(&title[at + tag.len()..]);
-            return collapse_spaces(&combined);
-        }
+    let tag = GO_ADAPTER_TITLE_TAG;
+    if let Some(at) = lower.find(tag) {
+        let mut combined = String::with_capacity(title.len());
+        combined.push_str(&title[..at]);
+        combined.push_str(&title[at + tag.len()..]);
+        return collapse_spaces(&combined);
     }
     title.to_owned()
 }
@@ -1179,36 +1154,6 @@ mod tests {
             ),
             (IceAdapter::Dynamic, "Friday 4v4", None),
             (IceAdapter::Java, "Friday 4v4", None),
-            (
-                IceAdapter::Dynamic,
-                "Friday 4v4 [exp-java-adapter]",
-                Some(AdapterNote::HostOnExpJava),
-            ),
-            (
-                IceAdapter::ExpJava,
-                "Friday 4v4 [EXP-JAVA-ADAPTER]",
-                Some(AdapterNote::HostOnExpJava),
-            ),
-            (
-                IceAdapter::Java,
-                "Friday 4v4 [exp-java-adapter]",
-                Some(AdapterNote::JavaAgainstExpJavaHost),
-            ),
-            (
-                IceAdapter::ExpJava,
-                "Friday 4v4",
-                Some(AdapterNote::ExpJavaAgainstHost),
-            ),
-            (
-                IceAdapter::ExpJava,
-                "Friday 4v4 [go-adapter]",
-                Some(AdapterNote::ExpJavaAgainstHost),
-            ),
-            (
-                IceAdapter::Go,
-                "Friday 4v4 [exp-java-adapter]",
-                Some(AdapterNote::GoAgainstHost),
-            ),
         ];
         for (adapter, title, expected) in cases {
             assert_eq!(
@@ -1218,7 +1163,6 @@ mod tests {
             );
         }
         assert!(AdapterNote::HostOnGo.is_info());
-        assert!(AdapterNote::HostOnExpJava.is_info());
         assert!(!AdapterNote::JavaAgainstHost.is_info());
         assert!(!AdapterNote::GoAgainstHost.is_info());
     }
@@ -1230,7 +1174,7 @@ mod tests {
             "Friday Setons"
         );
         assert_eq!(
-            strip_adapter_tag("Friday Setons [EXP-JAVA-ADAPTER]"),
+            strip_adapter_tag("Friday Setons [GO-ADAPTER]"),
             "Friday Setons"
         );
         assert_eq!(strip_adapter_tag("Friday Setons"), "Friday Setons");

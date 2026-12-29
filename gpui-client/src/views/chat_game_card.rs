@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use faf_domain::protocol::map_generator::is_generated_map;
-use faf_domain::state::lobby::{EXP_JAVA_ADAPTER_TITLE_TAG, GO_ADAPTER_TITLE_TAG};
+use faf_domain::state::lobby::GO_ADAPTER_TITLE_TAG;
 use faf_domain::state::replays::live_replay_delay_remaining;
 use faf_domain::state::{Game, MapGeneratorCommand, PlayerLobbyRating, PlayerProfile};
 use gpui_kit::component::button::ButtonVariants;
@@ -366,15 +366,13 @@ pub(super) fn game_team_summaries(
         .collect()
 }
 
-/// Strip `[go-adapter]` and `[exp-java-adapter]` markers from a game title,
-/// matching `splitGoAdapterTitle`.
+/// Strip `[go-adapter]` markers from a game title, matching
+/// `splitGoAdapterTitle`.
 pub(super) fn strip_adapter_tags(title: &str) -> String {
     let mut out = title.to_owned();
-    for tag in [GO_ADAPTER_TITLE_TAG, EXP_JAVA_ADAPTER_TITLE_TAG] {
-        let lower_tag = tag.to_ascii_lowercase();
-        while let Some(pos) = out.to_ascii_lowercase().find(&lower_tag) {
-            out.replace_range(pos..pos + tag.len(), "");
-        }
+    let tag = GO_ADAPTER_TITLE_TAG;
+    while let Some(pos) = out.to_ascii_lowercase().find(tag) {
+        out.replace_range(pos..pos + tag.len(), "");
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -1476,9 +1474,6 @@ mod tests {
             strip_adapter_tags("Seton's 4v4 [go-adapter]"),
             "Seton's 4v4"
         );
-        assert_eq!(
-            strip_adapter_tags("[EXP-JAVA-ADAPTER] Dual Gap"),
-            "Dual Gap"
-        );
+        assert_eq!(strip_adapter_tags("[GO-ADAPTER] Dual Gap"), "Dual Gap");
     }
 }
