@@ -1,0 +1,3 @@
+- Co-op missions and leaderboards show the last stored data immediately while refreshing.
+- Tournaments show the last stored list and finished brackets immediately while refreshing.
+- Community Events show the last stored calendar immediately and keep it available if the remote feed is unreachable.
