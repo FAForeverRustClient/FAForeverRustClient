@@ -123,10 +123,62 @@ impl ReplayVault {
     }
 }
 
+const LANDING_CACHE_KIND: &str = "replays";
+const LANDING_CACHE_LIMIT: usize = 8;
+
+/// Cache key for the public, unfiltered first page of the Online Replays feed.
+///
+/// Returns `None` for any player-typed search, filter, or page past the first
+/// so personal or ad-hoc queries are never written to the shared public cache.
+fn landing_cache_key(query: &ReplayQuery) -> Option<String> {
+    if !matches!(query.min_duration_minutes, None | Some(5)) {
+        return None;
+    }
+    let default = ReplayQuery::default();
+    let normalized = ReplayQuery {
+        exact_player: default.exact_player,
+        only_ranked: default.only_ranked,
+        min_duration_minutes: default.min_duration_minutes,
+        page_size: default.page_size,
+        ..query.clone()
+    };
+    if normalized != default {
+        return None;
+    }
+    let min_dur = query.min_duration_minutes.unwrap_or(0);
+    Some(format!(
+        "vault-landing p{} r{} d{}",
+        query.page_size, query.only_ranked as u8, min_dur
+    ))
+}
+
 #[async_trait]
 impl ReplayVaultPort for ReplayVault {
     async fn search_vault(&self, query: ReplayQuery) -> Result<VaultSearchResult, String> {
         self.query_vault(query).await
+    }
+
+    async fn cached_vault_landing(&self, query: &ReplayQuery) -> Option<VaultSearchResult> {
+        let key = landing_cache_key(query)?;
+        crate::infra::response_cache::read(LANDING_CACHE_KIND, key, &self.endpoints.api_base)
+            .await
+            .map(|cached| cached.value)
+    }
+
+    async fn store_vault_landing(&self, query: &ReplayQuery, result: &VaultSearchResult) {
+        let Some(key) = landing_cache_key(query) else {
+            return;
+        };
+        if result.replays.is_empty() {
+            return;
+        }
+        crate::infra::response_cache::write(
+            LANDING_CACHE_KIND,
+            key,
+            &self.endpoints.api_base,
+            result.clone(),
+            LANDING_CACHE_LIMIT,
+        );
     }
 
     async fn list_featured_mods(&self) -> Result<Vec<String>, String> {
@@ -1586,5 +1638,39 @@ Content-Length: {}
         assert_eq!(details.expect("reused"), path);
         assert_eq!(analysis.expect("reused"), path);
         assert_eq!(std::fs::read(&path).unwrap(), b"already here");
+    }
+
+    #[test]
+    fn landing_cache_key_only_accepts_unfiltered_first_page() {
+        let default = ReplayQuery::default();
+        assert_eq!(
+            landing_cache_key(&default).as_deref(),
+            Some("vault-landing p50 r0 d0")
+        );
+        let skip_short_ranked = ReplayQuery {
+            only_ranked: true,
+            min_duration_minutes: Some(5),
+            page_size: 25,
+            ..ReplayQuery::default()
+        };
+        assert_eq!(
+            landing_cache_key(&skip_short_ranked).as_deref(),
+            Some("vault-landing p25 r1 d5")
+        );
+        let typed_player = ReplayQuery {
+            player: "Alice".into(),
+            ..ReplayQuery::default()
+        };
+        assert!(landing_cache_key(&typed_player).is_none());
+        let page_two = ReplayQuery {
+            page: 2,
+            ..ReplayQuery::default()
+        };
+        assert!(landing_cache_key(&page_two).is_none());
+        let custom_duration = ReplayQuery {
+            min_duration_minutes: Some(37),
+            ..ReplayQuery::default()
+        };
+        assert!(landing_cache_key(&custom_duration).is_none());
     }
 }

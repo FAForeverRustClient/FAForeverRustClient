@@ -65,6 +65,7 @@ mod vault_rows;
 
 pub(crate) use codec::read_head;
 pub use details::parse_detailed_info_from_body;
+pub use disk_cache::inspect_replay_cache;
 pub use fake::FakeReplay;
 pub(crate) use library::local_replays_dir;
 pub use library::{validated_local_replay_path, ReplayLibrary, LOCAL_REPLAY_PAGE_LIMIT};

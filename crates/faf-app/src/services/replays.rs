@@ -651,7 +651,34 @@ pub async fn handle(cmd: ReplayCommand, ctx: &ServiceCtx, out: &EventSink) {
         }
         ReplayCommand::SearchVault { query } => {
             let generation = ctx.replays.vault_generation.begin();
-            out.emit(ReplayEvent::VaultLoading);
+            let cached = ctx.ports.replay_vault.cached_vault_landing(&query).await;
+            if !ctx.replays.vault_generation.is_current(generation) {
+                return;
+            }
+            let shown = if let Some(mut cached) = cached {
+                let full_page = cached.replays.len() as u32 >= query.page_size;
+                cached.replays.retain(|replay| !replay.end_time.is_empty());
+                if !cached.replays.is_empty() {
+                    let has_more = full_page
+                        || cached
+                            .total_pages
+                            .is_some_and(|pages| query.page < pages as u32);
+                    out.emit(ReplayEvent::VaultLoaded {
+                        replays: cached.replays,
+                        query: query.clone(),
+                        has_more,
+                        total_pages: cached.total_pages,
+                        total_records: cached.total_records,
+                    });
+                    true
+                } else {
+                    out.emit(ReplayEvent::VaultLoading);
+                    false
+                }
+            } else {
+                out.emit(ReplayEvent::VaultLoading);
+                false
+            };
             let result = ctx.ports.replay_vault.search_vault((*query).clone()).await;
             if !ctx.replays.vault_generation.is_current(generation) {
                 return;
@@ -671,6 +698,10 @@ pub async fn handle(cmd: ReplayCommand, ctx: &ServiceCtx, out: &EventSink) {
                     // for `full_page` above first, so dropping it never makes
                     // a page look like the last one.
                     search.replays.retain(|replay| !replay.end_time.is_empty());
+                    ctx.ports
+                        .replay_vault
+                        .store_vault_landing(&query, &search)
+                        .await;
                     let has_more = full_page
                         || search
                             .total_pages
@@ -682,6 +713,9 @@ pub async fn handle(cmd: ReplayCommand, ctx: &ServiceCtx, out: &EventSink) {
                         total_pages: search.total_pages,
                         total_records: search.total_records,
                     })
+                }
+                Err(reason) if shown => {
+                    tracing::debug!(%reason, "online replay landing refresh failed; the stored page stays");
                 }
                 Err(reason) => out.emit(ReplayEvent::VaultLoadFailed { reason }),
             }

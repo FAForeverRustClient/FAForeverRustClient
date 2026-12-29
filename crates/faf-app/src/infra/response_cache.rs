@@ -296,6 +296,7 @@ fn inspect_at(root: &Path, clear: bool) -> std::io::Result<(u64, usize)> {
         "achievements",
         "map-pages",
         "player-history",
+        "replays",
     ] {
         let dir = root.join(kind);
         match dir.symlink_metadata() {
@@ -321,13 +322,35 @@ fn inspect_at(root: &Path, clear: bool) -> std::io::Result<(u64, usize)> {
     Ok(usage)
 }
 
+fn inspect_events_at(cache_root: &Path, clear: bool) -> std::io::Result<(u64, usize)> {
+    let path = cache_root.join("events").join("catalogue.json");
+    let meta = match path.symlink_metadata() {
+        Ok(meta) if meta.is_file() => meta,
+        Ok(_) => return Ok((0, 0)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((0, 0)),
+        Err(e) => return Err(e),
+    };
+    if clear {
+        std::fs::remove_file(&path)?;
+        Ok((0, 0))
+    } else {
+        Ok((meta.len(), 1))
+    }
+}
+
 /// Disk bytes and file count after optional removal. Call off the UI thread.
 pub fn inspect_response_cache(clear: bool) -> Option<(u64, usize)> {
-    let root = super::cache_dir().ok()?.join("responses");
+    let cache_root = super::cache_dir().ok()?;
+    let responses_root = cache_root.join("responses");
     let (tx, rx) = mpsc::channel();
     worker()?
         .send(Box::new(move || {
-            let _ = tx.send(inspect_at(&root, clear).ok());
+            let result = (|| -> std::io::Result<(u64, usize)> {
+                let (resp_bytes, resp_files) = inspect_at(&responses_root, clear)?;
+                let (evt_bytes, evt_files) = inspect_events_at(&cache_root, clear)?;
+                Ok((resp_bytes + evt_bytes, resp_files + evt_files))
+            })();
+            let _ = tx.send(result.ok());
         }))
         .ok()?;
     rx.recv().ok().flatten()
@@ -346,16 +369,33 @@ mod tests {
         write_at(&maps, "vault", API, &42, 100, 8).unwrap();
         let history = root.path().join("player-history");
         write_at(&history, "player-7", API, &42, 100, 8).unwrap();
+        let replays = root.path().join("replays");
+        write_at(&replays, "landing", API, &42, 100, 8).unwrap();
         let unrelated = dir.join("other.json.zst");
         std::fs::write(&unrelated, b"keep").unwrap();
         let (size, count) = inspect_at(root.path(), false).unwrap();
-        assert_eq!(count, 3);
+        assert_eq!(count, 4);
         assert!(size > 0);
         assert_eq!(inspect_at(root.path(), true).unwrap(), (0, 0));
         assert!(unrelated.exists());
         assert!(!maps.join(file_name("vault")).exists());
         assert!(!history.join(file_name("player-7")).exists());
+        assert!(!replays.join(file_name("landing")).exists());
         assert!(!dir.join(file_name("page")).exists());
+    }
+
+    #[test]
+    fn events_cache_is_counted_and_cleared_with_responses() {
+        let root = tempfile::tempdir().unwrap();
+        let events_dir = root.path().join("events");
+        std::fs::create_dir_all(&events_dir).unwrap();
+        let file = events_dir.join("catalogue.json");
+        std::fs::write(&file, b"{\"events\":[]}").unwrap();
+        let (bytes, files) = inspect_events_at(root.path(), false).unwrap();
+        assert_eq!(files, 1);
+        assert!(bytes > 0);
+        assert_eq!(inspect_events_at(root.path(), true).unwrap(), (0, 0));
+        assert!(!file.exists());
     }
 
     #[test]
