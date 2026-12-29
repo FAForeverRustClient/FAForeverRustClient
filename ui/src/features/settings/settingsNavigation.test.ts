@@ -17,7 +17,7 @@ describe("opening a section from a notification", () => {
     // banner. If one stops resolving, a notification lands nowhere.
     expect(sectionForNotification("paths")).toBe("paths");
     expect(sectionForNotification("gameCache")).toBe("cache");
-    expect(sectionForNotification("updates")).toBe("general");
+    expect(sectionForNotification("updates")).toBe("updates");
   });
 
   it("leaves an unknown section where the tab opens rather than guessing", () => {

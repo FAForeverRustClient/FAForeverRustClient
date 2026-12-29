@@ -38,6 +38,7 @@ use crate::theme::tokens;
 use crate::views::play::maps::png_data_bytes;
 pub(in crate::views) use description::description_rows;
 
+pub(in crate::views) use presentation::generator_parameters;
 use presentation::{
     apply_team_change, sanitize_seed, RunOutcome, RunWatch, DENSITY_BINS, MAX_MAPS_PER_RUN,
 };

@@ -193,8 +193,7 @@ pub use changelog::{ChangelogClient, ChangelogConfig, FakeChangelog};
 pub use chat_fake::FakeChat;
 pub use clan::{ClanClient, ClanConfig, FakeClan};
 pub use client_update::{
-    offer_native_beta_installers, ClientUpdateConfig, FakeClientUpdates, GitHubUpdates,
-    InstallerFlavor,
+    offer_no_installers, ClientUpdateConfig, FakeClientUpdates, GitHubUpdates, InstallerFlavor,
 };
 #[cfg(not(target_os = "android"))]
 pub use connectivity::{ConnectivityProbe, IceSessionMemory};

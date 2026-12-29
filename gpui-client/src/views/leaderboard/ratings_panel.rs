@@ -488,6 +488,8 @@ impl LeaderboardView {
             .role(Role::Group)
             .aria_label(crate::i18n::label("leaderboard.ratings.whichPlayers"))
             .flex()
+            .flex_wrap()
+            .gap(colors.space(2))
             .children([true, false].into_iter().map(|only| {
                 crate::controls::button(("leaderboard-activity", usize::from(only)))
                     .h(px(32.))
@@ -691,6 +693,15 @@ impl LeaderboardView {
                                 })
                         }))
                 });
+        let core_for_dist = self.core.clone();
+        let distribution_btn = crate::controls::button("leaderboard-distribution-btn")
+            .h(px(32.))
+            .icon(crate::theme::icon("activity").size(px(15.)))
+            .label(crate::i18n::label("leaderboard.distribution.button"))
+            .tooltip(crate::i18n::label("leaderboard.distribution.title"))
+            .on_click(move |_, window, cx| {
+                super::distribution::open(core_for_dist.clone(), window, cx);
+            });
         let refresh = crate::controls::button("leaderboard-refresh")
             .w(px(41.))
             .h(px(32.))
@@ -727,6 +738,7 @@ impl LeaderboardView {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(colors.space(2))
                     .child(
@@ -737,6 +749,7 @@ impl LeaderboardView {
                     )
                     .child(rows)
                     .child(columns)
+                    .child(distribution_btn)
                     .child(refresh),
             )
     }

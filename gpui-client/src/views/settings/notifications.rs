@@ -152,62 +152,6 @@ fn sound_label(sound: &NotificationSound, custom_sounds: &[String]) -> String {
     }
 }
 
-const DELIVERY_EVENTS: [(NotificationKind, &str); 14] = [
-    (
-        NotificationKind::MatchFound,
-        "settings.notifications.matchFound",
-    ),
-    (
-        NotificationKind::DraftTurn,
-        "settings.notifications.draftTurn",
-    ),
-    (
-        NotificationKind::PrivateMessage,
-        "settings.notifications.privateMessages",
-    ),
-    (NotificationKind::Mention, "settings.notifications.mentions"),
-    (
-        NotificationKind::FriendOnline,
-        "settings.notifications.friendOnline",
-    ),
-    (
-        NotificationKind::FriendOffline,
-        "settings.notifications.friendOffline",
-    ),
-    (
-        NotificationKind::FriendPlaying,
-        "settings.notifications.friendPlaying",
-    ),
-    (
-        NotificationKind::FriendJoinedGame,
-        "settings.notifications.friendJoinedGame",
-    ),
-    (
-        NotificationKind::NewCustomGame,
-        "settings.notifications.newGames",
-    ),
-    (
-        NotificationKind::GameFull,
-        "settings.notifications.gameFull",
-    ),
-    (
-        NotificationKind::GameLaunched,
-        "settings.notifications.gameLaunched",
-    ),
-    (
-        NotificationKind::ReviewReminder,
-        "settings.notifications.reviewReminder",
-    ),
-    (
-        NotificationKind::PartyInvite,
-        "settings.notifications.partyInvites",
-    ),
-    (
-        NotificationKind::MapGenerated,
-        "settings.notifications.mapGenerated",
-    ),
-];
-
 /// Compute effective per-event delivery with all global switches on, matching
 /// `EventDeliverySettings` in `NotificationDeliverySettings.tsx` and
 /// `NotificationKind::raises_os_notification` in `faf-domain`.
@@ -234,7 +178,6 @@ pub struct NotificationsUiState {
     pub sound_error: String,
     pub desktop_monitor_input: Entity<InputState>,
     pub displays: Vec<NotificationDisplay>,
-    pub delivery_open: bool,
     pub _subscriptions: Vec<Subscription>,
 }
 
@@ -343,7 +286,6 @@ impl NotificationsUiState {
             sound_error: String::new(),
             desktop_monitor_input,
             displays,
-            delivery_open: false,
             _subscriptions: subs,
         }
     }
@@ -507,6 +449,8 @@ fn multi_queue_picker(
 
 #[allow(clippy::too_many_arguments)]
 fn sound_and_switch_row(
+    view: &super::SettingsView,
+    kind: NotificationKind,
     id_prefix: &'static str,
     label: String,
     hint: Option<String>,
@@ -520,6 +464,7 @@ fn sound_and_switch_row(
     on_toggle: impl Fn(bool, &mut Window, &mut App) + 'static,
     colors: &Tokens,
 ) -> AnyElement {
+    let (sound_effective, _, _) = effective_event_delivery(kind, &view.settings.notifications);
     let controls = div()
         .flex()
         .items_center()
@@ -528,7 +473,7 @@ fn sound_and_switch_row(
             id_prefix,
             sound,
             volume,
-            mute || !checked,
+            mute || !checked || !sound_effective,
             label.clone(),
             custom_sounds,
             on_sound,
@@ -540,7 +485,11 @@ fn sound_and_switch_row(
             label.clone(),
             on_toggle,
         ));
-    setting_row(label, hint, None, None, controls, colors).into_any_element()
+    let channels = event_channels(view, kind, &label, checked, colors);
+    div()
+        .child(setting_row(label, hint, None, None, controls, colors))
+        .child(channels)
+        .into_any_element()
 }
 
 pub fn render_notifications_panels(
@@ -1189,6 +1138,8 @@ pub fn render_notifications_panels(
     let c1 = core.clone();
     let c2 = core.clone();
     group5.push(sound_and_switch_row(
+        view,
+        NotificationKind::MatchFound,
         "settings-notif-match-found",
         t("settings.notifications.matchFound"),
         None,
@@ -1227,6 +1178,8 @@ pub fn render_notifications_panels(
     let c1 = core.clone();
     let c2 = core.clone();
     group5.push(sound_and_switch_row(
+        view,
+        NotificationKind::PartyInvite,
         "settings-notif-party",
         t("settings.notifications.partyInvites"),
         None,
@@ -1412,6 +1365,8 @@ pub fn render_notifications_panels(
     let c1 = core.clone();
     let c2 = core.clone();
     group5.push(sound_and_switch_row(
+        view,
+        NotificationKind::DraftTurn,
         "settings-notif-draft-turn",
         t("settings.notifications.draftTurn"),
         Some(t("settings.notifications.draftTurnHint")),
@@ -1450,6 +1405,8 @@ pub fn render_notifications_panels(
     let c1 = core.clone();
     let c2 = core.clone();
     group5.push(sound_and_switch_row(
+        view,
+        NotificationKind::GameFull,
         "settings-notif-game-full",
         t("settings.notifications.gameFull"),
         None,
@@ -1516,6 +1473,8 @@ pub fn render_notifications_panels(
     let c1 = core.clone();
     let c2 = core.clone();
     group5.push(sound_and_switch_row(
+        view,
+        NotificationKind::GameLaunched,
         "settings-notif-game-launched",
         t("settings.notifications.gameLaunched"),
         None,
@@ -1554,6 +1513,8 @@ pub fn render_notifications_panels(
     let c1 = core.clone();
     let c2 = core.clone();
     group5.push(sound_and_switch_row(
+        view,
+        NotificationKind::ReviewReminder,
         "settings-notif-review",
         t("settings.notifications.reviewReminder"),
         Some(t("settings.notifications.reviewReminderHint")),
@@ -1592,6 +1553,8 @@ pub fn render_notifications_panels(
     let c1 = core.clone();
     let c2 = core.clone();
     group5.push(sound_and_switch_row(
+        view,
+        NotificationKind::NewCustomGame,
         "settings-notif-new-games",
         t("settings.notifications.newGames"),
         Some(t("settings.notifications.newGamesHint")),
@@ -1657,30 +1620,38 @@ pub fn render_notifications_panels(
 
     let core_mg = core.clone();
     group5.push(
-        setting_row(
-            t("settings.notifications.mapGenerated"),
-            None,
-            None,
-            None,
-            setting_switch(
-                "settings-notif-map-generated",
-                prefs.map_generated,
-                !prefs.enabled,
+        div()
+            .child(setting_row(
                 t("settings.notifications.mapGenerated"),
-                move |map_generated, _, cx| {
-                    dispatch_notifications(
-                        &core_mg,
-                        NotificationPreferencesPatch {
-                            map_generated: Some(map_generated),
-                            ..Default::default()
-                        },
-                        cx,
-                    );
-                },
-            ),
-            colors,
-        )
-        .into_any_element(),
+                None,
+                None,
+                None,
+                setting_switch(
+                    "settings-notif-map-generated",
+                    prefs.map_generated,
+                    !prefs.enabled,
+                    t("settings.notifications.mapGenerated"),
+                    move |map_generated, _, cx| {
+                        dispatch_notifications(
+                            &core_mg,
+                            NotificationPreferencesPatch {
+                                map_generated: Some(map_generated),
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                    },
+                ),
+                colors,
+            ))
+            .child(event_channels(
+                view,
+                NotificationKind::MapGenerated,
+                &t("settings.notifications.mapGenerated"),
+                prefs.map_generated,
+                colors,
+            ))
+            .into_any_element(),
     );
 
     // Group 6: Chat notifications
@@ -1688,6 +1659,8 @@ pub fn render_notifications_panels(
     let c1 = core.clone();
     let c2 = core.clone();
     group6.push(sound_and_switch_row(
+        view,
+        NotificationKind::PrivateMessage,
         "settings-notif-pm",
         t("settings.notifications.privateMessages"),
         None,
@@ -1726,6 +1699,8 @@ pub fn render_notifications_panels(
     let c1 = core.clone();
     let c2 = core.clone();
     group6.push(sound_and_switch_row(
+        view,
+        NotificationKind::Mention,
         "settings-notif-mentions",
         t("settings.notifications.mentions"),
         None,
@@ -1794,6 +1769,8 @@ pub fn render_notifications_panels(
     let c1 = core.clone();
     let c2 = core.clone();
     group7.push(sound_and_switch_row(
+        view,
+        NotificationKind::FriendOnline,
         "settings-notif-friend-on",
         t("settings.notifications.friendOnline"),
         None,
@@ -1832,6 +1809,8 @@ pub fn render_notifications_panels(
     let c1 = core.clone();
     let c2 = core.clone();
     group7.push(sound_and_switch_row(
+        view,
+        NotificationKind::FriendOffline,
         "settings-notif-friend-off",
         t("settings.notifications.friendOffline"),
         None,
@@ -1870,6 +1849,8 @@ pub fn render_notifications_panels(
     let c1 = core.clone();
     let c2 = core.clone();
     group7.push(sound_and_switch_row(
+        view,
+        NotificationKind::FriendPlaying,
         "settings-notif-friend-play",
         t("settings.notifications.friendPlaying"),
         None,
@@ -1936,6 +1917,8 @@ pub fn render_notifications_panels(
     let c1 = core.clone();
     let c2 = core.clone();
     group7.push(sound_and_switch_row(
+        view,
+        NotificationKind::FriendJoinedGame,
         "settings-notif-friend-joined",
         t("settings.notifications.friendJoinedGame"),
         None,
@@ -2001,15 +1984,41 @@ pub fn render_notifications_panels(
         );
     }
 
-    // Group 8: Collapsible Per-event delivery table
-    let delivery_group = render_delivery_group(view, colors, cx);
-
+    group1.push(super::general::reminders(
+        core,
+        &view.settings.events,
+        colors,
+    ));
+    group1.extend(group2);
+    group3.extend(group4);
+    let mut events = vec![div()
+        .py(px(10.))
+        .text_size(px(12.))
+        .text_color(colors.muted)
+        .child(t("settings.notifications.deliveryHint"))
+        .into_any_element()];
+    for (heading, rows) in [
+        ("settings.notifications.group.games", group5),
+        ("settings.notifications.group.chat", group6),
+        ("settings.notifications.group.community", group7),
+    ] {
+        events.push(
+            div()
+                .pt(px(14.))
+                .pb(px(6.))
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.muted)
+                .child(t(heading))
+                .into_any_element(),
+        );
+        events.extend(rows);
+    }
     vec![
-        settings_group("settings-group-notif-general", None, group1, colors).into_any_element(),
         settings_group(
-            "settings-group-notif-sound",
-            Some(t("settings.notifications.group.sound")),
-            group2,
+            "settings-group-notif-general",
+            Some(t("settings.page.general.title")),
+            group1,
             colors,
         )
         .into_any_element(),
@@ -2021,296 +2030,127 @@ pub fn render_notifications_panels(
         )
         .into_any_element(),
         settings_group(
-            "settings-group-notif-inclient",
-            Some(t("settings.notifications.group.inClient")),
-            group4,
+            "settings-group-notif-events",
+            Some(t("settings.category.events")),
+            events,
             colors,
         )
         .into_any_element(),
-        settings_group(
-            "settings-group-notif-games",
-            Some(t("settings.notifications.group.games")),
-            group5,
-            colors,
-        )
-        .into_any_element(),
-        settings_group(
-            "settings-group-notif-chat",
-            Some(t("settings.notifications.group.chat")),
-            group6,
-            colors,
-        )
-        .into_any_element(),
-        settings_group(
-            "settings-group-notif-community",
-            Some(t("settings.notifications.group.community")),
-            group7,
-            colors,
-        )
-        .into_any_element(),
-        delivery_group.into_any_element(),
     ]
 }
 
-fn render_delivery_group(
+/// Show the effective channels next to the event that controls them. Keep
+/// overrides intact when a parent switch temporarily silences the event.
+fn event_channels(
     view: &super::SettingsView,
+    kind: NotificationKind,
+    label: &str,
+    enabled: bool,
     colors: &Tokens,
-    cx: &mut Context<super::SettingsView>,
-) -> Stateful<Div> {
-    let core = &view.core;
+) -> Div {
     let prefs = &view.settings.notifications;
-    let open = view.notifications_ui.delivery_open;
-
-    let summary = div()
-        .id("settings-notif-delivery-toggle")
-        .role(Role::Button)
-        .aria_label(t("settings.notifications.delivery"))
-        .tab_index(0)
+    let (sound, popup, desktop) = effective_event_delivery(kind, prefs);
+    let mut row = div()
         .flex()
+        .flex_wrap()
+        .gap(px(14.))
+        .pb(px(10.))
         .items_center()
-        .justify_between()
-        .gap(px(24.))
-        .min_h(px(56.))
-        .py(px(12.))
-        .cursor_pointer()
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.notifications_ui.delivery_open = !this.notifications_ui.delivery_open;
-            cx.notify();
-        }))
-        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                this.notifications_ui.delivery_open = !this.notifications_ui.delivery_open;
-                cx.notify();
-                cx.stop_propagation();
-            }
-        }))
-        .child(
+        .text_size(px(12.));
+    let reason = t(if prefs.enabled && !enabled {
+        "settings.notifications.enableEvent"
+    } else {
+        "settings.category.inactive"
+    });
+    for (ix, (key, global, selected)) in [
+        ("settings.notifications.delivery.sound", prefs.sound, sound),
+        ("settings.notifications.delivery.popup", prefs.popup, popup),
+        (
+            "settings.notifications.delivery.desktop",
+            prefs.desktop,
+            desktop,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let owner = view.core.clone();
+        let available = prefs.enabled && enabled && global;
+        let channel = t(key);
+        let inactive_tip = SharedString::from(reason.clone());
+        row = row.child(
             div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap(colors.space(1))
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(colors.text)
-                        .child(t("settings.notifications.delivery")),
-                )
-                .child(
-                    div()
-                        .max_w(px(520.))
-                        .text_size(px(12.))
-                        .text_color(colors.muted)
-                        .child(t("settings.notifications.deliveryHint")),
-                ),
-        )
-        .child(
-            div()
-                .text_color(colors.muted)
-                .child(icon(if open { "chevronUp" } else { "chevronDown" }).size(px(16.))),
-        );
-
-    let mut content = div().flex().flex_col().child(summary);
-    if open {
-        let header = div()
-            .flex()
-            .items_center()
-            .h(px(32.))
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.muted)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(t("settings.notifications.delivery.event")),
-            )
-            .child(
-                div()
-                    .w(px(88.))
-                    .text_center()
-                    .child(t("settings.notifications.delivery.sound")),
-            )
-            .child(
-                div()
-                    .w(px(88.))
-                    .text_center()
-                    .child(t("settings.notifications.delivery.popup")),
-            )
-            .child(
-                div()
-                    .w(px(88.))
-                    .text_center()
-                    .child(t("settings.notifications.delivery.desktop")),
-            )
-            .child(div().w(px(72.)));
-
-        let mut table = div().flex().flex_col().pb(colors.space(3)).child(header);
-        for (ix, (kind, label_key)) in DELIVERY_EVENTS.into_iter().enumerate() {
-            let label = t(label_key);
-            let has_override = prefs.delivery.contains_key(&kind);
-            let (eff_sound, eff_popup, eff_desktop) = effective_event_delivery(kind, prefs);
-
-            let core_s = core.clone();
-            let core_p = core.clone();
-            let core_d = core.clone();
-            let core_r = core.clone();
-
-            let row = div()
+                .id(SharedString::from(format!("channel-wrap-{kind:?}-{ix}")))
                 .flex()
                 .items_center()
-                .h(px(44.))
-                .border_t_1()
-                .border_color(colors.border)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(13.))
-                        .text_color(colors.text)
-                        .child(label.clone()),
-                )
-                .child(
-                    div()
-                        .w(px(88.))
-                        .flex()
-                        .justify_center()
-                        .child(setting_switch(
-                            ("settings-deliv-s", ix),
-                            eff_sound,
-                            !prefs.enabled,
-                            format!("{label}: {}", t("settings.notifications.delivery.sound")),
-                            move |checked, _, cx| {
-                                let mut events = BTreeMap::new();
-                                events.insert(
-                                    kind,
-                                    Some(NotificationDeliveryPatch {
-                                        sound: Some(Some(checked)),
-                                        ..Default::default()
-                                    }),
-                                );
-                                dispatch_notifications(
-                                    &core_s,
-                                    NotificationPreferencesPatch {
-                                        delivery: Some(NotificationDeliveryPatches {
-                                            replace: None,
-                                            events,
-                                        }),
-                                        ..Default::default()
-                                    },
-                                    cx,
-                                );
-                            },
-                        )),
-                )
-                .child(
-                    div()
-                        .w(px(88.))
-                        .flex()
-                        .justify_center()
-                        .child(setting_switch(
-                            ("settings-deliv-p", ix),
-                            eff_popup,
-                            !prefs.enabled,
-                            format!("{label}: {}", t("settings.notifications.delivery.popup")),
-                            move |checked, _, cx| {
-                                let mut events = BTreeMap::new();
-                                events.insert(
-                                    kind,
-                                    Some(NotificationDeliveryPatch {
-                                        popup: Some(Some(checked)),
-                                        ..Default::default()
-                                    }),
-                                );
-                                dispatch_notifications(
-                                    &core_p,
-                                    NotificationPreferencesPatch {
-                                        delivery: Some(NotificationDeliveryPatches {
-                                            replace: None,
-                                            events,
-                                        }),
-                                        ..Default::default()
-                                    },
-                                    cx,
-                                );
-                            },
-                        )),
-                )
-                .child(
-                    div()
-                        .w(px(88.))
-                        .flex()
-                        .justify_center()
-                        .child(setting_switch(
-                            ("settings-deliv-d", ix),
-                            eff_desktop,
-                            !prefs.enabled,
-                            format!("{label}: {}", t("settings.notifications.delivery.desktop")),
-                            move |checked, _, cx| {
-                                let mut events = BTreeMap::new();
-                                events.insert(
-                                    kind,
-                                    Some(NotificationDeliveryPatch {
-                                        desktop: Some(Some(checked)),
-                                        ..Default::default()
-                                    }),
-                                );
-                                dispatch_notifications(
-                                    &core_d,
-                                    NotificationPreferencesPatch {
-                                        delivery: Some(NotificationDeliveryPatches {
-                                            replace: None,
-                                            events,
-                                        }),
-                                        ..Default::default()
-                                    },
-                                    cx,
-                                );
-                            },
-                        )),
-                )
-                .child(
-                    div()
-                        .w(px(72.))
-                        .flex()
-                        .justify_end()
-                        .when(has_override, |d| {
-                            d.child(
-                                crate::controls::button(("settings-deliv-reset", ix))
-                                    .ghost()
-                                    .small()
-                                    .label(t("settings.notifications.inherit"))
-                                    .on_click(move |_, _, cx| {
-                                        let mut events = BTreeMap::new();
-                                        events.insert(kind, None);
-                                        dispatch_notifications(
-                                            &core_r,
-                                            NotificationPreferencesPatch {
-                                                delivery: Some(NotificationDeliveryPatches {
-                                                    replace: None,
-                                                    events,
-                                                }),
-                                                ..Default::default()
-                                            },
-                                            cx,
-                                        );
-                                    }),
-                            )
-                        }),
-                );
-            table = table.child(row);
-        }
-        content = content.child(table);
+                .gap(px(5.))
+                .text_color(if available { colors.text } else { colors.muted })
+                .when(!available, |el| {
+                    el.tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(inactive_tip.clone())
+                            .build(window, cx)
+                    })
+                })
+                .child(channel.clone())
+                .child(setting_switch(
+                    SharedString::from(format!("channel-{kind:?}-{ix}")),
+                    available && selected,
+                    !available,
+                    if !available {
+                        format!("{label}: {channel} ({reason})")
+                    } else {
+                        format!("{label}: {channel}")
+                    },
+                    move |on, _, cx| {
+                        let mut patch = NotificationDeliveryPatch::default();
+                        match ix {
+                            0 => patch.sound = Some(Some(on)),
+                            1 => patch.popup = Some(Some(on)),
+                            _ => patch.desktop = Some(Some(on)),
+                        }
+                        save_delivery(&owner, kind, Some(patch), cx);
+                    },
+                )),
+        );
     }
+    let any_global_off = !prefs.enabled || !prefs.sound || !prefs.popup || !prefs.desktop;
+    let owner = view.core.clone();
+    row.when(any_global_off || !enabled, |row| {
+        row.child(
+            div()
+                .text_size(px(12.))
+                .text_color(colors.muted)
+                .child(reason),
+        )
+    })
+    .when(prefs.delivery.contains_key(&kind), |row| {
+        row.child(
+            crate::controls::button(SharedString::from(format!("reset-{kind:?}")))
+                .ghost()
+                .small()
+                .label(t("settings.notifications.inherit"))
+                .on_click(move |_, _, cx| save_delivery(&owner, kind, None, cx)),
+        )
+    })
+}
 
-    settings_group(
-        "settings-group-notif-delivery",
-        None,
-        vec![content.into_any_element()],
-        colors,
-    )
+fn save_delivery(
+    core: &Entity<Core>,
+    kind: NotificationKind,
+    patch: Option<NotificationDeliveryPatch>,
+    cx: &App,
+) {
+    dispatch_notifications(
+        core,
+        NotificationPreferencesPatch {
+            delivery: Some(NotificationDeliveryPatches {
+                replace: None,
+                events: BTreeMap::from([(kind, patch)]),
+            }),
+            ..Default::default()
+        },
+        cx,
+    );
 }
 
 #[cfg(test)]

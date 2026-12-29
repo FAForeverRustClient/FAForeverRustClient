@@ -2112,6 +2112,17 @@ impl Render for ReplayInsightsDialog {
                                 .flex_1()
                                 .min_h_0()
                                 .overflow_y_scroll()
+                                .restrict_scroll_to_axis()
+                                .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
+                                    if !event.delta.pixel_delta(window.line_height()).y.is_zero()
+                                        && (this.build_order.hovered_node.is_some()
+                                            || this.build_order.hovered_lane.is_some())
+                                    {
+                                        this.build_order.hovered_node = None;
+                                        this.build_order.hovered_lane = None;
+                                        cx.notify();
+                                    }
+                                }))
                                 .pr(colors.space(1))
                                 .child(body_content),
                             Some(&self.scroll_handle),
@@ -3204,27 +3215,28 @@ mod tests {
 
                     // 1. Exercise real FakeReplay IPC read lifecycle via `open(...)`.
                     let (teams, fixture) = rich_fixture();
-                    let target = ReplayItem::Online(faf_domain::state::replays::VaultReplay {
-                        uid: 99001,
-                        title: "Twin Rivers 1v1".into(),
-                        map: "Twin Rivers".into(),
-                        map_thumbnail_url: String::new(),
-                        mod_name: "faf".into(),
-                        start_time: String::new(),
-                        end_time: String::new(),
-                        replay_available: true,
-                        duration_seconds: Some(1200),
-                        game_duration_seconds: Some(1200),
-                        teams: teams.clone(),
-                        average_rating: Some(1818),
-                        quality: Some(92),
-                        reviews_average: None,
-                        reviews_count: None,
-                        game_version: Some(3820),
-                        validity: "VALID".into(),
-                        victory_condition: "DEMORALIZATION".into(),
-                        leaderboard: String::new(),
-                    });
+                    let target =
+                        ReplayItem::Online(Arc::new(faf_domain::state::replays::VaultReplay {
+                            uid: 99001,
+                            title: "Twin Rivers 1v1".into(),
+                            map: "Twin Rivers".into(),
+                            map_thumbnail_url: String::new(),
+                            mod_name: "faf".into(),
+                            start_time: String::new(),
+                            end_time: String::new(),
+                            replay_available: true,
+                            duration_seconds: Some(1200),
+                            game_duration_seconds: Some(1200),
+                            teams: teams.clone(),
+                            average_rating: Some(1818),
+                            quality: Some(92),
+                            reviews_average: None,
+                            reviews_count: None,
+                            game_version: Some(3820),
+                            validity: "VALID".into(),
+                            victory_condition: "DEMORALIZATION".into(),
+                            leaderboard: String::new(),
+                        }));
                     let target_for_fake = target.clone();
                     let teams_for_fake = teams.clone();
                     let core_for_fake = core.clone();
@@ -3468,6 +3480,489 @@ mod tests {
                     cx.background_executor()
                         .timer(Duration::from_millis(800))
                         .await;
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+            });
+    }
+
+    /// Regression test for nested horizontal/vertical scrolling in Replay
+    /// Insights -> Build Order: horizontal scroll over either player's chart
+    /// (including returning across edges) must never scroll the outer dialog
+    /// vertically, vertical input must still scroll the dialog, trackpad
+    /// diagonals must lock to the dominant axis, and returning must restore
+    /// the marker under the pointer.
+    #[::core::prelude::v1::test]
+    #[ignore = "opens a real GPUI window"]
+    fn live_build_order_nested_scroll() {
+        std::env::set_var("FAF_FAKE_AUTH", "1");
+
+        gpui_kit::application()
+            .with_assets(gpui_kit::assets::Assets)
+            .run(move |cx| {
+                gpui_kit::init(cx);
+                crate::theme::Tokens::load("forgeDark").install(cx);
+                let (core, runtime) = crate::core::start(cx);
+                let bounds = Bounds::centered(None, size(px(1280.0), px(860.0)), cx);
+                let (window_handle, _host) = gpui_kit::open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(bounds)),
+                        titlebar: Some(TitlebarOptions {
+                            title: Some("FAForever Client (build order scroll test)".into()),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                    cx,
+                    |_, cx| cx.new(|_| HostView { core: core.clone() }),
+                )
+                .expect("open build order scroll regression window");
+
+                cx.spawn(async move |cx| {
+                    let _keep_runtime = runtime;
+
+                    async fn wait_for(
+                        cx: &mut AsyncApp,
+                        mut predicate: impl FnMut(&mut App) -> bool,
+                    ) -> bool {
+                        for _ in 0..150 {
+                            if cx.update(&mut predicate) {
+                                return true;
+                            }
+                            cx.background_executor()
+                                .timer(Duration::from_millis(20))
+                                .await;
+                        }
+                        cx.update(&mut predicate)
+                    }
+
+                    assert!(
+                        wait_for(cx, |cx| {
+                            core.read(cx).read(|state| {
+                                state.session.status
+                                    == faf_domain::state::ConnectionStatus::Connected
+                            })
+                        })
+                        .await,
+                        "core startup did not complete in time"
+                    );
+
+                    let (teams, fixture) = rich_fixture();
+                    let target = ReplayItem::Online(Arc::new(faf_domain::state::replays::VaultReplay {
+                        uid: 99002,
+                        title: "Twin Rivers 1v1".into(),
+                        map: "Twin Rivers".into(),
+                        map_thumbnail_url: String::new(),
+                        mod_name: "faf".into(),
+                        start_time: String::new(),
+                        end_time: String::new(),
+                        replay_available: true,
+                        duration_seconds: Some(1200),
+                        game_duration_seconds: Some(1200),
+                        teams: teams.clone(),
+                        average_rating: Some(1818),
+                        quality: Some(92),
+                        reviews_average: None,
+                        reviews_count: None,
+                        game_version: Some(3820),
+                        validity: "VALID".into(),
+                        victory_condition: "DEMORALIZATION".into(),
+                        leaderboard: String::new(),
+                    }));
+
+                    let dialog_slot: std::rc::Rc<
+                        std::cell::RefCell<Option<Entity<ReplayInsightsDialog>>>,
+                    > = std::rc::Rc::new(std::cell::RefCell::new(None));
+                    let slot_write = dialog_slot.clone();
+                    let core_for_rich = core.clone();
+                    cx.update(|cx| {
+                        let _ = window_handle.update(cx, |_, window, cx| {
+                            let dialog = cx.new(|cx| {
+                                let mut dlg = ReplayInsightsDialog::new(
+                                    core_for_rich,
+                                    target,
+                                    "Twin Rivers 1v1".into(),
+                                    teams,
+                                    window,
+                                    cx,
+                                );
+                                dlg.test_fixture = Some(fixture);
+                                dlg.select_tab(InsightTab::BuildOrder, cx);
+                                dlg
+                            });
+                            *slot_write.borrow_mut() = Some(dialog.clone());
+                            let on_close_dialog = dialog.clone();
+                            window.open_dialog(cx, move |modal, window, _cx| {
+                                let close_handle = on_close_dialog.clone();
+                                modal
+                                    .title("Twin Rivers 1v1")
+                                    .width(px((f32::from(window.viewport_size().width) - 64.)
+                                        .clamp(520., 1120.)))
+                                    .overlay_closable(true)
+                                    .on_close(move |_, window, cx| {
+                                        close_handle.update(cx, |dlg, cx| dlg.on_close(window, cx));
+                                    })
+                                    .child(dialog.clone())
+                            });
+                        });
+                    });
+
+                    let dialog = dialog_slot.borrow().clone().expect("dialog mounted");
+                    cx.background_executor()
+                        .timer(Duration::from_millis(180))
+                        .await;
+
+                    // Scroll down so the first Build Order chart is in view.
+                    cx.update(|cx| {
+                        dialog.update(cx, |dlg, cx| {
+                            dlg.scroll_handle.set_offset(point(px(0.), px(-480.)));
+                            cx.notify();
+                        });
+                    });
+                    cx.background_executor()
+                        .timer(Duration::from_millis(180))
+                        .await;
+
+                    let send_move = |pos: Point<Pixels>, cx: &mut AsyncApp| {
+                        cx.update(|cx| {
+                            let _ = window_handle.update(cx, |_, window, cx| {
+                                window.dispatch_event(
+                                    PlatformInput::MouseMove(MouseMoveEvent {
+                                        position: pos,
+                                        pressed_button: None,
+                                        modifiers: Modifiers::default(),
+                                    }),
+                                    cx,
+                                );
+                            });
+                        });
+                    };
+                    let send_scroll = |pos: Point<Pixels>,
+                                       delta: ScrollDelta,
+                                       touch_phase: TouchPhase,
+                                       cx: &mut AsyncApp| {
+                        cx.update(|cx| {
+                            let _ = window_handle.update(cx, |_, window, cx| {
+                                window.dispatch_event(
+                                    PlatformInput::Scroll(ScrollEvent {
+                                        position: pos,
+                                        delta,
+                                        modifiers: Modifiers::default(),
+                                        touch_phase,
+                                        source: ScrollSource::Pointer,
+                                    }),
+                                    cx,
+                                );
+                            });
+                        });
+                    };
+
+                    // Compute a marker point relative to chart 0's bounds.
+                    let (chart0_bounds, outer_y_before) = cx.update(|cx| {
+                        let dlg = dialog.read(cx);
+                        (
+                            dlg.build_order.flow_scrolls[0].bounds(),
+                            dlg.scroll_handle.offset().y,
+                        )
+                    });
+                    assert!(
+                        f32::from(chart0_bounds.size.width) > 200.,
+                        "chart 0 was not laid out: {chart0_bounds:?}"
+                    );
+
+                    // Probe row 0 near the left of the plot area to find an interactive marker.
+                    let row0_y = chart0_bounds.origin.y + px(24.0 + 28.0);
+                    let mut marker_pos = None;
+                    let mut initial_marker = None;
+                    for step in 0..40 {
+                        let candidate =
+                            point(chart0_bounds.origin.x + px(136.0 + step as f32 * 18.0), row0_y);
+                        if candidate.x >= chart0_bounds.right() - px(12.) {
+                            break;
+                        }
+                        send_move(candidate, cx);
+                        cx.background_executor()
+                            .timer(Duration::from_millis(30))
+                            .await;
+                        if let Some(found) = cx.update(|cx| dialog.read(cx).build_order.hovered_node)
+                        {
+                            marker_pos = Some(candidate);
+                            initial_marker = Some(found);
+                            break;
+                        }
+                    }
+                    let marker_pos = marker_pos.expect("expected a build marker in row 0");
+                    let initial_marker = initial_marker.expect("marker hovered");
+
+                    // 1. Horizontal scroll right (-710) and overscroll at right edge.
+                    send_scroll(
+                        marker_pos,
+                        ScrollDelta::Pixels(point(px(-710.), px(0.))),
+                        TouchPhase::Moved,
+                        cx,
+                    );
+                    cx.background_executor()
+                        .timer(Duration::from_millis(120))
+                        .await;
+                    let (chart0_x_right, chart1_x, outer_y_right, hovered_after_right) =
+                        cx.update(|cx| {
+                            let dlg = dialog.read(cx);
+                            (
+                                dlg.build_order.flow_scrolls[0].offset().x,
+                                dlg.build_order.flow_scrolls[1].offset().x,
+                                dlg.scroll_handle.offset().y,
+                                dlg.build_order.hovered_node,
+                            )
+                        });
+                    assert!(
+                        chart0_x_right < px(-100.),
+                        "chart 0 did not scroll horizontally: {chart0_x_right:?}"
+                    );
+                    assert_eq!(
+                        outer_y_right, outer_y_before,
+                        "horizontal scroll right moved outer dialog vertically"
+                    );
+                    assert_eq!(chart1_x, px(0.), "scrolling chart 0 moved chart 1");
+                    assert_ne!(
+                        hovered_after_right,
+                        Some(initial_marker),
+                        "tooltip/hover did not clear after scrolling marker away"
+                    );
+
+                    // Overscroll further past the right edge.
+                    send_scroll(
+                        marker_pos,
+                        ScrollDelta::Pixels(point(px(-710.), px(0.))),
+                        TouchPhase::Moved,
+                        cx,
+                    );
+                    cx.background_executor()
+                        .timer(Duration::from_millis(80))
+                        .await;
+                    assert_eq!(
+                        cx.update(|cx| dialog.read(cx).scroll_handle.offset().y),
+                        outer_y_before,
+                        "horizontal overscroll at right edge moved outer dialog"
+                    );
+
+                    // 2. Return left (+710 twice to reach and push against left edge).
+                    for _ in 0..2 {
+                        send_scroll(
+                            marker_pos,
+                            ScrollDelta::Pixels(point(px(710.), px(0.))),
+                            TouchPhase::Moved,
+                            cx,
+                        );
+                        cx.background_executor()
+                            .timer(Duration::from_millis(100))
+                            .await;
+                    }
+                    let (chart0_x_returned, outer_y_returned) = cx.update(|cx| {
+                        let dlg = dialog.read(cx);
+                        (
+                            dlg.build_order.flow_scrolls[0].offset().x,
+                            dlg.scroll_handle.offset().y,
+                        )
+                    });
+                    assert_eq!(
+                        chart0_x_returned,
+                        px(0.),
+                        "chart 0 did not return to left edge"
+                    );
+                    assert_eq!(
+                        outer_y_returned, outer_y_before,
+                        "returning horizontally moved outer dialog vertically"
+                    );
+
+                    // Hovering at the exact same relative position must hit the same marker again.
+                    send_move(point(marker_pos.x + px(1.), marker_pos.y), cx);
+                    send_move(marker_pos, cx);
+                    cx.background_executor()
+                        .timer(Duration::from_millis(80))
+                        .await;
+                    assert_eq!(
+                        cx.update(|cx| dialog.read(cx).build_order.hovered_node),
+                        Some(initial_marker),
+                        "marker under pointer changed after horizontal round-trip"
+                    );
+
+                    // Dismiss hover by moving to empty header space.
+                    send_move(point(chart0_bounds.origin.x + px(8.), chart0_bounds.origin.y + px(8.)), cx);
+                    cx.background_executor()
+                        .timer(Duration::from_millis(60))
+                        .await;
+                    assert_eq!(
+                        cx.update(|cx| dialog.read(cx).build_order.hovered_node),
+                        None,
+                        "hover did not dismiss on pointer leave"
+                    );
+
+                    // 3. Trackpad horizontal-dominant diagonal stays in chart 0.
+                    send_scroll(
+                        marker_pos,
+                        ScrollDelta::Pixels(point(px(-90.), px(-12.))),
+                        TouchPhase::Started,
+                        cx,
+                    );
+                    send_scroll(
+                        marker_pos,
+                        ScrollDelta::Pixels(point(px(-90.), px(-12.))),
+                        TouchPhase::Moved,
+                        cx,
+                    );
+                    send_scroll(
+                        marker_pos,
+                        ScrollDelta::Pixels(point(px(0.), px(0.))),
+                        TouchPhase::Ended,
+                        cx,
+                    );
+                    cx.background_executor()
+                        .timer(Duration::from_millis(80))
+                        .await;
+                    let (diag_h_x, diag_h_y) = cx.update(|cx| {
+                        let dlg = dialog.read(cx);
+                        (
+                            dlg.build_order.flow_scrolls[0].offset().x,
+                            dlg.scroll_handle.offset().y,
+                        )
+                    });
+                    assert!(
+                        diag_h_x < px(-50.),
+                        "horizontal trackpad diagonal did not scroll chart 0: {diag_h_x:?}"
+                    );
+                    assert_eq!(
+                        diag_h_y, outer_y_before,
+                        "horizontal trackpad diagonal scrolled outer dialog"
+                    );
+
+                    // 4. Trackpad vertical-dominant diagonal scrolls outer dialog only.
+                    send_scroll(
+                        marker_pos,
+                        ScrollDelta::Pixels(point(px(-10.), px(90.))),
+                        TouchPhase::Started,
+                        cx,
+                    );
+                    send_scroll(
+                        marker_pos,
+                        ScrollDelta::Pixels(point(px(-10.), px(90.))),
+                        TouchPhase::Moved,
+                        cx,
+                    );
+                    send_scroll(
+                        marker_pos,
+                        ScrollDelta::Pixels(point(px(0.), px(0.))),
+                        TouchPhase::Ended,
+                        cx,
+                    );
+                    cx.background_executor()
+                        .timer(Duration::from_millis(80))
+                        .await;
+                    let (diag_v_x, diag_v_y) = cx.update(|cx| {
+                        let dlg = dialog.read(cx);
+                        (
+                            dlg.build_order.flow_scrolls[0].offset().x,
+                            dlg.scroll_handle.offset().y,
+                        )
+                    });
+                    assert_eq!(
+                        diag_v_x, diag_h_x,
+                        "vertical trackpad diagonal moved chart 0 horizontally"
+                    );
+                    assert!(
+                        diag_v_y > outer_y_before,
+                        "vertical trackpad diagonal did not scroll outer dialog: {diag_v_y:?} vs {outer_y_before:?}"
+                    );
+
+                    // 5. Normal vertical wheel over chart 0 scrolls outer dialog only.
+                    let before_wheel_y = diag_v_y;
+                    let before_wheel_x = diag_v_x;
+                    let chart0_center = cx.update(|cx| {
+                        let b = dialog.read(cx).build_order.flow_scrolls[0].bounds();
+                        point(b.center().x, b.center().y)
+                    });
+                    send_scroll(
+                        chart0_center,
+                        ScrollDelta::Lines(point(0., -3.)),
+                        TouchPhase::Moved,
+                        cx,
+                    );
+                    cx.background_executor()
+                        .timer(Duration::from_millis(80))
+                        .await;
+                    let (after_wheel_x, after_wheel_y) = cx.update(|cx| {
+                        let dlg = dialog.read(cx);
+                        (
+                            dlg.build_order.flow_scrolls[0].offset().x,
+                            dlg.scroll_handle.offset().y,
+                        )
+                    });
+                    assert_eq!(
+                        after_wheel_x, before_wheel_x,
+                        "vertical wheel moved chart 0 horizontally"
+                    );
+                    assert!(
+                        after_wheel_y < before_wheel_y,
+                        "vertical wheel did not scroll outer dialog down"
+                    );
+
+                    // 6. Second player chart horizontal scroll does not move outer dialog.
+                    cx.update(|cx| {
+                        dialog.update(cx, |dlg, cx| {
+                            dlg.scroll_handle.set_offset(point(px(0.), px(-900.)));
+                            cx.notify();
+                        });
+                    });
+                    cx.background_executor()
+                        .timer(Duration::from_millis(120))
+                        .await;
+                    let (chart1_center, outer_y_p2) = cx.update(|cx| {
+                        let dlg = dialog.read(cx);
+                        let b = dlg.build_order.flow_scrolls[1].bounds();
+                        (point(b.center().x, b.center().y), dlg.scroll_handle.offset().y)
+                    });
+                    send_scroll(
+                        chart1_center,
+                        ScrollDelta::Pixels(point(px(-710.), px(0.))),
+                        TouchPhase::Moved,
+                        cx,
+                    );
+                    cx.background_executor()
+                        .timer(Duration::from_millis(80))
+                        .await;
+                    send_scroll(
+                        chart1_center,
+                        ScrollDelta::Pixels(point(px(710.), px(0.))),
+                        TouchPhase::Moved,
+                        cx,
+                    );
+                    cx.background_executor()
+                        .timer(Duration::from_millis(80))
+                        .await;
+                    assert_eq!(
+                        cx.update(|cx| dialog.read(cx).scroll_handle.offset().y),
+                        outer_y_p2,
+                        "second player horizontal scroll moved outer dialog"
+                    );
+
+                    // 7. Zoom change clamps offset cleanly.
+                    cx.update(|cx| {
+                        dialog.update(cx, |dlg, cx| {
+                            dlg.build_order.window_choice = build_flow_view::WindowChoice::All;
+                            cx.notify();
+                        });
+                    });
+                    cx.background_executor()
+                        .timer(Duration::from_millis(100))
+                        .await;
+                    let (after_zoom_x, max_zoom_x) = cx.update(|cx| {
+                        let s = &dialog.read(cx).build_order.flow_scrolls[0];
+                        (s.offset().x, s.max_offset().x)
+                    });
+                    assert!(
+                        after_zoom_x > diag_h_x && after_zoom_x >= -max_zoom_x - px(1.),
+                        "switching zoom to All did not clamp chart 0 offset: {after_zoom_x:?} (max {max_zoom_x:?}, was {diag_h_x:?})"
+                    );
+
                     cx.update(|cx| cx.quit());
                 })
                 .detach();

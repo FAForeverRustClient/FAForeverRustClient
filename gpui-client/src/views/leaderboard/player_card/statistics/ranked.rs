@@ -7,7 +7,7 @@
 //! profile. The tracker prints the ranked games the leaderboards report and
 //! books the difference to what its scan read as draws, so the three columns
 //! add up to FAF's own total. That approximation is what players compare this
-//! client against, so it is the one reproduced here.
+//! client against for a complete history. A partial scan has its own scope.
 
 use faf_domain::state::{PlayerMapStats, PlayerRatingSummary};
 
@@ -66,6 +66,8 @@ pub(super) fn ranked_record(
     stats: &PlayerMapStats,
     leaderboard_total: Option<i32>,
 ) -> RankedRecord {
+    // Games outside the selected history window are not draws.
+    let leaderboard_total = leaderboard_total.filter(|_| !stats.truncated);
     // Never negative: a scan that read more ranked games than the
     // leaderboards count is not a shortfall.
     let missing = leaderboard_total.map_or(0, |total| (total - stats.ranked_games).max(0));
@@ -125,6 +127,27 @@ mod tests {
         let spelt = [rating("ladder1v1", 7), rating("tmm4v4", 3)];
         assert_eq!(leaderboard_total_games(Some(&spelt)), Some(10));
         assert_eq!(leaderboard_total_games(None), None);
+    }
+
+    #[test]
+    fn partial_history_excludes_games_outside_the_scan() {
+        let partial = PlayerMapStats {
+            truncated: true,
+            total_games: 1_000,
+            unranked: 274,
+            ranked_games: 726,
+            wins: 388,
+            losses: 317,
+            undecided: 21,
+            ..Default::default()
+        };
+        let record = ranked_record(&partial, Some(3_045));
+        assert_eq!(
+            record.ranked_games + record.unranked_games,
+            partial.total_games
+        );
+        assert_eq!(record.draws, partial.undecided);
+        assert_eq!(record, ranked_record(&partial, None));
     }
 
     #[test]

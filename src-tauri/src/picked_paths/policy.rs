@@ -297,6 +297,7 @@ pub(super) fn path_rule(command: &AppCommand) -> PathRule<'_> {
             LeaderboardCommand::SetMode { mode: _ }
             | LeaderboardCommand::LoadCatalog
             | LeaderboardCommand::LoadRatings { query: _ }
+            | LeaderboardCommand::LoadDistribution { query: _ }
             | LeaderboardCommand::SelectLeague { league_id: _ }
             | LeaderboardCommand::SelectSeason { season_id: _ },
         )
@@ -817,6 +818,16 @@ pub(super) fn path_rule(command: &AppCommand) -> PathRule<'_> {
             | SettingsCommand::MoveVaultToFallback
             | SettingsCommand::RefreshGameCache
             | SettingsCommand::ClearGameCache
+            | SettingsCommand::ClearTemporaryGameFiles
+            | SettingsCommand::ProtectGameVersion {
+                name: _,
+                version: _,
+                protect: _,
+            }
+            | SettingsCommand::RemoveGameVersion {
+                name: _,
+                version: _,
+            }
             // Starts the stored entry by id: what it runs was confirmed when
             // the entry was set (`launch_change`), and the page names nothing
             // else.

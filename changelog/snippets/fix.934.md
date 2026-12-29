@@ -1,0 +1,1 @@
+- A match whose game closes right after the result no longer loses that result, which left it unrated.

@@ -34,8 +34,7 @@
 //! The downloaded file's *name* is never taken from the API. It is built from
 //! the release version (already shape-checked by
 //! [`faf_domain::state::is_release_version`]) plus one of this module's own
-//! [`ASSET_SUFFIXES`] or [`NATIVE_BETA_INSTALLERS`], so a hostile asset name
-//! cannot influence where the client writes or what it runs.
+//! [`ASSET_SUFFIXES`], so a hostile asset name cannot influence where the client writes or what it runs.
 
 mod installer;
 
@@ -76,55 +75,36 @@ pub const ASSET_SUFFIXES: [&str; 3] = [".AppImage", ".deb", ".rpm"];
 #[cfg(target_os = "android")]
 pub const ASSET_SUFFIXES: [&str; 0] = [];
 
-/// The native client's beta installers, as `(published, saved)`: how the
-/// release asset's name ends, and how the file it is saved as ends.
-///
-/// They ship in the same release as the web client's, so their names must
-/// never end in one of [`ASSET_SUFFIXES`]: every web client already installed
-/// takes the first asset that does, and would install the beta over itself.
-/// The saved name differs from the web client's too, because both clients
-/// share one cache folder and a saved installer is reused by its name.
-///
-/// Only Windows has one. The Linux beta ships as a `.tar.gz` archive, which
-/// no web client matches either; a release without an installer for this
-/// platform is still announced, with its page to download from.
-#[cfg(target_os = "windows")]
-pub const NATIVE_BETA_INSTALLERS: [(&str, &str); 1] =
-    [("-native-installer.exe", "-native-setup.exe")];
-#[cfg(not(target_os = "windows"))]
-pub const NATIVE_BETA_INSTALLERS: [(&str, &str); 0] = [];
-
-/// Whose installers a release offers this client.
+/// Which installers a release offers this client.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum InstallerFlavor {
-    /// The Tauri client's installers, [`ASSET_SUFFIXES`].
+    /// This platform's installers, [`ASSET_SUFFIXES`]: every packaged client,
+    /// the native one on Windows included.
     #[default]
-    Web,
-    /// The native client's beta installers, [`NATIVE_BETA_INSTALLERS`].
-    NativeBeta,
+    Packaged,
+    /// None. The native client's Linux beta is a `.tar.gz` archive to unpack
+    /// by hand: a newer release is announced, with its page to download from.
+    /// Its name must never end in one of [`ASSET_SUFFIXES`], because every
+    /// packaged client takes the first asset that does.
+    Archive,
 }
 
 impl InstallerFlavor {
-    /// This flavour's installer kinds for this platform, best first, as
-    /// `(published, saved)` name endings.
-    fn kinds(self) -> Vec<(&'static str, &'static str)> {
+    /// The endings of the assets this client installs, best first.
+    fn suffixes(self) -> &'static [&'static str] {
         match self {
-            Self::Web => ASSET_SUFFIXES
-                .iter()
-                .map(|suffix| (*suffix, *suffix))
-                .collect(),
-            Self::NativeBeta => NATIVE_BETA_INSTALLERS.to_vec(),
+            Self::Packaged => &ASSET_SUFFIXES,
+            Self::Archive => &[],
         }
     }
 }
 
 static INSTALLER_FLAVOR: std::sync::OnceLock<InstallerFlavor> = std::sync::OnceLock::new();
 
-/// Make this process offer the native client's beta installers. The native
-/// client calls it once, before it builds its ports; the web client never
-/// does, so it keeps [`InstallerFlavor::Web`].
-pub fn offer_native_beta_installers() {
-    let _ = INSTALLER_FLAVOR.set(InstallerFlavor::NativeBeta);
+/// Make this process announce releases without offering an installer. The
+/// native client's Linux beta calls it once, before it builds its ports.
+pub fn offer_no_installers() {
+    let _ = INSTALLER_FLAVOR.set(InstallerFlavor::Archive);
 }
 
 /// The default source of releases: this client's own repository.
@@ -285,12 +265,12 @@ impl GitHubUpdates {
     ///
     /// Deliberately not derived from the asset name: see the module doc.
     fn installer_path(&self, release: &ClientRelease) -> Result<PathBuf, String> {
-        let (_, suffix) = self
+        let suffix = self
             .config
             .installers
-            .kinds()
-            .into_iter()
-            .find(|(published, _)| release.asset_name.ends_with(published))
+            .suffixes()
+            .iter()
+            .find(|suffix| release.asset_name.ends_with(*suffix))
             .ok_or_else(|| {
                 format!(
                     "release {} has no installer this platform can run",
@@ -313,6 +293,7 @@ impl GitHubUpdates {
         let response = self
             .http
             .get(&url)
+            .timeout(super::http::REQUEST_DEADLINE)
             .header(reqwest::header::USER_AGENT, USER_AGENT)
             .header(reqwest::header::ACCEPT, "application/vnd.github+json")
             .send()
@@ -890,7 +871,7 @@ struct Asset {
 /// The installer of `installers` for this platform, preferring earlier kinds.
 fn pick_asset(assets: Option<&Value>, installers: InstallerFlavor) -> Option<Asset> {
     let assets = assets?.as_array()?;
-    for (suffix, _) in installers.kinds() {
+    for suffix in installers.suffixes() {
         for asset in assets {
             let name = asset
                 .get("name")
@@ -1124,7 +1105,7 @@ mod tests {
         let phone = pick_release(
             &releases,
             ReleaseChannel::Stable,
-            InstallerFlavor::Web,
+            InstallerFlavor::Packaged,
             true,
         )
         .expect("the APK's");
@@ -1136,7 +1117,7 @@ mod tests {
             pick_release(
                 &releases[..1],
                 ReleaseChannel::Stable,
-                InstallerFlavor::Web,
+                InstallerFlavor::Packaged,
                 true
             ),
             None,
@@ -1146,7 +1127,7 @@ mod tests {
             pick_release(
                 &releases,
                 ReleaseChannel::Stable,
-                InstallerFlavor::Web,
+                InstallerFlavor::Packaged,
                 false
             )
             .map(|r| r.version),
@@ -1229,19 +1210,16 @@ mod tests {
             api_base: "https://api.github.invalid".into(),
             repo: "Org/Repo".into(),
             download_prefix: "https://github.com/Org/Repo/releases/download/".into(),
-            installers: InstallerFlavor::Web,
+            installers: InstallerFlavor::Packaged,
         }
     }
 
-    /// The native beta's files as the release workflow publishes them.
-    const NATIVE_BETA_ASSETS: [&str; 2] = [
-        "FAForever.Client.Beta_1.1.0_x64-native-installer.exe",
-        "FAForever.Client.Beta_1.1.0_amd64-native.tar.gz",
-    ];
+    /// The native client's Linux beta as the release workflow publishes it.
+    const NATIVE_ARCHIVE: &str = "FAForever.Client.Beta_1.1.0_amd64-native.tar.gz";
 
-    /// A release carrying the web client's installers for every platform and
-    /// the native beta's files, in both orders.
-    fn release_with_both(tag: &str, native_first: bool) -> Value {
+    /// A release carrying the installers for every platform and the native
+    /// client's Linux archive, in both orders.
+    fn release_with_archive(tag: &str, archive_first: bool) -> Value {
         let base = format!("https://github.com/Org/Repo/releases/download/{tag}");
         let asset = |name: &str| {
             serde_json::json!({
@@ -1250,7 +1228,7 @@ mod tests {
                 "size": 4096,
             })
         };
-        let web = [
+        let installers = [
             "FAForever.Client_1.1.0_x64-setup.exe",
             "FAForever.Client_1.1.0_x64_en-US.msi",
             "FAForever.Client_1.1.0_amd64.AppImage",
@@ -1258,11 +1236,11 @@ mod tests {
             "FAForever.Client-1.1.0-1.x86_64.rpm",
         ]
         .map(asset);
-        let native = NATIVE_BETA_ASSETS.map(asset);
-        let assets: Vec<Value> = if native_first {
-            native.into_iter().chain(web).collect()
+        let archive = [asset(NATIVE_ARCHIVE)];
+        let assets: Vec<Value> = if archive_first {
+            archive.into_iter().chain(installers).collect()
         } else {
-            web.into_iter().chain(native).collect()
+            installers.into_iter().chain(archive).collect()
         };
         serde_json::json!({
             "tag_name": tag,
@@ -1276,44 +1254,33 @@ mod tests {
 
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     #[test]
-    fn web_and_native_beta_clients_each_take_only_their_own_installer() {
-        for native_first in [false, true] {
-            let releases = vec![release_with_both("v1.1.0", native_first)];
-            let web = pick_release(
-                &releases,
-                ReleaseChannel::Stable,
-                InstallerFlavor::Web,
-                false,
-            )
-            .expect("a release");
-            let native = pick_release(
-                &releases,
-                ReleaseChannel::Stable,
-                InstallerFlavor::NativeBeta,
-                false,
-            )
-            .expect("the release is announced either way");
-            assert!(
-                web.asset_name.starts_with("FAForever.Client_"),
-                "{}",
-                web.asset_name
-            );
-            if cfg!(windows) {
-                assert_eq!(native.asset_name, NATIVE_BETA_ASSETS[0]);
+    fn a_packaged_client_takes_its_installer_and_the_archive_takes_none() {
+        for archive_first in [false, true] {
+            let releases = vec![release_with_archive("v1.1.0", archive_first)];
+            let pick = |installers| {
+                pick_release(&releases, ReleaseChannel::Stable, installers, false)
+                    .expect("the release is announced either way")
+            };
+            // Windows installs the setup, for the native client as well.
+            let expected = if cfg!(windows) {
+                "FAForever.Client_1.1.0_x64-setup.exe"
             } else {
-                // The Linux archive is downloaded by hand from the release page.
-                assert_eq!(native.asset_name, "");
-                assert_eq!(native.version, "1.1.0");
-            }
+                "FAForever.Client_1.1.0_amd64.AppImage"
+            };
+            assert_eq!(pick(InstallerFlavor::Packaged).asset_name, expected);
+            // Downloaded by hand from the release page.
+            let archive = pick(InstallerFlavor::Archive);
+            assert_eq!(archive.asset_name, "");
+            assert_eq!(archive.version, "1.1.0");
         }
     }
 
-    /// The beta's published names must stay out of reach of every web client
+    /// The archive's published name must stay out of reach of every client
     /// already installed, whose code is the suffix list of its platform and an
     /// `ends_with`. All platforms' lists, since the release is shared.
     #[test]
-    fn no_web_client_suffix_matches_a_native_beta_file() {
-        let web_suffixes = [
+    fn no_installer_suffix_matches_the_native_archive() {
+        for suffix in [
             "-setup.exe",
             ".msi",
             ".dmg",
@@ -1321,47 +1288,9 @@ mod tests {
             ".AppImage",
             ".deb",
             ".rpm",
-        ];
-        for name in NATIVE_BETA_ASSETS {
-            for suffix in web_suffixes {
-                assert!(!name.ends_with(suffix), "{name} ends with {suffix}");
-            }
+        ] {
+            assert!(!NATIVE_ARCHIVE.ends_with(suffix), "ends with {suffix}");
         }
-        for (published, saved) in NATIVE_BETA_INSTALLERS {
-            assert!(
-                NATIVE_BETA_ASSETS
-                    .iter()
-                    .any(|name| name.ends_with(published)),
-                "{published} is not what the release workflow publishes"
-            );
-            assert!(!web_suffixes.contains(&saved), "{saved} is a web file name");
-        }
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn a_native_beta_installer_is_saved_under_its_own_name() {
-        let client = GitHubUpdates::new(ClientUpdateConfig {
-            installers: InstallerFlavor::NativeBeta,
-            ..config()
-        });
-        let release = ClientRelease {
-            version: "1.1.0".into(),
-            asset_name: NATIVE_BETA_ASSETS[0].into(),
-            ..ClientRelease::default()
-        };
-        let path = client.installer_path(&release).expect("a path");
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .expect("a name");
-        assert_eq!(name, "faf-client-1.1.0-native-setup.exe");
-        // A web installer is not the native client's to run.
-        let web = ClientRelease {
-            asset_name: "FAForever.Client_1.1.0_x64-setup.exe".into(),
-            ..release
-        };
-        assert!(client.installer_path(&web).is_err());
     }
 
     #[test]
@@ -1376,7 +1305,7 @@ mod tests {
         let picked = pick_release(
             &releases,
             ReleaseChannel::Stable,
-            InstallerFlavor::Web,
+            InstallerFlavor::Packaged,
             false,
         )
         .expect("a release");
@@ -1393,7 +1322,7 @@ mod tests {
             pick_release(
                 &releases,
                 ReleaseChannel::Stable,
-                InstallerFlavor::Web,
+                InstallerFlavor::Packaged,
                 false
             )
             .expect("a release")
@@ -1403,7 +1332,7 @@ mod tests {
         let beta = pick_release(
             &releases,
             ReleaseChannel::PreRelease,
-            InstallerFlavor::Web,
+            InstallerFlavor::Packaged,
             false,
         )
         .expect("a release");
@@ -1421,7 +1350,7 @@ mod tests {
             pick_release(
                 &releases,
                 ReleaseChannel::PreRelease,
-                InstallerFlavor::Web,
+                InstallerFlavor::Packaged,
                 false,
             )
             .expect("a release")
@@ -1441,7 +1370,7 @@ mod tests {
             pick_release(
                 &releases,
                 ReleaseChannel::Stable,
-                InstallerFlavor::Web,
+                InstallerFlavor::Packaged,
                 false
             )
             .expect("a release")
@@ -1458,7 +1387,7 @@ mod tests {
         let picked = pick_release(
             &releases,
             ReleaseChannel::Stable,
-            InstallerFlavor::Web,
+            InstallerFlavor::Packaged,
             false,
         )
         .expect("a release");
@@ -1470,7 +1399,12 @@ mod tests {
     #[test]
     fn an_empty_release_list_is_no_update_rather_than_an_error() {
         assert_eq!(
-            pick_release(&[], ReleaseChannel::Stable, InstallerFlavor::Web, false),
+            pick_release(
+                &[],
+                ReleaseChannel::Stable,
+                InstallerFlavor::Packaged,
+                false
+            ),
             None
         );
     }
@@ -1874,7 +1808,7 @@ mod tests {
             api_base: "https://api.github.com".into(),
             repo: DEFAULT_REPO.into(),
             download_prefix: format!("https://github.com/{DEFAULT_REPO}/releases/download/"),
-            installers: InstallerFlavor::Web,
+            installers: InstallerFlavor::Packaged,
         });
         assert!(client.is_trusted(&format!(
             "https://github.com/{DEFAULT_REPO}/releases/download/v1.2.0/setup.exe"

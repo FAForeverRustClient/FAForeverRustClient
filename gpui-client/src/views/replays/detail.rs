@@ -163,7 +163,7 @@ impl ReplayDetail {
                                 .cloned()
                         });
                         if let Some(updated) = updated {
-                            *game = updated;
+                            *game = std::sync::Arc::new(updated);
                         } else {
                             cx.defer_in(window, |_, window, cx| window.close_dialog(cx));
                             return;
@@ -180,7 +180,7 @@ impl ReplayDetail {
                                 .find(|item| item.path == replay.path)
                                 .cloned()
                         }) {
-                            *replay = updated;
+                            *replay = std::sync::Arc::new(updated);
                         }
                     }
                 }
@@ -285,9 +285,8 @@ impl ReplayDetail {
             self.item.title().to_owned()
         };
         let teams: Vec<ReplayTeam> = match (&self.item, online) {
-            (ReplayItem::Online(replay), _) | (ReplayItem::Local(_), Some(replay)) => {
-                replay.teams.clone()
-            }
+            (ReplayItem::Online(replay), _) => replay.teams.clone(),
+            (ReplayItem::Local(_), Some(replay)) => replay.teams.clone(),
             (ReplayItem::Local(replay), None) => replay
                 .teams
                 .iter()

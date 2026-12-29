@@ -15,6 +15,8 @@
 // The text collected is already translated, so the search matches what the
 // reader sees rather than an English key they never do.
 
+import { t, type MessageKey } from "../../i18n";
+
 /** Section key -> the phrases its rows contributed, each with a use count. */
 const entries = new Map<string, Map<string, number>>();
 
@@ -81,15 +83,62 @@ export function sectionMatches(section: string, query: string): boolean {
   if (!needle) return true;
   const bucket = entries.get(section);
   if (!bucket) return false;
-  const flat = flatten(needle);
   for (const phrase of bucket.keys()) {
-    if (phrase.includes(needle) || flatten(phrase).includes(flat)) return true;
+    if (matchesSetting(phrase, needle)) return true;
   }
   return false;
 }
 
-function flatten(value: string): string {
-  return value.replace(/[-_]/g, " ");
+const SYNONYMS: readonly (readonly [string, readonly MessageKey[]])[] = [
+  ["zoom", ["settings.appearance.interfaceScale"]],
+  ["uiscale", ["settings.appearance.interfaceScale"]],
+  ["dpi", ["settings.appearance.interfaceScale"]],
+  ["4k", ["settings.appearance.interfaceScale"]],
+  ["autologin", ["settings.general.autoLogin.label"]],
+  ["notificationsound", ["settings.notifications.volume"]],
+  ["hotkey", ["settings.general.navigation.backKey.label"]],
+  ["backkey", ["settings.general.navigation.backKey.label"]],
+  ["escape", ["settings.general.navigation.backKey.label"]],
+  ["backspace", ["settings.general.navigation.backKey.label"]],
+  ["beta", ["settings.updates.includePreReleases"]],
+  ["monitor", ["settings.notifications.desktopMonitor"]],
+  ["logout", ["settings.account.session", "settings.account.logOut"]],
+  ["signout", ["settings.account.session", "settings.account.logOut"]],
+  ["classicclient", ["settings.updates.useClassicClient", "settings.updates.client"]],
+  ["nativeclient", ["settings.updates.useNativeClient", "settings.updates.client"]],
+  ["cpu", ["settings.game.mapGeneratorInstances"]],
+  ["ram", ["settings.game.mapGeneratorInstances"]],
+  ["gameversions", ["settings.game.knownVersions", "settings.game.cachedVersions"]],
+];
+
+function containsWholeWord(haystack: string, needle: string): boolean {
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9])${escaped}(?=$|[^a-z0-9])`, "i").test(haystack);
+}
+
+export function matchesSetting(text: string, query: string): boolean {
+  const clean = (s: string) => s.toLocaleLowerCase().replace(/[-_\s]+/g, "");
+  const rawLower = query.trim().toLocaleLowerCase();
+  const needle = clean(query);
+  if (!needle) return false;
+  const shortAcronym = ["ram", "cpu", "fps", "dpi"].includes(needle);
+  const direct = shortAcronym
+    ? containsWholeWord(text.toLocaleLowerCase(), rawLower)
+    : clean(text).includes(needle);
+  if (direct) return true;
+  if (needle.length < 2) return false;
+  const phrase = clean(text);
+  for (const [alias, keys] of SYNONYMS) {
+    const aliasMatches = alias.length <= 3 || needle.length < 4
+      ? alias === needle
+      : alias === needle || alias.startsWith(needle);
+    if (!aliasMatches) continue;
+    for (const key of keys) {
+      const target = clean(t(key));
+      if (target && phrase.includes(target)) return true;
+    }
+  }
+  return false;
 }
 
 /** Test seam: the indexed phrases for one section. */

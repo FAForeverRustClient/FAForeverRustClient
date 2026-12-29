@@ -95,5 +95,33 @@ export function reduceLeaderboard(
         ...state,
         seasonStatus: { type: "failed", payload: { reason: event.payload.reason } },
       };
+    case "distributionLoading": {
+      const query = event.payload.query;
+      const same = state.distributionQuery?.leaderboard === query.leaderboard
+        && state.distributionQuery.activeOnly === query.activeOnly;
+      return {
+        ...state,
+        distributionQuery: query,
+        distribution: same ? state.distribution : null,
+        distributionCachedAt: same ? state.distributionCachedAt : null,
+        distributionStatus: { type: "loading" },
+      };
+    }
+    case "distributionLoaded":
+      return {
+        ...state,
+        distributionQuery: {
+          leaderboard: event.payload.distribution.leaderboard,
+          activeOnly: event.payload.distribution.activeOnly,
+        },
+        distribution: event.payload.distribution,
+        distributionCachedAt: event.payload.cachedAt ?? null,
+        distributionStatus: event.payload.cachedAt == null ? { type: "ready" } : { type: "loading" },
+      };
+    case "distributionLoadFailed":
+      return {
+        ...state,
+        distributionStatus: { type: "failed", payload: { reason: event.payload.reason } },
+      };
   }
 }

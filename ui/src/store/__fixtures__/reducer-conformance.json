@@ -63040,6 +63040,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "ratings",
             "ratingLeaderboards": [],
@@ -63125,6 +63131,12 @@
                 ]
               }
             ],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "ratings",
             "ratingLeaderboards": [],
@@ -63187,6 +63199,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "ratings",
             "ratingLeaderboards": [],
@@ -63261,6 +63279,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "ratings",
             "ratingLeaderboards": [],
@@ -63319,6 +63343,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "leagues",
             "ratingLeaderboards": [],
@@ -63372,6 +63402,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "leagues",
             "ratingLeaderboards": [],
@@ -63425,6 +63461,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "leagues",
             "ratingLeaderboards": [],
@@ -63481,6 +63523,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "leagues",
             "ratingLeaderboards": [],
@@ -78564,6 +78612,12 @@
               "type": "loading"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "ratings",
             "ratingLeaderboards": [],
@@ -78620,6 +78674,12 @@
               "type": "failed"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "ratings",
             "ratingLeaderboards": [],
@@ -78670,6 +78730,12 @@
               "type": "loading"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "ratings",
             "ratingLeaderboards": [],
@@ -78737,6 +78803,12 @@
               "type": "ready"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [
               {
                 "description": "",
@@ -78805,6 +78877,12 @@
               "type": "failed"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [
               {
                 "description": "",
@@ -78884,6 +78962,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "ratings",
             "ratingLeaderboards": [],
@@ -78997,6 +79081,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "ratings",
             "ratingLeaderboards": [],
@@ -79125,6 +79215,12 @@
                 ]
               }
             ],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "ratings",
             "ratingLeaderboards": [],
@@ -79230,6 +79326,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "ratings",
             "ratingLeaderboards": [],
@@ -79326,6 +79428,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "ratings",
             "ratingLeaderboards": [],
@@ -79464,6 +79572,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "ratings",
             "ratingLeaderboards": [],
@@ -79544,6 +79658,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "leagues",
             "ratingLeaderboards": [],
@@ -79597,6 +79717,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "leagues",
             "ratingLeaderboards": [],
@@ -79674,6 +79800,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "leagues",
             "ratingLeaderboards": [],
@@ -79750,6 +79882,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "leagues",
             "ratingLeaderboards": [],
@@ -79861,6 +79999,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "leagues",
             "ratingLeaderboards": [],
@@ -79968,6 +80112,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "leagues",
             "ratingLeaderboards": [],
@@ -80075,6 +80225,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "leagues",
             "ratingLeaderboards": [],
@@ -80185,6 +80341,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "leagues",
             "ratingLeaderboards": [],
@@ -80296,6 +80458,12 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
             "leagues": [],
             "mode": "leagues",
             "ratingLeaderboards": [],
@@ -80372,6 +80540,566 @@
               "type": "idle"
             },
             "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": null,
+            "distributionStatus": {
+              "type": "idle"
+            },
+            "leagues": [],
+            "mode": "leagues",
+            "ratingLeaderboards": [],
+            "ratingPage": {
+              "entries": [],
+              "page": 1,
+              "pageSize": 100,
+              "totalPages": 1,
+              "totalResults": null
+            },
+            "ratingQuery": {
+              "activeOnly": true,
+              "includeFormerNames": false,
+              "leaderboard": "global",
+              "page": 1,
+              "pageSize": 100,
+              "player": "",
+              "updatedAfter": null,
+              "updatedBefore": null
+            },
+            "ratingsCachedAt": null,
+            "ratingsStatus": {
+              "type": "idle"
+            },
+            "seasonEntries": [],
+            "seasonStatus": {
+              "type": "idle"
+            },
+            "seasons": [],
+            "seasonsStatus": {
+              "type": "loading"
+            },
+            "selectedLeagueId": 4,
+            "selectedSeasonId": null,
+            "tiers": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "query": {
+                  "activeOnly": true,
+                  "leaderboard": "global"
+                }
+              },
+              "type": "distributionLoading"
+            },
+            "kind": "Leaderboard"
+          },
+          "expected": {
+            "catalogCachedAt": null,
+            "catalogStatus": {
+              "type": "idle"
+            },
+            "crossRatings": [],
+            "distribution": null,
+            "distributionCachedAt": null,
+            "distributionQuery": {
+              "activeOnly": true,
+              "leaderboard": "global"
+            },
+            "distributionStatus": {
+              "type": "loading"
+            },
+            "leagues": [],
+            "mode": "leagues",
+            "ratingLeaderboards": [],
+            "ratingPage": {
+              "entries": [],
+              "page": 1,
+              "pageSize": 100,
+              "totalPages": 1,
+              "totalResults": null
+            },
+            "ratingQuery": {
+              "activeOnly": true,
+              "includeFormerNames": false,
+              "leaderboard": "global",
+              "page": 1,
+              "pageSize": 100,
+              "player": "",
+              "updatedAfter": null,
+              "updatedBefore": null
+            },
+            "ratingsCachedAt": null,
+            "ratingsStatus": {
+              "type": "idle"
+            },
+            "seasonEntries": [],
+            "seasonStatus": {
+              "type": "idle"
+            },
+            "seasons": [],
+            "seasonsStatus": {
+              "type": "loading"
+            },
+            "selectedLeagueId": 4,
+            "selectedSeasonId": null,
+            "tiers": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "cachedAt": 1700000000,
+                "distribution": {
+                  "activeOnly": true,
+                  "buckets": [
+                    {
+                      "count": 5,
+                      "maxRating": 0,
+                      "minRating": null
+                    },
+                    {
+                      "count": 55,
+                      "maxRating": 1000,
+                      "minRating": 0
+                    },
+                    {
+                      "count": 40,
+                      "maxRating": null,
+                      "minRating": 1000
+                    }
+                  ],
+                  "leaderboard": "global",
+                  "ownPlayerId": null,
+                  "ownRank": null,
+                  "ownRating": null,
+                  "totalPlayers": 100
+                }
+              },
+              "type": "distributionLoaded"
+            },
+            "kind": "Leaderboard"
+          },
+          "expected": {
+            "catalogCachedAt": null,
+            "catalogStatus": {
+              "type": "idle"
+            },
+            "crossRatings": [],
+            "distribution": {
+              "activeOnly": true,
+              "buckets": [
+                {
+                  "count": 5,
+                  "maxRating": 0,
+                  "minRating": null
+                },
+                {
+                  "count": 55,
+                  "maxRating": 1000,
+                  "minRating": 0
+                },
+                {
+                  "count": 40,
+                  "maxRating": null,
+                  "minRating": 1000
+                }
+              ],
+              "leaderboard": "global",
+              "ownPlayerId": null,
+              "ownRank": null,
+              "ownRating": null,
+              "totalPlayers": 100
+            },
+            "distributionCachedAt": 1700000000,
+            "distributionQuery": {
+              "activeOnly": true,
+              "leaderboard": "global"
+            },
+            "distributionStatus": {
+              "type": "loading"
+            },
+            "leagues": [],
+            "mode": "leagues",
+            "ratingLeaderboards": [],
+            "ratingPage": {
+              "entries": [],
+              "page": 1,
+              "pageSize": 100,
+              "totalPages": 1,
+              "totalResults": null
+            },
+            "ratingQuery": {
+              "activeOnly": true,
+              "includeFormerNames": false,
+              "leaderboard": "global",
+              "page": 1,
+              "pageSize": 100,
+              "player": "",
+              "updatedAfter": null,
+              "updatedBefore": null
+            },
+            "ratingsCachedAt": null,
+            "ratingsStatus": {
+              "type": "idle"
+            },
+            "seasonEntries": [],
+            "seasonStatus": {
+              "type": "idle"
+            },
+            "seasons": [],
+            "seasonsStatus": {
+              "type": "loading"
+            },
+            "selectedLeagueId": 4,
+            "selectedSeasonId": null,
+            "tiers": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "reason": "offline"
+              },
+              "type": "distributionLoadFailed"
+            },
+            "kind": "Leaderboard"
+          },
+          "expected": {
+            "catalogCachedAt": null,
+            "catalogStatus": {
+              "type": "idle"
+            },
+            "crossRatings": [],
+            "distribution": {
+              "activeOnly": true,
+              "buckets": [
+                {
+                  "count": 5,
+                  "maxRating": 0,
+                  "minRating": null
+                },
+                {
+                  "count": 55,
+                  "maxRating": 1000,
+                  "minRating": 0
+                },
+                {
+                  "count": 40,
+                  "maxRating": null,
+                  "minRating": 1000
+                }
+              ],
+              "leaderboard": "global",
+              "ownPlayerId": null,
+              "ownRank": null,
+              "ownRating": null,
+              "totalPlayers": 100
+            },
+            "distributionCachedAt": 1700000000,
+            "distributionQuery": {
+              "activeOnly": true,
+              "leaderboard": "global"
+            },
+            "distributionStatus": {
+              "payload": {
+                "reason": "offline"
+              },
+              "type": "failed"
+            },
+            "leagues": [],
+            "mode": "leagues",
+            "ratingLeaderboards": [],
+            "ratingPage": {
+              "entries": [],
+              "page": 1,
+              "pageSize": 100,
+              "totalPages": 1,
+              "totalResults": null
+            },
+            "ratingQuery": {
+              "activeOnly": true,
+              "includeFormerNames": false,
+              "leaderboard": "global",
+              "page": 1,
+              "pageSize": 100,
+              "player": "",
+              "updatedAfter": null,
+              "updatedBefore": null
+            },
+            "ratingsCachedAt": null,
+            "ratingsStatus": {
+              "type": "idle"
+            },
+            "seasonEntries": [],
+            "seasonStatus": {
+              "type": "idle"
+            },
+            "seasons": [],
+            "seasonsStatus": {
+              "type": "loading"
+            },
+            "selectedLeagueId": 4,
+            "selectedSeasonId": null,
+            "tiers": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "query": {
+                  "activeOnly": true,
+                  "leaderboard": "global"
+                }
+              },
+              "type": "distributionLoading"
+            },
+            "kind": "Leaderboard"
+          },
+          "expected": {
+            "catalogCachedAt": null,
+            "catalogStatus": {
+              "type": "idle"
+            },
+            "crossRatings": [],
+            "distribution": {
+              "activeOnly": true,
+              "buckets": [
+                {
+                  "count": 5,
+                  "maxRating": 0,
+                  "minRating": null
+                },
+                {
+                  "count": 55,
+                  "maxRating": 1000,
+                  "minRating": 0
+                },
+                {
+                  "count": 40,
+                  "maxRating": null,
+                  "minRating": 1000
+                }
+              ],
+              "leaderboard": "global",
+              "ownPlayerId": null,
+              "ownRank": null,
+              "ownRating": null,
+              "totalPlayers": 100
+            },
+            "distributionCachedAt": 1700000000,
+            "distributionQuery": {
+              "activeOnly": true,
+              "leaderboard": "global"
+            },
+            "distributionStatus": {
+              "type": "loading"
+            },
+            "leagues": [],
+            "mode": "leagues",
+            "ratingLeaderboards": [],
+            "ratingPage": {
+              "entries": [],
+              "page": 1,
+              "pageSize": 100,
+              "totalPages": 1,
+              "totalResults": null
+            },
+            "ratingQuery": {
+              "activeOnly": true,
+              "includeFormerNames": false,
+              "leaderboard": "global",
+              "page": 1,
+              "pageSize": 100,
+              "player": "",
+              "updatedAfter": null,
+              "updatedBefore": null
+            },
+            "ratingsCachedAt": null,
+            "ratingsStatus": {
+              "type": "idle"
+            },
+            "seasonEntries": [],
+            "seasonStatus": {
+              "type": "idle"
+            },
+            "seasons": [],
+            "seasonsStatus": {
+              "type": "loading"
+            },
+            "selectedLeagueId": 4,
+            "selectedSeasonId": null,
+            "tiers": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "cachedAt": null,
+                "distribution": {
+                  "activeOnly": true,
+                  "buckets": [
+                    {
+                      "count": 5,
+                      "maxRating": 0,
+                      "minRating": null
+                    },
+                    {
+                      "count": 55,
+                      "maxRating": 1000,
+                      "minRating": 0
+                    },
+                    {
+                      "count": 40,
+                      "maxRating": null,
+                      "minRating": 1000
+                    }
+                  ],
+                  "leaderboard": "global",
+                  "ownPlayerId": 7,
+                  "ownRank": 18,
+                  "ownRating": 1250,
+                  "totalPlayers": 100
+                }
+              },
+              "type": "distributionLoaded"
+            },
+            "kind": "Leaderboard"
+          },
+          "expected": {
+            "catalogCachedAt": null,
+            "catalogStatus": {
+              "type": "idle"
+            },
+            "crossRatings": [],
+            "distribution": {
+              "activeOnly": true,
+              "buckets": [
+                {
+                  "count": 5,
+                  "maxRating": 0,
+                  "minRating": null
+                },
+                {
+                  "count": 55,
+                  "maxRating": 1000,
+                  "minRating": 0
+                },
+                {
+                  "count": 40,
+                  "maxRating": null,
+                  "minRating": 1000
+                }
+              ],
+              "leaderboard": "global",
+              "ownPlayerId": 7,
+              "ownRank": 18,
+              "ownRating": 1250,
+              "totalPlayers": 100
+            },
+            "distributionCachedAt": null,
+            "distributionQuery": {
+              "activeOnly": true,
+              "leaderboard": "global"
+            },
+            "distributionStatus": {
+              "type": "ready"
+            },
+            "leagues": [],
+            "mode": "leagues",
+            "ratingLeaderboards": [],
+            "ratingPage": {
+              "entries": [],
+              "page": 1,
+              "pageSize": 100,
+              "totalPages": 1,
+              "totalResults": null
+            },
+            "ratingQuery": {
+              "activeOnly": true,
+              "includeFormerNames": false,
+              "leaderboard": "global",
+              "page": 1,
+              "pageSize": 100,
+              "player": "",
+              "updatedAfter": null,
+              "updatedBefore": null
+            },
+            "ratingsCachedAt": null,
+            "ratingsStatus": {
+              "type": "idle"
+            },
+            "seasonEntries": [],
+            "seasonStatus": {
+              "type": "idle"
+            },
+            "seasons": [],
+            "seasonsStatus": {
+              "type": "loading"
+            },
+            "selectedLeagueId": 4,
+            "selectedSeasonId": null,
+            "tiers": []
+          }
+        },
+        {
+          "event": {
+            "event": {
+              "payload": {
+                "reason": "503"
+              },
+              "type": "distributionLoadFailed"
+            },
+            "kind": "Leaderboard"
+          },
+          "expected": {
+            "catalogCachedAt": null,
+            "catalogStatus": {
+              "type": "idle"
+            },
+            "crossRatings": [],
+            "distribution": {
+              "activeOnly": true,
+              "buckets": [
+                {
+                  "count": 5,
+                  "maxRating": 0,
+                  "minRating": null
+                },
+                {
+                  "count": 55,
+                  "maxRating": 1000,
+                  "minRating": 0
+                },
+                {
+                  "count": 40,
+                  "maxRating": null,
+                  "minRating": 1000
+                }
+              ],
+              "leaderboard": "global",
+              "ownPlayerId": 7,
+              "ownRank": 18,
+              "ownRating": 1250,
+              "totalPlayers": 100
+            },
+            "distributionCachedAt": null,
+            "distributionQuery": {
+              "activeOnly": true,
+              "leaderboard": "global"
+            },
+            "distributionStatus": {
+              "payload": {
+                "reason": "503"
+              },
+              "type": "failed"
+            },
             "leagues": [],
             "mode": "leagues",
             "ratingLeaderboards": [],
@@ -96711,6 +97439,8 @@
                     {
                       "fileCount": 3,
                       "name": "faf",
+                      "protected": null,
+                      "requiredBy": null,
                       "sizeBytes": 1500000000.0,
                       "url": null,
                       "version": 3810
@@ -96834,6 +97564,8 @@
                 {
                   "fileCount": 3,
                   "name": "faf",
+                  "protected": null,
+                  "requiredBy": null,
                   "sizeBytes": 1500000000.0,
                   "url": null,
                   "version": 3810
@@ -97056,6 +97788,8 @@
                   {
                     "fileCount": 3,
                     "name": "faf",
+                    "protected": null,
+                    "requiredBy": null,
                     "sizeBytes": 1500000000.0,
                     "url": null,
                     "version": 3810
@@ -97190,6 +97924,8 @@
                 {
                   "fileCount": 3,
                   "name": "faf",
+                  "protected": null,
+                  "requiredBy": null,
                   "sizeBytes": 1500000000.0,
                   "url": null,
                   "version": 3810
@@ -140675,6 +141411,12 @@
         "type": "idle"
       },
       "crossRatings": [],
+      "distribution": null,
+      "distributionCachedAt": null,
+      "distributionQuery": null,
+      "distributionStatus": {
+        "type": "idle"
+      },
       "leagues": [],
       "mode": "ratings",
       "ratingLeaderboards": [],

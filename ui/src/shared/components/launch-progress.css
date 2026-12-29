@@ -332,20 +332,6 @@
   border-top: 1px solid var(--color-border);
 }
 
-/* "Do not show again": a real button, but the quietest one in the row. */
-.launch-progress-dismiss {
-  min-height: 28px;
-  padding: 4px 10px;
-  color: var(--color-muted);
-  font-size: 12px;
-  border-color: transparent;
-}
-
-.launch-progress-dismiss:hover:not(:disabled) {
-  color: var(--color-text);
-  border-color: var(--color-border);
-}
-
 .launch-progress-actions {
   display: flex;
   flex: 0 0 auto;

@@ -90,9 +90,11 @@ pub use guides::{
 };
 pub use install::{CompanionOutcome, CompanionRun, InstallEvent, InstallState, ResolvedPaths};
 pub use leaderboard::{
-    BoardRating, LeaderboardCommand, LeaderboardEntry, LeaderboardEvent, LeaderboardMode,
-    LeaderboardState, LeaderboardStatus, LeaderboardTier, League, LeagueSeason, PlayerRatings,
-    RatingLeaderboard, RatingPage, RatingQuery, SeasonLeaderboard,
+    build_distribution_buckets, BoardRating, LeaderboardCommand, LeaderboardEntry,
+    LeaderboardEvent, LeaderboardMode, LeaderboardState, LeaderboardStatus, LeaderboardTier,
+    League, LeagueSeason, PlayerRatings, RatingDistribution, RatingDistributionBucket,
+    RatingDistributionQuery, RatingLeaderboard, RatingPage, RatingQuery, SeasonLeaderboard,
+    RATING_DISTRIBUTION_THRESHOLDS,
 };
 pub use linux_runtime::{
     LinuxDistribution, LinuxPrerequisite, LinuxRuntimeCommand, LinuxRuntimeComponent,

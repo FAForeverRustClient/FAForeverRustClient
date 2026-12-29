@@ -653,7 +653,7 @@ impl ReplayInsightsDialog {
             .w_full()
             .flex()
             .flex_wrap()
-            .gap(colors.space(1))
+            .gap(colors.space(2))
             .children(self.heatmap.players.iter().enumerate().map(|(ix, player)| {
                 let source = player.source;
                 let off = self.heatmap.hidden_players.contains(&source);

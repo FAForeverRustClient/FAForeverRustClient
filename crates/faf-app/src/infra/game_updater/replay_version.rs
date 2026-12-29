@@ -593,6 +593,7 @@ mod tests {
         let dev_md5 = put_in_store(&temp_dir, "gamedata", b"lua_content_develop");
 
         let entry_3837 = CacheManifestEntry {
+            protected: false,
             featured_mod: "faf".to_string(),
             version: Some(3837),
             resolved_version: 3837,
@@ -618,6 +619,7 @@ mod tests {
         save_cache_manifest_entry(&temp_dir, entry_3837);
 
         let entry_dev = CacheManifestEntry {
+            protected: false,
             featured_mod: "fafdevelop".to_string(),
             version: None,
             resolved_version: 0,

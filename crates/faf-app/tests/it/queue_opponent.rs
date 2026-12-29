@@ -644,3 +644,31 @@ async fn dont_tell_me_again_switches_it_off_and_says_where_it_is() {
     client.queue("ladder1v1", 1, 1).await;
     assert!(client.offers().is_empty());
 }
+
+#[tokio::test]
+async fn changing_notification_settings_retires_only_muted_offers_immediately() {
+    let client = Client::with_an_offer().await;
+    client
+        .set(NotificationPreferencesPatch {
+            queue_opponent_queues: Some(vec!["LADDER1v1".into()]),
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(client.offers(), ["ladder1v1"]);
+    client
+        .set(NotificationPreferencesPatch {
+            queue_opponent_queues: Some(vec!["tmm2v2".into()]),
+            ..Default::default()
+        })
+        .await;
+    assert!(client.offers().is_empty());
+
+    let client = Client::with_an_offer().await;
+    client
+        .set(NotificationPreferencesPatch {
+            queue_opponent: Some(false),
+            ..Default::default()
+        })
+        .await;
+    assert!(client.offers().is_empty());
+}

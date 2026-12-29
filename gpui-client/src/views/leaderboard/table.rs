@@ -480,11 +480,15 @@ impl LeaderboardView {
                     &column,
                 )
             }));
+        let more = (total - shown).min(super::league_panel::ROW_BATCH);
         let rows = crate::scrollbars::uniform(
             uniform_list(
                 ("leaderboard-rows", kind as usize),
-                shown,
+                shown + usize::from(more > 0),
                 cx.processor(move |this, range: Range<usize>, window, cx| {
+                    // The last slot is an action, never a player or an avatar to prefetch.
+                    let show_more = more > 0 && range.contains(&shown);
+                    let range = range.start..range.end.min(shown);
                     if !this.core.read(cx).read(|state| state.session.offline_auth) {
                         let name = match kind {
                             TableKind::League => "league",
@@ -502,7 +506,11 @@ impl LeaderboardView {
                             |row| entries.get(*order.get(row)?)?.avatar_url.clone(),
                         );
                     }
-                    this.table_rows(kind, range, window, cx)
+                    let mut rows = this.table_rows(kind, range, window, cx);
+                    if show_more {
+                        rows.push(Self::show_more_row(more, cx));
+                    }
+                    rows
                 }),
             )
             .track_scroll(&table.scroll)
@@ -522,27 +530,29 @@ impl LeaderboardView {
             .text_size(px(12.))
             .child(header)
             .child(rows)
-            .when(shown < total, |table| {
-                let more = (total - shown).min(super::league_panel::ROW_BATCH);
-                table.child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .justify_center()
-                        .p(colors.space(2))
-                        .child(
-                            crate::controls::button("leaderboard-show-more")
-                                .label(t_args(
-                                    "leaderboard.showMore",
-                                    &[("count", &more.to_string())],
-                                ))
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.league.extra_rows += more;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-            })
+            .into_any_element()
+    }
+
+    fn show_more_row(more: usize, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("leaderboard-show-more-row")
+            .role(Role::Row)
+            .flex()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .h(px(ROW_HEIGHT))
+            .child(
+                crate::controls::button("leaderboard-show-more")
+                    .label(t_args(
+                        "leaderboard.showMore",
+                        &[("count", &more.to_string())],
+                    ))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.league.extra_rows += more;
+                        cx.notify();
+                    })),
+            )
             .into_any_element()
     }
 

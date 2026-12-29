@@ -35,7 +35,6 @@ async fn mute_queue_opponent(ctx: &ServiceCtx, out: &EventSink) {
     });
     let switch_off = SettingsCommand::PatchNotifications { patch };
     crate::runtime::run_command(switch_off.into(), ctx, out).await;
-    retire_search_offers(out, |_, _| true);
     add_text(
         out,
         NotificationKind::QueueOpponent,

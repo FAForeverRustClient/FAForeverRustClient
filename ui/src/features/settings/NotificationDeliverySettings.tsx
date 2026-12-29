@@ -3,9 +3,7 @@ import type { DesktopNotificationStyle, NotificationKind, NotificationPreference
 import { native } from "../../ipc/native";
 import { useAppStore } from "../../store/store";
 import { useTranslation } from "../../i18n/useTranslation";
-import type { MessageKey } from "../../i18n";
-import { Icon } from "../../design-system/Icon";
-import { SettingLabel, SettingRow, SettingsSwitch } from "./SettingControls";
+import { SettingRow, SettingsSwitch, useSettingsIndexEntry } from "./SettingControls";
 import { NumberInput } from "../../design-system/NumberInput";
 import { deliveryFor } from "../notifications/notificationDelivery";
 
@@ -13,22 +11,6 @@ const NotificationTestDialog = lazy(() => import("../notifications/NotificationT
 
 type Update = (patch: NotificationPreferencesPatch) => void;
 
-const EVENTS: [NotificationKind, MessageKey][] = [
-  ["matchFound", "settings.notifications.matchFound"],
-  ["draftTurn", "settings.notifications.draftTurn"],
-  ["privateMessage", "settings.notifications.privateMessages"],
-  ["mention", "settings.notifications.mentions"],
-  ["friendOnline", "settings.notifications.friendOnline"],
-  ["friendOffline", "settings.notifications.friendOffline"],
-  ["friendPlaying", "settings.notifications.friendPlaying"],
-  ["friendJoinedGame", "settings.notifications.friendJoinedGame"],
-  ["newCustomGame", "settings.notifications.newGames"],
-  ["gameFull", "settings.notifications.gameFull"],
-  ["gameLaunched", "settings.notifications.gameLaunched"],
-  ["reviewReminder", "settings.notifications.reviewReminder"],
-  ["partyInvite", "settings.notifications.partyInvites"],
-  ["mapGenerated", "settings.notifications.mapGenerated"],
-];
 const CHANNELS = ["sound", "popup", "desktop"] as const;
 const POSITIONS: ToastPosition[] = ["bottomRight", "bottomLeft", "topRight", "topLeft"];
 
@@ -107,49 +89,33 @@ export function MentionAtSetting({ update }: { update: Update }) {
   </SettingRow>;
 }
 
-/**
- * Sound, in-client card and desktop notification for each event, as one
- * table folded away by default: most people never change these, and thirteen
- * rows of three labelled switches would push everything below them off the
- * page.
- */
-export function EventDeliverySettings({ update }: { update: Update }) {
+export function EventChannels({ kind, label, enabled, update }: {
+  kind: NotificationKind; label: string; enabled: boolean; update: Update;
+}) {
   const { t } = useTranslation();
   const preferences = usePreferences();
-  return <details className="notification-delivery">
-    <summary aria-label={t("settings.notifications.delivery")}>
-      <SettingLabel label={t("settings.notifications.delivery")} hint={t("settings.notifications.deliveryHint")} />
-      <Icon name="chevronDown" size={16} />
-    </summary>
-    <table className="notification-delivery-table">
-      <thead>
-        <tr>
-          <th scope="col">{t("settings.notifications.delivery.event")}</th>
-          {CHANNELS.map((channel) => <th scope="col" key={channel}>{t(`settings.notifications.delivery.${channel}`)}</th>)}
-          <th scope="col" aria-label={t("settings.notifications.inherit")} />
-        </tr>
-      </thead>
-      <tbody>
-        {EVENTS.map(([kind, label]) => {
-          const override = preferences.delivery?.[kind];
-          // What this event does with every global switch on: the table edits
-          // the event, and the switches above still apply on top of it.
-          const effective = deliveryFor(kind, { ...preferences, enabled: true, sound: true, popup: true, desktop: true });
-          return <tr key={kind}>
-            <th scope="row">{t(label)}</th>
-            {CHANNELS.map((channel) => <td key={channel}>
-              <SettingsSwitch disabled={!preferences.enabled} checked={effective[channel]}
-                label={`${t(label)}: ${t(`settings.notifications.delivery.${channel}`)}`}
-                onChange={(checked) => update({ delivery: { events: { [kind]: { [channel]: checked } } } })} />
-            </td>)}
-            <td>
-              {override && <button type="button" className="btn-ghost" onClick={() => update({ delivery: { events: { [kind]: null } } })}>
-                {t("settings.notifications.inherit")}
-              </button>}
-            </td>
-          </tr>;
-        })}
-      </tbody>
-    </table>
-  </details>;
+  const effective = deliveryFor(kind, preferences);
+  useSettingsIndexEntry(...CHANNELS.map(channel => t(`settings.notifications.delivery.${channel}`)));
+  const reason = t(preferences.enabled && !enabled ? "settings.notifications.enableEvent" : "settings.category.inactive");
+  const anyGlobalOff = !preferences.enabled || !preferences.sound || !preferences.popup || !preferences.desktop;
+  return (
+    <div className="settings-event-channels">
+      {CHANNELS.map(channel => {
+        const name = t(`settings.notifications.delivery.${channel}`);
+        const globalOff = !preferences.enabled || !preferences[channel];
+        const available = enabled && !globalOff;
+        return <span key={channel} className={available ? undefined : "muted"} title={available ? undefined : reason}>
+          {name}
+          <SettingsSwitch disabled={!available} checked={available && effective[channel]}
+            label={!available ? `${label}: ${name} (${reason})` : `${label}: ${name}`}
+            onChange={checked => update({ delivery: { events: { [kind]: { [channel]: checked } } } })} />
+        </span>;
+      })}
+      {(anyGlobalOff || !enabled) && <span className="muted settings-channel-note">{reason}</span>}
+      {preferences.delivery?.[kind] && <button type="button" className="btn-ghost"
+        onClick={() => update({ delivery: { events: { [kind]: null } } })}>
+        {t("settings.notifications.inherit")}
+      </button>}
+    </div>
+  );
 }

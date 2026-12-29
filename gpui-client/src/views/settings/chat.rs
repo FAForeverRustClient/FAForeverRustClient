@@ -166,7 +166,7 @@ impl ChatUiState {
     }
 }
 
-fn dispatch_chat(core: &Entity<Core>, patch: ChatPreferencesPatch, cx: &App) {
+pub(super) fn dispatch_chat(core: &Entity<Core>, patch: ChatPreferencesPatch, cx: &App) {
     core.read(cx).dispatch(SettingsCommand::PatchChat {
         patch: Box::new(patch),
     });
@@ -260,35 +260,6 @@ pub fn render_chat_panels(
                         &core_ts,
                         ChatPreferencesPatch {
                             show_timestamps: Some(show_timestamps),
-                            ..Default::default()
-                        },
-                        cx,
-                    );
-                },
-            ),
-            colors,
-        )
-        .into_any_element(),
-    );
-
-    // 24-hour time
-    let core_24 = core.clone();
-    group1.push(
-        setting_row(
-            t("settings.chat.24HourTime"),
-            None,
-            None,
-            None,
-            setting_switch(
-                "settings-chat-24h",
-                prefs.use_24_hour_time,
-                !prefs.show_timestamps,
-                t("settings.chat.24HourTime"),
-                move |use_24_hour_time, _, cx| {
-                    dispatch_chat(
-                        &core_24,
-                        ChatPreferencesPatch {
-                            use_24_hour_time: Some(use_24_hour_time),
                             ..Default::default()
                         },
                         cx,
@@ -645,5 +616,6 @@ pub fn render_chat_panels(
             colors,
         )
         .into_any_element(),
+        super::appearance::name_panel(view, colors, cx),
     ]
 }

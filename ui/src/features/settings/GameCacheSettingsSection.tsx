@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { ConfirmDialog } from "../../design-system/ConfirmDialog";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../../design-system/Button";
 import { Icon } from "../../design-system/Icon";
 import { NumberInput } from "../../design-system/NumberInput";
@@ -8,7 +9,7 @@ import { useAppStore } from "../../store/store";
 import { formatBytes } from "../../shared/format/formatBytes";
 import { formatDate } from "../../shared/format/dates";
 import { useTranslation } from "../../i18n/useTranslation";
-import { SettingRow, SettingsGroup, SettingsSwitch } from "./SettingControls";
+import { SettingRow, SettingsGroup, SettingsSwitch, useSettingsIndexEntry } from "./SettingControls";
 import type { GamePreferencesPatch } from "../../ipc/bindings";
 import { cachedVersionRelease, cachedVersionReleaseId } from "./cachedVersionRelease";
 
@@ -21,6 +22,12 @@ const save = (patch: GamePreferencesPatch) =>
 
 export function GameCacheSettingsSection() {
   const { t } = useTranslation();
+  useSettingsIndexEntry(
+    t("settings.game.knownVersions"), t("settings.game.knownVersionsHint"),
+    t("settings.storage.protect"), t("settings.storage.release"), t("settings.storage.managed"),
+    t("settings.storage.temporary"), t("settings.storage.clearAll"),
+    t("settings.game.openCacheFolder"), t("settings.game.refreshCache"),
+  );
   const preferences = useAppStore((state) => state.state.settings.game);
   const cacheInfo = useAppStore((state) => state.state.settings.cacheInfo);
   const releases = useAppStore((state) => state.state.changelog.releases);
@@ -65,8 +72,13 @@ export function GameCacheSettingsSection() {
     void ipc.send({ kind: "Settings", command: { type: "refreshGameCache" } });
   };
 
-  const handleClearCache = () => {
-    void ipc.send({ kind: "Settings", command: { type: "clearGameCache" } });
+  const [removal, setRemoval] = useState<"all" | { name: string; version: number } | null>(null);
+  const confirmRemoval = () => {
+    if (!removal) return;
+    void ipc.send({ kind: "Settings", command: removal === "all"
+      ? { type: "clearGameCache" }
+      : { type: "removeGameVersion", payload: removal } });
+    setRemoval(null);
   };
 
   const openVersionUrl = (url: string | null) => {
@@ -167,11 +179,11 @@ export function GameCacheSettingsSection() {
         >
           <Button onClick={handleOpenCacheFolder}>{t("settings.game.openCacheFolder")}</Button>
           <Button onClick={handleRefreshCache}>{t("settings.game.refreshCache")}</Button>
-          <Button onClick={handleClearCache}>{t("settings.game.clearCache")}</Button>
         </SettingRow>
 
         <div className="setting-block">
-          <span className="setting-label">{t("settings.game.cachedVersions")}</span>
+          <span className="setting-label">{t("settings.game.knownVersions")}</span>
+          <span className="setting-hint">{t("settings.game.knownVersionsHint")}</span>
           {cacheInfo?.versions && cacheInfo.versions.length > 0 ? (
             <ul className="settings-cache-versions">
               {cacheInfo.versions.map((ver) => {
@@ -179,8 +191,9 @@ export function GameCacheSettingsSection() {
                 const releaseInfo = release.kind === "dated"
                   ? t("settings.game.cachedVersionReleased", { date: formatDate(release.date, "", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) })
                   : t(release.kind === "development" ? "settings.game.cachedVersionDevelopment" : "settings.game.cachedVersionDateUnknown");
+                const protectLabel = t(ver.protected ? "settings.storage.release" : "settings.storage.protect");
                 return (
-                  <li key={ver.name} className="settings-cache-version">
+                  <li key={`${ver.name}:${ver.version}`} className="settings-cache-version">
                     <button
                       type="button"
                       className="settings-cache-version-open"
@@ -192,6 +205,24 @@ export function GameCacheSettingsSection() {
                       <span className="settings-cache-version-release">{releaseInfo}</span>
                       <span className="settings-cache-version-size">{formatBytes(ver.sizeBytes)}</span>
                     </button>
+                    {ver.protected == null ? <span className="muted">{t("settings.storage.unmanaged")}</span> : <>
+                      <Button
+                        aria-label={`${protectLabel}: ${ver.name}`}
+                        onClick={() => void ipc.send({ kind: "Settings", command: { type: "protectGameVersion",
+                          payload: { name: ver.name, version: ver.version, protect: !ver.protected } } })}
+                      >
+                        {protectLabel}
+                      </Button>
+                      {ver.requiredBy && <span className="muted">{t("settings.storage.requiredBy", { name: ver.requiredBy })}</span>}
+                      {!ver.protected && !ver.requiredBy && (
+                        <Button
+                          aria-label={`${t("settings.game.companions.remove")}: ${ver.name}`}
+                          onClick={() => setRemoval({ name: ver.name, version: ver.version })}
+                        >
+                          {t("settings.game.companions.remove")}
+                        </Button>
+                      )}
+                    </>}
                     {ver.url ? (
                       <button
                         type="button"
@@ -211,6 +242,26 @@ export function GameCacheSettingsSection() {
             <span className="muted">{t("settings.game.noCachedVersions")}</span>
           )}
         </div>
+        <div className="setting-block">
+          <span className="muted">{t("settings.storage.managed")}</span>
+          <div className="settings-diagnostic-actions">
+            <Button onClick={() => void ipc.send({ kind: "Settings", command: { type: "clearTemporaryGameFiles" } })}>{t("settings.storage.temporary")}</Button>
+            <Button
+              variant="danger"
+              disabled={!cacheInfo || cacheInfo.totalFiles === 0}
+              onClick={() => setRemoval("all")}
+            >
+              {t("settings.storage.clearAll")}
+            </Button>
+          </div>
+        </div>
+        {removal && <ConfirmDialog
+          title={removal === "all" ? t("settings.storage.clearAll") : removal.name}
+          body={t(removal === "all" ? "settings.storage.confirmAll" : "settings.storage.confirmOne")}
+          confirmLabel={t(removal === "all" ? "settings.storage.clearAll" : "settings.game.companions.remove")}
+          danger
+          onCancel={() => setRemoval(null)} onConfirm={confirmRemoval}
+        />}
       </SettingsGroup>
     </>
   );

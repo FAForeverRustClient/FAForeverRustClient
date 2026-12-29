@@ -728,6 +728,10 @@ export type BrowsingPreferencesPatch = {
 };
 
 export type CachedGameVersion = {
+	/**  None for installed or legacy builds outside the managed archive. */
+	protected?: boolean | null,
+	/**  A protected overlay that needs this base, independent of its own pin. */
+	requiredBy?: string | null,
 	name: string,
 	version: number,
 	fileCount: number,
@@ -1992,10 +1996,9 @@ export type ClientUpdateCommand =
 /**
  *  Start the downloaded installer.
  *
- *  The client does **not** exit itself. On Windows an installer cannot
- *  replace a running executable, so the user has to close the client: the
- *  UI says so. Quitting on the user's behalf would risk killing a game
- *  launch or an upload that is still in flight.
+ *  On Windows an installer cannot replace a running executable, so both
+ *  clients exit once this reaches [`ClientUpdateStatus::Installing`]. The
+ *  service starts no installer during a game, a launch or a replay upload.
  */
 { type: "install" } |
 /**  Hide the banner for the release currently offered. */
@@ -4788,6 +4791,8 @@ export type LeaderboardCommand = { type: "setMode"; payload: {
 	mode: LeaderboardMode,
 } } | { type: "loadCatalog" } | { type: "loadRatings"; payload: {
 	query: RatingQuery,
+} } | { type: "loadDistribution"; payload: {
+	query: RatingDistributionQuery,
 } } | { type: "selectLeague"; payload: {
 	leagueId: number,
 } } | { type: "selectSeason"; payload: {
@@ -4866,6 +4871,13 @@ export type LeaderboardEvent = { type: "modeChanged"; payload: {
 	leaderboard: SeasonLeaderboard,
 } } | { type: "seasonLoadFailed"; payload: {
 	reason: string,
+} } | { type: "distributionLoading"; payload: {
+	query: RatingDistributionQuery,
+} } | { type: "distributionLoaded"; payload: {
+	cachedAt?: number | null,
+	distribution: RatingDistribution,
+} } | { type: "distributionLoadFailed"; payload: {
+	reason: string,
 } };
 
 export type LeaderboardMode = "ratings" | "leagues";
@@ -4898,6 +4910,11 @@ export type LeaderboardState = {
 	seasonEntries: LeaderboardEntry[],
 	tiers: LeaderboardTier[],
 	seasonStatus: LeaderboardStatus,
+	distributionQuery?: RatingDistributionQuery | null,
+	distribution?: RatingDistribution | null,
+	distributionStatus?: LeaderboardStatus,
+	/**  Unix seconds of the disk snapshot while a cached distribution is shown. */
+	distributionCachedAt?: number | null,
 };
 
 export type LeaderboardStatus = { type: "idle" } | { type: "loading" } | { type: "ready" } | { type: "failed"; payload: {
@@ -9396,6 +9413,37 @@ export type RatingCheck = {
 	message: string,
 };
 
+/**  Player distribution across rating brackets for one rating leaderboard. */
+export type RatingDistribution = {
+	leaderboard: string,
+	activeOnly: boolean,
+	totalPlayers: number,
+	buckets: RatingDistributionBucket[],
+	/**
+	 *  Account that `own_rating` and `own_rank` belong to, so a cached copy
+	 *  or an account switch can never attribute one player's mark to another.
+	 */
+	ownPlayerId?: number | null,
+	ownRating?: number | null,
+	ownRank?: number | null,
+};
+
+/**  One rating bracket of a rating board's player distribution. */
+export type RatingDistributionBucket = {
+	/**  Inclusive lower rating bound (`None` for the lowest open-ended tail). */
+	minRating: number | null,
+	/**  Exclusive upper rating bound (`None` for the highest open-ended tail). */
+	maxRating: number | null,
+	/**  Players whose rating falls in this bracket. */
+	count: number,
+};
+
+/**  Which rating board and activity window a distribution histogram describes. */
+export type RatingDistributionQuery = {
+	leaderboard: string,
+	activeOnly: boolean,
+};
+
 /**  Rating limits an organiser set on entry. */
 export type RatingGate = {
 	min: number | null,
@@ -11332,7 +11380,14 @@ export type SettingsCommand = { type: "load" } | { type: "setTheme"; payload: {
 { type: "deleteSearchPreset"; payload: {
 	list: string,
 	name: string,
-} } | { type: "checkInstalls" } | { type: "refreshGameCache" } | { type: "clearGameCache" } |
+} } | { type: "checkInstalls" } | { type: "refreshGameCache" } | { type: "clearGameCache" } | { type: "clearTemporaryGameFiles" } | { type: "protectGameVersion"; payload: {
+	name: string,
+	version: number,
+	protect: boolean,
+} } | { type: "removeGameVersion"; payload: {
+	name: string,
+	version: number,
+} } |
 /**
  *  Add one companion program to the end of the list. It starts without
  *  anything to run: the program is set afterwards, with
@@ -11468,7 +11523,7 @@ export type SettingsEvent = { type: "loaded"; payload: {
  *  can use this type as its key and a new section cannot be added on one side
  *  only.
  */
-export type SettingsSection = "general" | "appearance" | "chat" | "notifications" | "account" | "game" | "paths" | "cache" | "connectivity" | "diagnostics";
+export type SettingsSection = "general" | "appearance" | "chat" | "notifications" | "account" | "game" | "paths" | "cache" | "connectivity" | "diagnostics" | "updates";
 
 /**
  *  Persisted preferences. `#[serde(default)]` is essential for forward

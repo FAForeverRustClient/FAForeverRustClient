@@ -264,14 +264,17 @@ pub(super) fn render(
 
     let mut busiest_tile = StatTile::new(
         t("playerCard.activity.busiestMonth"),
-        busiest.map_or("-".to_string(), |month| month.period.clone()),
+        busiest.map_or_else(
+            || t("common.notAvailable"),
+            |month| super::period_label(&month.period),
+        ),
     )
     .empty(busiest.is_none());
     if let Some(month) = busiest {
         busiest_tile = busiest_tile.detail(hours(month.minutes.into()));
     }
-    let tiles = parts::stat_tiles(
-        vec![
+    let tiles = super::summary::activity(
+        [
             StatTile::new(
                 t("playerCard.stats.timePlayed"),
                 hours(report.played_minutes.into()),
@@ -285,14 +288,13 @@ pub(super) fn render(
             StatTile::new(
                 t("playerCard.activity.firstGame"),
                 if first_game.is_empty() {
-                    "-".to_string()
+                    t("common.notAvailable")
                 } else {
                     format::date(&first_game)
                 },
             )
             .empty(first_game.is_empty()),
         ],
-        5,
         cx,
     );
 
@@ -308,18 +310,12 @@ pub(super) fn render(
         .gap(colors.space(3))
         .child(tiles)
         .child(hours_chart(state, activity, cx))
-        .child(
-            div()
-                .flex()
-                .gap(colors.space(3))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(week_heatmap(&activity.week_minutes, cx)),
-                )
-                .child(div().flex_1().min_w_0().child(faction_time(activity, cx))),
-        )
+        .child(super::paired(
+            week_heatmap(&activity.week_minutes, cx),
+            faction_time(activity, cx),
+            390.,
+            cx,
+        ))
         .child(parts::tab_card(
             t("playerCard.activity.milestonesTitle"),
             None,

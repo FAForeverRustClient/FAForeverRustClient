@@ -1,0 +1,2 @@
+- Open Distribution in Ratings to explore player counts, the estimated median and your rank by rating bracket.
+- Distribution shows your board rating even if you haven’t played on that board in the last 30 days.

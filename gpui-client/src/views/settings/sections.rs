@@ -9,13 +9,14 @@ use faf_domain::state::SettingsSection;
 
 use crate::i18n::t;
 
-/// Sidebar section order, matching `SECTION_ORDER` in `sections.ts`.
-pub const SECTION_ORDER: [SettingsSection; 10] = [
+/// Keep the same groups and order as the classic client.
+pub const SECTION_ORDER: [SettingsSection; 11] = [
     SettingsSection::General,
     SettingsSection::Appearance,
+    SettingsSection::Account,
+    SettingsSection::Updates,
     SettingsSection::Chat,
     SettingsSection::Notifications,
-    SettingsSection::Account,
     SettingsSection::Game,
     SettingsSection::Paths,
     SettingsSection::Cache,
@@ -35,6 +36,13 @@ pub struct SectionMeta {
 
 pub fn section_meta(section: SettingsSection) -> SectionMeta {
     match section {
+        SettingsSection::Updates => SectionMeta {
+            id: "updates",
+            title: "settings.section.updates.title",
+            description: "settings.section.updates.description",
+            keywords: "settings.section.updates.keywords",
+            icon: "download",
+        },
         SettingsSection::General => SectionMeta {
             id: "general",
             title: "settings.page.general.title",
@@ -120,6 +128,7 @@ fn section_index(section: SettingsSection) -> usize {
         SettingsSection::Cache => 7,
         SettingsSection::Connectivity => 8,
         SettingsSection::Diagnostics => 9,
+        SettingsSection::Updates => 10,
     }
 }
 
@@ -127,11 +136,11 @@ fn section_index(section: SettingsSection) -> usize {
 /// `settingsSearch.ts`.
 #[derive(Default, Clone, Debug)]
 pub struct SettingsSearchIndex {
-    entries: [BTreeMap<String, usize>; 10],
+    entries: [BTreeMap<String, usize>; 11],
 }
 
 impl SettingsSearchIndex {
-    /// Build a complete translated index for the active language across all 10
+    /// Build a complete translated index for the active language across all 11
     /// sections (titles, descriptions, keywords, group headings, row labels,
     /// hints, and option labels).
     pub fn build_for_current_language() -> Self {
@@ -183,7 +192,7 @@ impl SettingsSearchIndex {
     }
 
     /// Whether `section` matches `query`. Hyphens and underscores are flattened
-    /// to spaces on both sides so "auto-join" and "auto join" match identically.
+    /// on both sides so "auto-join" and "auto join" match identically.
     pub fn section_matches(&self, section: SettingsSection, query: &str) -> bool {
         let needle = query.trim().to_lowercase();
         if needle.is_empty() {
@@ -193,10 +202,8 @@ impl SettingsSearchIndex {
         if bucket.is_empty() {
             return false;
         }
-        let flat = flatten(&needle);
-        bucket
-            .keys()
-            .any(|phrase| phrase.contains(&needle) || flatten(phrase).contains(&flat))
+        let query = Query::new(query);
+        bucket.keys().any(|phrase| query.matches(phrase))
     }
 
     pub fn matching_sections(&self, query: &str) -> Vec<SettingsSection> {
@@ -208,317 +215,176 @@ impl SettingsSearchIndex {
 }
 
 fn flatten(value: &str) -> String {
-    value.replace(['-', '_'], " ")
+    value
+        .to_lowercase()
+        .chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '-' | '_'))
+        .collect()
 }
 
-/// Every catalogue key rendered inside each section (group titles, row labels,
-/// hints, and selectable options) so search matches what the user reads in
-/// whichever language is active.
-fn section_search_keys(section: SettingsSection) -> &'static [&'static str] {
-    match section {
-        SettingsSection::General => &[
-            "settings.general.startPage.label",
-            "settings.general.autoLogin.label",
-            "settings.general.keepRunningDuringGame.label",
-            "settings.general.keepRunningDuringGame.hint",
-            "settings.general.rememberTypedEntries.label",
-            "settings.general.filterMemory.label",
-            "settings.general.filterMemory.hint",
-            "settings.general.filterMemory.never",
-            "settings.general.filterMemory.session",
-            "settings.general.filterMemory.restart",
-            "settings.events.weekStart.label",
-            "settings.events.weekStart.monday",
-            "settings.events.weekStart.sunday",
-            "settings.events.reminders.label",
-            "settings.general.language.label",
-            "settings.section.updates.title",
-            "settings.updates.checkUpdatesAt",
-            "settings.updates.backgroundDownload",
-            "settings.updates.backgroundDownloadHint",
-            "settings.updates.includePreReleases",
-            "settings.updates.showWhatsNew",
-            "settings.updates.updateStatus",
-            "settings.updates.checkNow",
+pub fn companion_matches(text: &str) -> bool {
+    if text.trim().is_empty() {
+        return false;
+    }
+    let query = Query::new(text);
+    section_search_keys(SettingsSection::Game)
+        .iter()
+        .any(|key| {
+            (*key == "settings.game.group.companions"
+                || key.starts_with("settings.game.companions."))
+                && query.matches(&t(key))
+        })
+}
+
+pub fn performance_matches(text: &str) -> bool {
+    if text.trim().is_empty() {
+        return false;
+    }
+    let query = Query::new(text);
+    section_search_keys(SettingsSection::Diagnostics)
+        .iter()
+        .any(|key| key.starts_with("settings.perf.") && query.matches(&t(key)))
+}
+
+/// Whether any of the given translation keys matches the active search query.
+/// Used to auto-expand only the collapsed fold that actually contains a match.
+pub fn keys_match(text: &str, keys: &[&str]) -> bool {
+    if text.trim().is_empty() {
+        return false;
+    }
+    let query = Query::new(text);
+    keys.iter().any(|key| query.matches(&t(key)))
+}
+
+/// Check if `needle` appears as a whole word in `haystack` (both lowercase).
+/// Prevents short acronyms like `ram` from matching inside `frame` or `program`.
+fn contains_whole_word(haystack: &str, needle: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() || n.len() > h.len() {
+        return false;
+    }
+    let mut offset = 0;
+    while let Some(pos) = haystack[offset..].find(needle) {
+        let start = offset + pos;
+        let end = start + n.len();
+        let before_ok = start == 0 || !h[start - 1].is_ascii_alphanumeric();
+        let after_ok = end == h.len() || !h[end].is_ascii_alphanumeric();
+        if before_ok && after_ok {
+            return true;
+        }
+        offset = start + 1;
+    }
+    false
+}
+
+pub struct Query {
+    text: String,
+    raw_lower: String,
+    short_acronym: bool,
+    alternatives: Vec<String>,
+}
+
+const SYNONYMS: &[(&str, &[&str])] = &[
+    ("gameversions", &["settings.game.knownVersions"]),
+    (
+        "nativeclient",
+        &[
+            "settings.updates.useNativeClient",
+            "settings.updates.client",
         ],
-        SettingsSection::Appearance => &[
-            "settings.appearance.theme",
-            "settings.theme.forgeDark",
-            "settings.theme.forgeDarkHint",
-            "settings.theme.forgeLight",
-            "settings.theme.forgeLightHint",
-            "settings.theme.javaClient",
-            "settings.theme.javaClientHint",
-            "settings.theme.pythonClient",
-            "settings.theme.pythonClientHint",
-            "settings.appearance.background",
-            "settings.appearance.backgroundDim",
-            "settings.appearance.backgroundDimHint",
-            "settings.appearance.group.layout",
-            "settings.appearance.interfaceDensity",
-            "settings.appearance.compact",
-            "settings.appearance.comfortable",
-            "settings.appearance.interfaceScale",
-            "settings.appearance.tileColumns",
-            "settings.appearance.tileColumnsHint",
-            "settings.appearance.tileColumnsAuto",
-            "settings.appearance.vaultPageSize",
-            "settings.appearance.sidebarWidth",
-            "settings.appearance.sidebarIcons",
-            "settings.appearance.sidebarNormal",
-            "settings.appearance.sidebarWide",
-            "settings.appearance.replayFlags",
-            "settings.appearance.group.motion",
-            "settings.appearance.hoverPanels",
-            "settings.appearance.hoverPanelsHint",
-            "settings.appearance.hoverOpenDelay",
-            "settings.appearance.hoverCloseDelay",
-            "settings.appearance.hoverInstant",
-            "settings.appearance.reduceMotion",
-            "settings.appearance.group.nameColors",
-            "settings.chat.colorEveryName",
-            "settings.nameColors.rules",
-            "settings.nameColors.self",
-            "settings.nameColors.friends",
-            "settings.nameColors.foes",
-            "settings.nameColors.moderators",
-            "settings.nameColors.admins",
-            "settings.nameColors.pings",
-            "settings.nameColors.assignIndividual",
+    ),
+    ("zoom", &["settings.appearance.interfaceScale"]),
+    ("uiscale", &["settings.appearance.interfaceScale"]),
+    ("4k", &["settings.appearance.interfaceScale"]),
+    ("dpi", &["settings.appearance.interfaceScale"]),
+    ("autologin", &["settings.general.autoLogin.label"]),
+    ("hotkey", &["settings.general.navigation.backKey.label"]),
+    ("escape", &["settings.general.navigation.backKey.label"]),
+    ("backspace", &["settings.general.navigation.backKey.label"]),
+    ("backkey", &["settings.general.navigation.backKey.label"]),
+    ("fps", &["settings.perf.title"]),
+    (
+        "cpu",
+        &["settings.game.mapGeneratorInstances", "settings.perf.title"],
+    ),
+    (
+        "ram",
+        &["settings.game.mapGeneratorInstances", "settings.perf.title"],
+    ),
+    ("beta", &["settings.updates.includePreReleases"]),
+    ("notificationsound", &["settings.notifications.volume"]),
+    ("monitor", &["settings.notifications.desktopMonitor"]),
+    (
+        "classicclient",
+        &[
+            "settings.updates.useClassicClient",
+            "settings.updates.client",
         ],
-        SettingsSection::Chat => &[
-            "settings.chat.fontSize",
-            "settings.chat.senderWidth",
-            "settings.chat.senderWidthHint",
-            "settings.chat.messageTimestamps",
-            "settings.chat.24HourTime",
-            "settings.chat.showJoinsParts",
-            "settings.chat.hideFoeMessages",
-            "settings.chat.mutedLabel",
-            "settings.chat.mutedHint",
-            "settings.chat.visibleHistory",
-            "settings.chat.visibleHistoryHint",
-            "settings.chat.group.channels",
-            "settings.chat.joinMyLanguage",
-            "settings.chat.autoJoinNewbie",
-            "settings.chat.autoJoinLabel",
-        ],
-        SettingsSection::Notifications => &[
-            "settings.notifications.enabled",
-            "settings.notifications.announce",
-            "settings.notifications.announceHint",
-            "settings.notifications.announce.soundAndPopup",
-            "settings.notifications.announce.popupOnly",
-            "settings.notifications.announce.soundOnly",
-            "settings.notifications.duration",
-            "settings.notifications.durationHint",
-            "settings.notifications.repeatCooldown",
-            "settings.notifications.repeatCooldownHint",
-            "settings.notifications.historyLifetime",
-            "settings.notifications.historyLifetimeHint",
-            "settings.notifications.group.sound",
-            "settings.notifications.volume",
-            "settings.notifications.sound.yours",
-            "settings.notifications.sound.yoursHint",
-            "settings.notifications.otherSounds",
-            "settings.notifications.otherSoundsHint",
-            "settings.notifications.sound.silent",
-            "settings.notifications.sound.soft",
-            "settings.notifications.sound.chime",
-            "settings.notifications.sound.ping",
-            "settings.notifications.sound.alert",
-            "settings.notifications.sound.fafMatch",
-            "settings.notifications.group.desktop",
-            "settings.notifications.desktop",
-            "settings.notifications.desktopAllKinds",
-            "settings.notifications.desktopAllKindsHint",
-            "settings.notifications.desktopStyle",
-            "settings.notifications.desktopStyleHint",
-            "settings.notifications.desktopStyle.popup",
-            "settings.notifications.desktopStyle.system",
-            "settings.notifications.desktopMonitor",
-            "settings.notifications.desktopPosition",
-            "settings.notifications.whenFocused",
-            "settings.notifications.flashTaskbar",
-            "settings.notifications.flashTaskbarHint",
-            "settings.notifications.group.inClient",
-            "settings.notifications.toastPositionLabel",
-            "settings.notifications.group.games",
-            "settings.notifications.matchFound",
-            "settings.notifications.partyInvites",
-            "settings.notifications.queueOpponent",
-            "settings.notifications.queueOpponentHint",
-            "settings.notifications.mapPool",
-            "settings.notifications.draftTurn",
-            "settings.notifications.draftTurnHint",
-            "settings.notifications.gameFull",
-            "settings.notifications.gameFullRepeats",
-            "settings.notifications.gameFullRepeatsHint",
-            "settings.notifications.gameLaunched",
-            "settings.notifications.reviewReminder",
-            "settings.notifications.reviewReminderHint",
-            "settings.notifications.newGames",
-            "settings.notifications.newGamesHint",
-            "settings.notifications.friendsGamesOnly",
-            "settings.notifications.friendsGamesOnlyHint",
-            "settings.notifications.mapGenerated",
-            "settings.notifications.group.chat",
-            "settings.notifications.privateMessages",
-            "settings.notifications.mentions",
-            "settings.notifications.requireAt",
-            "settings.notifications.requireAtHint",
-            "settings.notifications.group.community",
-            "settings.notifications.friendOnline",
-            "settings.notifications.friendOffline",
-            "settings.notifications.friendPlaying",
-            "settings.notifications.friendReplayReady",
-            "settings.notifications.friendJoinedGame",
-            "settings.notifications.streamLive",
-            "settings.notifications.delivery",
-            "settings.notifications.deliveryHint",
-        ],
-        SettingsSection::Account => &[
-            "settings.account.session",
-            "settings.account.sessionHint",
-            "settings.account.fafAccount",
-            "settings.account.changeUsername",
-            "settings.account.resetPassword",
-            "settings.account.linkSteam",
-            "settings.account.helpCommunityRules",
-            "settings.account.support",
-            "settings.account.technicalHelp",
-            "settings.account.rules",
-            "settings.section.discord.title",
-            "settings.discord.richPresence",
-            "settings.discord.richPresenceHint",
-            "settings.discord.disallowJoinsVia",
-            "settings.discord.disallowJoinsViaHint",
-            "settings.section.webLink.title",
-            "settings.webLink.enabled",
-            "settings.webLink.enabledHint",
-            "settings.section.steam.title",
-            "settings.steam.presence",
-            "settings.steam.summary",
-            "settings.steam.presenceHint",
-        ],
-        SettingsSection::Game => &[
-            "settings.game.confirmDownloads",
-            "settings.game.confirmDownloadsHint",
-            "settings.game.showJoinProgress",
-            "settings.game.showJoinProgressHint",
-            "settings.game.showReplayProgress",
-            "settings.game.showReplayProgressHint",
-            "settings.game.autoGenerateMaps",
-            "settings.game.autoUpdateMapAndMods",
-            "settings.game.autoUpdateMapAndModsHint",
-            "settings.game.mapGeneratorInstances",
-            "settings.game.mapGeneratorInstancesHint",
-            "settings.game.group.launch",
-            "settings.game.borderlessWindow",
-            "settings.game.borderlessWindowHint",
-            "settings.game.borderlessAllScreens",
-            "settings.game.borderlessAllScreensHint",
-            "settings.game.fafDebugger",
-            "settings.game.fafDebuggerHint",
-            "settings.game.multipleInstances",
-            "settings.game.multipleInstancesHint",
-            "settings.game.forceAffinity",
-            "settings.game.forceAffinityHint",
-            "settings.game.pipeLiveReplay",
-            "settings.game.pipeLiveReplayHint",
-            "settings.game.linuxRuntime.label",
-            "settings.game.linuxRuntime.hint",
-            "settings.game.launchWrapperLabel",
-            "settings.game.launchWrapperHint",
-            "settings.game.launchWrapperHintWindows",
-            "settings.game.argumentsLabel",
-            "settings.game.argumentsHint",
-            "settings.game.group.companions",
-            "settings.game.companions.hint",
-        ],
-        SettingsSection::Paths => &[
-            "settings.paths.gameInstall",
-            "settings.paths.replayInstall",
-            "settings.paths.originalGame",
-            "settings.paths.vault",
-            "settings.paths.maps",
-            "settings.paths.mods",
-            "settings.paths.replays",
-            "settings.paths.mapGenerator",
-            "settings.paths.gamePrefs",
-            "settings.paths.java",
-            "settings.paths.winePrefix",
-            "settings.section.folders.title",
-            "settings.folders.label",
-            "settings.folders.maps",
-            "settings.folders.mods",
-            "settings.folders.replays",
-            "settings.folders.vault",
-            "settings.folders.gameCache",
-            "settings.folders.gamePrefs",
-            "settings.folders.gamePrefsBackups",
-        ],
-        SettingsSection::Cache => &[
-            "settings.game.keepGeneratedMaps",
-            "settings.game.keepGeneratedMapsLimit",
-            "settings.game.cacheLifetime",
-            "settings.game.cacheSizeAlert",
-            "settings.game.cacheSizeAlertHint",
-            "settings.game.cacheRollingBranches",
-            "settings.game.cacheRollingBranchesHint",
-            "settings.game.cacheStorage",
-            "settings.pictures.title",
-            "settings.pictures.hint",
-            "settings.pictures.clear",
-            "settings.responses.title",
-            "settings.responses.hint",
-            "settings.responses.clear",
-            "settings.newsCache.title",
-            "settings.newsCache.hint",
-            "settings.newsCache.clear",
-            "settings.game.knownVersions",
-            "settings.game.knownVersionsHint",
-            "settings.game.cachedVersions",
-            "settings.game.openCacheFolder",
-            "settings.game.refreshCache",
-            "settings.game.clearCache",
-        ],
-        SettingsSection::Connectivity => &[
-            "settings.connectivity.connectivityAdapter",
-            "settings.connectivity.connectivityAdapterHint",
-            "settings.connectivity.hostAdapter",
-            "settings.connectivity.hostAdapterHint",
-            "settings.connectivity.dynamic",
-            "settings.connectivity.java",
-            "settings.connectivity.expJava",
-            "settings.connectivity.go",
-            "settings.connectivity.allowIpv6",
-            "settings.connectivity.allowIpv6Hint",
-            "settings.section.debugWindows.title",
-            "settings.debug.iceAdapterDebugWindow",
-            "settings.debug.iceAdapterDebugWindowHint",
-            "settings.debug.iceAdapterInfoWindow",
-            "settings.debug.iceAdapterInfoWindowHint",
-            "settings.debug.iceAdapterConsoleWindow",
-            "settings.debug.iceAdapterConsoleWindowHint",
-            "settings.section.troubleshooting.title",
-            "settings.connectivityCheck.label",
-            "settings.liveRelay.label",
-            "settings.liveRelay.hint",
-        ],
-        SettingsSection::Diagnostics => &[
-            "settings.perf.title",
-            "settings.perf.hint",
-            "settings.diagnostics.gameLogs",
-            "settings.diagnostics.gameLogsHint",
-            "settings.diagnostics.clientLogs",
-            "settings.diagnostics.clientLogsHint",
-            "settings.section.debugWindows.title",
-            "settings.debug.mapGeneratorWindow",
-            "settings.debug.mapGeneratorWindowHint",
-        ],
+    ),
+    (
+        "logout",
+        &["settings.account.session", "settings.account.logOut"],
+    ),
+    (
+        "signout",
+        &["settings.account.session", "settings.account.logOut"],
+    ),
+];
+
+impl Query {
+    pub fn new(input: &str) -> Self {
+        let raw_lower = input.trim().to_lowercase();
+        let text = flatten(input);
+        let short_acronym = matches!(text.as_str(), "ram" | "cpu" | "fps" | "dpi");
+        let mut alternatives = Vec::new();
+        if text.len() >= 2 {
+            for &(alias, keys) in SYNONYMS {
+                let matched = if alias.len() <= 3 || text.len() < 4 {
+                    alias == text
+                } else {
+                    alias == text || alias.starts_with(&text)
+                };
+                if matched {
+                    for &key in keys {
+                        let resolved = flatten(&t(key));
+                        if !resolved.is_empty() && !alternatives.contains(&resolved) {
+                            alternatives.push(resolved);
+                        }
+                    }
+                }
+            }
+        }
+        Self {
+            text,
+            raw_lower,
+            short_acronym,
+            alternatives,
+        }
+    }
+
+    pub fn matches(&self, value: &str) -> bool {
+        if self.text.is_empty() {
+            return false;
+        }
+        let direct = if self.short_acronym {
+            contains_whole_word(&value.to_lowercase(), &self.raw_lower)
+        } else {
+            flatten(value).contains(&self.text)
+        };
+        if direct {
+            return true;
+        }
+        if self.alternatives.is_empty() {
+            return false;
+        }
+        let phrase = flatten(value);
+        self.alternatives.iter().any(|alias| phrase.contains(alias))
     }
 }
+
+// Generated from the labels and options in the panels, including folded groups.
+include!(concat!(env!("OUT_DIR"), "/settings_keys.rs"));
 
 #[cfg(test)]
 mod tests {
@@ -541,7 +407,7 @@ mod tests {
         );
         assert_eq!(
             crate::notifications::settings_section_for_notification("updates"),
-            Some(SettingsSection::General)
+            Some(SettingsSection::Updates)
         );
         assert_eq!(
             crate::notifications::settings_section_for_notification("discord"),
@@ -592,7 +458,31 @@ mod tests {
         let _guard = i18n::lock_language();
         i18n::set_language("en");
         let index = SettingsSearchIndex::build_for_current_language();
+        assert!(index.section_matches(SettingsSection::General, "back key"));
+        assert!(index.section_matches(SettingsSection::General, "backspace"));
+        assert!(index.section_matches(SettingsSection::General, "escape"));
+        assert!(index.section_matches(SettingsSection::General, "24-hour"));
+        assert!(!index.section_matches(SettingsSection::Chat, "24-hour"));
+        assert!(index.section_matches(SettingsSection::Updates, "classic client"));
+        assert!(index.section_matches(SettingsSection::Updates, "beta"));
+        assert!(index.section_matches(SettingsSection::Appearance, "zoom"));
+        assert!(index.section_matches(SettingsSection::Appearance, "UI scale"));
         assert!(index.section_matches(SettingsSection::Appearance, "sidebar width"));
+        assert!(index.section_matches(SettingsSection::Notifications, "bottom right"));
+        assert!(index.section_matches(SettingsSection::Notifications, "notification sound"));
+        assert!(index.section_matches(SettingsSection::Account, "log out"));
+        assert!(index.section_matches(SettingsSection::Account, "steam status"));
+        assert!(companion_matches("Start in"));
+        assert!(!companion_matches("Force CPU affinity"));
+        assert!(index.section_matches(SettingsSection::Game, "CPU"));
+        assert!(index.section_matches(SettingsSection::Game, "RAM"));
+        assert!(index.section_matches(SettingsSection::Diagnostics, "CPU"));
+        assert!(index.section_matches(SettingsSection::Diagnostics, "RAM"));
+        assert!(!Query::new("RAM").matches("Borderless window frame"));
+        assert!(!Query::new("RAM").matches("Companion programs"));
+        assert!(Query::new("dra").matches("Your turn to draft"));
+        assert!(Query::new("UI").matches("UI scale"));
+        assert!(index.section_matches(SettingsSection::Cache, "game versions"));
         assert!(index.section_matches(SettingsSection::Connectivity, "pioneer"));
         assert!(index.section_matches(SettingsSection::Chat, "auto join"));
         assert!(index.section_matches(SettingsSection::Cache, "beta"));

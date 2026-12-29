@@ -27,7 +27,7 @@ import {
   subscribeToSettingsRequest,
 } from "./settingsNavigation";
 import {
-  sectionMatches,
+  sectionMatches, matchesSetting,
   settingsIndexRevision,
   subscribeToSettingsIndex,
 } from "./settingsSearch";
@@ -86,6 +86,36 @@ export function SettingsView() {
     pageRef.current?.scrollTo({ top: 0 });
   }, [active]);
 
+  // Keep the actual controls mounted. Jump only when the search changes,
+  // so a preference update cannot scroll the user away from a control.
+  useEffect(() => {
+    const page = pageRef.current?.querySelector<HTMLElement>(".settings-page:not([hidden])");
+    if (!page || !query) return;
+    const rows = [...page.querySelectorAll<HTMLElement>(
+      ".setting-row, .setting-block, .companion-field, .settings-event-channels, .settings-group-title, .settings-subheading, summary",
+    )];
+    const opened: HTMLDetailsElement[] = [];
+    const hits = rows.filter(row => matchesSetting(row.textContent ?? "", query));
+    for (const hit of hits) {
+      hit.classList.add("settings-hit");
+      for (let parent = hit.closest("details"); parent; parent = parent.parentElement?.closest("details") ?? null) {
+        if (!parent.open) {
+          opened.push(parent);
+          parent.open = true;
+        }
+      }
+    }
+    const target = hits.find(row => matchesSetting(row.querySelector(".setting-label, .companion-field-label")?.textContent ?? "", query)) ?? hits[0];
+    if (target) target.scrollIntoView?.({ block: "nearest" });
+    else pageRef.current?.scrollTo({ top: 0 });
+    return () => {
+      for (const hit of hits) hit.classList.remove("settings-hit");
+      // A partial query can match several folds. Restore only those opened
+      // by the search, leaving the player's own expanded groups alone.
+      for (const fold of opened) fold.open = false;
+    };
+  }, [active, query, nothingFound]);
+
   // A notification that sends you into Settings names the section it meant.
   // Consumed here rather than acted on by the sender, because the sender has
   // navigated to the tab and this component may not have existed yet.
@@ -143,7 +173,7 @@ export function SettingsView() {
                   type="button"
                   className={`settings-sidebar-item${active === key ? " is-active" : ""}${dimmed ? " is-dimmed" : ""}`}
                   aria-current={active === key ? "page" : undefined}
-                  onClick={() => setActive(key)}
+                  onClick={() => { if (dimmed) setSearch(""); setActive(key); }}
                 >
                   <Icon name={section.icon} size={16} />
                   <span className="settings-sidebar-name">{t(section.title)}</span>
@@ -171,11 +201,14 @@ export function SettingsView() {
                 <p className="muted">{t(section.description)}</p>
               </header>
               <SettingsSectionScope section={key}>
+                <SectionKeywords text={t(section.title)} />
+                <SectionKeywords text={t(section.description)} />
                 <SectionKeywords text={t(section.keywords)} />
                 {section.panels.map((Panel, index) => (
                   <Panel key={index} />
                 ))}
               </SettingsSectionScope>
+              <p className="settings-save-note muted">{t("settings.category.saving")}</p>
             </div>
           );
         })}

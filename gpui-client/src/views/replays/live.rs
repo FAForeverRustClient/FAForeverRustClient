@@ -93,7 +93,12 @@ impl Live {
         }
     }
 
-    pub fn indices(&self, games: &[Game], friends: &[String], maps: &MapIndex) -> Vec<usize> {
+    pub fn indices<T: std::borrow::Borrow<Game>>(
+        &self,
+        games: &[T],
+        friends: &[String],
+        maps: &MapIndex,
+    ) -> Vec<usize> {
         live_indices(
             games,
             friends,
@@ -162,13 +167,20 @@ impl Live {
             .dispatch(SettingsCommand::remember_filter(FILTER_KEY, encoded));
     }
 
+    pub fn reset_lookups(&mut self) {
+        self.pending.clear();
+        self.asked.clear();
+    }
+
     pub fn queue_lookup(&mut self, uid: i32, cx: &mut Context<ReplaysView>) {
         if self.pending.is_empty() {
             let view = cx.weak_entity();
             cx.defer(move |cx| {
                 let _ = view.update(cx, |view, cx| {
                     let uids = std::mem::take(&mut view.live.pending);
-                    view.send(ReplayCommand::LookUpOnlineMany { uids }, cx);
+                    if !uids.is_empty() {
+                        view.send(ReplayCommand::LookUpOnlineMany { uids }, cx);
+                    }
                 });
             });
         }
@@ -182,8 +194,8 @@ impl Live {
     }
 }
 
-fn live_indices(
-    games: &[Game],
+fn live_indices<T: std::borrow::Borrow<Game>>(
+    games: &[T],
     friends: &[String],
     filters: &LiveReplayFilters,
     sort: (Sort, bool),
@@ -201,6 +213,7 @@ fn live_indices(
         .iter()
         .enumerate()
         .filter_map(|(index, game)| {
+            let game = game.borrow();
             let count = lineup_count(game);
             let players = game.teams.values().flatten();
             let matches_query = search.is_empty()
@@ -231,7 +244,7 @@ fn live_indices(
         })
         .collect();
     indices.sort_by(|&left, &right| {
-        let (left, right) = (&games[left], &games[right]);
+        let (left, right) = (games[left].borrow(), games[right].borrow());
         let by = match sort.0 {
             Sort::Started => left.launched_at.cmp(&right.launched_at),
             Sort::Title => left.title.to_lowercase().cmp(&right.title.to_lowercase()),

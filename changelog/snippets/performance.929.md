@@ -1,0 +1,1 @@
+- Release builds no longer run periodic background state-size diagnostics unless enabled.

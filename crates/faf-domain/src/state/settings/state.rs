@@ -6,6 +6,12 @@ use super::*;
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CachedGameVersion {
+    /// None for installed or legacy builds outside the managed archive.
+    #[serde(default)]
+    pub protected: Option<bool>,
+    /// A protected overlay that needs this base, independent of its own pin.
+    #[serde(default)]
+    pub required_by: Option<String>,
     pub name: String,
     pub version: i32,
     pub file_count: u32,
