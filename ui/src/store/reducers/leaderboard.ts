@@ -95,13 +95,18 @@ export function reduceLeaderboard(
         ...state,
         seasonStatus: { type: "failed", payload: { reason: event.payload.reason } },
       };
-    case "distributionLoading":
+    case "distributionLoading": {
+      const query = event.payload.query;
+      const same = state.distributionQuery?.leaderboard === query.leaderboard
+        && state.distributionQuery.activeOnly === query.activeOnly;
       return {
         ...state,
-        distributionQuery: event.payload.query,
-        distributionCachedAt: null,
+        distributionQuery: query,
+        distribution: same ? state.distribution : null,
+        distributionCachedAt: same ? state.distributionCachedAt : null,
         distributionStatus: { type: "loading" },
       };
+    }
     case "distributionLoaded":
       return {
         ...state,
@@ -111,12 +116,11 @@ export function reduceLeaderboard(
         },
         distribution: event.payload.distribution,
         distributionCachedAt: event.payload.cachedAt ?? null,
-        distributionStatus: { type: "ready" },
+        distributionStatus: event.payload.cachedAt == null ? { type: "ready" } : { type: "loading" },
       };
     case "distributionLoadFailed":
       return {
         ...state,
-        distributionCachedAt: null,
         distributionStatus: { type: "failed", payload: { reason: event.payload.reason } },
       };
   }

@@ -179,17 +179,19 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
         }
         LeaderboardCommand::LoadDistribution { query } => {
             let generation = ctx.leaderboard.distribution_generation.begin();
-            let (own_player_id, already_cached) = out.with_state(|state| {
+            let (own_player_id, has_preview) = out.with_state(|state| {
                 let id = state.auth.player.as_ref().map(|p| p.id);
-                let reusing_cached = state.leaderboard.distribution_cached_at.is_some()
-                    && state.leaderboard.distribution_query.as_ref() == Some(&query);
-                (id, reusing_cached)
-            });
-            let mut shown = already_cached;
-            if !shown {
-                out.emit(LeaderboardEvent::DistributionLoading {
-                    query: query.clone(),
+                let current = state.leaderboard.distribution.as_ref().is_some_and(|data| {
+                    data.leaderboard == query.leaderboard && data.active_only == query.active_only
                 });
+                (id, current)
+            });
+            out.emit(LeaderboardEvent::DistributionLoading {
+                query: query.clone(),
+            });
+            // Keep the current chart (and personal rank) visible on refresh.
+            // Only a new selection needs the account-free disk preview.
+            if !has_preview {
                 let cached = ctx.ports.leaderboard.cached_distribution(&query).await;
                 if !ctx
                     .leaderboard
@@ -203,7 +205,6 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
                         cached_at: Some(at),
                         distribution,
                     });
-                    shown = true;
                 }
             }
             let result = ctx
@@ -224,13 +225,17 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
                         .leaderboard
                         .store_distribution(&query, &distribution)
                         .await;
+                    if !ctx
+                        .leaderboard
+                        .distribution_generation
+                        .is_current(generation)
+                    {
+                        return;
+                    }
                     out.emit(LeaderboardEvent::DistributionLoaded {
                         cached_at: None,
                         distribution,
                     });
-                }
-                Err(reason) if shown => {
-                    tracing::debug!(%reason, "rating distribution refresh failed; the stored chart stays");
                 }
                 Err(reason) => {
                     out.emit(LeaderboardEvent::DistributionLoadFailed { reason });

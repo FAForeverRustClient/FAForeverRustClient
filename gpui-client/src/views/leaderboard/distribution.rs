@@ -1,4 +1,4 @@
-//! Rating distribution histogram and bell-curve dialog for the Ratings tab.
+//! Rating distribution histogram dialog for the Ratings tab.
 //!
 //! Opens over the leaderboard like [`super::explainer`], showing how players on
 //! the chosen rating board are distributed across 100-point rating brackets,
@@ -9,7 +9,7 @@ use faf_domain::state::{
     RatingDistributionQuery, RatingLeaderboard,
 };
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::{Selectable, WindowExt};
+use gpui_kit::component::{Disableable, Selectable, WindowExt};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -18,7 +18,7 @@ use crate::i18n::{t, t_args};
 use crate::theme::tokens;
 
 use super::format;
-use super::player_card::parts::{empty, eyebrow, panel, tip};
+use super::player_card::parts::{empty, panel, tip};
 
 const PLOT_HEIGHT: f32 = 216.;
 const Y_AXIS_WIDTH: f32 = 48.;
@@ -29,7 +29,7 @@ pub fn open(core: Entity<Core>, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |dialog, window, _| {
         let width = f32::from(window.viewport_size().width);
         dialog
-            .width(px((width * 0.92).clamp(520., 940.)))
+            .width(px((width * 0.92).min(940.)))
             .margin_top(px(32.))
             .child(view.clone())
     });
@@ -44,6 +44,8 @@ struct DistributionDialog {
     cached_at: Option<u32>,
     me_id: Option<i32>,
     hovered_bucket: Option<usize>,
+    keyboard_bucket: Option<usize>,
+    chart_focus: FocusHandle,
     _subscription: Subscription,
 }
 
@@ -52,7 +54,11 @@ impl DistributionDialog {
         let subscription =
             cx.subscribe_in(&core, window, |this, _, event: &StateChanged, _, cx| {
                 if event.touches(Slice::Leaderboard) || event.touches(Slice::Auth) {
+                    let previous = this.me_id;
                     this.sync_from_core(cx);
+                    if previous != this.me_id && this.me_id.is_some() {
+                        this.request(this.query.clone(), cx);
+                    }
                     cx.notify();
                 }
             });
@@ -93,10 +99,16 @@ impl DistributionDialog {
             boards,
             query: initial_query.clone(),
             distribution,
-            status,
+            status: if already_loaded {
+                status
+            } else {
+                LeaderboardStatus::Loading
+            },
             cached_at,
             me_id,
             hovered_bucket: None,
+            keyboard_bucket: None,
+            chart_focus: cx.focus_handle().tab_stop(true),
             _subscription: subscription,
         };
         if !already_loaded {
@@ -122,6 +134,8 @@ impl DistributionDialog {
     fn request(&mut self, query: RatingDistributionQuery, cx: &mut Context<Self>) {
         self.query = query.clone();
         self.hovered_bucket = None;
+        self.keyboard_bucket = None;
+        self.status = LeaderboardStatus::Loading;
         self.core
             .read(cx)
             .dispatch(LeaderboardCommand::LoadDistribution { query });
@@ -142,11 +156,14 @@ impl DistributionDialog {
             let active_only = self.query.active_only;
             crate::controls::button(("dist-board", board.id as usize))
                 .ghost()
-                .h(px(30.))
+                .h(px(32.))
                 .selected(active)
                 .toggled(active)
                 .label(format::leaderboard_label(&tech))
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    if active {
+                        return;
+                    }
                     this.request(
                         RatingDistributionQuery {
                             leaderboard: tech.clone(),
@@ -160,11 +177,12 @@ impl DistributionDialog {
         let active_toggle = div()
             .flex()
             .items_center()
-            .gap(px(4.))
+            .flex_wrap()
+            .gap(colors.space(2))
             .child(
                 crate::controls::button("dist-window-active")
                     .ghost()
-                    .h(px(30.))
+                    .h(px(32.))
                     .selected(self.query.active_only)
                     .toggled(self.query.active_only)
                     .label(t("leaderboard.ratings.activeThisMonth"))
@@ -179,7 +197,7 @@ impl DistributionDialog {
             .child(
                 crate::controls::button("dist-window-all")
                     .ghost()
-                    .h(px(30.))
+                    .h(px(32.))
                     .selected(!self.query.active_only)
                     .toggled(!self.query.active_only)
                     .label(t("leaderboard.ratings.allPlayers"))
@@ -193,8 +211,10 @@ impl DistributionDialog {
             );
 
         let refresh = crate::controls::button("dist-refresh")
-            .h(px(30.))
+            .h(px(32.))
             .w(px(34.))
+            .loading(self.status == LeaderboardStatus::Loading)
+            .disabled(self.status == LeaderboardStatus::Loading)
             .icon(crate::theme::icon("refresh").size(px(14.)))
             .accessibility_label(t("leaderboard.ratings.refresh"))
             .tooltip(t("leaderboard.ratings.refresh"))
@@ -214,7 +234,7 @@ impl DistributionDialog {
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(colors.space(2))
                     .children(boards),
             )
             .child(
@@ -227,11 +247,13 @@ impl DistributionDialog {
             )
     }
 
-    fn render_stats(&self, dist: &RatingDistribution, cx: &App) -> Div {
+    fn render_stats(&self, dist: &RatingDistribution, compact: bool, cx: &App) -> Div {
         let colors = tokens(cx).clone();
-        let median_text = dist
-            .estimated_median_rating()
-            .map_or_else(|| t("common.notAvailable"), |v| format::number(v as i64));
+        let median = dist.estimated_median_rating();
+        let median_text = median.map_or_else(
+            || t("common.notAvailable"),
+            |v| format!("≈{}", format::number(v as i64)),
+        );
 
         let peak = dist
             .buckets
@@ -250,7 +272,7 @@ impl DistributionDialog {
                     Some(format!(
                         "{} ({}%)",
                         format::number(bucket.count as i64),
-                        format::decimal(share)
+                        percentage(share)
                     )),
                 )
             }
@@ -267,7 +289,7 @@ impl DistributionDialog {
                         format::number(rank as i64),
                         t_args(
                             "leaderboard.distribution.topPercent",
-                            &[("percent", &format::decimal(top))],
+                            &[("percent", &percentage(top))],
                         )
                     ))
                 });
@@ -276,41 +298,64 @@ impl DistributionDialog {
                 (t("leaderboard.distribution.notRated"), None)
             }
         } else {
-            (t("leaderboard.distribution.notRated"), None)
+            (t("common.notAvailable"), None)
         };
 
+        let pair = || {
+            div()
+                .flex()
+                .when(!compact, |row| row.flex_1())
+                .min_w_0()
+                .gap(colors.space(3))
+        };
         div()
             .flex()
-            .flex_wrap()
-            .gap(colors.space(2))
-            .child(stat_card(
-                t("leaderboard.distribution.totalPlayers"),
-                format::number(dist.total_players as i64),
-                None,
-                false,
-                cx,
-            ))
-            .child(stat_card(
-                t("leaderboard.distribution.median"),
-                median_text,
-                None,
-                false,
-                cx,
-            ))
-            .child(stat_card(
-                t("leaderboard.distribution.peakBracket"),
-                peak_value,
-                peak_sub,
-                false,
-                cx,
-            ))
-            .child(stat_card(
-                t("leaderboard.distribution.yourRating"),
-                own_value,
-                own_sub,
-                own_matches_account && dist.own_rating.is_some(),
-                cx,
-            ))
+            .when(compact, |row| row.flex_col())
+            .gap(colors.space(3))
+            .child(
+                pair()
+                    .child(stat(
+                        "leaderboard.distribution.totalPlayers",
+                        format::number(dist.total_players as i64),
+                        None,
+                        None,
+                        cx,
+                    ))
+                    .child(stat(
+                        "leaderboard.distribution.median",
+                        median_text,
+                        None,
+                        median.map(|_| {
+                            div()
+                                .flex()
+                                .gap(px(2.))
+                                .children((0..3).map(|_| div().w(px(3.)).h(px(2.)).bg(colors.text)))
+                        }),
+                        cx,
+                    )),
+            )
+            .child(
+                pair()
+                    .child(stat(
+                        "leaderboard.distribution.peakBracket",
+                        peak_value,
+                        peak_sub,
+                        None,
+                        cx,
+                    ))
+                    .child(stat(
+                        "leaderboard.distribution.yourRating",
+                        own_value,
+                        own_sub,
+                        (own_matches_account && dist.own_rating.is_some()).then(|| {
+                            div()
+                                .size(px(9.))
+                                .rounded(px(2.))
+                                .bg(colors.color("chart-2"))
+                        }),
+                        cx,
+                    )),
+            )
     }
 
     fn render_chart(&self, dist: &RatingDistribution, cx: &mut Context<Self>) -> AnyElement {
@@ -343,10 +388,8 @@ impl DistributionDialog {
         let curve_color = colors.color("chart-1");
         let own_color = colors.color("chart-2");
         let grid_color = colors.border;
-        let median_color = colors.subtle;
+        let median_color = colors.text;
 
-        // Background canvas: gridlines, smooth curve overlay, and vertical
-        // median / own-rating guides.
         let backdrop = canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
@@ -369,33 +412,14 @@ impl DistributionDialog {
                     ));
                 }
 
-                // Median vertical guide.
-                if let Some(share) = median_share {
-                    let mx = ox + w * share;
-                    window.paint_quad(fill(
-                        Bounds::new(point(px(mx), px(oy)), size(px(1.), px(h))),
-                        median_color.opacity(0.45),
-                    ));
-                }
-
-                // Smooth bell-curve polyline tracing bucket peaks.
+                // Connect the observed counts without imposing a fitted curve.
                 if bucket_count >= 2 {
                     let step_w = w / bucket_count as f32;
                     let mut line_pts = Vec::with_capacity(bucket_count);
                     for (ix, &count) in counts.iter().enumerate() {
                         let x = ox + (ix as f32 + 0.5) * step_w;
-                        let frac = (count as f32 / y_max as f32).clamp(0.0, 1.0);
-                        let y = oy + h * (1.0 - frac * 0.92);
+                        let y = oy + h - bar_height(count, y_max, h);
                         line_pts.push(point(px(x), px(y)));
-                    }
-                    let mut fill_pts = Vec::with_capacity(line_pts.len() + 2);
-                    fill_pts.push(point(line_pts[0].x, px(oy + h)));
-                    fill_pts.extend_from_slice(&line_pts);
-                    fill_pts.push(point(line_pts[line_pts.len() - 1].x, px(oy + h)));
-                    let mut area = PathBuilder::fill();
-                    area.add_polygon(&fill_pts, true);
-                    if let Ok(path) = area.build() {
-                        window.paint_path(path, curve_color.opacity(0.10));
                     }
                     let mut stroke = PathBuilder::stroke(px(2.));
                     stroke.move_to(line_pts[0]);
@@ -406,8 +430,30 @@ impl DistributionDialog {
                         window.paint_path(path, curve_color.opacity(0.85));
                     }
                 }
+            },
+        )
+        .absolute()
+        .inset_0();
 
-                // Own rating vertical marker line.
+        // Paint the markers above the bars so they remain visible at the peak.
+        let guides = canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                let w = f32::from(bounds.size.width);
+                let h = f32::from(bounds.size.height);
+                let ox = f32::from(bounds.origin.x);
+                let oy = f32::from(bounds.origin.y);
+                if let Some(share) = median_share {
+                    for dy in (0..h as usize).step_by(8) {
+                        window.paint_quad(fill(
+                            Bounds::new(
+                                point(px(ox + w * share), px(oy + dy as f32)),
+                                size(px(1.), px(4.)),
+                            ),
+                            median_color,
+                        ));
+                    }
+                }
                 if let Some(share) = own_share {
                     let ux = ox + w * share;
                     window.paint_quad(fill(
@@ -420,32 +466,30 @@ impl DistributionDialog {
         .absolute()
         .inset_0();
 
-        let y_ticks = (0..=4).rev().map(|step| {
-            let value = (y_max as f64 * (step as f64 / 4.0)).round() as i64;
+        let y_ticks = (0..=4).map(|step| {
+            let value = i64::from(y_max) * step / 4;
             div()
+                .absolute()
+                .right(px(4.))
+                .top(px(PLOT_HEIGHT * (1. - step as f32 / 4.) - 8.))
+                .h(px(16.))
+                .flex()
+                .items_center()
                 .text_size(px(11.))
-                .text_color(colors.subtle)
+                .text_color(colors.muted)
                 .child(format::number(value))
         });
 
-        let hovered = self.hovered_bucket;
+        let inspected = self
+            .hovered_bucket
+            .or(self.keyboard_bucket)
+            .filter(|&ix| ix < bucket_count);
         let bars = dist.buckets.iter().enumerate().map(|(ix, bucket)| {
             let count = bucket.count.max(0);
-            let frac = (count as f32 / y_max as f32).clamp(0.0, 1.0);
-            let bar_h = if count == 0 {
-                0.0
-            } else {
-                (frac * 0.92 * PLOT_HEIGHT).max(3.0)
-            };
+            let bar_h = bar_height(count, y_max, PLOT_HEIGHT);
             let is_own = own_bucket == Some(ix);
-            let is_hot = hovered == Some(ix);
-            let bar_fill = if is_own {
-                own_color.opacity(if is_hot { 0.95 } else { 0.78 })
-            } else if is_hot {
-                curve_color.opacity(0.90)
-            } else {
-                curve_color.opacity(0.45)
-            };
+            let is_hot = inspected == Some(ix);
+            let bar_fill = if is_own { own_color } else { curve_color };
 
             let summary = bucket_tooltip_text(dist, ix);
             div()
@@ -457,7 +501,7 @@ impl DistributionDialog {
                 .flex()
                 .flex_col()
                 .justify_end()
-                .cursor_pointer()
+                .when(is_hot, |bar| bar.bg(colors.surface_hover.opacity(0.5)))
                 .tooltip(tip(summary))
                 .on_hover(cx.listener(move |this, is_hovered: &bool, _, cx| {
                     let next = if *is_hovered {
@@ -478,7 +522,9 @@ impl DistributionDialog {
                         .h(px(bar_h))
                         .rounded_t(px(3.))
                         .bg(bar_fill)
-                        .when(is_own, |bar| bar.border_1().border_color(colors.text)),
+                        .when(bar_h >= 2. && (is_hot || is_own), |bar| {
+                            bar.border_1().border_color(colors.text)
+                        }),
                 )
         });
 
@@ -486,7 +532,7 @@ impl DistributionDialog {
             let show = match (bucket.min_rating, bucket.max_rating) {
                 (None, _) => true,
                 (Some(_), None) => true,
-                (Some(lo), Some(_)) => lo % 400 == 0,
+                (Some(lo), Some(_)) => lo > 0 && lo % 400 == 0,
             };
             let text = if show {
                 match (bucket.min_rating, bucket.max_rating) {
@@ -514,54 +560,22 @@ impl DistributionDialog {
                 .child(text)
         });
 
-        let readout = match hovered.filter(|&ix| ix < dist.buckets.len()) {
-            Some(ix) => div()
-                .text_size(px(12.))
-                .text_color(colors.text)
-                .child(bucket_tooltip_text(dist, ix)),
-            None => div()
-                .text_size(px(12.))
-                .text_color(colors.muted)
-                .child(t("leaderboard.distribution.hoverHint")),
-        };
-
-        let legend = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(colors.space(3))
-            .text_size(px(11.))
-            .text_color(colors.muted)
-            .when_some(median_rating, |row, median| {
-                row.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .child(div().w(px(10.)).h(px(2.)).bg(median_color))
-                        .child(format!(
-                            "{}: {}",
-                            t("leaderboard.distribution.median"),
-                            format::number(median as i64)
-                        )),
-                )
+        let description = inspected.map_or_else(
+            || t("leaderboard.distribution.hoverHint"),
+            |ix| bucket_tooltip_text(dist, ix),
+        );
+        let chart_label = format!("{}. {description}", t("leaderboard.distribution.chartAria"));
+        let readout = div()
+            .text_size(px(12.))
+            .text_color(if inspected.is_some() {
+                colors.text
+            } else {
+                colors.muted
             })
-            .when_some(own_rating, |row, rating| {
-                row.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_color(colors.text)
-                        .child(div().w(px(10.)).h(px(3.)).rounded(px(2.)).bg(own_color))
-                        .child(format!(
-                            "{}: {}",
-                            t("leaderboard.distribution.you"),
-                            format::number(rating as i64)
-                        )),
-                )
-            });
-
+            .child(description);
+        let initial = own_bucket
+            .or_else(|| median_rating.and_then(|m| dist.bucket_index_for(m)))
+            .unwrap_or(0);
         panel(cx)
             .p(colors.space(3))
             .flex()
@@ -569,30 +583,38 @@ impl DistributionDialog {
             .gap(colors.space(2))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(colors.space(2))
-                    .child(readout)
-                    .child(legend),
-            )
-            .child(
-                div()
                     .id("rating-distribution-chart")
-                    .role(Role::Image)
-                    .aria_label(t("leaderboard.distribution.chartAria"))
+                    .role(Role::Group)
+                    .track_focus(&self.chart_focus)
+                    .aria_label(chart_label)
+                    .border_1()
+                    .border_color(colors.surface)
+                    .focus_visible(|chart| chart.border_color(colors.accent))
+                    .py(colors.space(2))
+                    .px(colors.space(2))
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                        if event.keystroke.modifiers.modified() {
+                            return;
+                        }
+                        let Some(next) =
+                            bracket_for_key(&event.keystroke.key, inspected, initial, bucket_count)
+                        else {
+                            return;
+                        };
+                        this.hovered_bucket = None;
+                        this.keyboard_bucket = Some(next);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }))
                     .flex()
                     .items_stretch()
                     .gap(colors.space(2))
                     .child(
                         div()
+                            .relative()
                             .w(px(Y_AXIS_WIDTH))
                             .h(px(PLOT_HEIGHT))
-                            .flex()
-                            .flex_col()
-                            .justify_between()
-                            .items_end()
-                            .pr(px(4.))
+                            .flex_none()
                             .children(y_ticks),
                     )
                     .child(
@@ -615,17 +637,26 @@ impl DistributionDialog {
                                             .flex()
                                             .items_end()
                                             .children(bars),
-                                    ),
+                                    )
+                                    .child(guides),
                             )
                             .child(div().flex().w_full().children(x_labels)),
                     ),
+            )
+            .child(
+                div()
+                    .id("dist-readout")
+                    .role(Role::Status)
+                    .min_h(px(20.))
+                    .child(readout),
             )
             .into_any_element()
     }
 }
 
 impl Render for DistributionDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let compact = f32::from(window.viewport_size().width) < 820.;
         let colors = tokens(cx).clone();
         let dist = self.active_distribution().cloned();
         let loading = self.status == LeaderboardStatus::Loading;
@@ -652,12 +683,14 @@ impl Render for DistributionDialog {
                 )
                 .into_any_element()
             }
+            (_, Some(dist)) if dist.total_players <= 0 || dist.buckets.is_empty() => {
+                self.render_chart(dist, cx)
+            }
             (_, Some(dist)) => div()
                 .flex()
                 .flex_col()
                 .gap(colors.space(3))
-                .when(loading, |node| node.opacity(0.65))
-                .child(self.render_stats(dist, cx))
+                .child(self.render_stats(dist, compact, cx))
                 .child(self.render_chart(dist, cx))
                 .into_any_element(),
             _ => panel(cx)
@@ -695,7 +728,28 @@ impl Render for DistributionDialog {
                     ),
             )
             .child(self.render_controls(cx))
-            .when_some(self.cached_at, |node, at| {
+            .child(body)
+            .when(dist.is_some(), |node| {
+                let message = match &self.status {
+                    LeaderboardStatus::Failed { reason } => Some(t_args(
+                        "leaderboard.distribution.loadFailed",
+                        &[("reason", &format::plain_error(reason))],
+                    )),
+                    _ if loading => Some(t("leaderboard.distribution.loading")),
+                    _ => None,
+                };
+                node.when_some(message, |node, text| {
+                    node.child(
+                        div()
+                            .id("dist-refresh-status")
+                            .role(Role::Status)
+                            .text_size(px(12.))
+                            .text_color(if loading { colors.muted } else { colors.warn })
+                            .child(text),
+                    )
+                })
+            })
+            .when_some(self.cached_at.filter(|_| dist.is_some()), |node, at| {
                 node.child(
                     div()
                         .text_size(px(11.))
@@ -706,38 +760,65 @@ impl Render for DistributionDialog {
                         )),
                 )
             })
-            .child(body)
     }
 }
 
-fn stat_card(label: String, value: String, sub: Option<String>, highlight: bool, cx: &App) -> Div {
+fn stat(label: &str, value: String, sub: Option<String>, marker: Option<Div>, cx: &App) -> Div {
     let colors = tokens(cx);
-    panel(cx)
+    div()
         .flex_1()
-        .min_w(px(140.))
-        .px(colors.space(3))
-        .py(colors.space(2))
-        .when(highlight, |card| card.border_color(colors.color("chart-2")))
+        .min_w_0()
         .flex()
         .flex_col()
         .gap(px(2.))
-        .child(eyebrow(label, cx))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(colors.space(2))
+                .text_size(px(12.))
+                .text_color(colors.muted)
+                .children(marker)
+                .child(t(label)),
+        )
         .child(
             div()
                 .text_size(px(16.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(colors.text)
                 .child(value),
         )
-        .when_some(sub, |card, text| {
-            card.child(
+        .when_some(sub, |cell, text| {
+            cell.child(
                 div()
-                    .text_size(px(11.))
+                    .text_size(px(12.))
                     .text_color(colors.muted)
-                    .truncate()
                     .child(text),
             )
         })
+}
+
+fn bracket_for_key(
+    key: &str,
+    current: Option<usize>,
+    initial: usize,
+    count: usize,
+) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    match key {
+        "left" => Some(current.map_or(initial, |ix| ix.saturating_sub(1))),
+        "right" => Some(current.map_or(initial, |ix| (ix + 1).min(last))),
+        "home" => Some(0),
+        "end" => Some(last),
+        _ => None,
+    }
+}
+
+fn percentage(value: f64) -> String {
+    if value > 0. && value < 0.1 {
+        format!("<{}", format::decimal(0.1))
+    } else {
+        format::decimal(value)
+    }
 }
 
 fn bucket_range_label(bucket: &RatingDistributionBucket) -> String {
@@ -775,10 +856,14 @@ fn bucket_tooltip_text(dist: &RatingDistribution, ix: usize) -> String {
         &[
             ("range", &bucket_range_label(bucket)),
             ("count", &format::number(count as i64)),
-            ("share", &format::decimal(share)),
-            ("top", &format::decimal(top)),
+            ("share", &percentage(share)),
+            ("top", &percentage(top)),
         ],
     )
+}
+
+fn bar_height(count: i32, ceiling: i32, height: f32) -> f32 {
+    height * (count as f32 / ceiling as f32).clamp(0., 1.)
 }
 
 /// Round `max_count` up to a clean Y-axis ceiling divisible by 4.
@@ -823,6 +908,29 @@ mod tests {
     use super::*;
     use faf_domain::state::build_distribution_buckets;
     use std::prelude::rust_2021::test;
+
+    #[test]
+    fn distribution_keyboard_starts_at_the_marker_and_stops_at_the_tails() {
+        assert_eq!(bracket_for_key("right", None, 12, 26), Some(12));
+        assert_eq!(bracket_for_key("left", Some(12), 12, 26), Some(11));
+        assert_eq!(bracket_for_key("home", Some(12), 12, 26), Some(0));
+        assert_eq!(bracket_for_key("left", Some(0), 12, 26), Some(0));
+        assert_eq!(bracket_for_key("end", None, 12, 26), Some(25));
+        assert_eq!(bracket_for_key("right", Some(25), 12, 26), Some(25));
+        assert_eq!(bracket_for_key("escape", None, 12, 26), None);
+    }
+
+    #[test]
+    fn distribution_scale_matches_the_grid_and_small_shares() {
+        assert_eq!(bar_height(0, 100, PLOT_HEIGHT), 0.);
+        assert_eq!(bar_height(50, 100, PLOT_HEIGHT), PLOT_HEIGHT / 2.);
+        assert_eq!(bar_height(100, 100, PLOT_HEIGHT), PLOT_HEIGHT);
+        assert!(bar_height(1, 1000, PLOT_HEIGHT) < 1.);
+        let _guard = crate::i18n::lock_language();
+        crate::i18n::set_language("en");
+        assert_eq!(percentage(0.01), "<0.1");
+        assert_eq!(percentage(0.), "0.0");
+    }
 
     #[test]
     fn nice_axis_max_is_divisible_by_four_and_covers_peak() {

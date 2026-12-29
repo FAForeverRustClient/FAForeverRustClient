@@ -8953,6 +8953,10 @@ fn transition_cases() -> Vec<Case> {
                     },
                 }
                 .into(),
+                LeaderboardEvent::DistributionLoadFailed { reason: "offline".into() }.into(),
+                LeaderboardEvent::DistributionLoading {
+                    query: RatingDistributionQuery { leaderboard: "global".into(), active_only: true },
+                }.into(),
                 LeaderboardEvent::DistributionLoaded {
                     cached_at: None,
                     distribution: RatingDistribution {

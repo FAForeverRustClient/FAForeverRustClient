@@ -264,24 +264,17 @@ impl LeaderboardClient {
 
     async fn distribution_count(
         &self,
-        query: &RatingDistributionQuery,
-        cutoff: Option<&str>,
+        population: &str,
         rating_filter: Option<&str>,
         token: &str,
     ) -> Result<i32, String> {
-        let mut filters = vec![format!(
-            "leaderboard.technicalName==\"{}\"",
-            escape_filter_value(&query.leaderboard)
-        )];
-        if let Some(cutoff) = cutoff {
-            filters.push(format!("updateTime=ge=\"{cutoff}\""));
-        }
-        if let Some(clause) = rating_filter {
-            filters.push(clause.to_string());
-        }
+        let filter = rating_filter.map_or_else(
+            || format!("({population})"),
+            |clause| format!("({population};{clause})"),
+        );
         let mut url = self.collection_url("leaderboardRating")?;
         url.query_pairs_mut()
-            .append_pair("filter", &format!("({})", filters.join(";")))
+            .append_pair("filter", &filter)
             .append_pair("page[size]", "1")
             .append_pair("page[totals]", "yes");
         let doc = self.get_json(url, token).await?;
@@ -290,22 +283,19 @@ impl LeaderboardClient {
 
     async fn own_board_rating(
         &self,
-        leaderboard: &str,
+        population: &str,
         player_id: i32,
         token: &str,
-    ) -> Option<f64> {
-        let mut url = self.collection_url("leaderboardRating").ok()?;
-        let filter = format!(
-            "(player.id=={player_id};leaderboard.technicalName==\"{}\")",
-            escape_filter_value(leaderboard)
-        );
+    ) -> Result<Option<f64>, String> {
+        let mut url = self.collection_url("leaderboardRating")?;
         url.query_pairs_mut()
-            .append_pair("filter", &filter)
+            .append_pair("filter", &format!("({population};player.id=={player_id})"))
             .append_pair("page[size]", "1");
-        let doc = self.get_json(url, token).await.ok()?;
-        doc.data
+        let doc = self.get_json(url, token).await?;
+        Ok(doc
+            .data
             .first()
-            .and_then(|resource| f64_attr(resource, "rating"))
+            .and_then(|resource| f64_attr(resource, "rating")))
     }
 
     /// Give the rows of a name search their real place on the board.
@@ -535,11 +525,12 @@ impl LeaderboardPort for LeaderboardClient {
                 .format("%Y-%m-%dT%H:%M:%SZ")
                 .to_string()
         });
-        let cutoff_ref = cutoff.as_deref();
+        // Counts, personal rating and rank must describe the same population,
+        // including the exact same instant at the edge of the activity window.
+        let population = distribution_population(&query.leaderboard, cutoff.as_deref());
+        let population = population.as_str();
 
-        let total = self
-            .distribution_count(query, cutoff_ref, None, &token)
-            .await?;
+        let total = self.distribution_count(population, None, &token).await?;
         if total <= 0 {
             return Ok(RatingDistribution {
                 leaderboard: query.leaderboard.clone(),
@@ -562,9 +553,9 @@ impl LeaderboardPort for LeaderboardClient {
             .map(|threshold| {
                 let token = token.as_str();
                 async move {
-                    let clause = format!("rating=ge={threshold}");
+                    let clause = distribution_threshold(threshold);
                     let count = self
-                        .distribution_count(query, cutoff_ref, Some(&clause), token)
+                        .distribution_count(population, Some(&clause), token)
                         .await?;
                     Ok::<(i32, i32), String>((threshold, count))
                 }
@@ -575,23 +566,22 @@ impl LeaderboardPort for LeaderboardClient {
 
         let buckets = build_distribution_buckets(total, &cumulative);
 
-        let (own_rating, own_rank) = if let Some(player_id) = own_player_id {
-            if let Some(raw_rating) = self
-                .own_board_rating(&query.leaderboard, player_id, &token)
-                .await
-            {
-                let clause = format!("rating=gt={raw_rating}");
-                let rank = self
-                    .distribution_count(query, cutoff_ref, Some(&clause), &token)
-                    .await
-                    .ok()
-                    .map(|above| above.saturating_add(1).min(total.max(1)));
-                (Some(raw_rating.round() as i32), rank)
-            } else {
-                (None, None)
+        let (own_player_id, own_rating, own_rank) = if let Some(player_id) = own_player_id {
+            match self.own_board_rating(population, player_id, &token).await {
+                Ok(Some(raw)) => {
+                    let clause = format!("rating=gt={raw}");
+                    let rank = self
+                        .distribution_count(population, Some(&clause), &token)
+                        .await
+                        .ok()
+                        .map(|above| above.saturating_add(1).clamp(1, total));
+                    (Some(player_id), Some(raw.round() as i32), rank)
+                }
+                Ok(None) => (Some(player_id), None, None),
+                Err(_) => (None, None, None),
             }
         } else {
-            (None, None)
+            (None, None, None)
         };
 
         Ok(RatingDistribution {
@@ -599,7 +589,7 @@ impl LeaderboardPort for LeaderboardClient {
             active_only: query.active_only,
             total_players: total,
             buckets,
-            own_player_id: own_rating.and(own_player_id),
+            own_player_id,
             own_rating,
             own_rank,
         })
@@ -667,9 +657,27 @@ impl LeaderboardPort for LeaderboardClient {
     }
 }
 
+fn distribution_population(board: &str, cutoff: Option<&str>) -> String {
+    let mut population = format!(
+        "leaderboard.technicalName==\"{}\"",
+        escape_filter_value(board)
+    );
+    if let Some(at) = cutoff {
+        population.push_str(&format!(";updateTime=ge=\"{at}\""));
+    }
+    population
+}
+
+// The leaderboard displays ratings rounded to the nearest integer. Negative
+// half points round away from zero, so -0.5 still belongs below zero.
+fn distribution_threshold(threshold: i32) -> String {
+    let comparison = if threshold == 0 { "gt" } else { "ge" };
+    format!("rating={comparison}={}", f64::from(threshold) - 0.5)
+}
+
 fn distribution_cache_key(query: &RatingDistributionQuery) -> String {
     format!(
-        "distribution {} active {}",
+        "distribution-v2 {} active {}",
         query.leaderboard, query.active_only
     )
 }
@@ -1670,6 +1678,19 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(total_records(&doc), Some(12));
+    }
+
+    #[test]
+    fn distribution_uses_the_selected_population_and_displayed_rating() {
+        let board = r#"leaderboard.technicalName=="global""#;
+        assert_eq!(distribution_population("global", None), board);
+        assert_eq!(
+            distribution_population("global", Some("2026-01-01T00:00:00Z")),
+            format!(r#"{board};updateTime=ge="2026-01-01T00:00:00Z""#)
+        );
+        assert_eq!(distribution_threshold(0), "rating=gt=-0.5");
+        assert_eq!(distribution_threshold(100), "rating=ge=99.5");
+        assert_eq!(distribution_threshold(2400), "rating=ge=2399.5");
     }
 
     #[tokio::test]

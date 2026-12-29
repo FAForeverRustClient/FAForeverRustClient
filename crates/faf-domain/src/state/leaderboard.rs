@@ -259,7 +259,7 @@ impl RatingDistribution {
     }
 
     /// Estimated median rating interpolated linearly across the 50th-percentile
-    /// bucket. Returns `None` when the distribution is empty.
+    /// bucket. Open-ended tails have no known width to interpolate across.
     pub fn estimated_median_rating(&self) -> Option<i32> {
         if self.total_players <= 0 || self.buckets.is_empty() {
             return None;
@@ -272,9 +272,7 @@ impl RatingDistribution {
                 let frac = ((target - seen) / count).clamp(0.0, 1.0);
                 let estimate = match (bucket.min_rating, bucket.max_rating) {
                     (Some(lo), Some(hi)) => lo as f64 + (hi - lo) as f64 * frac,
-                    (None, Some(hi)) => hi as f64 - 100.0 * (1.0 - frac),
-                    (Some(lo), None) => lo as f64 + 100.0 * frac,
-                    (None, None) => 0.0,
+                    _ => return None,
                 };
                 return Some(estimate.round() as i32);
             }
@@ -637,8 +635,11 @@ pub fn reduce(state: &mut LeaderboardState, event: &LeaderboardEvent) {
             };
         }
         LeaderboardEvent::DistributionLoading { query } => {
+            if state.distribution_query.as_ref() != Some(query) {
+                state.distribution = None;
+                state.distribution_cached_at = None;
+            }
             state.distribution_query = Some(query.clone());
-            state.distribution_cached_at = None;
             state.distribution_status = LeaderboardStatus::Loading;
         }
         LeaderboardEvent::DistributionLoaded {
@@ -651,10 +652,13 @@ pub fn reduce(state: &mut LeaderboardState, event: &LeaderboardEvent) {
             });
             state.distribution = Some(distribution.clone());
             state.distribution_cached_at = *cached_at;
-            state.distribution_status = LeaderboardStatus::Ready;
+            state.distribution_status = if cached_at.is_some() {
+                LeaderboardStatus::Loading
+            } else {
+                LeaderboardStatus::Ready
+            };
         }
         LeaderboardEvent::DistributionLoadFailed { reason } => {
-            state.distribution_cached_at = None;
             state.distribution_status = LeaderboardStatus::Failed {
                 reason: reason.clone(),
             };
@@ -759,6 +763,18 @@ mod tests {
         assert_eq!(buckets[4].count, 5);
         let sum: i32 = buckets.iter().map(|b| b.count).sum();
         assert_eq!(sum, 100);
+    }
+
+    #[test]
+    fn distribution_does_not_invent_a_median_inside_an_open_tail() {
+        for above in [0, 100] {
+            let dist = RatingDistribution {
+                total_players: 100,
+                buckets: build_distribution_buckets(100, &[(0, above), (2400, above)]),
+                ..RatingDistribution::default()
+            };
+            assert_eq!(dist.estimated_median_rating(), None);
+        }
     }
 
     #[test]
