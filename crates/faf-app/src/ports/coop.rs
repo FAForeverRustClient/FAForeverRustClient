@@ -24,4 +24,28 @@ pub trait CoopPort: Send + Sync {
         mission_id: i32,
         player_count: i32,
     ) -> Result<Vec<CoopResult>, RequestError>;
+
+    /// Last stored mission and scenario catalogue, or `None`.
+    async fn cached_catalog(&self) -> Option<(Vec<CoopScenario>, Vec<CoopMission>)> {
+        None
+    }
+
+    async fn store_catalog(&self, _scenarios: &[CoopScenario], _missions: &[CoopMission]) {}
+
+    /// Last stored leaderboard for one mission and player count, or `None`.
+    async fn cached_leaderboard(
+        &self,
+        _mission_id: i32,
+        _player_count: i32,
+    ) -> Option<Vec<CoopResult>> {
+        None
+    }
+
+    async fn store_leaderboard(
+        &self,
+        _mission_id: i32,
+        _player_count: i32,
+        _results: &[CoopResult],
+    ) {
+    }
 }

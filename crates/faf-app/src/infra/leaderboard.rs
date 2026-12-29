@@ -659,6 +659,46 @@ impl LeaderboardPort for LeaderboardClient {
             CACHE_LIMIT,
         );
     }
+
+    async fn cached_seasons(&self, league_id: i32) -> Option<Vec<LeagueSeason>> {
+        super::response_cache::read(
+            CACHE_KIND,
+            seasons_cache_key(league_id),
+            &self.config.api_base,
+        )
+        .await
+        .map(|cached| cached.value)
+    }
+
+    async fn store_seasons(&self, league_id: i32, seasons: &[LeagueSeason]) {
+        super::response_cache::write(
+            CACHE_KIND,
+            seasons_cache_key(league_id),
+            &self.config.api_base,
+            seasons.to_vec(),
+            CACHE_LIMIT,
+        );
+    }
+
+    async fn cached_season_leaderboard(&self, season_id: i32) -> Option<(u32, SeasonLeaderboard)> {
+        super::response_cache::read(
+            CACHE_KIND,
+            season_board_cache_key(season_id),
+            &self.config.api_base,
+        )
+        .await
+        .map(|cached| (cached.timestamp(), cached.value))
+    }
+
+    async fn store_season_leaderboard(&self, season_id: i32, leaderboard: &SeasonLeaderboard) {
+        super::response_cache::write(
+            CACHE_KIND,
+            season_board_cache_key(season_id),
+            &self.config.api_base,
+            leaderboard.clone(),
+            CACHE_LIMIT,
+        );
+    }
 }
 
 struct BoardStanding {
@@ -709,10 +749,19 @@ fn distribution_cache_key(query: &RatingDistributionQuery) -> String {
     )
 }
 
-/// Stored boards: the board list and the pages browsed most recently.
+/// Stored boards: the board list, browsed rating pages, distributions, league
+/// seasons, season leaderboards, and cached player rating journals.
 const CACHE_KIND: &str = "leaderboard";
 const CATALOG_KEY: &str = "catalog";
-const CACHE_LIMIT: usize = 48;
+const CACHE_LIMIT: usize = 96;
+
+fn seasons_cache_key(league_id: i32) -> String {
+    format!("seasons {league_id}")
+}
+
+fn season_board_cache_key(season_id: i32) -> String {
+    format!("season-board {season_id}")
+}
 
 /// The key a browsed page is stored under, or `None` for a player search
 /// or a date range: those are one person's question, not a page to keep.

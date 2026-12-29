@@ -1,11 +1,5 @@
-//! The player card's Statistics tab, a port of
-//! `ui/src/features/player-card/PlayerStatistics.tsx`: faftracker.xyz's
-//! player report, read off the same game-history scan as the Maps and Results
-//! tabs (issue 606). Only what the games themselves say.
-//!
-//! Two parts behind a switch (issue 748): Performance, the tracker's report,
-//! and Activity ([`activity`]), when and how long the games were played. Both
-//! read the same scan, so switching costs nothing.
+//! Performance and Activity share the player report from the same
+//! game history scan as Maps and Results (issues 606 and 748).
 
 mod activity;
 mod ranked;
@@ -28,14 +22,6 @@ use crate::views::leaderboard::format;
 
 pub(super) use activity::played_hours;
 
-/// The two parts of the tab.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum StatisticsView {
-    #[default]
-    Performance,
-    Activity,
-}
-
 /// A column sorted, and which way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Sort {
@@ -54,8 +40,6 @@ struct RelationState {
 
 #[derive(Default)]
 pub(super) struct State {
-    /// The part shown. The Overview's time played opens Activity.
-    pub(super) view: StatisticsView,
     /// The sorted column of each table, by the table's id.
     sorts: HashMap<&'static str, Sort>,
     teammates: RelationState,
@@ -532,7 +516,7 @@ pub(super) fn render(
 ) -> AnyElement {
     let colors = tokens(cx).clone();
     let player_id = profile.player_id;
-    card.ensure_history(CardTab::Statistics, player_id, cx);
+    card.ensure_history(card.tab, player_id, cx);
     if card.card.map_stats_status == PlayerCardStatus::Failed {
         return parts::history_failure(&card.card.map_stats_error, player_id, cx);
     }
@@ -543,8 +527,7 @@ pub(super) fn render(
     if stats.total_games == 0 {
         return parts::empty(t("playerCard.maps.empty"), cx).into_any_element();
     }
-    let view = card.statistics.view;
-    if view == StatisticsView::Performance {
+    if card.tab == CardTab::Performance {
         ensure_search(card, true, window, cx);
         ensure_search(card, false, window, cx);
     }
@@ -558,61 +541,24 @@ pub(super) fn render(
         return div().into_any_element();
     };
 
-    // `.settings-segmented.player-stats-views`: the two views with their
-    // icons, the chosen one on the hover ground.
-    let switcher = parts::segmented("stats-views", t("playerCard.stats.viewsAria"), cx)
-        .children(
-            [
-                (
-                    StatisticsView::Performance,
-                    "stats-view-performance",
-                    "leaderboard",
-                    "playerCard.stats.viewPerformance",
-                ),
-                (
-                    StatisticsView::Activity,
-                    "stats-view-activity",
-                    "activity",
-                    "playerCard.stats.viewActivity",
-                ),
-            ]
-            .map(|(option, id, icon, key)| {
-                parts::segment(
-                    id,
-                    t(key),
-                    Some(icon),
-                    view == option,
-                    false,
-                    move |card, cx| {
-                        card.statistics.view = option;
-                        cx.notify();
-                    },
-                    cx,
-                )
-            }),
-        )
-        .into_any_element();
-    // One bar over both parts: the switch at its start, the scope after it,
-    // so switching moves nothing above the figures.
-    let bar = parts::history_bar(stats, player_id, full, Some(switcher), cx)
-        .unwrap_or_else(|| div().into_any_element());
-
-    let body = match view {
-        StatisticsView::Activity => activity::render(
+    let bar = parts::history_bar(stats, player_id, full, None, cx);
+    let body = if card.tab == CardTab::Activity {
+        activity::render(
             &card.statistics.activity,
             stats,
             full,
             &profile.registered_at,
             cx,
-        ),
-        StatisticsView::Performance => performance(card, profile, stats, cx),
+        )
+    } else {
+        performance(card, profile, stats, cx)
     };
     div()
         .flex()
         .flex_col()
         .gap(colors.space(3))
         .min_w_0()
-        .child(bar)
+        .children(bar)
         .child(body)
         .into_any_element()
 }

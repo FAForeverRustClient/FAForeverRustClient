@@ -131,6 +131,82 @@ pub async fn next_event<T>(
     .unwrap_or_else(|_| panic!("never saw {what} within {PATIENCE:?}"))
 }
 
+/// Wait up to `patience` for an event that `select` accepts, returning `None`
+/// if the deadline expires first. Lost events invalidate an absence assertion.
+pub async fn find_event<T>(
+    events: &mut broadcast::Receiver<AppEvent>,
+    patience: Duration,
+    select: impl FnMut(AppEvent) -> Option<T>,
+) -> Option<T> {
+    receive_matching(events, patience, Lag::Fail, select).await
+}
+
+enum Lag {
+    Fail,
+    Skip,
+}
+
+async fn receive_matching<T>(
+    events: &mut broadcast::Receiver<AppEvent>,
+    patience: Duration,
+    lag: Lag,
+    mut select: impl FnMut(AppEvent) -> Option<T>,
+) -> Option<T> {
+    tokio::time::timeout(patience, async {
+        loop {
+            match events.recv().await {
+                Ok(event) => {
+                    if let Some(found) = select(event) {
+                        return found;
+                    }
+                }
+                Err(RecvError::Lagged(count)) => {
+                    if matches!(lag, Lag::Fail) {
+                        panic!("event stream lagged by {count}");
+                    }
+                }
+                Err(RecvError::Closed) => panic!("the event stream closed"),
+            }
+        }
+    })
+    .await
+    .ok()
+}
+
+/// Wait up to `patience` for an event that `select` accepts, failing the test
+/// naming `what` when it never arrives. Subscribe before dispatching.
+pub async fn wait_for_event_within<T>(
+    events: &mut broadcast::Receiver<AppEvent>,
+    patience: Duration,
+    what: &str,
+    select: impl FnMut(AppEvent) -> Option<T>,
+) -> T {
+    // Seeing a match is enough here even if older events were lost.
+    receive_matching(events, patience, Lag::Skip, select)
+        .await
+        .unwrap_or_else(|| panic!("never saw {what} within {patience:?}"))
+}
+
+/// Wait up to [`PATIENCE`] for an event that `select` accepts, failing the
+/// test naming `what` when it never arrives. Subscribe before dispatching.
+pub async fn wait_for_event<T>(
+    events: &mut broadcast::Receiver<AppEvent>,
+    what: &str,
+    select: impl FnMut(AppEvent) -> Option<T>,
+) -> T {
+    wait_for_event_within(events, PATIENCE, what, select).await
+}
+
+/// Wait up to [`PATIENCE`] for the first event `wanted` accepts, failing the
+/// test naming `what` when it never arrives. Subscribe before dispatching.
+pub async fn wait_event(
+    events: &mut broadcast::Receiver<AppEvent>,
+    what: &str,
+    mut wanted: impl FnMut(&AppEvent) -> bool,
+) {
+    wait_for_event(events, what, |event| wanted(&event).then_some(())).await;
+}
+
 #[cfg(test)]
 mod event_wait_tests {
     use super::*;
@@ -204,5 +280,61 @@ mod event_wait_tests {
         let (tx, mut events) = broadcast::channel(1);
         drop(tx);
         next_event(&mut events, "reporting", reporting).await;
+    }
+
+    #[tokio::test]
+    async fn wait_for_event_skips_unrelated_and_lagged_events() {
+        let (tx, mut events) = broadcast::channel(2);
+        tx.send(AppEvent::Chat(ChatEvent::Connecting)).unwrap();
+        tx.send(AppEvent::Auth(AuthEvent::LoginStarted)).unwrap();
+        tx.send(AppEvent::Reporting(ReportingEvent::Submitted))
+            .unwrap();
+        let found = wait_for_event(&mut events, "submission", |event| match event {
+            AppEvent::Reporting(ReportingEvent::Submitted) => Some("submitted"),
+            _ => None,
+        })
+        .await;
+        assert_eq!(found, "submitted");
+    }
+
+    #[tokio::test(start_paused = true)]
+    #[should_panic(expected = "event stream lagged by 1")]
+    async fn find_event_rejects_lag_before_reporting_absence() {
+        let (tx, mut events) = broadcast::channel(1);
+        tx.send(AppEvent::Reporting(ReportingEvent::Submitted))
+            .unwrap();
+        tx.send(AppEvent::Chat(ChatEvent::Connecting)).unwrap();
+        let _ = find_event(&mut events, PATIENCE, reporting).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn find_event_returns_none_when_deadline_expires() {
+        let (tx, mut events) = broadcast::channel(2);
+        tx.send(AppEvent::Chat(ChatEvent::Connecting)).unwrap();
+        let found = find_event(&mut events, Duration::from_secs(2), |event| match event {
+            AppEvent::Reporting(ReportingEvent::Submitted) => Some(()),
+            _ => None,
+        })
+        .await;
+        assert!(found.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    #[should_panic(expected = "never saw submission within")]
+    async fn wait_event_names_missing_event_on_timeout() {
+        let (tx, mut events) = broadcast::channel(2);
+        tx.send(AppEvent::Chat(ChatEvent::Connecting)).unwrap();
+        wait_event(&mut events, "submission", |event| {
+            matches!(event, AppEvent::Reporting(ReportingEvent::Submitted))
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    #[should_panic(expected = "the event stream closed")]
+    async fn find_event_panics_when_stream_closes() {
+        let (tx, mut events) = broadcast::channel(1);
+        drop(tx);
+        let _ = find_event(&mut events, PATIENCE, |_| Some(())).await;
     }
 }

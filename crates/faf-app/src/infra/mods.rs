@@ -979,6 +979,36 @@ pub(crate) fn safe_mod_target(root: &Path, folder_name: &str) -> Result<PathBuf,
 /// many entries, each with its description, into the installed list.
 const MAX_CHILD_MODS: usize = 32;
 
+fn mod_metadata_cache_path() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    super::cache_dir()
+        .ok()
+        .map(|root| root.join("file_metadata").join("mods.zst"))
+}
+
+fn mod_info_file_cache() -> &'static super::file_cache::FileCache<Option<ModInfoFields>> {
+    static CACHE: std::sync::OnceLock<super::file_cache::FileCache<Option<ModInfoFields>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+async fn hydrate_mod_metadata_cache() {
+    static HYDRATED: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
+    let _ = HYDRATED
+        .get_or_init(|| async {
+            let Some(path) = mod_metadata_cache_path() else {
+                return;
+            };
+            let _ = tokio::task::spawn_blocking(move || {
+                mod_info_file_cache().hydrate_from_disk(&path);
+            })
+            .await;
+        })
+        .await;
+}
+
 /// Scans `dir` for installed mod folders, parsing each one's
 /// `mod_info.lua` and cross-referencing `game.prefs` for `enabled`. The
 /// testable body of [`ModsClient::list_installed`]/post-change rescans.
@@ -986,8 +1016,7 @@ const MAX_CHILD_MODS: usize = 32;
 /// Bounded per folder by [`MAX_CHILD_MODS`], and per mod by the field caps in
 /// `metadata_file`, so what one download adds to the list is bounded too.
 pub(crate) async fn list_installed_dir(dir: &Path) -> Result<Vec<InstalledMod>, String> {
-    static CACHE: std::sync::OnceLock<super::file_cache::FileCache<Option<ModInfoFields>>> =
-        std::sync::OnceLock::new();
+    hydrate_mod_metadata_cache().await;
     let mut entries = match tokio::fs::read_dir(dir).await {
         Ok(rd) => rd,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -1074,8 +1103,7 @@ pub(crate) async fn list_installed_dir(dir: &Path) -> Result<Vec<InstalledMod>, 
                 return None;
             };
             let folder_name = relative.to_string_lossy().replace('\\', "/");
-            let Some(Some(info)) = CACHE
-                .get_or_init(Default::default)
+            let Some(Some(info)) = mod_info_file_cache()
                 .text(
                     &path.join("mod_info.lua"),
                     MAX_METADATA_BYTES,
@@ -1105,6 +1133,9 @@ pub(crate) async fn list_installed_dir(dir: &Path) -> Result<Vec<InstalledMod>, 
         .filter_map(|entry| async move { entry })
         .collect()
         .await;
+    if let Some(path) = mod_metadata_cache_path() {
+        mod_info_file_cache().flush_if_dirty_async(path);
+    }
     dedup_by_uid(&mut installed);
     installed.sort_by(|a, b| a.display_name.cmp(&b.display_name));
     Ok(installed)
@@ -1163,7 +1194,8 @@ async fn is_directory(path: &Path) -> bool {
 
 /// The subset of `mod_info.lua` fields this client needs (mirrors the
 /// Python client's `getModInfo`'s search dict: see the module docs).
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ModInfoFields {
     name: String,
     uid: String,

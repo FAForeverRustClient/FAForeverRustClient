@@ -18,4 +18,9 @@ pub trait EventsPort: Send + Sync {
     /// `Result` is here for the case where even that is unusable, which is a
     /// packaging bug rather than a runtime condition.
     async fn list_catalogue(&self) -> Result<EventCatalogue, String>;
+
+    /// Last stored remote community events catalogue, or `None`.
+    async fn cached_catalogue(&self) -> Option<EventCatalogue> {
+        None
+    }
 }

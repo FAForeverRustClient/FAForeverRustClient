@@ -32,6 +32,14 @@ use crate::ports::{CoopPort, RequestError};
 /// missions and a long tail of results, so one page covers both.
 const PAGE_SIZE: u32 = 1000;
 
+const CACHE_KIND: &str = "leaderboard";
+const CACHE_LIMIT: usize = 96;
+const CATALOG_KEY: &str = "coop-catalog";
+
+fn leaderboard_cache_key(mission_id: i32, player_count: i32) -> String {
+    format!("coop-board {mission_id} {player_count}")
+}
+
 #[derive(Debug, Clone)]
 pub struct CoopConfig {
     pub api_base: String,
@@ -178,6 +186,46 @@ impl CoopPort for CoopClient {
             .iter()
             .filter_map(|resource| parse_result(resource, &index))
             .collect())
+    }
+
+    async fn cached_catalog(&self) -> Option<(Vec<CoopScenario>, Vec<CoopMission>)> {
+        super::response_cache::read(CACHE_KIND, CATALOG_KEY.into(), &self.config.api_base)
+            .await
+            .map(|cached| cached.value)
+    }
+
+    async fn store_catalog(&self, scenarios: &[CoopScenario], missions: &[CoopMission]) {
+        super::response_cache::write(
+            CACHE_KIND,
+            CATALOG_KEY.into(),
+            &self.config.api_base,
+            (scenarios.to_vec(), missions.to_vec()),
+            CACHE_LIMIT,
+        );
+    }
+
+    async fn cached_leaderboard(
+        &self,
+        mission_id: i32,
+        player_count: i32,
+    ) -> Option<Vec<CoopResult>> {
+        super::response_cache::read(
+            CACHE_KIND,
+            leaderboard_cache_key(mission_id, player_count),
+            &self.config.api_base,
+        )
+        .await
+        .map(|cached| cached.value)
+    }
+
+    async fn store_leaderboard(&self, mission_id: i32, player_count: i32, results: &[CoopResult]) {
+        super::response_cache::write(
+            CACHE_KIND,
+            leaderboard_cache_key(mission_id, player_count),
+            &self.config.api_base,
+            results.to_vec(),
+            CACHE_LIMIT,
+        );
     }
 }
 

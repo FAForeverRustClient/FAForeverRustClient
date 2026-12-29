@@ -24,11 +24,13 @@
 //! forwarding them) is not this. When it exists it publishes into this same
 //! document, which is why the document is the boundary rather than the bot.
 
+use std::path::{Path, PathBuf};
+
 use async_trait::async_trait;
 use faf_domain::state::{
     CalendarEvent, EventCatalogue, EventCategory, EventLink, EventOrigin, EventsSource, Recurrence,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::infra::env_or;
 use crate::ports::EventsPort;
@@ -55,17 +57,32 @@ const DEFAULT_MANIFEST: &str =
 /// Where "suggest an event" goes when the manifest does not say.
 const DEFAULT_SUBMIT_URL: &str = "https://github.com/FAForeverRustClient/events/issues/new/choose";
 
+const CACHE_FILE: &str = "catalogue.json";
+const CACHE_SCHEMA: u32 = 1;
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredEventsCatalogue {
+    schema: u32,
+    manifest_url: String,
+    catalogue: EventCatalogue,
+}
+
 #[derive(Debug, Clone)]
 pub struct EventsConfig {
     /// Where the manifest lives. Empty means "use only what shipped", which is
     /// what a test or an offline session wants.
     pub manifest_url: String,
+    /// Where the last good remote manifest is kept between runs. `None`
+    /// disables disk caching (used by hermetic tests).
+    pub cache_dir: Option<PathBuf>,
 }
 
 impl EventsConfig {
     pub fn faf() -> Self {
         Self {
             manifest_url: env_or("FAF_EVENTS_CATALOGUE_URL", DEFAULT_MANIFEST),
+            cache_dir: super::cache_dir().ok().map(|root| root.join("events")),
         }
     }
 }
@@ -127,17 +144,84 @@ impl EventsCatalogueClient {
         }
         Ok(catalogue)
     }
+    fn read_cached_sync(dir: &Path, manifest_url: &str) -> Option<EventCatalogue> {
+        let path = dir.join(CACHE_FILE);
+        let meta = std::fs::symlink_metadata(&path).ok()?;
+        if !meta.is_file() || meta.len() > MAX_MANIFEST_BYTES as u64 {
+            return None;
+        }
+        let bytes = std::fs::read(&path).ok()?;
+        let stored = serde_json::from_slice::<StoredEventsCatalogue>(&bytes).ok()?;
+        if stored.schema != CACHE_SCHEMA || stored.manifest_url != manifest_url {
+            return None;
+        }
+        Some(stored.catalogue)
+    }
+
+    fn write_cached_sync(dir: &Path, manifest_url: &str, catalogue: &EventCatalogue) {
+        if let Err(error) = std::fs::create_dir_all(dir) {
+            tracing::warn!(%error, "could not create events cache dir");
+            return;
+        }
+        let stored = StoredEventsCatalogue {
+            schema: CACHE_SCHEMA,
+            manifest_url: manifest_url.to_owned(),
+            catalogue: catalogue.clone(),
+        };
+        let Ok(bytes) = serde_json::to_vec(&stored) else {
+            return;
+        };
+        if bytes.len() > MAX_MANIFEST_BYTES {
+            return;
+        }
+        let Ok(mut temp) = tempfile::NamedTempFile::new_in(dir) else {
+            return;
+        };
+        if std::io::Write::write_all(&mut temp, &bytes).is_ok() {
+            let _ = temp.persist(dir.join(CACHE_FILE));
+        }
+    }
 }
 
 #[async_trait]
 impl EventsPort for EventsCatalogueClient {
+    async fn cached_catalogue(&self) -> Option<EventCatalogue> {
+        let manifest_url = self.config.manifest_url.trim();
+        if manifest_url.is_empty() {
+            return None;
+        }
+        let dir = self.config.cache_dir.clone()?;
+        let url = manifest_url.to_owned();
+        tokio::task::spawn_blocking(move || Self::read_cached_sync(&dir, &url))
+            .await
+            .ok()
+            .flatten()
+    }
+
     async fn list_catalogue(&self) -> Result<EventCatalogue, String> {
         if self.config.manifest_url.trim().is_empty() {
             return Ok(seed_catalogue());
         }
         match self.fetch().await {
-            Ok(catalogue) => Ok(catalogue),
+            Ok(catalogue) => {
+                if let Some(dir) = self.config.cache_dir.clone() {
+                    let url = self.config.manifest_url.trim().to_owned();
+                    let snapshot = catalogue.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        Self::write_cached_sync(&dir, &url, &snapshot);
+                    })
+                    .await;
+                }
+                Ok(catalogue)
+            }
             Err(reason) => {
+                if let Some(cached) = self.cached_catalogue().await {
+                    tracing::warn!(
+                        %reason,
+                        "events catalogue refresh failed; using the last stored manifest"
+                    );
+                    return Ok(cached);
+                }
                 // Not an error the player sees. The tab still has the
                 // tournaments and the patch history, which come from state, and
                 // `source` already tells the UI that the community half is the
@@ -470,5 +554,23 @@ mod tests {
             parse_manifest(doc.as_bytes()).expect("valid").events.len(),
             1
         );
+    }
+
+    #[test]
+    fn cached_catalogue_round_trips_and_rejects_mismatched_url() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut catalogue = seed_catalogue();
+        catalogue.source = EventsSource::Remote;
+        let url = "https://example.invalid/calendar.json";
+        EventsCatalogueClient::write_cached_sync(dir.path(), url, &catalogue);
+        assert_eq!(
+            EventsCatalogueClient::read_cached_sync(dir.path(), url),
+            Some(catalogue)
+        );
+        assert!(EventsCatalogueClient::read_cached_sync(
+            dir.path(),
+            "https://other.invalid/calendar.json"
+        )
+        .is_none());
     }
 }

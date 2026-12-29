@@ -48,18 +48,36 @@ impl CacheIndex {
         })
     }
 
-    fn store(&mut self, directory: &Path, path: PathBuf, source: &str) -> std::io::Result<()> {
-        self.files.retain(|(_, _, known)| *known != path);
-        let mut bytes =
-            self.files.iter().map(|(_, size, _)| size).sum::<u64>() + source.len() as u64;
+    fn make_room(
+        &mut self,
+        incoming: u64,
+        mut remove: impl FnMut(&Path) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
+        let mut bytes = self.files.iter().map(|(_, size, _)| size).sum::<u64>() + incoming;
         if bytes > BUDGET || self.files.len() + 1 > MAX_FILES {
             self.files.sort_by_key(|(modified, _, _)| *modified);
+            let mut candidate = 0;
             while bytes > BUDGET || self.files.len() + 1 > MAX_FILES {
-                let (_, size, oldest) = self.files.remove(0);
-                std::fs::remove_file(oldest)?;
+                let Some((_, size, path)) = self.files.get(candidate) else {
+                    return Err(std::io::Error::other("no room in the patch note cache"));
+                };
+                if let Err(error) = remove(path) {
+                    if error.kind() != std::io::ErrorKind::NotFound {
+                        // Keep locked files in both budgets and retry them on the next write.
+                        candidate += 1;
+                        continue;
+                    }
+                }
                 bytes -= size;
+                self.files.remove(candidate);
             }
         }
+        Ok(())
+    }
+
+    fn store(&mut self, directory: &Path, path: PathBuf, source: &str) -> std::io::Result<()> {
+        self.files.retain(|(_, _, known)| *known != path);
+        self.make_room(source.len() as u64, |file| std::fs::remove_file(file))?;
         let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
         temporary.write_all(source.as_bytes())?;
         temporary.persist(&path).map_err(|error| error.error)?;
@@ -171,6 +189,35 @@ impl DocumentCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn locked_documents_stay_counted_and_are_retried_after_unlock() {
+        let mut index = CacheIndex {
+            files: vec![
+                (SystemTime::UNIX_EPOCH, BUDGET - 1, "locked".into()),
+                (SystemTime::now(), 1, "other".into()),
+            ],
+            modified: None,
+            reconciled: Instant::now(),
+        };
+        let denied = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(index.make_room(1, |_| Err(denied())).is_err());
+        assert_eq!(index.files.len(), 2);
+        index
+            .make_room(1, |path| {
+                if path == Path::new("locked") {
+                    Err(denied())
+                } else {
+                    Ok(())
+                }
+            })
+            .unwrap();
+        assert_eq!(index.files.len(), 1);
+        assert_eq!(index.files[0].2, Path::new("locked"));
+        assert!(index.make_room(2, |_| Err(denied())).is_err());
+        index.make_room(2, |_| Ok(())).unwrap();
+        assert!(index.files.is_empty());
+    }
 
     #[tokio::test]
     async fn search_efficiency_document_writes_reuse_accounting_and_replace_sizes() {

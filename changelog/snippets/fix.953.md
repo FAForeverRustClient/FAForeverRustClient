@@ -1,0 +1,1 @@
+- Milestones and Overview Time played now appear whenever a player's full history is loaded, including for players under 1,000 games.

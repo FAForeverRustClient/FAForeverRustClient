@@ -36,7 +36,7 @@ use faf_domain::state::{
     UploadKind, UploadRequest, UploadStatus, UploadsCommand, UploadsEvent, VaultMap, VaultMod,
 };
 use faf_domain::{AppCommand, AppEvent};
-use tokio::sync::{broadcast, mpsc, Notify};
+use tokio::sync::{mpsc, Notify};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -78,21 +78,6 @@ async fn finish(command: JoinHandle<()>) {
         .await
         .expect("the called-off command never finished")
         .expect("the called-off command panicked");
-}
-
-/// Wait for the first event `wanted` accepts. Subscribe before dispatching.
-async fn until(events: &mut broadcast::Receiver<AppEvent>, wanted: impl Fn(&AppEvent) -> bool) {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            match events.recv().await {
-                Ok(event) if wanted(&event) => return,
-                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
-                Err(broadcast::error::RecvError::Closed) => panic!("the event stream closed"),
-            }
-        }
-    })
-    .await
-    .expect("the awaited event never came");
 }
 
 fn assert_nothing_announced(app: &App) {
@@ -207,7 +192,7 @@ async fn install_map_half_way(app: &Arc<App>) -> JoinHandle<()> {
             download_url: format!("https://content.faforever.com/maps/{MAP}.zip"),
         },
     );
-    until(&mut events, |event| {
+    support::wait_event(&mut events, "map install reaching 50%", |event| {
         matches!(
             event,
             AppEvent::Maps(MapsEvent::InstallProgressed {
@@ -428,7 +413,7 @@ async fn install_mod_then_call_it_off(app: &Arc<App>) {
             download_url: "https://content.faforever.com/mods/totalmayhem.zip".into(),
         },
     );
-    until(&mut events, |event| {
+    support::wait_event(&mut events, "mod install reaching 50%", |event| {
         matches!(
             event,
             AppEvent::Mods(ModsEvent::InstallProgressed {
@@ -525,7 +510,7 @@ async fn cancelling_a_mod_update_during_its_download_keeps_the_installed_version
             download_url: "https://content.faforever.com/mods/totalmayhem.v2.zip".into(),
         },
     );
-    until(&mut events, |event| {
+    support::wait_event(&mut events, "mod update reaching 30%", |event| {
         matches!(
             event,
             AppEvent::Mods(ModsEvent::InstallProgressed {
@@ -619,15 +604,19 @@ async fn cancelling_a_library_download_drops_it_and_lets_the_next_one_run() {
     let mut events = app.subscribe();
 
     let download = spawn_command(&app, ReplayCommand::DownloadVault { uid: 42 });
-    until(&mut events, |event| {
-        matches!(
-            event,
-            AppEvent::Replays(ReplayEvent::VaultDownloadProgressed {
-                uid: 42,
-                progress: Some(40)
-            })
-        )
-    })
+    support::wait_event(
+        &mut events,
+        "replay download progress for uid 42",
+        |event| {
+            matches!(
+                event,
+                AppEvent::Replays(ReplayEvent::VaultDownloadProgressed {
+                    uid: 42,
+                    progress: Some(40)
+                })
+            )
+        },
+    )
     .await;
     run(&app, ReplayCommand::CancelDownload { uid: 41 }).await;
     assert!(
@@ -884,7 +873,7 @@ async fn cancelling_a_publish_ends_it_idle_and_lets_the_next_one_run() {
     let mut events = app.subscribe();
 
     let publish = spawn_command(&app, UploadsCommand::Start);
-    until(&mut events, |event| {
+    support::wait_event(&mut events, "upload starting", |event| {
         matches!(
             event,
             AppEvent::Uploads(UploadsEvent::Progressed {
@@ -969,7 +958,7 @@ async fn a_publish_whose_bytes_are_all_sent_is_not_asked_to_stop() {
     let mut events = app.subscribe();
 
     let publish = spawn_command(&app, UploadsCommand::Start);
-    until(&mut events, |event| {
+    support::wait_event(&mut events, "upload progress reaching 100 bytes", |event| {
         matches!(
             event,
             AppEvent::Uploads(UploadsEvent::Progressed {
@@ -1076,7 +1065,7 @@ async fn cancelling_the_client_update_download_stops_it_and_keeps_the_offer() {
     let mut events = app.subscribe();
 
     let download = spawn_command(&app, ClientUpdateCommand::Download);
-    until(&mut events, |event| {
+    support::wait_event(&mut events, "update download reaching 25 bytes", |event| {
         matches!(
             event,
             AppEvent::ClientUpdate(ClientUpdateEvent::DownloadProgressed {
@@ -1199,15 +1188,19 @@ async fn a_cancelled_update_download_is_over_before_the_next_one_starts() {
     let mut events = app.subscribe();
 
     let mut download = spawn_command(&app, ClientUpdateCommand::Download);
-    until(&mut events, |event| {
-        matches!(
-            event,
-            AppEvent::ClientUpdate(ClientUpdateEvent::DownloadProgressed {
-                received_bytes: 25,
-                ..
-            })
-        )
-    })
+    support::wait_event(
+        &mut events,
+        "lingering update download reaching 25 bytes",
+        |event| {
+            matches!(
+                event,
+                AppEvent::ClientUpdate(ClientUpdateEvent::DownloadProgressed {
+                    received_bytes: 25,
+                    ..
+                })
+            )
+        },
+    )
     .await;
     run(&app, ClientUpdateCommand::CancelDownload).await;
     tokio::time::timeout(Duration::from_secs(10), updates.saw_call_off.notified())

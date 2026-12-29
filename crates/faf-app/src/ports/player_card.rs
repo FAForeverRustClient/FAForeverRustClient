@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use async_trait::async_trait;
 use faf_domain::state::{
     AccountLookupMatch, AvailableAvatar, MatchmakerPlayerProfile, PlayerCardProfile,
-    PlayerLeaguePlacement, PlayerMapStats, PlayerSummary, RatingHistoryPage, RatingHistoryQuery,
+    PlayerLeaguePlacement, PlayerMapStats, PlayerSummary, RatingHistoryPage, RatingHistoryPoint,
+    RatingHistoryQuery,
 };
 
 use super::RequestError;
@@ -78,6 +79,37 @@ pub trait PlayerCardPort: Send + Sync {
         &self,
         query: &RatingHistoryQuery,
     ) -> Result<RatingHistoryPage, String>;
+
+    /// A previously cached complete rating journal (settled points, ascending by
+    /// timestamp) and all-time peak for `(player_id, leaderboard_id)`.
+    async fn cached_rating_history(
+        &self,
+        _player_id: i32,
+        _leaderboard_id: i32,
+    ) -> Option<(Vec<RatingHistoryPoint>, Option<RatingHistoryPoint>)> {
+        None
+    }
+
+    /// Fetch only rating journal entries scored at or after `since` (RFC3339),
+    /// for incremental refreshes on top of [`Self::cached_rating_history`].
+    async fn load_rating_history_since(
+        &self,
+        _player_id: i32,
+        _leaderboard_id: i32,
+        _since: &str,
+    ) -> Result<Vec<RatingHistoryPoint>, String> {
+        Err("incremental rating history is unavailable".into())
+    }
+
+    /// Persist a complete rating journal for `(player_id, leaderboard_id)`.
+    async fn store_rating_history(
+        &self,
+        _player_id: i32,
+        _leaderboard_id: i32,
+        _points: &[RatingHistoryPoint],
+        _maximum: Option<&RatingHistoryPoint>,
+    ) {
+    }
 
     /// Every game this player has finished, folded into per-map records.
     ///

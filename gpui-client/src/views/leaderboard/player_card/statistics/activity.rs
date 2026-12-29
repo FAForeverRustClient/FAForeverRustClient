@@ -1,8 +1,8 @@
-//! The Statistics tab's Activity part (issue 748): when, how long and in
+//! The Activity tab (issue 748) shows when, how long and in
 //! which queue a player played. A port of
 //! `ui/src/features/player-card/PlayerActivityView.tsx` and the figures in
-//! `playerActivity.ts`. Everything is read off the scan the rest of the tab
-//! holds; the activity itself is built in `faf_domain::state::player_activity`.
+//! `playerActivity.ts`. The shared history scan supplies the activity data
+//! built in `faf_domain::state::player_activity`.
 
 use std::collections::BTreeMap;
 
@@ -240,7 +240,7 @@ fn bar_tooltip(bar: &ActivityBar) -> String {
 pub(super) fn render(
     state: &ActivityState,
     stats: &PlayerMapStats,
-    full: bool,
+    _full: bool,
     registered_at: &str,
     cx: &mut Context<PlayerCard>,
 ) -> AnyElement {
@@ -298,7 +298,7 @@ pub(super) fn render(
         cx,
     );
 
-    let milestones = if !full || stats.truncated {
+    let milestones = if stats.truncated {
         parts::empty(t("playerCard.activity.milestonesNeedFull"), cx).into_any_element()
     } else {
         milestones(activity, registered_at, cx)

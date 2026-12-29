@@ -171,7 +171,7 @@ pnpm exec tauri android build --apk --target aarch64
 ```
 
 - `pnpm exec tauri`, not `pnpm run tauri`: the package script first downloads the desktop
-  helpers (`faf-uid`, the ICE adapters, a Java runtime), which an Android build does not use.
+  helpers (`faf-uid`, `faf-pioneer`, a Java runtime), which an Android build does not use.
 - The release APK is signed with the keystore `ANDROID_KEYSTORE_PATH` names (with
   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), as the release
   workflow sets them from the `release` environment's secrets. The maintainers make that key and

@@ -124,32 +124,33 @@ struct Log {
 impl Log {
     /// Record events until one matches, or fail after a generous timeout.
     async fn until(&mut self, what: &str, matches: impl Fn(&LobbyEvent) -> bool) {
-        let events = &mut self.events;
         let seen = &mut self.seen;
-        tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                match events.recv().await {
-                    Ok(AppEvent::Lobby(event)) => {
-                        let found = matches(&event);
-                        seen.push(event);
-                        if found {
-                            return;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Closed) => panic!("the app stopped"),
-                    _ => {}
+        support::find_event(
+            &mut self.events,
+            Duration::from_secs(5),
+            |event| match event {
+                AppEvent::Lobby(event) => {
+                    let found = matches(&event);
+                    seen.push(event);
+                    found.then_some(())
                 }
-            }
-        })
+                _ => None,
+            },
+        )
         .await
-        .unwrap_or_else(|_| panic!("never saw {what}"));
+        .unwrap_or_else(|| panic!("never saw {what}"));
     }
 
     /// Record whatever has already arrived.
     fn drain(&mut self) {
-        while let Ok(event) = self.events.try_recv() {
-            if let AppEvent::Lobby(event) = event {
-                self.seen.push(event);
+        loop {
+            match self.events.try_recv() {
+                Ok(AppEvent::Lobby(event)) => self.seen.push(event),
+                Ok(_) => {}
+                Err(broadcast::error::TryRecvError::Lagged(count)) => {
+                    panic!("lobby event log lagged by {count}")
+                }
+                Err(_) => break,
             }
         }
     }
@@ -487,12 +488,13 @@ async fn the_lobby_comes_back_after_a_drop_but_not_after_a_disconnect() {
         matches!(event, LobbyEvent::Disconnected)
     })
     .await;
-    tokio::time::timeout(
+    support::wait_for_event_within(
+        &mut events,
         WATCHDOG_WAIT,
-        wait_for(&mut events, |event| matches!(event, LobbyEvent::Connected)),
+        "the watchdog bringing the lobby back",
+        |event| matches!(event, AppEvent::Lobby(LobbyEvent::Connected)).then_some(()),
     )
-    .await
-    .expect("the watchdog never brought the lobby back");
+    .await;
 
     // The user hangs up. That stays hung up.
     app.dispatch(LobbyCommand::Disconnect.into()).await.unwrap();
@@ -500,40 +502,28 @@ async fn the_lobby_comes_back_after_a_drop_but_not_after_a_disconnect() {
         matches!(event, LobbyEvent::Disconnected)
     })
     .await;
-    let reconnected = tokio::time::timeout(
-        WATCHDOG_WAIT,
-        wait_for(&mut events, |event| matches!(event, LobbyEvent::Connecting)),
-    )
+    let reconnected = support::find_event(&mut events, WATCHDOG_WAIT, |event| {
+        matches!(event, AppEvent::Lobby(LobbyEvent::Connecting)).then_some(())
+    })
     .await;
     assert!(
-        reconnected.is_err(),
+        reconnected.is_none(),
         "the watchdog reconnected a lobby the user disconnected"
     );
     assert_eq!(app.snapshot().lobby.status, LobbyStatus::Disconnected);
 }
 
-async fn wait_for(
-    events: &mut broadcast::Receiver<AppEvent>,
-    matches: impl Fn(&LobbyEvent) -> bool,
-) {
-    loop {
-        match events.recv().await {
-            Ok(AppEvent::Lobby(event)) if matches(&event) => return,
-            Err(broadcast::error::RecvError::Closed) => panic!("the app stopped"),
-            _ => {}
-        }
-    }
-}
-
-/// [`wait_for`], failing the test instead of hanging when it never comes.
+/// Wait for a matching lobby event, failing the test instead of hanging.
 async fn expect(
     events: &mut broadcast::Receiver<AppEvent>,
     what: &str,
     matches: impl Fn(&LobbyEvent) -> bool,
 ) {
-    tokio::time::timeout(Duration::from_secs(5), wait_for(events, matches))
-        .await
-        .unwrap_or_else(|_| panic!("never saw {what}"));
+    support::wait_for_event_within(events, Duration::from_secs(5), what, |event| match event {
+        AppEvent::Lobby(event) if matches(&event) => Some(()),
+        _ => None,
+    })
+    .await;
 }
 
 /// Wait until the fake lobby has seen a join request for `id`.

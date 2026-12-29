@@ -48,6 +48,13 @@ pub trait ReplayVaultPort: Send + Sync {
     /// up by id is a search too (`ReplayQuery::replay_id`/`replay_ids`).
     async fn search_vault(&self, query: ReplayQuery) -> Result<VaultSearchResult, String>;
 
+    /// Last stored public landing page for an unfiltered page-1 query, or `None`.
+    async fn cached_vault_landing(&self, _query: &ReplayQuery) -> Option<VaultSearchResult> {
+        None
+    }
+
+    async fn store_vault_landing(&self, _query: &ReplayQuery, _result: &VaultSearchResult) {}
+
     /// Featured mod technical names (`/data/featuredMod`), for the search
     /// form's mod filter. Both reference clients populate the same dropdown
     /// from the same endpoint rather than hardcoding the list.

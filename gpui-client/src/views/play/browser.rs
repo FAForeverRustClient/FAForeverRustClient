@@ -2,10 +2,7 @@ use crate::menu::AccessibleMenu;
 use std::cmp::Reverse;
 
 use faf_domain::protocol::map_generator::is_generated_map;
-use faf_domain::state::lobby::{
-    title_marks_exp_java_adapter, title_marks_go_adapter, EXP_JAVA_ADAPTER_TITLE_TAG,
-    GLOBAL_LEADERBOARD, GO_ADAPTER_TITLE_TAG,
-};
+use faf_domain::state::lobby::{title_marks_go_adapter, GLOBAL_LEADERBOARD, GO_ADAPTER_TITLE_TAG};
 use faf_domain::state::maps::MapInstallStatus;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tooltip::Tooltip;
@@ -1568,11 +1565,6 @@ impl PlayView {
                 "lobby.browser.goAdapter",
                 "lobby.browser.goAdapterTitle",
             ));
-        } else if title_marks_exp_java_adapter(&game.title) {
-            badges.push(Badge::new(
-                "lobby.browser.expJavaAdapter",
-                "lobby.browser.expJavaAdapterTitle",
-            ));
         }
         badges
     }
@@ -2501,13 +2493,12 @@ pub(super) fn featured_mod(mod_name: &str) -> String {
 
 fn shown_title(title: &str) -> String {
     let lower = title.to_ascii_lowercase();
-    for tag in [GO_ADAPTER_TITLE_TAG, EXP_JAVA_ADAPTER_TITLE_TAG] {
-        if let Some(at) = lower.find(tag) {
-            return format!("{}{}", &title[..at], &title[at + tag.len()..])
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-        }
+    let tag = GO_ADAPTER_TITLE_TAG;
+    if let Some(at) = lower.find(tag) {
+        return format!("{}{}", &title[..at], &title[at + tag.len()..])
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
     }
     title.to_owned()
 }

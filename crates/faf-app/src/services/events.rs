@@ -64,7 +64,11 @@ pub async fn handle(cmd: EventsCommand, ctx: &ServiceCtx, out: &EventSink) {
 
 /// Fetch the catalogue, and top up the two sources that are not ours.
 async fn load(ctx: &ServiceCtx, out: &EventSink) {
-    out.emit(EventsEvent::Loading);
+    if let Some(cached) = ctx.ports.events.cached_catalogue().await {
+        out.emit(EventsEvent::Loaded { catalogue: cached });
+    } else {
+        out.emit(EventsEvent::Loading);
+    }
     match ctx.ports.events.list_catalogue().await {
         Ok(catalogue) => out.emit(EventsEvent::Loaded { catalogue }),
         Err(reason) => out.emit(EventsEvent::LoadFailed { reason }),

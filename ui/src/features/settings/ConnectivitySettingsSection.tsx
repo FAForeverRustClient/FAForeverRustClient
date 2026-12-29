@@ -13,11 +13,10 @@ const save = (patch: ConnectivityPreferencesPatch) =>
   });
 
 // Dynamic first: it is the default, and the one that is right for any game
-// whose host is on Java, Exp Java or Go in this client.
+// whose host is on Java or Go in this client.
 const JOIN_ADAPTERS: Record<IceAdapter, MessageKey> = {
   dynamic: "settings.connectivity.dynamic",
   java: "settings.connectivity.java",
-  expJava: "settings.connectivity.expJava",
   go: "settings.connectivity.go",
 };
 
@@ -25,7 +24,6 @@ const JOIN_ADAPTERS: Record<IceAdapter, MessageKey> = {
 type HostAdapter = Exclude<IceAdapter, "dynamic">;
 const HOST_ADAPTERS: Record<HostAdapter, MessageKey> = {
   java: "settings.connectivity.java",
-  expJava: "settings.connectivity.expJava",
   go: "settings.connectivity.go",
 };
 
@@ -63,7 +61,7 @@ export function ConnectivitySettingsSection() {
       >
         <select
           className="settings-select"
-          value={preferences.hostAdapter === "go" ? "go" : preferences.hostAdapter === "expJava" ? "expJava" : "java"}
+          value={preferences.hostAdapter === "go" ? "go" : "java"}
           onChange={(event) => change({ hostAdapter: event.target.value as HostAdapter })}
           aria-label={t("settings.connectivity.hostAdapter")}
         >

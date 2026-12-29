@@ -206,26 +206,10 @@ pub(crate) fn locate_bundled_helpers(app: &tauri::App) {
     // jar of one's own. A copy an older installer left in the resources is
     // ignored.
     //
-    // The two below are also found beside the executable, which is where the
-    // Windows installer puts them. A Linux package does not: the binary goes
+    // faf-pioneer is also found beside the executable, which is where the
+    // Windows installer puts it. A Linux package does not: the binary goes
     // to /usr/bin and the resources to /usr/lib/<product>, so without this
-    // the experimental adapter reported itself as not installed there and
-    // faf-pioneer was looked up on PATH.
-    if std::env::var("FAF_EXP_JAVA_ICE_ADAPTER_JAR")
-        .unwrap_or_default()
-        .is_empty()
-    {
-        if let Ok(resource_dir) = app.path().resource_dir() {
-            let bundled_adapter = resource_dir
-                .join("natives")
-                .join("exp-java-ice-adapter")
-                .join("faf-ice-adapter.jar");
-            if bundled_adapter.is_file() {
-                std::env::set_var("FAF_EXP_JAVA_ICE_ADAPTER_JAR", bundled_adapter);
-            }
-        }
-    }
-
+    // it was looked up on PATH.
     if std::env::var("FAF_ICE_ADAPTER_PATH")
         .unwrap_or_default()
         .is_empty()

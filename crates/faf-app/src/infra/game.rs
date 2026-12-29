@@ -1333,15 +1333,26 @@ impl ProcessPort for GameProcess {
     }
 
     async fn wait_for_replay_exit(&self) {
-        // Same register-before-check order as `wait_for_exit` so a fast replay
-        // exit cannot be missed between launch and awaiting here.
-        let exited = self.replay_exited.notified();
-        tokio::pin!(exited);
-        exited.as_mut().enable();
-        if self.replay_child.lock_or_recover().is_none() {
+        let current = || {
+            self.replay_child
+                .lock_or_recover()
+                .as_ref()
+                .map(|p| p.launch)
+        };
+        let Some(launch) = current() else {
             return;
+        };
+        loop {
+            // A previous watcher can notify after a replacement took the slot.
+            // Register before rechecking so even a fast exit cannot be missed.
+            let exited = self.replay_exited.notified();
+            tokio::pin!(exited);
+            exited.as_mut().enable();
+            if current() != Some(launch) {
+                return;
+            }
+            exited.await;
         }
-        exited.await;
     }
 
     fn set_paths(&self, game_path: String, replay_game_path: String) {
@@ -2745,6 +2756,32 @@ mod tests {
         tokio::time::timeout(Duration::from_millis(100), process.wait_for_exit())
             .await
             .expect("a finished lesson must not keep shutdown waiting forever");
+    }
+
+    #[tokio::test]
+    async fn delayed_replay_exit_only_releases_the_replaced_launch() {
+        let process = GameProcess::new(GameConfig::default());
+        let replay = |launch| Running {
+            child: GameHandle::Starting,
+            exe: PathBuf::from("managed-replay"),
+            launch,
+        };
+        *process.replay_child.lock().unwrap() = Some(replay(1));
+        let old = process.wait_for_replay_exit();
+        tokio::pin!(old);
+        assert!(futures_util::poll!(&mut old).is_pending());
+
+        *process.replay_child.lock().unwrap() = Some(replay(2));
+        let replacement = process.wait_for_replay_exit();
+        tokio::pin!(replacement);
+        assert!(futures_util::poll!(&mut replacement).is_pending());
+        process.replay_exited.notify_waiters();
+        assert!(futures_util::poll!(&mut old).is_ready());
+        assert!(futures_util::poll!(&mut replacement).is_pending());
+
+        *process.replay_child.lock().unwrap() = None;
+        process.replay_exited.notify_waiters();
+        assert!(futures_util::poll!(&mut replacement).is_ready());
     }
 
     #[tokio::test]

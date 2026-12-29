@@ -22,7 +22,9 @@
 //!   kept, and a cached installer must match it again before it is reused, so
 //!   a corrupted, truncated or swapped file is never run. A release asset
 //!   without one is still downloaded, unverified, and is never reused from
-//!   the cache. This is integrity, not authenticity: whoever can publish a
+//!   the cache. Installation checks a private copy against the digest
+//!   retained at download time, even for an asset without a published digest.
+//!   This is integrity, not authenticity: whoever can publish a
 //!   release also sets its checksum.
 //! - **Nothing else.** There is *no signature check*. Anyone who can publish a
 //!   release to the configured repository can run code on every client that
@@ -201,6 +203,12 @@ impl ClientUpdateConfig {
     }
 }
 
+#[derive(Clone)]
+struct ReadyInstaller {
+    path: PathBuf,
+    digest: [u8; 32],
+}
+
 pub struct GitHubUpdates {
     config: ClientUpdateConfig,
     http: reqwest::Client,
@@ -219,6 +227,8 @@ pub struct GitHubUpdates {
     /// from every release list read. The release a download is asked for came
     /// from such a read, a check, so its checksum is here; see the module doc.
     digests: Arc<Mutex<HashMap<String, [u8; 32]>>>,
+    /// Only the last successful download or verified cache hit can be installed.
+    ready: Arc<Mutex<Option<ReadyInstaller>>>,
 }
 
 impl GitHubUpdates {
@@ -232,6 +242,7 @@ impl GitHubUpdates {
             notes: Arc::default(),
             reading: Arc::default(),
             digests: Arc::default(),
+            ready: Arc::default(),
         }
     }
 
@@ -370,6 +381,14 @@ impl GitHubUpdates {
             .copied()
     }
 
+    fn remember_installer(&self, path: &Path, digest: [u8; 32]) -> String {
+        *self.ready.lock().unwrap_or_else(PoisonError::into_inner) = Some(ReadyInstaller {
+            path: path.to_owned(),
+            digest,
+        });
+        path.to_string_lossy().into_owned()
+    }
+
     async fn run_download(
         &self,
         release: &ClientRelease,
@@ -431,7 +450,7 @@ impl GitHubUpdates {
                 });
             if plausible && file_sha256(target).await == Some(expected) {
                 prune_installers(directory, target).await;
-                return Ok(target.to_string_lossy().into_owned());
+                return Ok(self.remember_installer(target, expected));
             }
         }
         let partial = target.with_extension("partial");
@@ -570,7 +589,7 @@ impl GitHubUpdates {
             return Err(format!("could not store the installer: {error}"));
         }
         prune_installers(directory, target).await;
-        Ok(target.to_string_lossy().into_owned())
+        Ok(self.remember_installer(target, received))
     }
 }
 
@@ -588,28 +607,34 @@ pub(crate) fn sha256_digest(text: &str) -> Option<[u8; 32]> {
     Some(digest)
 }
 
+/// Bound the stream even if a cached file grows after its size check.
+fn copy_and_hash(path: &Path, mut output: impl std::io::Write) -> std::io::Result<[u8; 32]> {
+    use sha2::Digest as _;
+    use std::io::Read as _;
+    let mut source = std::fs::File::open(path)?.take(MAX_INSTALLER_BYTES + 1);
+    let mut hasher = sha2::Sha256::new();
+    let mut buffer = vec![0_u8; 1024 * 1024];
+    loop {
+        let count = source.read(&mut buffer)?;
+        if source.limit() == 0 {
+            return Err(std::io::Error::other("installer exceeds the size limit"));
+        }
+        if count == 0 {
+            return Ok(hasher.finalize().into());
+        }
+        output.write_all(&buffer[..count])?;
+        hasher.update(&buffer[..count]);
+    }
+}
+
 /// The SHA-256 of a file, or `None` when it cannot be read. Off the async
 /// runtime: an installer is a couple of hundred megabytes.
 async fn file_sha256(path: &Path) -> Option<[u8; 32]> {
     let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        use sha2::Digest as _;
-        use std::io::Read as _;
-        let mut file = std::fs::File::open(path).ok()?;
-        let mut hasher = sha2::Sha256::new();
-        let mut buffer = vec![0_u8; 1024 * 1024];
-        loop {
-            let read = file.read(&mut buffer).ok()?;
-            if read == 0 {
-                break;
-            }
-            hasher.update(&buffer[..read]);
-        }
-        Some(hasher.finalize().into())
-    })
-    .await
-    .ok()
-    .flatten()
+    tokio::task::spawn_blocking(move || copy_and_hash(&path, std::io::sink()).ok())
+        .await
+        .ok()
+        .flatten()
 }
 
 /// Only our installer files are pruned; unrelated cache entries stay intact.
@@ -696,6 +721,7 @@ impl ClientUpdatePort for GitHubUpdates {
         let notes = self.notes.clone();
         let reading = self.reading.clone();
         let digests = self.digests.clone();
+        let ready = self.ready.clone();
         tokio::spawn(async move {
             let client = GitHubUpdates {
                 config,
@@ -703,6 +729,7 @@ impl ClientUpdatePort for GitHubUpdates {
                 notes,
                 reading,
                 digests,
+                ready,
             };
             let outcome = client.run_download(&release, &tx, &called_off).await;
             // The sender goes only after the partial file did: see the port.
@@ -712,7 +739,15 @@ impl ClientUpdatePort for GitHubUpdates {
     }
 
     async fn install(&self, path: String) -> Result<(), String> {
-        start_installer(Path::new(&path)).await
+        let ready = self
+            .ready
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .filter(|ready| ready.path == Path::new(&path))
+            .cloned()
+            .ok_or("Download the installer again before installing.")?;
+        start_installer(ready).await
     }
 }
 
@@ -901,17 +936,39 @@ fn pick_asset(assets: Option<&Value>, installers: InstallerFlavor) -> Option<Ass
     None
 }
 
+impl ReadyInstaller {
+    /// Hash the bytes being staged, without reopening the download by name
+    /// after verification. A failed check drops the temporary file.
+    fn stage(&self, directory: &Path) -> Result<tempfile::NamedTempFile, String> {
+        let unreadable = "The downloaded installer is missing or unreadable. Download it again.";
+        if !self
+            .path
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_INSTALLER_BYTES)
+        {
+            return Err(unreadable.into());
+        }
+        let mut copy = tempfile::Builder::new()
+            .prefix("faf-client-launch-")
+            .suffix(self.path.file_name().ok_or(unreadable)?)
+            .tempfile_in(directory)
+            .map_err(|e| format!("could not prepare the installer: {e}"))?;
+        let actual = copy_and_hash(&self.path, &mut copy)
+            .map_err(|e| format!("could not copy the installer: {e}"))?;
+        if actual != self.digest {
+            return Err("The installer checksum changed. Download the update again.".into());
+        }
+        Ok(copy)
+    }
+}
+
 /// Install the update and return.
 ///
 /// A Linux AppImage replaces the image this process was launched from, and the
 /// shell then restarts into it. An `.msi` is data, not a program, so it goes
 /// through `msiexec`. Everything else is executed directly, matching Java's
 /// `ProcessBuilder(command)`.
-async fn start_installer(path: &Path) -> Result<(), String> {
-    if !path.is_file() {
-        return Err(format!("{} is no longer there", path.display()));
-    }
-
+async fn start_installer(ready: ReadyInstaller) -> Result<(), String> {
     // An AppImage is the installed application, not an installer. Starting the
     // downloaded copy from the update cache would run the new version once but
     // leave the AppImage the user normally launches unchanged. Put the new
@@ -919,31 +976,41 @@ async fn start_installer(path: &Path) -> Result<(), String> {
     // inode until it exits. Copying some hundred megabytes is blocking work,
     // so it stays off the async workers.
     #[cfg(target_os = "linux")]
-    if path.extension().is_some_and(|ext| ext == "AppImage") {
+    if ready.path.extension().is_some_and(|ext| ext == "AppImage") {
         if let Some(installed) = running_appimage() {
-            let downloaded = path.to_path_buf();
-            return tokio::task::spawn_blocking(move || replace_appimage(&downloaded, &installed))
+            return tokio::task::spawn_blocking(move || replace_appimage(&ready, &installed))
                 .await
                 .map_err(|e| format!("could not replace the AppImage: {e}"))?;
         }
     }
 
+    let staged = tokio::task::spawn_blocking(move || {
+        ready.stage(ready.path.parent().ok_or("Missing installer directory")?)
+    })
+    .await
+    .map_err(|e| format!("could not verify the installer: {e}"))??;
+    let path = staged.into_temp_path();
     #[cfg(unix)]
     {
         // Java does the same via `setUnixExecutableAndWritableBits`: an asset
         // downloaded over HTTP arrives without the executable bit.
         use std::os::unix::fs::PermissionsExt as _;
         let permissions = std::fs::Permissions::from_mode(0o755);
-        std::fs::set_permissions(path, permissions)
+        std::fs::set_permissions(&path, permissions)
             .map_err(|e| format!("could not make the installer executable: {e}"))?;
     }
 
-    let mut command = tokio::process::Command::from(installer::command(path, cfg!(windows)));
-
-    command
-        .spawn()
-        .map(|_child| ())
-        .map_err(|e| format!("could not start the installer: {e}"))
+    // msiexec opens the path after spawn. Keep it until the next successful
+    // download prunes old faf-client-* files.
+    let path = path
+        .keep()
+        .map_err(|e| format!("could not keep the installer: {}", e.error))?;
+    let mut command = tokio::process::Command::from(installer::command(&path, cfg!(windows)));
+    if let Err(error) = command.spawn() {
+        let _ = tokio::fs::remove_file(path).await;
+        return Err(format!("could not start the installer: {error}"));
+    }
+    Ok(())
 }
 
 /// The AppImage file this process runs from, if it runs from one.
@@ -982,7 +1049,7 @@ fn appimage_of(
 /// so the final rename cannot cross filesystems even when the download cache
 /// does.
 #[cfg(target_os = "linux")]
-fn replace_appimage(downloaded: &Path, installed: &Path) -> Result<(), String> {
+fn replace_appimage(ready: &ReadyInstaller, installed: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt as _;
 
     if !installed.is_file() {
@@ -997,10 +1064,7 @@ fn replace_appimage(downloaded: &Path, installed: &Path) -> Result<(), String> {
             installed.display()
         )
     })?;
-    let temporary = tempfile::NamedTempFile::new_in(directory)
-        .map_err(|e| format!("could not create the replacement AppImage: {e}"))?;
-    std::fs::copy(downloaded, temporary.path())
-        .map_err(|e| format!("could not copy the replacement AppImage: {e}"))?;
+    let temporary = ready.stage(directory)?;
     std::fs::set_permissions(temporary.path(), std::fs::Permissions::from_mode(0o755))
         .map_err(|e| format!("could not make the replacement AppImage executable: {e}"))?;
     temporary
@@ -1682,6 +1746,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(std::path::Path::new(&path), target);
+        tokio::fs::write(&target, b"other").await.unwrap();
+        let error = client.install(path).await.expect_err("replaced cache hit");
+        assert!(error.contains("checksum"), "{error}");
+        tokio::fs::write(&target, b"whole").await.unwrap();
         assert!(!old.exists());
         assert!(unrelated.exists());
         assert!(subdirectory.is_dir());
@@ -1799,7 +1867,50 @@ mod tests {
             .await
             .expect("a match is kept");
         assert_eq!(tokio::fs::read(&path).await.unwrap(), body.as_bytes());
+        tokio::fs::write(&target, b"an impostor!").await.unwrap();
+        let error = client.install(path).await.expect_err("replaced download");
+        assert!(error.contains("checksum"), "{error}");
         tokio::fs::remove_dir_all(directory).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn staged_installer_keeps_downloaded_bytes_without_a_published_digest() {
+        let body = "fresh bytes";
+        let (base, _) = serve_release_list(body.into()).await;
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("faf-client-1.0.0.msi");
+        let release = ClientRelease {
+            version: "1.0.0".into(),
+            download_url: format!("{base}/installer"),
+            ..Default::default()
+        };
+        let client = GitHubUpdates {
+            http: reqwest::Client::new(),
+            ..GitHubUpdates::new(config())
+        };
+        let (tx, _rx) = mpsc::channel(64);
+        let path = client
+            .run_download_to(&release, None, &tx, &CancellationToken::new(), &target)
+            .await
+            .unwrap();
+        let ready = client.ready.lock().unwrap().clone().unwrap();
+        let staged = ready.stage(directory.path()).unwrap();
+        assert_eq!(staged.path().extension(), target.extension());
+        assert!(client
+            .install(staged.path().to_string_lossy().into_owned())
+            .await
+            .is_err());
+        std::fs::write(&target, b"other bytes").unwrap();
+        assert_eq!(std::fs::read(staged.path()).unwrap(), body.as_bytes());
+        assert!(client
+            .install(path.clone())
+            .await
+            .unwrap_err()
+            .contains("checksum"));
+        std::fs::remove_file(&target).unwrap();
+        assert!(client.install(path).await.is_err());
+        drop(staged);
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
     }
 
     #[test]
@@ -1948,7 +2059,15 @@ mod tests {
         std::fs::write(&downloaded, b"new appimage").expect("downloaded image");
         std::fs::write(&installed, b"old appimage").expect("installed image");
 
-        replace_appimage(&downloaded, &installed).expect("replace the image");
+        let ready = ReadyInstaller {
+            path: downloaded,
+            digest: sha256_of(b"new appimage"),
+        };
+        std::fs::write(&ready.path, b"bad appimage").unwrap();
+        assert!(replace_appimage(&ready, &installed).is_err());
+        assert_eq!(std::fs::read(&installed).unwrap(), b"old appimage");
+        std::fs::write(&ready.path, b"new appimage").unwrap();
+        replace_appimage(&ready, &installed).expect("replace the image");
 
         assert_eq!(std::fs::read(&installed).unwrap(), b"new appimage");
         assert_eq!(
@@ -1965,7 +2084,11 @@ mod tests {
         let installed = directory.path().join("FAForever.AppImage");
         std::fs::write(&installed, b"old appimage").expect("installed image");
 
-        assert!(replace_appimage(&downloaded, &installed).is_err());
+        let ready = ReadyInstaller {
+            path: downloaded,
+            digest: sha256_of(b"new appimage"),
+        };
+        assert!(replace_appimage(&ready, &installed).is_err());
         assert_eq!(std::fs::read(&installed).unwrap(), b"old appimage");
     }
 

@@ -144,6 +144,7 @@ pub mod player_card;
 pub mod png;
 #[cfg(windows)]
 pub(crate) mod process_list;
+mod rating_history_cache;
 pub mod region;
 pub(crate) mod registry;
 #[cfg(not(target_os = "android"))]
@@ -161,6 +162,7 @@ pub(crate) mod replay_relay;
 mod replay_spool;
 pub mod reporting;
 mod response_cache;
+pub use replay::inspect_replay_cache;
 pub use response_cache::inspect_response_cache;
 pub(crate) mod review_totals;
 pub mod reviews;
@@ -1052,7 +1054,6 @@ impl OnlinePlay {
         let sessions = IceSessionMemory::default();
         let ice = Arc::new(SelectableIce::new(
             Arc::new(JavaAdapter::faf(tokens.clone()).remembering(sessions.clone())),
-            Arc::new(JavaAdapter::exp_faf(tokens.clone()).remembering(sessions.clone())),
             Arc::new(PioneerAdapter::faf(tokens.clone()).remembering(sessions.clone())),
         ));
         Self {

@@ -56,4 +56,15 @@ pub trait LeaderboardPort: Send + Sync {
         _distribution: &RatingDistribution,
     ) {
     }
+    /// A stored list of seasons for `league_id`, shown while a fresh one loads.
+    async fn cached_seasons(&self, _league_id: i32) -> Option<Vec<LeagueSeason>> {
+        None
+    }
+    async fn store_seasons(&self, _league_id: i32, _seasons: &[LeagueSeason]) {}
+    /// A stored season leaderboard for `season_id`. Completed past seasons are
+    /// immutable and can be served directly without hitting the API again.
+    async fn cached_season_leaderboard(&self, _season_id: i32) -> Option<(u32, SeasonLeaderboard)> {
+        None
+    }
+    async fn store_season_leaderboard(&self, _season_id: i32, _leaderboard: &SeasonLeaderboard) {}
 }
