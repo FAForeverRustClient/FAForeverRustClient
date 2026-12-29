@@ -454,22 +454,28 @@ pub struct GeneratorOptions {
     pub style: String,
     #[serde(default)]
     pub styles: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_terrain::one")]
+    #[specta(type = String)]
     pub terrain_style: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_terrain::several")]
+    #[specta(type = Vec<String>)]
     pub terrain_styles: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_texture::one")]
+    #[specta(type = String)]
     pub texture_style: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_texture::several")]
+    #[specta(type = Vec<String>)]
     pub texture_styles: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_resource::one")]
+    #[specta(type = String)]
     pub resource_style: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "saved_resource::several")]
+    #[specta(type = Vec<String>)]
     pub resource_styles: Vec<String>,
-    #[serde(default, deserialize_with = "read_prop_style")]
+    #[serde(default, deserialize_with = "saved_prop::one")]
     #[specta(type = String)]
     pub prop_style: String,
-    #[serde(default, deserialize_with = "read_prop_styles")]
+    #[serde(default, deserialize_with = "saved_prop::several")]
     #[specta(type = Vec<String>)]
     pub prop_styles: Vec<String>,
     /// Reclaim density as a *bin index*, 0–127.
@@ -516,25 +522,78 @@ pub struct GeneratorOptions {
     pub command_line_args: String,
 }
 
-// Older clients offered BOULDERS before the JAR's option list arrived.
-// Repair saved settings and presets before validation and random selection.
-fn migrate_prop_style(value: String) -> String {
-    match value.as_str() {
-        "BOULDERS" => "BOULDER_FIELD".into(),
-        _ => value,
-    }
+/// Reads the saved choices of one style option.
+///
+/// Older clients offered made-up names until the generator's own lists
+/// arrived, and settings and presets kept them. No Neroxis release ever had
+/// one of these, so a run with them can only fail. They are dropped, which
+/// leaves the choice to the generator. Any other unknown name stays: it may
+/// belong to a newer release, and the check before a run names it.
+macro_rules! saved_styles {
+    ($module:ident, $made_up:expr) => {
+        mod $module {
+            use serde::{Deserialize, Deserializer};
+
+            fn repair(value: String) -> Option<String> {
+                const MADE_UP: &[&str] = &$made_up;
+                match value.as_str() {
+                    "BOULDERS" => Some("BOULDER_FIELD".into()),
+                    name if MADE_UP.contains(&name) => None,
+                    _ => Some(value),
+                }
+            }
+
+            pub fn one<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+                Ok(repair(String::deserialize(d)?).unwrap_or_default())
+            }
+
+            pub fn several<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+                let mut kept = Vec::new();
+                for value in Vec::<String>::deserialize(d)?
+                    .into_iter()
+                    .filter_map(repair)
+                {
+                    // A repaired name can already be in the list; twice would
+                    // make the random pick favour it.
+                    if !kept.contains(&value) {
+                        kept.push(value);
+                    }
+                }
+                Ok(kept)
+            }
+        }
+    };
 }
 
-fn read_prop_style<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    String::deserialize(d).map(migrate_prop_style)
-}
-
-fn read_prop_styles<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
-    Ok(Vec::<String>::deserialize(d)?
-        .into_iter()
-        .map(migrate_prop_style)
-        .collect())
-}
+saved_styles!(
+    saved_terrain,
+    [
+        "ACCEL",
+        "CENTER_ISLAND",
+        "CLEAN",
+        "CORRIDOR",
+        "DUAL_GAP",
+        "GAP",
+        "GLACIER",
+        "HILLY",
+        "ISLANDS",
+        "LAND",
+        "LOW_PLATEAU",
+        "PASSES",
+        "PLATEAU",
+        "RAMP_PLATEAU",
+        "SCARRED",
+        "SLOPE",
+        "TUNDRA",
+        "WATER",
+    ]
+);
+saved_styles!(
+    saved_texture,
+    ["FROST", "LUSH", "MOON", "SAVANNAH", "STEPPE", "TUNDRA"]
+);
+saved_styles!(saved_resource, ["DENSE", "EXPANSIVE", "SPARSE"]);
+saved_styles!(saved_prop, ["FOREST", "ROCKS", "TREE_FIELD", "WRECKAGE"]);
 
 impl Default for GeneratorOptions {
     fn default() -> Self {
@@ -1881,6 +1940,46 @@ mod tests {
             .unwrap();
             assert!(args.ends_with(&["--prop-style".into(), "BOULDER_FIELD".into()]));
         }
+    }
+
+    #[test]
+    fn saved_style_names_no_release_ever_had_are_dropped() {
+        let names = |values: &[&str]| values.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+        let saved = GeneratorOptions {
+            terrain_style: "GLACIER".into(),
+            texture_styles: names(&["LUSH", "MARS", "FROST"]),
+            resource_style: "DENSE".into(),
+            prop_styles: names(&["BOULDERS", "ROCKS", "BOULDER_FIELD", "FROM_A_NEWER_RELEASE"]),
+            ..GeneratorOptions::default()
+        };
+        let json = serde_json::to_string(&saved).unwrap();
+        let options: GeneratorOptions = serde_json::from_str(&json).unwrap();
+        assert_eq!(options.terrain_style, "");
+        assert_eq!(options.texture_styles, names(&["MARS"]));
+        assert_eq!(options.resource_style, "");
+        assert_eq!(
+            options.prop_styles,
+            names(&["BOULDER_FIELD", "FROM_A_NEWER_RELEASE"])
+        );
+    }
+
+    #[test]
+    fn every_style_the_generator_has_survives_loading() {
+        use crate::protocol::map_generator_name::{
+            BIOMES, PROP_STYLES, RESOURCE_STYLES, TERRAIN_STYLES,
+        };
+        let saved = GeneratorOptions {
+            terrain_styles: TERRAIN_STYLES.map(String::from).into(),
+            texture_styles: BIOMES.map(String::from).into(),
+            resource_styles: RESOURCE_STYLES.map(String::from).into(),
+            prop_styles: PROP_STYLES.map(String::from).into(),
+            ..GeneratorOptions::default()
+        };
+        let json = serde_json::to_string(&saved).unwrap();
+        assert_eq!(
+            serde_json::from_str::<GeneratorOptions>(&json).unwrap(),
+            saved
+        );
     }
 
     #[test]
