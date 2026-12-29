@@ -130,7 +130,10 @@ impl PopTime {
     pub fn from_queue(queue: &MatchmakerQueue) -> Self {
         Self {
             limit: i64::from(queue.queue_pop_time_seconds.max(0)),
-            deadline: parse_rfc3339_ms(&queue.queue_pops_at),
+            // On the full second, so all clocks on the page change together
+            // and are drawn once. That moves a pop by half a second at most.
+            deadline: parse_rfc3339_ms(&queue.queue_pops_at)
+                .map(|at| (at + 500).div_euclid(1000) * 1000),
         }
     }
 
@@ -1284,6 +1287,17 @@ mod tests {
         assert_eq!(pop.next_change(target - 1500), Some(500));
         assert_eq!(pop.next_change(target - 120_000), Some(31_000));
         assert_eq!(pop.next_change(target), None);
+        for (pops_at, moved_by) in [
+            ("2026-11-25T12:01:30.400Z", 0),
+            ("2026-11-25T12:01:29.600Z", 0),
+            ("2026-11-25T12:01:30.500Z", 1000),
+        ] {
+            queue.queue_pops_at = pops_at.into();
+            let shared = PopTime::from_queue(&queue);
+            assert_eq!(shared.next_change(target - 1500), Some(500));
+            assert_eq!(shared.next_change(target + moved_by), None);
+        }
+        queue.queue_pops_at = "2026-11-25T12:01:30Z".into();
         assert_eq!(
             super::next_age_change(&queue.queue_pops_at, target + 59_000),
             Some(1000)
