@@ -680,14 +680,14 @@ impl LeaderboardPort for LeaderboardClient {
         );
     }
 
-    async fn cached_season_leaderboard(&self, season_id: i32) -> Option<SeasonLeaderboard> {
+    async fn cached_season_leaderboard(&self, season_id: i32) -> Option<(u32, SeasonLeaderboard)> {
         super::response_cache::read(
             CACHE_KIND,
             season_board_cache_key(season_id),
             &self.config.api_base,
         )
         .await
-        .map(|cached| cached.value)
+        .map(|cached| (cached.timestamp(), cached.value))
     }
 
     async fn store_season_leaderboard(&self, season_id: i32, leaderboard: &SeasonLeaderboard) {

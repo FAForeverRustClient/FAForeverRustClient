@@ -747,8 +747,11 @@ impl PlayerCardPort for PlayerCardClient {
             let last_page = parsed.total_pages.max(1);
             let empty = parsed.points.is_empty();
             points.extend(parsed.points);
-            if empty || page >= last_page || page >= MAX_DELTA_PAGES {
+            if page >= last_page {
                 break;
+            }
+            if empty || page >= MAX_DELTA_PAGES {
+                return Err("Incomplete rating history update".into());
             }
             page += 1;
         }

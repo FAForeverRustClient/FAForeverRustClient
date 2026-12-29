@@ -148,15 +148,14 @@ pub async fn handle(command: PlayerCardCommand, ctx: &ServiceCtx, out: &EventSin
                             return;
                         }
                         Err(reason) => {
-                            out.emit(PlayerCardEvent::HistoryLoadFailed { reason });
-                            return;
+                            tracing::debug!(%reason, "retrying rating history without the cache")
                         }
                     }
                 }
             }
 
             let mut loaded = 0usize;
-            let collect_all = query.period == RatingHistoryPeriod::All;
+            let collect_all = query.page == 1 && query.period == RatingHistoryPeriod::All;
             let mut all_points: Vec<RatingHistoryPoint> = Vec::new();
             let mut maximum: Option<RatingHistoryPoint> = None;
             // Every page of the period, in order, or as many as hold the newest

@@ -59,7 +59,7 @@ fn build_stored(
         player_id,
         leaderboard_id,
         points: kept,
-        maximum: maximum.cloned(),
+        maximum: maximum.filter(|point| settled(point, now)).cloned(),
     })
 }
 
@@ -140,6 +140,8 @@ mod tests {
             ["2026-10-18T10:00:00Z", "2026-10-20T10:00:00Z"]
         );
         assert_eq!(stored.maximum, Some(peak));
+        let recent_peak = build_stored(7, 1, &points, Some(&points[0]), now).unwrap();
+        assert!(recent_peak.maximum.is_none());
     }
 
     #[test]

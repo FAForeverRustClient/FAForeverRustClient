@@ -9,10 +9,10 @@ use crate::runtime::{EventSink, LatestRequest, ServiceCtx};
 /// immutable and served directly from cache without re-fetching.
 const SEASON_SETTLE_HOURS: i64 = 48;
 
-fn is_settled_season(season: &LeagueSeason, now: DateTime<Utc>) -> bool {
+fn is_settled_season(season: &LeagueSeason, saved_at: DateTime<Utc>) -> bool {
     !season.active
         && DateTime::parse_from_rfc3339(&season.end_date).is_ok_and(|ended| {
-            now.signed_duration_since(ended.with_timezone(&Utc))
+            saved_at.signed_duration_since(ended.with_timezone(&Utc))
                 >= chrono::Duration::hours(SEASON_SETTLE_HOURS)
         })
 }
@@ -40,14 +40,6 @@ pub struct LeaderboardContext {
 
 async fn load_season(season_id: i32, ctx: &ServiceCtx, out: &EventSink) {
     let generation = ctx.leaderboard.season_generation.begin();
-    let settled = out.with_state(|state| {
-        state
-            .leaderboard
-            .seasons
-            .iter()
-            .find(|season| season.id == season_id)
-            .is_some_and(|season| is_settled_season(season, Utc::now()))
-    });
     let cached = ctx
         .ports
         .leaderboard
@@ -56,7 +48,19 @@ async fn load_season(season_id: i32, ctx: &ServiceCtx, out: &EventSink) {
     if !ctx.leaderboard.season_generation.is_current(generation) {
         return;
     }
-    let shown = if let Some(leaderboard) = cached {
+    let shown = if let Some((timestamp, leaderboard)) = cached {
+        // A snapshot taken during the season never becomes final just by aging.
+        let settled = DateTime::from_timestamp(i64::from(timestamp), 0).is_some_and(|saved_at| {
+            saved_at <= Utc::now()
+                && out.with_state(|state| {
+                    state
+                        .leaderboard
+                        .seasons
+                        .iter()
+                        .find(|season| season.id == season_id)
+                        .is_some_and(|season| is_settled_season(season, saved_at))
+                })
+        });
         out.emit(LeaderboardEvent::SeasonLoaded {
             season_id,
             leaderboard,
@@ -317,7 +321,7 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
                     });
                     shown_seasons = true;
                     if let Some(first_id) = cached_first {
-                        if let Some(board) = ctx
+                        if let Some((_, board)) = ctx
                             .ports
                             .leaderboard
                             .cached_season_leaderboard(first_id)
@@ -398,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn settled_season_requires_inactive_and_past_settle_window() {
+    fn settled_season_requires_snapshot_after_settle_window() {
         let now = DateTime::parse_from_rfc3339("2026-10-27T12:00:00Z")
             .unwrap()
             .with_timezone(&Utc);
@@ -411,6 +415,11 @@ mod tests {
             now
         ));
         assert!(!is_settled_season(&season(false, ""), now));
+        let finished = season(false, "2026-10-25T12:00:00Z");
+        assert!(!is_settled_season(
+            &finished,
+            now - chrono::Duration::days(3)
+        ));
         assert!(is_settled_season(
             &season(false, "2026-10-25T12:00:00Z"),
             now
