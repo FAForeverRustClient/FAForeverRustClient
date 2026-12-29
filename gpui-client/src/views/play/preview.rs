@@ -58,7 +58,7 @@ pub(crate) fn open(
 
 pub(super) fn preview_size(window: &Window, generated: bool) -> f32 {
     let size = window.viewport_size();
-    let allowance = if generated { 320. } else { 290. };
+    let allowance = if generated { 370. } else { 290. };
     let width = f32::from(size.width);
     (f32::from(size.height) * 0.88 - allowance)
         .clamp(280., 1040.)
@@ -495,20 +495,12 @@ impl Render for Preview {
             .child(artwork)
             .children(generator_error.map(|reason| div().text_color(colors.error).child(reason)))
             .children(decoded.map(|map| {
-                let mut facts = vec![
-                    ("maps.generate.generatorVersion", map.version),
-                    ("maps.generate.seed", map.seed),
-                    ("maps.generate.spawns", map.spawn_count.to_string()),
-                    ("maps.generate.teams", map.num_teams.to_string()),
-                ];
-                if let Some(symmetry) = map.symmetry {
-                    facts.push(("maps.generate.symmetry", symmetry));
-                }
+                let facts = crate::views::maps::generator::generator_parameters(&map);
                 div()
                     .flex()
                     .flex_wrap()
                     .gap(colors.space(3))
-                    .children(facts.into_iter().map(|(key, value)| {
+                    .children(facts.into_iter().map(|(label, value)| {
                         div()
                             .flex()
                             .flex_col()
@@ -516,7 +508,7 @@ impl Render for Preview {
                                 div()
                                     .text_size(px(11.))
                                     .text_color(colors.muted)
-                                    .child(t(key)),
+                                    .child(label),
                             )
                             .child(value)
                     }))
