@@ -831,8 +831,7 @@ impl JoinProgressDialog {
             .border_color(colors.border)
             .child(
                 crate::controls::button("join-progress-dont-show")
-                    .ghost()
-                    .small()
+                    .h(px(32.))
                     .label(t("lobby.joinProgress.dontShowAgain"))
                     .tooltip(t("lobby.joinProgress.dontShowAgainHint"))
                     .on_click(cx.listener(|this, _, _, cx| {
