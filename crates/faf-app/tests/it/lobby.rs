@@ -115,27 +115,22 @@ impl ProcessPort for RecordingProcess {
 /// from the API in the background since #861, so its answer, and the avatar
 /// fallback's events after it, land anywhere among the lobby's own.
 async fn next_lobby_event(events: &mut tokio::sync::broadcast::Receiver<AppEvent>) -> AppEvent {
-    loop {
-        match events.recv().await.unwrap() {
-            AppEvent::Lobby(
-                faf_domain::state::LobbyEvent::AvatarsLoaded { .. }
-                | faf_domain::state::LobbyEvent::AvatarsLoadFailed { .. },
-            ) => {}
-            event @ AppEvent::Lobby(_) => return event,
-            _ => {}
-        }
-    }
+    support::next_event(events, "lobby event", |event| match event {
+        AppEvent::Lobby(
+            faf_domain::state::LobbyEvent::AvatarsLoaded { .. }
+            | faf_domain::state::LobbyEvent::AvatarsLoadFailed { .. },
+        ) => None,
+        event @ AppEvent::Lobby(_) => Some(event),
+        _ => None,
+    })
+    .await
 }
 
 async fn wait_for_initial_games(events: &mut tokio::sync::broadcast::Receiver<AppEvent>) {
-    loop {
-        if matches!(
-            events.recv().await.unwrap(),
-            AppEvent::Lobby(LobbyEvent::GamesUpdated { .. })
-        ) {
-            return;
-        }
-    }
+    support::wait_event(events, "the initial lobby game snapshot", |event| {
+        matches!(event, AppEvent::Lobby(LobbyEvent::GamesUpdated { .. }))
+    })
+    .await;
 }
 
 #[async_trait]
@@ -282,15 +277,19 @@ async fn invalid_host_requests_never_reach_the_lobby_port() {
         .await
         .unwrap();
 
-    loop {
-        if let AppEvent::Notifications(NotificationEvent::Added { notification }) =
-            events.recv().await.unwrap()
-        {
-            assert_eq!(notification.kind, NotificationKind::Error);
-            assert!(notification.body.contains("Minimum rating"));
-            break;
-        }
-    }
+    let notification = support::wait_for_event(
+        &mut events,
+        "a minimum rating validation error notification",
+        |event| match event {
+            AppEvent::Notifications(NotificationEvent::Added { notification }) => {
+                Some(notification)
+            }
+            _ => None,
+        },
+    )
+    .await;
+    assert_eq!(notification.kind, NotificationKind::Error);
+    assert!(notification.body.contains("Minimum rating"));
     assert!(lobby.hosted_configs().is_empty());
 }
 
@@ -302,16 +301,16 @@ async fn connect_streams_game_snapshots() {
     app.dispatch(LobbyCommand::Connect.into()).await.unwrap();
 
     assert!(matches!(
-        events.recv().await.unwrap(),
+        support::next_event(&mut events, "lobby Connecting", Some).await,
         AppEvent::Lobby(faf_domain::state::LobbyEvent::Connecting)
     ));
     assert!(matches!(
-        events.recv().await.unwrap(),
+        support::next_event(&mut events, "lobby Connected", Some).await,
         AppEvent::Lobby(faf_domain::state::LobbyEvent::Connected)
     ));
     // Login asks for the avatar list, which the avatar fallback needs.
     assert!(matches!(
-        events.recv().await.unwrap(),
+        support::next_event(&mut events, "lobby AvatarsLoading", Some).await,
         AppEvent::Lobby(faf_domain::state::LobbyEvent::AvatarsLoading)
     ));
 
@@ -352,19 +351,25 @@ async fn server_kill_notice_is_retained_and_terminates_the_game() {
 
     let mut saw_notice = false;
     let mut saw_termination = false;
-    while !saw_notice || !saw_termination {
-        match events.recv().await.unwrap() {
-            AppEvent::Notifications(NotificationEvent::Added { notification }) => {
-                if notification.title == "Game stopped by server" {
-                    assert_eq!(notification.kind, NotificationKind::Error);
-                    assert!(notification.body.contains("administrator"));
-                    saw_notice = true;
+    support::wait_event(
+        &mut events,
+        "server kill notice and game termination",
+        |event| {
+            match event {
+                AppEvent::Notifications(NotificationEvent::Added { notification }) => {
+                    if notification.title == "Game stopped by server" {
+                        assert_eq!(notification.kind, NotificationKind::Error);
+                        assert!(notification.body.contains("administrator"));
+                        saw_notice = true;
+                    }
                 }
+                AppEvent::Lobby(LobbyEvent::GameTerminated) => saw_termination = true,
+                _ => {}
             }
-            AppEvent::Lobby(LobbyEvent::GameTerminated) => saw_termination = true,
-            _ => {}
-        }
-    }
+            saw_notice && saw_termination
+        },
+    )
+    .await;
     assert_eq!(kills.load(Ordering::SeqCst), 1);
 }
 
@@ -391,8 +396,8 @@ Asked for it"
 
     let mut saw_notice = false;
     let mut saw_ban = false;
-    while !saw_notice || !saw_ban {
-        match events.recv().await.unwrap() {
+    support::wait_event(&mut events, "ban notice and auth ban event", |event| {
+        match event {
             AppEvent::Notifications(NotificationEvent::Added { notification }) => {
                 if notification.title == "Banned from FAF" {
                     assert_eq!(notification.kind, NotificationKind::Error);
@@ -406,7 +411,9 @@ Asked for it"
             }
             _ => {}
         }
-    }
+        saw_notice && saw_ban
+    })
+    .await;
 
     let snap = app.snapshot();
     assert_eq!(snap.auth.mode, faf_domain::state::AuthMode::Offline);
@@ -428,16 +435,20 @@ async fn connection_rejection_keeps_the_authoritative_reason() {
     assert!(lobby.push_update(LobbyUpdate::ConnectionRejected {
         reason: "This client version is no longer supported.".into(),
     }));
-    loop {
-        if let AppEvent::Notifications(NotificationEvent::Added { notification }) =
-            events.recv().await.unwrap()
-        {
-            if notification.title == "Lobby connection rejected" {
-                assert!(notification.body.contains("no longer supported"));
-                break;
+    let notification = support::wait_for_event(
+        &mut events,
+        "lobby connection rejected notification",
+        |event| match event {
+            AppEvent::Notifications(NotificationEvent::Added { notification })
+                if notification.title == "Lobby connection rejected" =>
+            {
+                Some(notification)
             }
-        }
-    }
+            _ => None,
+        },
+    )
+    .await;
+    assert!(notification.body.contains("no longer supported"));
 }
 
 #[tokio::test]
@@ -455,19 +466,23 @@ async fn missing_machine_proof_helper_is_explained() {
     assert!(lobby.push_update(LobbyUpdate::MachineProofHelperMissing {
         reason: "could not start machine proof helper: program not found".into(),
     }));
-    loop {
-        if let AppEvent::Notifications(NotificationEvent::Added { notification }) =
-            events.recv().await.unwrap()
-        {
-            if notification.title == "Can't connect to FAF" {
-                assert_eq!(notification.kind, NotificationKind::Error);
-                assert!(notification.body.contains("faf-uid"));
-                // The OS error stays in the log, not in the notice.
-                assert!(!notification.body.contains("program not found"));
-                break;
+    let notification = support::wait_for_event(
+        &mut events,
+        "missing machine proof helper notification",
+        |event| match event {
+            AppEvent::Notifications(NotificationEvent::Added { notification })
+                if notification.title == "Can't connect to FAF" =>
+            {
+                Some(notification)
             }
-        }
-    }
+            _ => None,
+        },
+    )
+    .await;
+    assert_eq!(notification.kind, NotificationKind::Error);
+    assert!(notification.body.contains("faf-uid"));
+    // The OS error stays in the log, not in the notice.
+    assert!(!notification.body.contains("program not found"));
 }
 
 #[tokio::test]
@@ -507,28 +522,22 @@ async fn cancellation_after_matchmaker_launch_stops_the_spawned_game() {
         args: Vec::new(),
     })));
 
-    loop {
-        if matches!(
-            events.recv().await.unwrap(),
-            AppEvent::Lobby(LobbyEvent::Launching { .. })
-        ) {
-            break;
-        }
-    }
+    support::wait_event(&mut events, "matchmaker game launching", |event| {
+        matches!(event, AppEvent::Lobby(LobbyEvent::Launching { .. }))
+    })
+    .await;
     assert!(
         lobby.push_update(LobbyUpdate::Matchmaking(MatchmakingState::Cancelled {
             queue_name: Some("ladder1v1".into()),
         },))
     );
 
-    loop {
-        if matches!(
-            events.recv().await.unwrap(),
-            AppEvent::Lobby(LobbyEvent::GameTerminated)
-        ) {
-            break;
-        }
-    }
+    support::wait_event(
+        &mut events,
+        "cancelled matchmaker game termination",
+        |event| matches!(event, AppEvent::Lobby(LobbyEvent::GameTerminated)),
+    )
+    .await;
     assert_eq!(kills.load(Ordering::SeqCst), 1);
     assert_eq!(app.snapshot().lobby.join, JoinState::Idle);
 }
@@ -544,14 +553,13 @@ async fn an_authoritative_friend_offline_update_notifies_once_then_removes_the_p
     let mut events = app.subscribe();
 
     app.dispatch(LobbyCommand::Connect.into()).await.unwrap();
-    loop {
-        if matches!(
-            events.recv().await.unwrap(),
+    support::wait_event(&mut events, "initial social relations", |event| {
+        matches!(
+            event,
             AppEvent::Social(SocialEvent::RelationsUpdated { .. })
-        ) {
-            break;
-        }
-    }
+        )
+    })
+    .await;
     assert!(app.snapshot().social.is_friend("Stormlord"));
     assert!(app.snapshot().social.player("Stormlord").is_some());
 
@@ -563,23 +571,23 @@ async fn an_authoritative_friend_offline_update_notifies_once_then_removes_the_p
         }]))
     );
 
-    loop {
-        if let AppEvent::Notifications(NotificationEvent::Added { notification }) =
-            events.recv().await.unwrap()
-        {
-            assert_eq!(notification.kind, NotificationKind::FriendOffline);
-            assert!(notification.body.contains("Stormlord"));
-            break;
-        }
-    }
-    loop {
-        if matches!(
-            events.recv().await.unwrap(),
-            AppEvent::Social(SocialEvent::PlayersRemoved { .. })
-        ) {
-            break;
-        }
-    }
+    let notification = support::wait_for_event(
+        &mut events,
+        "friend offline notification",
+        |event| match event {
+            AppEvent::Notifications(NotificationEvent::Added { notification }) => {
+                Some(notification)
+            }
+            _ => None,
+        },
+    )
+    .await;
+    assert_eq!(notification.kind, NotificationKind::FriendOffline);
+    assert!(notification.body.contains("Stormlord"));
+    support::wait_event(&mut events, "friend profile removal", |event| {
+        matches!(event, AppEvent::Social(SocialEvent::PlayersRemoved { .. }))
+    })
+    .await;
     let snapshot = app.snapshot();
     assert!(snapshot.social.player("Stormlord").is_none());
     assert!(snapshot.social.is_friend("Stormlord"));
@@ -594,14 +602,10 @@ async fn terminate_game_command_resets_the_join_lifecycle() {
         .await
         .unwrap();
 
-    loop {
-        if matches!(
-            events.recv().await.unwrap(),
-            AppEvent::Lobby(LobbyEvent::GameTerminated)
-        ) {
-            break;
-        }
-    }
+    support::wait_event(&mut events, "game termination", |event| {
+        matches!(event, AppEvent::Lobby(LobbyEvent::GameTerminated))
+    })
+    .await;
     assert_eq!(app.snapshot().lobby.join, JoinState::Idle);
 }
 
@@ -613,22 +617,14 @@ async fn disconnect_ends_the_stream() {
     app.dispatch(LobbyCommand::Connect.into()).await.unwrap();
 
     // Drain until we've seen at least one snapshot (connection is live).
-    loop {
-        match events.recv().await.unwrap() {
-            AppEvent::Lobby(faf_domain::state::LobbyEvent::GamesUpdated { .. }) => break,
-            _ => continue,
-        }
-    }
+    wait_for_initial_games(&mut events).await;
 
     // Cancelling the connection must drive the slice back to Disconnected.
     app.dispatch(LobbyCommand::Disconnect.into()).await.unwrap();
-    loop {
-        if let AppEvent::Lobby(faf_domain::state::LobbyEvent::Disconnected) =
-            events.recv().await.unwrap()
-        {
-            break;
-        }
-    }
+    support::wait_event(&mut events, "lobby disconnect", |event| {
+        matches!(event, AppEvent::Lobby(LobbyEvent::Disconnected))
+    })
+    .await;
 
     let snap = app.snapshot();
     assert_eq!(snap.lobby.status, LobbyStatus::Disconnected);
@@ -648,15 +644,15 @@ async fn duplicate_connect_is_dropped_single_flight() {
     app.dispatch(LobbyCommand::Connect.into()).await.unwrap();
 
     assert!(matches!(
-        events.recv().await.unwrap(),
+        support::next_event(&mut events, "lobby Connecting", Some).await,
         AppEvent::Lobby(faf_domain::state::LobbyEvent::Connecting)
     ));
     assert!(matches!(
-        events.recv().await.unwrap(),
+        support::next_event(&mut events, "lobby Connected", Some).await,
         AppEvent::Lobby(faf_domain::state::LobbyEvent::Connected)
     ));
     assert!(matches!(
-        events.recv().await.unwrap(),
+        support::next_event(&mut events, "lobby AvatarsLoading", Some).await,
         AppEvent::Lobby(faf_domain::state::LobbyEvent::AvatarsLoading)
     ));
     assert!(matches!(
@@ -678,13 +674,7 @@ async fn join_emits_joining_then_launching() {
 
     // Wait until the connection is live (a snapshot arrived) before joining, so
     // the fake has stored the live update sender.
-    loop {
-        if let AppEvent::Lobby(faf_domain::state::LobbyEvent::GamesUpdated { .. }) =
-            events.recv().await.unwrap()
-        {
-            break;
-        }
-    }
+    wait_for_initial_games(&mut events).await;
 
     app.dispatch(
         LobbyCommand::Join {
@@ -698,27 +688,24 @@ async fn join_emits_joining_then_launching() {
     .unwrap();
 
     // Optimistic Joining is emitted immediately by the service.
-    loop {
-        match events.recv().await.unwrap() {
+    let (id, prepared) =
+        support::wait_for_event(&mut events, "lobby Joining", |event| match event {
             AppEvent::Lobby(faf_domain::state::LobbyEvent::Joining { id, prepared }) => {
-                assert_eq!(id, 2);
-                assert!(!prepared, "the fake process does not prepare local content");
-                break;
+                Some((id, prepared))
             }
-            _ => continue, // a GamesUpdated tick may interleave
-        }
-    }
+            _ => None, // a GamesUpdated tick may interleave
+        })
+        .await;
+    assert_eq!(id, 2);
+    assert!(!prepared, "the fake process does not prepare local content");
 
     // The fake replies with a launch order on the same stream.
-    loop {
-        match events.recv().await.unwrap() {
-            AppEvent::Lobby(faf_domain::state::LobbyEvent::Launching { launch }) => {
-                assert_eq!(launch.uid, 2);
-                break;
-            }
-            _ => continue,
-        }
-    }
+    let launch = support::wait_for_event(&mut events, "lobby Launching", |event| match event {
+        AppEvent::Lobby(faf_domain::state::LobbyEvent::Launching { launch }) => Some(launch),
+        _ => None,
+    })
+    .await;
+    assert_eq!(launch.uid, 2);
 
     let snap = app.snapshot();
     match snap.lobby.join {
@@ -740,21 +727,20 @@ async fn search_started(
     .await
     .unwrap();
     let mut seen = Vec::new();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let AppEvent::Lobby(LobbyEvent::MatchmakingUpdated { state }) =
-                events.recv().await.unwrap()
-            {
+    support::wait_for_event_within(
+        events,
+        Duration::from_secs(5),
+        "matchmaking search starting",
+        |event| match event {
+            AppEvent::Lobby(LobbyEvent::MatchmakingUpdated { state }) => {
                 let searching = matches!(state, MatchmakingState::Searching { .. });
                 seen.push(state);
-                if searching {
-                    break;
-                }
+                searching.then_some(())
             }
-        }
-    })
-    .await
-    .expect("the search never started");
+            _ => None,
+        },
+    )
+    .await;
     seen
 }
 
@@ -805,19 +791,20 @@ async fn refused_lobby_requests_report_failure_and_keep_only_accepted_work() {
         player_id: 2,
         login: "Stormlord".into()
     }));
-    let invite = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let AppEvent::Notifications(NotificationEvent::Added { notification }) =
-                events.recv().await.unwrap()
+    let invite = support::wait_for_event_within(
+        &mut events,
+        Duration::from_secs(5),
+        "a party invite from the fake lobby",
+        |event| match event {
+            AppEvent::Notifications(NotificationEvent::Added { notification })
+                if notification.kind == NotificationKind::PartyInvite =>
             {
-                if notification.kind == NotificationKind::PartyInvite {
-                    return notification;
-                }
+                Some(notification)
             }
-        }
-    })
-    .await
-    .expect("the fake lobby should deliver an invite");
+            _ => None,
+        },
+    )
+    .await;
     app.dispatch_and_wait(NavCommand::Select { tab: Tab::Maps }.into())
         .await
         .unwrap();
@@ -932,20 +919,21 @@ async fn a_party_invite_cannot_be_accepted_while_searching() {
     .await
     .unwrap();
 
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let AppEvent::Notifications(NotificationEvent::Added { notification }) =
-                events.recv().await.unwrap()
+    let refusal = support::wait_for_event_within(
+        &mut events,
+        Duration::from_secs(5),
+        "party invite refusal while searching",
+        |event| match event {
+            AppEvent::Notifications(NotificationEvent::Added { notification })
+                if notification.title == "Cannot join the party" =>
             {
-                if notification.title == "Cannot join the party" {
-                    assert!(notification.body.contains("Stop your search"));
-                    break;
-                }
+                Some(notification)
             }
-        }
-    })
-    .await
-    .expect("the refusal was never shown");
+            _ => None,
+        },
+    )
+    .await;
+    assert!(refusal.body.contains("Stop your search"));
 }
 
 /// The fake lobby's avatar list holds the two Galactic War avatars; the
