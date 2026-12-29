@@ -120,6 +120,9 @@ pub struct OAuthAuth {
     refresh_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Serialises publication with replacing or closing a session.
     refresh_epoch: Arc<Mutex<u64>>,
+    /// The committed session's refresh token as last renewed, which signing out
+    /// revokes. Without "Remember me" it is kept nowhere else.
+    live_refresh: Arc<Mutex<Option<StoredRefresh>>>,
     /// The session the last login or restore obtained but nobody has
     /// committed yet. See [`AuthPort::commit_session`].
     pending: Mutex<Option<PendingSession>>,
@@ -246,6 +249,7 @@ impl OAuthAuth {
             tokens,
             refresh_task: Mutex::new(None),
             refresh_epoch: Arc::new(Mutex::new(0)),
+            live_refresh: Arc::default(),
             pending: Mutex::new(None),
         }
     }
@@ -320,6 +324,7 @@ impl OAuthAuth {
         let tokens = self.tokens.clone();
         let credentials = self.credentials.clone();
         let refresh_epoch = self.refresh_epoch.clone();
+        let live_refresh = self.live_refresh.clone();
         let epoch = *refresh_epoch.lock_or_recover();
 
         let handle = tokio::spawn(async move {
@@ -338,6 +343,7 @@ impl OAuthAuth {
                             tokens.set_id_token(response.id_token.as_deref());
                             if let Some(refresh) = &response.refresh_token {
                                 stored = stored.rotated(refresh);
+                                *live_refresh.lock_or_recover() = Some(stored.clone());
                                 if persist {
                                     credentials.store(&stored);
                                 }
@@ -537,6 +543,7 @@ impl AuthPort for OAuthAuth {
         self.cancel_refresh();
         self.tokens.set(&session.access_token);
         self.tokens.start_id_token(session.id_token.as_deref());
+        *self.live_refresh.lock_or_recover() = session.refresh_token.clone();
         // Keyring failures must not block an otherwise successful login.
         if let Some(refresh) = session.refresh_token {
             if session.write_refresh_on_commit {
@@ -558,8 +565,21 @@ impl AuthPort for OAuthAuth {
         // fresh token back into the store the lines below are clearing.
         self.discard_pending_session();
         self.cancel_refresh();
+        let ended = self.live_refresh.lock_or_recover().take();
         self.tokens.clear();
         self.clear_refresh_token();
+        // On a task of its own: this machine is signed out already, and a slow
+        // or missing network must not hold the login screen back. A request that
+        // fails leaves the token to run out by itself, as it did before.
+        if let Some(refresh) = ended {
+            let http = self.http.clone();
+            let config = self.config.clone();
+            tokio::spawn(async move {
+                if let Err(error) = revoke_refresh_token(&http, &config, &refresh).await {
+                    tracing::warn!(%error, "could not revoke the refresh token after signing out");
+                }
+            });
+        }
         Ok(())
     }
 }
@@ -767,6 +787,36 @@ async fn exchange_refresh_token(
     resp.json::<TokenResponse>()
         .await
         .map_err(|e| AuthError::new(format!("Could not parse refresh response: {e}")))
+}
+
+/// Tell Hydra that `stored` is no longer used (RFC 7009), under the client it
+/// was issued to: Hydra takes a token back only from that one. This ends the one
+/// sign-in the token came from, not the player's others.
+async fn revoke_refresh_token(
+    http: &reqwest::Client,
+    config: &OAuthConfig,
+    stored: &StoredRefresh,
+) -> AuthResult<()> {
+    let params = [
+        ("token", stored.refresh_token.as_str()),
+        ("token_type_hint", "refresh_token"),
+        ("client_id", stored.client_id.as_str()),
+    ];
+    let resp = http
+        .post(format!("{}/oauth2/revoke", config.hydra_base))
+        .timeout(super::http::REQUEST_DEADLINE)
+        .form(&params)
+        .send()
+        .await
+        .map_err(|e| AuthError::new(format!("Revoke request failed: {}", with_causes(&e))))?;
+
+    if !resp.status().is_success() {
+        return Err(AuthError::new(format!(
+            "Revoke request rejected ({})",
+            resp.status()
+        )));
+    }
+    Ok(())
 }
 
 /// How long to wait before renewing a token that lives for `lifetime`.
@@ -1711,6 +1761,94 @@ mod tests {
             0
         );
         auth.cancel_refresh();
+    }
+
+    /// An adapter signed in without "Remember me", whose Hydra is `address`.
+    async fn signed_in_at(
+        address: std::net::SocketAddr,
+        previous: Option<StoredRefresh>,
+    ) -> OAuthAuth {
+        let config = OAuthConfig {
+            hydra_base: format!("http://{address}"),
+            ..OAuthConfig::faf()
+        };
+        let mut auth = OAuthAuth::new(config, TokenStore::new());
+        auth.http = direct_client();
+        auth.credentials = Arc::new(TestCredentials::default());
+        let tokens = TokenResponse {
+            refresh_token: previous.is_none().then(|| "session-refresh".into()),
+            ..exchanged()
+        };
+        auth.stage_session(tokens, false, previous, async { Ok(Player::new(7, "Ada")) })
+            .await
+            .unwrap();
+        assert!(auth.commit_session());
+        auth
+    }
+
+    /// Take one request, answer it, and return its first line and its body.
+    async fn one_request(listener: TcpListener) -> (String, String) {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut request = String::new();
+        let mut buffer = [0u8; 1024];
+        let (line, body) = loop {
+            if let Some((head, body)) = request.split_once("\r\n\r\n") {
+                let length = head
+                    .to_ascii_lowercase()
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok())
+                    .unwrap_or(0);
+                if body.len() >= length {
+                    let line = head.lines().next().unwrap_or_default();
+                    break (line.to_owned(), body.to_owned());
+                }
+            }
+            let read = stream.read(&mut buffer).await.unwrap();
+            assert_ne!(read, 0, "the request ended early: {request}");
+            request.push_str(std::str::from_utf8(&buffer[..read]).unwrap());
+        };
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        (line, body)
+    }
+
+    #[tokio::test]
+    async fn signing_out_revokes_the_refresh_token_under_its_own_client() {
+        let legacy = StoredRefresh::decode("ory_rt_old");
+        for (previous, token, client_id) in [
+            (None, "session-refresh", CLIENT_ID),
+            (Some(legacy), "ory_rt_old", LEGACY_CLIENT_ID),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let auth = signed_in_at(listener.local_addr().unwrap(), previous).await;
+            auth.logout().await.unwrap();
+            assert_eq!(published(&auth), (None, false));
+
+            let (line, body) = tokio::time::timeout(Duration::from_secs(10), one_request(listener))
+                .await
+                .expect("signing out sends the token back");
+            assert_eq!(line, "POST /oauth2/revoke HTTP/1.1");
+            assert_eq!(
+                body,
+                format!("token={token}&token_type_hint=refresh_token&client_id={client_id}")
+            );
+            // Signed out once: there is no token left to revoke a second time.
+            assert_eq!(*auth.live_refresh.lock().unwrap(), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn signing_out_does_not_wait_for_the_server() {
+        // Takes the connection and never answers.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let auth = signed_in_at(listener.local_addr().unwrap(), None).await;
+        tokio::time::timeout(Duration::from_secs(2), auth.logout())
+            .await
+            .expect("signing out finished on its own")
+            .unwrap();
+        assert_eq!(published(&auth), (None, false));
     }
 
     #[tokio::test]
