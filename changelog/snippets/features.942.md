@@ -1,0 +1,3 @@
+- Player Statistics groups related figures in Performance and Activity.
+- Player Statistics now charts monthly rating gains and losses.
+- Statistics tables adjust to narrower player windows.
