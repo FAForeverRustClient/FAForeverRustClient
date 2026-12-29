@@ -65,10 +65,15 @@ pub struct MapSpec {
 /// Comparing on letters and digits alone is what makes those the same map,
 /// without needing a lookup table nobody would maintain.
 pub fn map_key(name: &str) -> String {
+    key_chars(name).collect()
+}
+
+/// [`map_key`] letter by letter, to compare a whole catalogue without
+/// building a string for each of its names.
+fn key_chars(name: &str) -> impl Iterator<Item = char> + '_ {
     name.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
-        .collect()
 }
 
 /// Strip a version suffix like `.v0001` before comparing.
@@ -102,11 +107,11 @@ pub fn match_vault_map<'a, M>(
     let wanted_folder = map_key(without_version(tourney_map.name.trim()));
     vault
         .iter()
-        .find(|candidate| map_key(display_name(candidate)) == wanted)
+        .find(|candidate| key_chars(display_name(candidate)).eq(wanted.chars()))
         .or_else(|| {
-            vault
-                .iter()
-                .find(|candidate| map_key(without_version(folder_name(candidate))) == wanted_folder)
+            vault.iter().find(|candidate| {
+                key_chars(without_version(folder_name(candidate))).eq(wanted_folder.chars())
+            })
         })
 }
 

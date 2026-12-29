@@ -16,9 +16,63 @@ use crate::i18n::{t_args, t_plural};
 #[derive(Default)]
 pub(super) struct Kept {
     lists: RefCell<HashMap<String, ListState>>,
+    /// Where the vault has the maps named here, with the version found there,
+    /// or `None` for one it lacks. Finding a map walks the whole catalogue.
+    places: RefCell<HashMap<String, Option<(usize, i32)>>>,
+    /// The previews of generated maps, read from their data URLs.
+    art: RefCell<HashMap<String, Arc<Image>>>,
 }
 
 impl Kept {
+    /// The maps changed, so the vault may have a map elsewhere or for the
+    /// first time.
+    pub(super) fn forget_places(&self) {
+        self.places.borrow_mut().clear();
+    }
+
+    pub(super) fn forget_art(&self) {
+        self.art.borrow_mut().clear();
+    }
+
+    /// [`record`], looked up once until the maps change.
+    fn record<'a>(
+        &self,
+        map: &TourneyMap,
+        state: &'a AppState,
+    ) -> Option<&'a faf_domain::state::VaultMap> {
+        let vault = &state.maps.vault;
+        let held = self.places.borrow().get(&map.name).copied();
+        match held {
+            Some(None) => return None,
+            // The state can be a step ahead of the event that clears this.
+            Some(Some((place, version))) => {
+                if let Some(found) = vault.get(place).filter(|m| m.version_id == version) {
+                    return Some(found);
+                }
+            }
+            None => {}
+        }
+        let found = record(map, state);
+        let place = found.and_then(|found| {
+            let place = vault.iter().position(|m| std::ptr::eq(&**m, found))?;
+            Some((place, found.version_id))
+        });
+        self.places.borrow_mut().insert(map.name.clone(), place);
+        found
+    }
+
+    /// The preview `data` of the generated map `name` as a picture.
+    fn art(&self, name: &str, data: &str) -> Option<Arc<Image>> {
+        let held = self.art.borrow().get(name).cloned();
+        if held.is_some() {
+            return held;
+        }
+        let bytes = crate::views::play::maps::png_data_bytes(data)?;
+        let art = Arc::new(Image::from_bytes(ImageFormat::Png, bytes));
+        self.art.borrow_mut().insert(name.to_owned(), art.clone());
+        Some(art)
+    }
+
     /// The scroll state of the grid `key`, holding `rows` rows.
     fn list(&self, key: &str, rows: usize) -> ListState {
         let mut lists = self.lists.borrow_mut();
@@ -375,7 +429,7 @@ pub(super) fn grid(
             let decoded = generated
                 .then(|| map_generator_name::decode(&map.name))
                 .flatten();
-            let vault = (!masked).then(|| record(map, state)).flatten();
+            let vault = (!masked).then(|| kept.record(map, state)).flatten();
             let picture = if masked {
                 None
             } else {
@@ -388,11 +442,7 @@ pub(super) fn grid(
                         return None;
                     }
                     let data = state.map_generator.previews.get(&map.name)?;
-                    let bytes = crate::views::play::maps::png_data_bytes(data)?;
-                    Some(ImageSource::from(Arc::new(Image::from_bytes(
-                        ImageFormat::Png,
-                        bytes,
-                    ))))
+                    kept.art(&map.name, data).map(ImageSource::from)
                 });
             let spec = map.spec.as_ref().filter(|_| !masked);
             let size = spec

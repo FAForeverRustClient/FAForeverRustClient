@@ -60,6 +60,12 @@ impl DetailUi {
         let settings = cx.subscribe(
             &core,
             move |this, core, event: &crate::core::StateChanged, cx| {
+                if event.touches(crate::core::Slice::Maps) {
+                    this.map_grids.forget_places();
+                }
+                if event.touches(crate::core::Slice::MapGenerator) {
+                    this.map_grids.forget_art();
+                }
                 if event.touches(crate::core::Slice::Tourney) {
                     let pinned = core.read(cx).read(|state| {
                         let tourney = &state.tourney;
