@@ -1,0 +1,1 @@
+- Closing a previous replay no longer makes a new replay appear closed.
