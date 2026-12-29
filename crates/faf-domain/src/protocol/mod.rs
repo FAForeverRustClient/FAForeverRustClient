@@ -11,6 +11,7 @@ pub mod chat_input;
 pub mod dds;
 pub mod deep_link;
 pub mod discord;
+pub mod folder_name;
 pub mod galactic_war;
 pub mod game_outcome;
 pub mod gpgnet;

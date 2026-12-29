@@ -20,6 +20,7 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use super::folder_name::is_plain_folder_name;
 use super::map_generator_name::{MAP_SIZE_STEP, NUM_BINS, SYMMETRIES};
 
 /// The map-name template. Lower case throughout because the server rejects
@@ -369,7 +370,13 @@ pub struct GeneratedMapName {
 /// Parse `neroxis_map_generator_<version>_<seed>`, or `None` if `name` is not a
 /// generated map. Case-insensitive on the prefix because map folders on disk
 /// have been seen with mixed case even though the server lower-cases them.
+///
+/// The name is also the map's folder, so one that is not a plain folder name
+/// is not a generated map either.
 pub fn parse_generated_map_name(name: &str) -> Option<GeneratedMapName> {
+    if !is_plain_folder_name(name) {
+        return None;
+    }
     let rest = name
         .get(..GENERATED_MAP_PREFIX.len())
         .filter(|prefix| prefix.eq_ignore_ascii_case(GENERATED_MAP_PREFIX))
@@ -1740,6 +1747,17 @@ mod tests {
             "neroxis_map_generator_1.7.7_",
             "neroxis_map_generator_x.y.z_seed",
             "not_neroxis_map_generator_1.7.7_seed",
+        ] {
+            assert!(!is_generated_map(name), "{name} should not parse");
+        }
+    }
+
+    #[test]
+    fn a_generated_map_name_is_one_folder_name() {
+        for name in [
+            "neroxis_map_generator_1.7.7_a/b",
+            r"neroxis_map_generator_1.7.7_a\b",
+            "neroxis_map_generator_1.7.7_a:b",
         ] {
             assert!(!is_generated_map(name), "{name} should not parse");
         }

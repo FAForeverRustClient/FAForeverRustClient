@@ -32,6 +32,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use faf_domain::protocol::folder_name::is_plain_folder_name;
 use faf_domain::protocol::map_generator::{self, GeneratorVersion, VersionPolicy};
 use faf_domain::state::{GeneratorOptionQuery, GeneratorOptions, GeneratorPreset, GeneratorStatus};
 use futures_util::stream::{FuturesUnordered, StreamExt as _};
@@ -213,6 +214,11 @@ fn note_map_names(names: &mut Vec<String>, line: &str) {
             names.push(name);
         }
     }
+}
+
+/// Whether `dir` holds the folder of a map called `map_name`.
+fn holds_map(dir: &Path, map_name: &str) -> bool {
+    is_plain_folder_name(map_name) && dir.join(map_name).is_dir()
 }
 
 #[derive(Debug, Clone)]
@@ -1193,6 +1199,9 @@ impl NeroxisMapGenerator {
     }
 
     async fn read_map_preview(&self, map_name: &str) -> Option<String> {
+        if !is_plain_folder_name(map_name) {
+            return None;
+        }
         let normalized = map_name.to_lowercase();
         let folder = self.config.maps_dir().join(map_name);
         let folder_lower = self.config.maps_dir().join(&normalized);
@@ -1296,7 +1305,7 @@ impl NeroxisMapGenerator {
         // find the folder there at the end (#596).
         if let Some(name) = map_name
             .as_ref()
-            .filter(|name| destination.join(name).is_dir())
+            .filter(|name| holds_map(&destination, name))
         {
             return RunOutcome::Generated(vec![name.clone()]);
         }
@@ -2219,7 +2228,7 @@ impl MapGeneratorPort for NeroxisMapGenerator {
     }
 
     fn is_installed(&self, map_name: &str) -> bool {
-        !map_name.is_empty() && self.config.maps_dir().join(map_name).is_dir()
+        holds_map(&self.config.maps_dir(), map_name)
     }
 
     async fn clean_up(&self, protected_maps: &[String]) -> Result<usize, String> {
@@ -2806,6 +2815,16 @@ mod tests {
         std::fs::create_dir_all(dir.join("maps").join(name)).unwrap();
         assert!(generator.is_installed(name));
         assert!(!generator.is_installed(""));
+    }
+
+    #[test]
+    fn is_installed_only_looks_right_inside_the_maps_folder() {
+        let dir = temp_dir("installed-nested");
+        let generator = NeroxisMapGenerator::new(config(&dir));
+        std::fs::create_dir_all(dir.join("maps").join("a").join("b")).unwrap();
+        assert!(generator.is_installed("a"));
+        assert!(!generator.is_installed("a/b"));
+        assert!(!generator.is_installed(".."));
     }
 
     #[tokio::test]
