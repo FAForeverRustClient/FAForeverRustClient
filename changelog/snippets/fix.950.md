@@ -1,0 +1,1 @@
+- Custom game details now show simulation mods as compact, clickable tags.
