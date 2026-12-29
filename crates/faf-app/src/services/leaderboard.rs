@@ -1,8 +1,21 @@
 //! Leaderboard orchestration.
 
-use faf_domain::state::{LeaderboardCommand, LeaderboardEvent, LeaderboardStatus};
+use chrono::{DateTime, Utc};
+use faf_domain::state::{LeaderboardCommand, LeaderboardEvent, LeaderboardStatus, LeagueSeason};
 
 use crate::runtime::{EventSink, LatestRequest, ServiceCtx};
+
+/// Hours after a season's end date before its final standings are treated as
+/// immutable and served directly from cache without re-fetching.
+const SEASON_SETTLE_HOURS: i64 = 48;
+
+fn is_settled_season(season: &LeagueSeason, saved_at: DateTime<Utc>) -> bool {
+    !season.active
+        && DateTime::parse_from_rfc3339(&season.end_date).is_ok_and(|ended| {
+            saved_at.signed_duration_since(ended.with_timezone(&Utc))
+                >= chrono::Duration::hours(SEASON_SETTLE_HOURS)
+        })
+}
 
 /// The leaderboard's request generations. Owned by this service.
 ///
@@ -27,7 +40,39 @@ pub struct LeaderboardContext {
 
 async fn load_season(season_id: i32, ctx: &ServiceCtx, out: &EventSink) {
     let generation = ctx.leaderboard.season_generation.begin();
-    out.emit(LeaderboardEvent::SeasonLoading { season_id });
+    let cached = ctx
+        .ports
+        .leaderboard
+        .cached_season_leaderboard(season_id)
+        .await;
+    if !ctx.leaderboard.season_generation.is_current(generation) {
+        return;
+    }
+    let shown = if let Some((timestamp, leaderboard)) = cached {
+        // A snapshot taken during the season never becomes final just by aging.
+        let settled = DateTime::from_timestamp(i64::from(timestamp), 0).is_some_and(|saved_at| {
+            saved_at <= Utc::now()
+                && out.with_state(|state| {
+                    state
+                        .leaderboard
+                        .seasons
+                        .iter()
+                        .find(|season| season.id == season_id)
+                        .is_some_and(|season| is_settled_season(season, saved_at))
+                })
+        });
+        out.emit(LeaderboardEvent::SeasonLoaded {
+            season_id,
+            leaderboard,
+        });
+        if settled {
+            return;
+        }
+        true
+    } else {
+        out.emit(LeaderboardEvent::SeasonLoading { season_id });
+        false
+    };
     let result = ctx
         .ports
         .leaderboard
@@ -37,10 +82,23 @@ async fn load_season(season_id: i32, ctx: &ServiceCtx, out: &EventSink) {
         return;
     }
     match result {
-        Ok(leaderboard) => out.emit(LeaderboardEvent::SeasonLoaded {
-            season_id,
-            leaderboard,
-        }),
+        Ok(leaderboard) => {
+            ctx.ports
+                .leaderboard
+                .store_season_leaderboard(season_id, &leaderboard)
+                .await;
+            out.emit(LeaderboardEvent::SeasonLoaded {
+                season_id,
+                leaderboard,
+            });
+        }
+        Err(reason) if shown => {
+            tracing::debug!(
+                %reason,
+                season_id,
+                "season leaderboard refresh failed; the stored board stays"
+            );
+        }
         Err(reason) => out.emit(LeaderboardEvent::SeasonLoadFailed { reason }),
     }
 }
@@ -245,18 +303,75 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
         LeaderboardCommand::SelectLeague { league_id } => {
             let generation = ctx.leaderboard.seasons_generation.begin();
             // A board from the previously selected league is no longer relevant.
-            ctx.leaderboard.season_generation.invalidate();
+            let season_token = ctx.leaderboard.season_generation.begin();
             out.emit(LeaderboardEvent::SeasonsLoading { league_id });
+
+            let mut shown_seasons = false;
+            let mut shown_board = false;
+            let mut cached_first = None;
+            if let Some(cached) = ctx.ports.leaderboard.cached_seasons(league_id).await {
+                if !ctx.leaderboard.seasons_generation.is_current(generation) {
+                    return;
+                }
+                if !cached.is_empty() {
+                    cached_first = cached.first().map(|season| season.id);
+                    out.emit(LeaderboardEvent::SeasonsLoaded {
+                        league_id,
+                        seasons: cached,
+                    });
+                    shown_seasons = true;
+                    if let Some(first_id) = cached_first {
+                        if let Some((_, board)) = ctx
+                            .ports
+                            .leaderboard
+                            .cached_season_leaderboard(first_id)
+                            .await
+                        {
+                            if !ctx.leaderboard.seasons_generation.is_current(generation) {
+                                return;
+                            }
+                            if ctx.leaderboard.season_generation.is_current(season_token) {
+                                out.emit(LeaderboardEvent::SeasonLoaded {
+                                    season_id: first_id,
+                                    leaderboard: board,
+                                });
+                                shown_board = true;
+                            }
+                        }
+                    }
+                }
+            }
+
             let result = ctx.ports.leaderboard.list_seasons(league_id).await;
             if !ctx.leaderboard.seasons_generation.is_current(generation) {
                 return;
             }
             match result {
                 Ok(seasons) => {
+                    ctx.ports
+                        .leaderboard
+                        .store_seasons(league_id, &seasons)
+                        .await;
                     let first_season = seasons.first().map(|season| season.id);
                     out.emit(LeaderboardEvent::SeasonsLoaded { league_id, seasons });
                     if let Some(season_id) = first_season {
-                        load_season(season_id, ctx, out).await;
+                        if ctx.leaderboard.season_generation.is_current(season_token) {
+                            load_season(season_id, ctx, out).await;
+                        }
+                    }
+                }
+                Err(reason) if shown_seasons => {
+                    tracing::debug!(
+                        %reason,
+                        league_id,
+                        "league seasons refresh failed; the stored list stays"
+                    );
+                    if !shown_board {
+                        if let Some(season_id) = cached_first {
+                            if ctx.leaderboard.season_generation.is_current(season_token) {
+                                load_season(season_id, ctx, out).await;
+                            }
+                        }
                     }
                 }
                 Err(reason) => out.emit(LeaderboardEvent::SeasonsLoadFailed { reason }),
@@ -265,5 +380,49 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
         LeaderboardCommand::SelectSeason { season_id } => {
             load_season(season_id, ctx, out).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn season(active: bool, end_date: &str) -> LeagueSeason {
+        LeagueSeason {
+            id: 1,
+            league_id: 1,
+            leaderboard_id: 1,
+            season_number: 1,
+            start_date: "2026-01-01T00:00:00Z".into(),
+            end_date: end_date.into(),
+            placement_games: 10,
+            placement_games_returning_player: 3,
+            active,
+        }
+    }
+
+    #[test]
+    fn settled_season_requires_snapshot_after_settle_window() {
+        let now = DateTime::parse_from_rfc3339("2026-10-27T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        assert!(!is_settled_season(
+            &season(true, "2026-10-01T00:00:00Z"),
+            now
+        ));
+        assert!(!is_settled_season(
+            &season(false, "2026-10-26T12:00:00Z"),
+            now
+        ));
+        assert!(!is_settled_season(&season(false, ""), now));
+        let finished = season(false, "2026-10-25T12:00:00Z");
+        assert!(!is_settled_season(
+            &finished,
+            now - chrono::Duration::days(3)
+        ));
+        assert!(is_settled_season(
+            &season(false, "2026-10-25T12:00:00Z"),
+            now
+        ));
     }
 }
