@@ -283,19 +283,18 @@ impl LeaderboardClient {
 
     async fn own_board_rating(
         &self,
-        population: &str,
+        board: &str,
         player_id: i32,
         token: &str,
-    ) -> Result<Option<f64>, String> {
+    ) -> Result<Option<BoardStanding>, String> {
+        // The marker is a comparison with the board, even for inactive players.
+        let population = distribution_population(board, None);
         let mut url = self.collection_url("leaderboardRating")?;
         url.query_pairs_mut()
             .append_pair("filter", &format!("({population};player.id=={player_id})"))
             .append_pair("page[size]", "1");
         let doc = self.get_json(url, token).await?;
-        Ok(doc
-            .data
-            .first()
-            .and_then(|resource| f64_attr(resource, "rating")))
+        Ok(doc.data.first().and_then(BoardStanding::parse))
     }
 
     /// Give the rows of a name search their real place on the board.
@@ -525,8 +524,7 @@ impl LeaderboardPort for LeaderboardClient {
                 .format("%Y-%m-%dT%H:%M:%SZ")
                 .to_string()
         });
-        // Counts, personal rating and rank must describe the same population,
-        // including the exact same instant at the edge of the activity window.
+        // Counts and rank use the same activity window.
         let population = distribution_population(&query.leaderboard, cutoff.as_deref());
         let population = population.as_str();
 
@@ -567,15 +565,21 @@ impl LeaderboardPort for LeaderboardClient {
         let buckets = build_distribution_buckets(total, &cumulative);
 
         let (own_player_id, own_rating, own_rank) = if let Some(player_id) = own_player_id {
-            match self.own_board_rating(population, player_id, &token).await {
-                Ok(Some(raw)) => {
-                    let clause = format!("rating=gt={raw}");
-                    let rank = self
-                        .distribution_count(population, Some(&clause), &token)
-                        .await
-                        .ok()
-                        .map(|above| above.saturating_add(1).clamp(1, total));
-                    (Some(player_id), Some(raw.round() as i32), rank)
+            match self
+                .own_board_rating(&query.leaderboard, player_id, &token)
+                .await
+            {
+                Ok(Some(standing)) => {
+                    let rank = if standing.in_group(cutoff.as_deref()) {
+                        let clause = format!("rating=gt={}", standing.rating);
+                        self.distribution_count(population, Some(&clause), &token)
+                            .await
+                            .ok()
+                            .map(|above| above.saturating_add(1).clamp(1, total))
+                    } else {
+                        None
+                    };
+                    (Some(player_id), Some(standing.rating.round() as i32), rank)
                 }
                 Ok(None) => (Some(player_id), None, None),
                 Err(_) => (None, None, None),
@@ -654,6 +658,29 @@ impl LeaderboardPort for LeaderboardClient {
             distribution.without_own_player(),
             CACHE_LIMIT,
         );
+    }
+}
+
+struct BoardStanding {
+    rating: f64,
+    updated: Option<chrono::DateTime<chrono::FixedOffset>>,
+}
+
+impl BoardStanding {
+    fn parse(row: &JsonApiResource) -> Option<Self> {
+        Some(Self {
+            rating: f64_attr(row, "rating")?,
+            updated: string_attr(row, "updateTime")
+                .and_then(|time| chrono::DateTime::parse_from_rfc3339(time).ok()),
+        })
+    }
+
+    fn in_group(&self, cutoff: Option<&str>) -> bool {
+        cutoff.is_none_or(|at| {
+            self.updated
+                .zip(chrono::DateTime::parse_from_rfc3339(at).ok())
+                .is_some_and(|(updated, start)| updated >= start)
+        })
     }
 }
 
@@ -1678,6 +1705,27 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(total_records(&doc), Some(12));
+    }
+
+    #[test]
+    fn inactive_rating_is_visible_but_only_ranked_in_eligible_groups() {
+        let doc: JsonApiDoc = serde_json::from_value(json!({
+            "data": [
+                {"type":"leaderboardRating","id":"1","attributes":{
+                    "rating":1234.75,"updateTime":"2026-01-01T01:00:00+01:00"
+                }},
+                {"type":"leaderboardRating","id":"2","attributes":{"rating":0.0}}
+            ]
+        }))
+        .unwrap();
+        let standing = BoardStanding::parse(&doc.data[0]).unwrap();
+        assert_eq!(standing.rating, 1234.75);
+        assert!(standing.in_group(None));
+        assert!(standing.in_group(Some("2026-01-01T00:00:00Z")));
+        assert!(!standing.in_group(Some("2026-01-01T00:00:01Z")));
+        let undated = BoardStanding::parse(&doc.data[1]).unwrap();
+        assert!(undated.in_group(None));
+        assert!(!undated.in_group(Some("2026-01-01T00:00:00Z")));
     }
 
     #[test]
