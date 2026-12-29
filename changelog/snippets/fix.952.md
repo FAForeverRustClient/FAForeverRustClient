@@ -1,0 +1,5 @@
+- Updating on Windows works again: the client closes for the installer, and the installer also closes a 1.2.0 or 1.2.1 client that stays open.
+- A right click on a name in chat opens the player menu again.
+- Player names in Play have the same colours as in chat, so other players no longer look like foes.
+- The large map preview in Play shows every setting of a generated map again.
+- "Do not show again" in the replay and join dialogs looks like a button.
