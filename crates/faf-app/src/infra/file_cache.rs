@@ -72,6 +72,34 @@ impl<T: Clone> FileCache<T> {
         self.insert_counted(path, modified, size, value, 0);
     }
 
+    /// Drop one path from the cache (for example after deleting the file).
+    pub fn remove(&self, path: &Path) {
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(evicted) = entries.values.remove(path) {
+            entries.text_bytes = entries.text_bytes.saturating_sub(evicted.3);
+            entries.order.retain(|existing| existing != path);
+        }
+    }
+
+    /// Copy the current cache contents in insertion order for persistence.
+    pub fn snapshot(&self) -> Vec<(PathBuf, SystemTime, u64, T)> {
+        let entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        entries
+            .order
+            .iter()
+            .filter_map(|path| {
+                let entry = entries.values.get(path)?;
+                Some((path.clone(), entry.0, entry.1, entry.2.clone()))
+            })
+            .collect()
+    }
+
     /// Keep `value`, counted as `text_bytes` against the byte budget.
     fn insert_counted(
         &self,

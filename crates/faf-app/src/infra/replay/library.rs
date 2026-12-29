@@ -7,6 +7,7 @@
 //! bytes themselves is `codec` and `scfa_header`.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::infra::file_cache::FileCache;
 use async_trait::async_trait;
@@ -18,6 +19,7 @@ use std::sync::Arc;
 
 use crate::ports::ReplayLibraryPort;
 
+use super::disk_cache;
 use super::names::{guess_mod_from_filename, is_replay_file_name};
 use super::scfa_header::{
     local_body_player_stats_reader, playable_body, LocalBodyArmy, LocalBodyInfo,
@@ -33,13 +35,22 @@ use super::scfa_header::{
 pub struct ReplayLibrary {
     directory: Option<PathBuf>,
     cache: Arc<FileCache<LocalReplay>>,
+    index_path: Option<PathBuf>,
+    index_loaded: Arc<tokio::sync::OnceCell<()>>,
 }
 
 impl ReplayLibrary {
     /// The shared FAF replay folder, wherever it currently is
     /// ([`local_replays_dir`]).
     pub fn shared() -> Self {
-        Self::default()
+        Self {
+            directory: None,
+            cache: Arc::default(),
+            index_path: crate::infra::cache_dir()
+                .ok()
+                .map(|dir| dir.join("local_replays_index.zst")),
+            index_loaded: Arc::new(tokio::sync::OnceCell::new()),
+        }
     }
 
     /// A library in one fixed directory.
@@ -47,7 +58,38 @@ impl ReplayLibrary {
         Self {
             directory: Some(directory),
             cache: Arc::default(),
+            index_path: None,
+            index_loaded: Arc::new(tokio::sync::OnceCell::new()),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn at_with_index(directory: PathBuf, index_path: PathBuf) -> Self {
+        Self {
+            directory: Some(directory),
+            cache: Arc::default(),
+            index_path: Some(index_path),
+            index_loaded: Arc::new(tokio::sync::OnceCell::new()),
+        }
+    }
+
+    async fn hydrate_index(&self) {
+        let Some(index_path) = self.index_path.clone() else {
+            return;
+        };
+        let cache = self.cache.clone();
+        let _ = self
+            .index_loaded
+            .get_or_init(|| async move {
+                let loaded =
+                    tokio::task::spawn_blocking(move || disk_cache::load_local_index(&index_path))
+                        .await
+                        .unwrap_or_default();
+                for (path, modified, size, replay) in loaded {
+                    cache.insert(path, modified, size, replay);
+                }
+            })
+            .await;
     }
 
     /// The folder this library lists, deletes from and downloads into.
@@ -59,11 +101,24 @@ impl ReplayLibrary {
 #[async_trait]
 impl ReplayLibraryPort for ReplayLibrary {
     async fn list_local(&self, limit: usize) -> Result<Vec<LocalReplay>, String> {
-        list_local_dir_cached(&self.directory(), limit, &self.cache).await
+        self.hydrate_index().await;
+        let (replays, updated) =
+            list_local_dir_cached(&self.directory(), limit, &self.cache).await?;
+        if updated {
+            if let Some(index_path) = self.index_path.clone() {
+                disk_cache::save_local_index_async(index_path, self.cache.snapshot());
+            }
+        }
+        Ok(replays)
     }
 
     async fn delete_local(&self, path: PathBuf) -> Result<(), String> {
-        delete_local_file(&self.directory(), &path).await
+        delete_local_file(&self.directory(), &path).await?;
+        self.cache.remove(&path);
+        if let Some(index_path) = self.index_path.clone() {
+            disk_cache::save_local_index_async(index_path, self.cache.snapshot());
+        }
+        Ok(())
     }
 }
 
@@ -73,17 +128,19 @@ impl ReplayLibraryPort for ReplayLibrary {
 /// `FAF_REPLAYS_DIR`/`ALLUSERSPROFILE` env vars.
 #[cfg(test)]
 pub(super) async fn list_local_dir(dir: &Path, limit: usize) -> Result<Vec<LocalReplay>, String> {
-    list_local_dir_cached(dir, limit, &FileCache::default()).await
+    list_local_dir_cached(dir, limit, &FileCache::default())
+        .await
+        .map(|(replays, _)| replays)
 }
 
 async fn list_local_dir_cached(
     dir: &Path,
     limit: usize,
     cache: &FileCache<LocalReplay>,
-) -> Result<Vec<LocalReplay>, String> {
+) -> Result<(Vec<LocalReplay>, bool), String> {
     let mut entries = match tokio::fs::read_dir(dir).await {
         Ok(rd) => rd,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((Vec::new(), false)),
         Err(e) => return Err(format!("could not read {}: {e}", dir.display())),
     };
 
@@ -116,6 +173,8 @@ async fn list_local_dir_cached(
     // Order is preserved (`buffered`), because the sort above is the "newest
     // first" the list is presented in.
     let detailed = files.len().min(limit);
+    let updated = AtomicBool::new(false);
+    let updated_ref = &updated;
     let mut replays: Vec<LocalReplay> = futures_util::stream::iter(files[..detailed].to_vec())
         .map(|(path, modified, file_size)| async move {
             if let Some(known) = cache.get(&path, modified, file_size) {
@@ -123,6 +182,7 @@ async fn list_local_dir_cached(
             }
             let replay = read_local_metadata(&path, modified, file_size).await;
             cache.insert(path, modified, file_size, replay.clone());
+            updated_ref.store(true, Ordering::Relaxed);
             replay
         })
         .buffered(LOCAL_REPLAY_READ_CONCURRENCY)
@@ -135,7 +195,7 @@ async fn list_local_dir_cached(
     replays.extend(files[detailed..].iter().map(|(path, modified, file_size)| {
         empty_local_replay(path, *modified, *file_size, LocalReplayStatus::Unread, true)
     }));
-    Ok(replays)
+    Ok((replays, updated.load(Ordering::Relaxed)))
 }
 
 pub const LOCAL_REPLAY_PAGE_LIMIT: usize = crate::ports::DEFAULT_LOCAL_REPLAY_LIMIT;
@@ -1013,5 +1073,37 @@ mod tests {
                 .collect::<Vec<_>>(),
             [false, true, true, true, true]
         );
+    }
+
+    #[tokio::test]
+    async fn persistent_index_reuses_metadata_across_library_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        let replay_path = dir.path().join("12345.fafreplay");
+        let header = serde_json::json!({
+            "uid": 12345,
+            "title": "Persisted Match",
+            "featured_mod": "faf",
+            "mapname": "Seton's Clutch",
+            "launched_at": 1_700_000_000,
+        });
+        std::fs::write(&replay_path, format!("{header}\n")).unwrap();
+        let index_path = dir.path().join("index.zst");
+
+        let first = ReplayLibrary::at_with_index(dir.path().to_path_buf(), index_path.clone());
+        let listed = first.list_local(10).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].title, "Persisted Match");
+        // Write synchronously so the restart check does not race the async worker.
+        disk_cache::save_local_index_sync(&index_path, first.cache.snapshot()).unwrap();
+
+        let restarted = ReplayLibrary::at_with_index(dir.path().to_path_buf(), index_path);
+        restarted.hydrate_index().await;
+        let meta = std::fs::metadata(&replay_path).unwrap();
+        let cached = restarted
+            .cache
+            .get(&replay_path, meta.modified().unwrap(), meta.len())
+            .expect("hydrated entry matches file stamp");
+        assert_eq!(cached.title, "Persisted Match");
+        assert_eq!(cached.uid, Some(12345));
     }
 }
