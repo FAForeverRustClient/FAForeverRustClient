@@ -1,0 +1,1 @@
+- Starting a replay, joining a game, generating a map or loading co-op missions no longer pushes the list down.
