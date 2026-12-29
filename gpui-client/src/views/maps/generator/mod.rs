@@ -17,7 +17,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use faf_domain::protocol::map_generator::{is_generated_map, GeneratorOptions, ValidationIssue};
@@ -83,17 +83,6 @@ pub(in crate::views) fn open(
             .overlay_closable(false)
             .child(dialog_view.clone())
     });
-}
-
-pub(super) fn generated_placeholder() -> Arc<Image> {
-    static ART: OnceLock<Arc<Image>> = OnceLock::new();
-    ART.get_or_init(|| {
-        Arc::new(Image::from_bytes(
-            ImageFormat::Png,
-            include_bytes!("../../../../../ui/public/assets/mapgen-placeholder.png").to_vec(),
-        ))
-    })
-    .clone()
 }
 
 /// The dialog loads individual preview PNGs on demand. A progress tick must

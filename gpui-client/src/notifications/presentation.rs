@@ -94,22 +94,13 @@ impl NotificationArtwork {
     pub fn image_source(&self) -> Option<ImageSource> {
         match self {
             Self::Remote(url) => Some(ImageSource::from(url.clone())),
-            Self::MapGenPlaceholder => Some(ImageSource::from(mapgen_placeholder_image())),
+            Self::MapGenPlaceholder => Some(ImageSource::from(
+                crate::map_placeholder::generated_placeholder(),
+            )),
             Self::FafLogo => Some(ImageSource::from(faf_logo_svg_image())),
             Self::Missing => None,
         }
     }
-}
-
-fn mapgen_placeholder_image() -> Arc<Image> {
-    static ART: OnceLock<Arc<Image>> = OnceLock::new();
-    ART.get_or_init(|| {
-        Arc::new(Image::from_bytes(
-            ImageFormat::Png,
-            include_bytes!("../../../ui/public/assets/mapgen-placeholder.png").to_vec(),
-        ))
-    })
-    .clone()
 }
 
 fn faf_logo_svg_image() -> Arc<Image> {

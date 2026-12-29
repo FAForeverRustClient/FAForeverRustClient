@@ -16,12 +16,13 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::i18n::t;
+use crate::map_placeholder::generated_placeholder;
 use crate::theme::{icon, tokens};
 
 use super::controls::CONTROL_HEIGHT;
 use super::presentation::generator_parameters;
 use super::progress::{failure_notice, format_progress};
-use super::{generated_placeholder, GeneratorDialog};
+use super::GeneratorDialog;
 
 /// The kit's `Spinner`, turned by the window in the picture it already has.
 /// The kit's own draws the whole dialog again for every step.

@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use faf_domain::protocol::{map_generator::is_generated_map, map_generator_name};
 use faf_domain::state::tourney::{match_vault_map, BracketSide, PoolAction, TourneyMap};
@@ -621,10 +621,12 @@ fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
                 .object_fit(ObjectFit::Contain)
                 .into_any_element()
         } else if map.generated {
-            img(ImageSource::from(generated_art()))
-                .size_full()
-                .object_fit(ObjectFit::Contain)
-                .into_any_element()
+            img(ImageSource::from(
+                crate::map_placeholder::generated_placeholder(),
+            ))
+            .size_full()
+            .object_fit(ObjectFit::Contain)
+            .into_any_element()
         } else {
             muted(
                 t(if map.masked {
@@ -850,15 +852,4 @@ fn map_size(w: u32, h: u32) -> String {
             .to_owned(),
     };
     format!("{}x{}", km(w), km(h))
-}
-
-fn generated_art() -> Arc<Image> {
-    static ART: OnceLock<Arc<Image>> = OnceLock::new();
-    ART.get_or_init(|| {
-        Arc::new(Image::from_bytes(
-            ImageFormat::Png,
-            include_bytes!("../../../../../ui/public/assets/mapgen-placeholder.png").to_vec(),
-        ))
-    })
-    .clone()
 }
