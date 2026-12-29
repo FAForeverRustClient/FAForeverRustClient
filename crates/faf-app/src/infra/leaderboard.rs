@@ -4,9 +4,10 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use faf_domain::state::{
-    is_retired_leaderboard, leaderboard_display_rank, BoardRating, LeaderboardEntry,
-    LeaderboardTier, League, LeagueSeason, PlayerRatings, RatingLeaderboard, RatingPage,
-    RatingQuery, SeasonLeaderboard,
+    build_distribution_buckets, is_retired_leaderboard, leaderboard_display_rank, BoardRating,
+    LeaderboardEntry, LeaderboardTier, League, LeagueSeason, PlayerRatings, RatingDistribution,
+    RatingDistributionQuery, RatingLeaderboard, RatingPage, RatingQuery, SeasonLeaderboard,
+    RATING_DISTRIBUTION_THRESHOLDS,
 };
 use futures_util::{stream, StreamExt, TryStreamExt};
 use serde_json::Value;
@@ -261,6 +262,41 @@ impl LeaderboardClient {
         total_records(&doc).ok_or_else(|| "no totals in the response".to_string())
     }
 
+    async fn distribution_count(
+        &self,
+        population: &str,
+        rating_filter: Option<&str>,
+        token: &str,
+    ) -> Result<i32, String> {
+        let filter = rating_filter.map_or_else(
+            || format!("({population})"),
+            |clause| format!("({population};{clause})"),
+        );
+        let mut url = self.collection_url("leaderboardRating")?;
+        url.query_pairs_mut()
+            .append_pair("filter", &filter)
+            .append_pair("page[size]", "1")
+            .append_pair("page[totals]", "yes");
+        let doc = self.get_json(url, token).await?;
+        total_records(&doc).ok_or_else(|| "no totals in the response".to_string())
+    }
+
+    async fn own_board_rating(
+        &self,
+        board: &str,
+        player_id: i32,
+        token: &str,
+    ) -> Result<Option<BoardStanding>, String> {
+        // The marker is a comparison with the board, even for inactive players.
+        let population = distribution_population(board, None);
+        let mut url = self.collection_url("leaderboardRating")?;
+        url.query_pairs_mut()
+            .append_pair("filter", &format!("({population};player.id=={player_id})"))
+            .append_pair("page[size]", "1");
+        let doc = self.get_json(url, token).await?;
+        Ok(doc.data.first().and_then(BoardStanding::parse))
+    }
+
     /// Give the rows of a name search their real place on the board.
     ///
     /// A page of the board is a listing: the third row of the first page is
@@ -477,6 +513,92 @@ impl LeaderboardPort for LeaderboardClient {
         })
     }
 
+    async fn load_rating_distribution(
+        &self,
+        query: &RatingDistributionQuery,
+        own_player_id: Option<i32>,
+    ) -> Result<RatingDistribution, String> {
+        let token = self.token()?;
+        let cutoff = query.active_only.then(|| {
+            (chrono::Utc::now() - chrono::Duration::days(30))
+                .format("%Y-%m-%dT%H:%M:%SZ")
+                .to_string()
+        });
+        // Counts and rank use the same activity window.
+        let population = distribution_population(&query.leaderboard, cutoff.as_deref());
+        let population = population.as_str();
+
+        let total = self.distribution_count(population, None, &token).await?;
+        if total <= 0 {
+            return Ok(RatingDistribution {
+                leaderboard: query.leaderboard.clone(),
+                active_only: query.active_only,
+                total_players: 0,
+                buckets: build_distribution_buckets(
+                    0,
+                    &RATING_DISTRIBUTION_THRESHOLDS
+                        .iter()
+                        .map(|&t| (t, 0))
+                        .collect::<Vec<_>>(),
+                ),
+                own_player_id,
+                own_rating: None,
+                own_rank: None,
+            });
+        }
+
+        let cumulative: Vec<(i32, i32)> = stream::iter(RATING_DISTRIBUTION_THRESHOLDS)
+            .map(|threshold| {
+                let token = token.as_str();
+                async move {
+                    let clause = distribution_threshold(threshold);
+                    let count = self
+                        .distribution_count(population, Some(&clause), token)
+                        .await?;
+                    Ok::<(i32, i32), String>((threshold, count))
+                }
+            })
+            .buffer_unordered(PAGE_CONCURRENCY)
+            .try_collect()
+            .await?;
+
+        let buckets = build_distribution_buckets(total, &cumulative);
+
+        let (own_player_id, own_rating, own_rank) = if let Some(player_id) = own_player_id {
+            match self
+                .own_board_rating(&query.leaderboard, player_id, &token)
+                .await
+            {
+                Ok(Some(standing)) => {
+                    let rank = if standing.in_group(cutoff.as_deref()) {
+                        let clause = format!("rating=gt={}", standing.rating);
+                        self.distribution_count(population, Some(&clause), &token)
+                            .await
+                            .ok()
+                            .map(|above| above.saturating_add(1).clamp(1, total))
+                    } else {
+                        None
+                    };
+                    (Some(player_id), Some(standing.rating.round() as i32), rank)
+                }
+                Ok(None) => (Some(player_id), None, None),
+                Err(_) => (None, None, None),
+            }
+        } else {
+            (None, None, None)
+        };
+
+        Ok(RatingDistribution {
+            leaderboard: query.leaderboard.clone(),
+            active_only: query.active_only,
+            total_players: total,
+            buckets,
+            own_player_id,
+            own_rating,
+            own_rank,
+        })
+    }
+
     async fn cached_catalog(&self) -> Option<(u32, (Vec<RatingLeaderboard>, Vec<League>))> {
         super::response_cache::read(CACHE_KIND, CATALOG_KEY.into(), &self.config.api_base)
             .await
@@ -513,6 +635,78 @@ impl LeaderboardPort for LeaderboardClient {
             CACHE_LIMIT,
         );
     }
+
+    async fn cached_distribution(
+        &self,
+        query: &RatingDistributionQuery,
+    ) -> Option<(u32, RatingDistribution)> {
+        let key = distribution_cache_key(query);
+        super::response_cache::read(CACHE_KIND, key, &self.config.api_base)
+            .await
+            .map(|cached| (cached.timestamp(), cached.value))
+    }
+
+    async fn store_distribution(
+        &self,
+        query: &RatingDistributionQuery,
+        distribution: &RatingDistribution,
+    ) {
+        super::response_cache::write(
+            CACHE_KIND,
+            distribution_cache_key(query),
+            &self.config.api_base,
+            distribution.without_own_player(),
+            CACHE_LIMIT,
+        );
+    }
+}
+
+struct BoardStanding {
+    rating: f64,
+    updated: Option<chrono::DateTime<chrono::FixedOffset>>,
+}
+
+impl BoardStanding {
+    fn parse(row: &JsonApiResource) -> Option<Self> {
+        Some(Self {
+            rating: f64_attr(row, "rating")?,
+            updated: string_attr(row, "updateTime")
+                .and_then(|time| chrono::DateTime::parse_from_rfc3339(time).ok()),
+        })
+    }
+
+    fn in_group(&self, cutoff: Option<&str>) -> bool {
+        cutoff.is_none_or(|at| {
+            self.updated
+                .zip(chrono::DateTime::parse_from_rfc3339(at).ok())
+                .is_some_and(|(updated, start)| updated >= start)
+        })
+    }
+}
+
+fn distribution_population(board: &str, cutoff: Option<&str>) -> String {
+    let mut population = format!(
+        "leaderboard.technicalName==\"{}\"",
+        escape_filter_value(board)
+    );
+    if let Some(at) = cutoff {
+        population.push_str(&format!(";updateTime=ge=\"{at}\""));
+    }
+    population
+}
+
+// The leaderboard displays ratings rounded to the nearest integer. Negative
+// half points round away from zero, so -0.5 still belongs below zero.
+fn distribution_threshold(threshold: i32) -> String {
+    let comparison = if threshold == 0 { "gt" } else { "ge" };
+    format!("rating={comparison}={}", f64::from(threshold) - 0.5)
+}
+
+fn distribution_cache_key(query: &RatingDistributionQuery) -> String {
+    format!(
+        "distribution-v2 {} active {}",
+        query.leaderboard, query.active_only
+    )
 }
 
 /// Stored boards: the board list and the pages browsed most recently.
@@ -1125,6 +1319,76 @@ impl LeaderboardPort for FakeLeaderboard {
         }
         Ok(SeasonLeaderboard { entries, tiers })
     }
+
+    async fn load_rating_distribution(
+        &self,
+        query: &RatingDistributionQuery,
+        own_player_id: Option<i32>,
+    ) -> Result<RatingDistribution, String> {
+        let (center, sigma, scale) = match query.leaderboard.as_str() {
+            "ladder_1v1" => (880.0_f64, 410.0_f64, 2400.0_f64),
+            "tmm_2v2" => (1020.0_f64, 380.0_f64, 1900.0_f64),
+            _ => (960.0_f64, 430.0_f64, 4800.0_f64),
+        };
+        let mult = if query.active_only { 1.0 } else { 2.4 };
+        let mut buckets = Vec::with_capacity(RATING_DISTRIBUTION_THRESHOLDS.len() + 1);
+        let mut total = 0_i32;
+        let density = |mid: f64| -> i32 {
+            let z = (mid - center) / sigma;
+            let raw = (scale * mult * 0.095) * (-0.5 * z * z).exp();
+            raw.round().max(0.0) as i32
+        };
+
+        let low = density(-120.0).max(12);
+        total += low;
+        buckets.push(faf_domain::state::RatingDistributionBucket {
+            min_rating: None,
+            max_rating: Some(RATING_DISTRIBUTION_THRESHOLDS[0]),
+            count: low,
+        });
+        for window in RATING_DISTRIBUTION_THRESHOLDS.windows(2) {
+            let lo = window[0];
+            let hi = window[1];
+            let count = density((lo + hi) as f64 * 0.5);
+            total += count;
+            buckets.push(faf_domain::state::RatingDistributionBucket {
+                min_rating: Some(lo),
+                max_rating: Some(hi),
+                count,
+            });
+        }
+        let high = density(2500.0).max(4);
+        total += high;
+        buckets.push(faf_domain::state::RatingDistributionBucket {
+            min_rating: Some(*RATING_DISTRIBUTION_THRESHOLDS.last().expect("non-empty")),
+            max_rating: None,
+            count: high,
+        });
+
+        let own_rating = own_player_id.map(|id| match query.leaderboard.as_str() {
+            "ladder_1v1" => 1400 + (id % 20) * 10,
+            "tmm_2v2" => 1320 + (id % 20) * 10,
+            _ => 1500 + (id % 20) * 10,
+        });
+        let own_rank = own_rating.map(|rating| {
+            let above: i32 = buckets
+                .iter()
+                .filter(|b| b.min_rating.is_some_and(|lo| lo > rating))
+                .map(|b| b.count)
+                .sum();
+            above.saturating_add(1).min(total.max(1))
+        });
+
+        Ok(RatingDistribution {
+            leaderboard: query.leaderboard.clone(),
+            active_only: query.active_only,
+            total_players: total,
+            buckets,
+            own_player_id: own_rating.and(own_player_id),
+            own_rating,
+            own_rank,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -1441,5 +1705,61 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(total_records(&doc), Some(12));
+    }
+
+    #[test]
+    fn inactive_rating_is_visible_but_only_ranked_in_eligible_groups() {
+        let doc: JsonApiDoc = serde_json::from_value(json!({
+            "data": [
+                {"type":"leaderboardRating","id":"1","attributes":{
+                    "rating":1234.75,"updateTime":"2026-01-01T01:00:00+01:00"
+                }},
+                {"type":"leaderboardRating","id":"2","attributes":{"rating":0.0}}
+            ]
+        }))
+        .unwrap();
+        let standing = BoardStanding::parse(&doc.data[0]).unwrap();
+        assert_eq!(standing.rating, 1234.75);
+        assert!(standing.in_group(None));
+        assert!(standing.in_group(Some("2026-01-01T00:00:00Z")));
+        assert!(!standing.in_group(Some("2026-01-01T00:00:01Z")));
+        let undated = BoardStanding::parse(&doc.data[1]).unwrap();
+        assert!(undated.in_group(None));
+        assert!(!undated.in_group(Some("2026-01-01T00:00:00Z")));
+    }
+
+    #[test]
+    fn distribution_uses_the_selected_population_and_displayed_rating() {
+        let board = r#"leaderboard.technicalName=="global""#;
+        assert_eq!(distribution_population("global", None), board);
+        assert_eq!(
+            distribution_population("global", Some("2026-01-01T00:00:00Z")),
+            format!(r#"{board};updateTime=ge="2026-01-01T00:00:00Z""#)
+        );
+        assert_eq!(distribution_threshold(0), "rating=gt=-0.5");
+        assert_eq!(distribution_threshold(100), "rating=ge=99.5");
+        assert_eq!(distribution_threshold(2400), "rating=ge=2399.5");
+    }
+
+    #[tokio::test]
+    async fn fake_rating_distribution_matches_population_and_own_rank() {
+        let fake = FakeLeaderboard;
+        let query = RatingDistributionQuery {
+            leaderboard: "global".into(),
+            active_only: true,
+        };
+        let dist = fake
+            .load_rating_distribution(&query, Some(42))
+            .await
+            .expect("fake distribution");
+        let sum: i32 = dist.buckets.iter().map(|b| b.count).sum();
+        assert_eq!(sum, dist.total_players);
+        assert!(dist.total_players > 100);
+        assert_eq!(dist.own_player_id, Some(42));
+        assert!(dist.own_rating.is_some());
+        assert!(dist
+            .own_rank
+            .is_some_and(|r| r >= 1 && r <= dist.total_players));
+        assert!(dist.estimated_median_rating().is_some());
     }
 }

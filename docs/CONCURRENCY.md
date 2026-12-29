@@ -69,7 +69,7 @@ Generated from `command_policy.rs`. Regenerate with `cargo test -p faf-app --lib
 
 | Lane | Policy patterns |
 |---|---|
-| `Ordinary` | 257 |
+| `Ordinary` | 258 |
 | `Priority` | 34 |
 
 ### Priority commands
@@ -97,7 +97,7 @@ Generated from `command_policy.rs`. Regenerate with `cargo test -p faf-app --lib
 | `Concurrent` | 193 |
 | `SingleFlight` | 24 |
 | `Serial` | 20 |
-| `Latest` | 7 |
+| `Latest` | 8 |
 | `ServiceGuarded` | 47 |
 
 ### Keys
@@ -110,6 +110,7 @@ Generated from `command_policy.rs`. Regenerate with `cargo test -p faf-app --lib
 | `MapSearch` | `Latest` | `Maps::SearchVault`, `Maps::VisitVault` |
 | `ModSearch` | `Latest` | `Mods::SearchVault`, `Mods::VisitVault` |
 | `RatingSearch` | `Latest` | `Leaderboard::LoadRatings` |
+| `RatingDistribution` | `Latest` | `Leaderboard::LoadDistribution` |
 | `AccountLookup` | `Latest` | `PlayerCard::LookUpAccounts` |
 | `EventQuery` | `Serial` | `Events::SetQuery` |
 | `MapVault` | `SingleFlight` | `Maps::LoadVault` |

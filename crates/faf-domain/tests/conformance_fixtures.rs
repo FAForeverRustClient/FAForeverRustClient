@@ -8932,6 +8932,48 @@ fn transition_cases() -> Vec<Case> {
                 .into(),
                 // Changing league drops all of it.
                 LeaderboardEvent::SeasonsLoading { league_id: 4 }.into(),
+                // Rating distribution lifecycle: loading, cached copy, live copy, failure.
+                LeaderboardEvent::DistributionLoading {
+                    query: RatingDistributionQuery {
+                        leaderboard: "global".into(),
+                        active_only: true,
+                    },
+                }
+                .into(),
+                LeaderboardEvent::DistributionLoaded {
+                    cached_at: Some(1_700_000_000),
+                    distribution: RatingDistribution {
+                        leaderboard: "global".into(),
+                        active_only: true,
+                        total_players: 100,
+                        buckets: build_distribution_buckets(100, &[(0, 95), (1000, 40)]),
+                        own_player_id: None,
+                        own_rating: None,
+                        own_rank: None,
+                    },
+                }
+                .into(),
+                LeaderboardEvent::DistributionLoadFailed { reason: "offline".into() }.into(),
+                LeaderboardEvent::DistributionLoading {
+                    query: RatingDistributionQuery { leaderboard: "global".into(), active_only: true },
+                }.into(),
+                LeaderboardEvent::DistributionLoaded {
+                    cached_at: None,
+                    distribution: RatingDistribution {
+                        leaderboard: "global".into(),
+                        active_only: true,
+                        total_players: 100,
+                        buckets: build_distribution_buckets(100, &[(0, 95), (1000, 40)]),
+                        own_player_id: Some(7),
+                        own_rating: Some(1250),
+                        own_rank: Some(18),
+                    },
+                }
+                .into(),
+                LeaderboardEvent::DistributionLoadFailed {
+                    reason: "503".into(),
+                }
+                .into(),
             ],
         ),
         // ── maps ─────────────────────────────────────────────────────────
