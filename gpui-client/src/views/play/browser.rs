@@ -2083,6 +2083,20 @@ impl PlayView {
                     .child(summary_row(t("lobby.details.averageRating"), rating)),
             )
             .when(!mods.is_empty(), |node| {
+                let tag = |button: crate::controls::Button| {
+                    button
+                        .with_variant(Default::default())
+                        .small()
+                        .h(px(22.))
+                        .min_w_0()
+                        .max_w_full()
+                        .px(px(6.))
+                        .rounded(colors.radius("sm"))
+                        .border_color(colors.border)
+                        .bg(colors.surface_raised)
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::NORMAL)
+                };
                 node.child(
                     div()
                         .mt(px(10.))
@@ -2094,12 +2108,12 @@ impl PlayView {
                                 .items_center()
                                 .gap(px(6.))
                                 .children(mods.into_iter().enumerate().map(|(ix, name)| {
-                                    crate::views::mods::vault_link(
+                                    tag(crate::views::mods::vault_link(
                                         &self.core,
                                         ("detail-sim-mod", ix),
                                         name,
                                         false,
-                                    )
+                                    ))
                                 }))
                                 .when(game.sim_mods.len() > 4, |section| {
                                     let label = if expanded {
@@ -2111,10 +2125,10 @@ impl PlayView {
                                         )
                                     };
                                     section.child(
-                                        crate::controls::button("toggle-detail-mods")
-                                            .ghost()
-                                            .h(px(24.))
-                                            .px(px(6.))
+                                        tag(crate::controls::button("toggle-detail-mods"))
+                                            .bg(colors.surface_hover)
+                                            .text_color(colors.muted)
+                                            .font_weight(FontWeight::SEMIBOLD)
                                             .label(label)
                                             .aria_expanded(expanded)
                                             .on_click(cx.listener(move |this, _, _, cx| {
