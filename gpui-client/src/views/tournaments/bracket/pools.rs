@@ -213,7 +213,13 @@ pub(super) fn round_tools(
                                                         .into_any_element()
                                                 } else {
                                                     maps::grid(
-                                                        visible, event, state, &context, organiser,
+                                                        &ui.read(cx).map_grids,
+                                                        &format!("round:{pool_id}"),
+                                                        visible,
+                                                        event,
+                                                        state,
+                                                        &context,
+                                                        organiser,
                                                         false,
                                                     )
                                                 })

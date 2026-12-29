@@ -1,5 +1,5 @@
-use std::cell::Cell;
-use std::collections::HashSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
@@ -12,6 +12,27 @@ use super::super::super::site::rich_document;
 use super::*;
 use crate::i18n::{t_args, t_plural};
 
+/// What the map grids of one event keep between draws.
+#[derive(Default)]
+pub(super) struct Kept {
+    lists: RefCell<HashMap<String, ListState>>,
+}
+
+impl Kept {
+    /// The scroll state of the grid `key`, holding `rows` rows.
+    fn list(&self, key: &str, rows: usize) -> ListState {
+        let mut lists = self.lists.borrow_mut();
+        let list = lists
+            .entry(key.to_owned())
+            .or_insert_with(|| ListState::new(rows, ListAlignment::Top, px(220.)));
+        let old = list.item_count();
+        if old != rows {
+            list.splice(old.min(rows)..old, rows.saturating_sub(old));
+        }
+        list.clone()
+    }
+}
+
 pub(super) fn render(
     event: &Tourney,
     state: &AppState,
@@ -20,6 +41,7 @@ pub(super) fn render(
     cx: &Context<TournamentsView>,
 ) -> Div {
     let colors = d.colors;
+    let kept = &d.ui.read(cx).map_grids;
     let visible = event
         .map_db
         .iter()
@@ -214,7 +236,8 @@ pub(super) fn render(
                     .child(if maps.is_empty() {
                         muted(t("tournaments.pools.empty"), colors).into_any_element()
                     } else {
-                        grid(maps, event, state, d, organiser, only_pool)
+                        let key = format!("pool:{}", pool.id);
+                        grid(kept, &key, maps, event, state, d, organiser, only_pool)
                     })
                     .children(warning.map(|message| {
                         div()
@@ -248,7 +271,7 @@ pub(super) fn render(
                     .text_size(px(13.))
                     .into_any_element()
                 } else {
-                    grid(visible, event, state, d, organiser, true)
+                    grid(kept, "all", visible, event, state, d, organiser, true)
                 }),
         );
     }
@@ -331,7 +354,10 @@ struct Tile {
     base: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn grid(
+    kept: &Kept,
+    key: &str,
     maps: Vec<&TourneyMap>,
     event: &Tourney,
     state: &AppState,
@@ -479,8 +505,7 @@ pub(super) fn grid(
     }
     let len = tiles.len().div_ceil(columns);
     let palette = d.colors.clone();
-    let list = ListState::new(len, ListAlignment::Top, px(220.));
-    list_element(list, tiles, columns, palette, details, len)
+    list_element(kept.list(key, len), tiles, columns, palette, details, len)
 }
 
 fn list_element(

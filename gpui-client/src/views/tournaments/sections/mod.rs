@@ -42,6 +42,7 @@ pub(in crate::views::tournaments) struct DetailUi {
     pub(in crate::views::tournaments) manage_notes: bool,
     pub(in crate::views::tournaments) manage_lists: super::super::manage::Lists,
     pub(super) audit_list: ListState,
+    map_grids: maps::Kept,
     _poll: Task<()>,
     _settings: Subscription,
 }
@@ -162,6 +163,7 @@ impl DetailUi {
             manage_notes: false,
             manage_lists: super::super::manage::Lists::default(),
             audit_list: ListState::new(0, ListAlignment::Top, px(150.)),
+            map_grids: maps::Kept::default(),
             _poll: poll,
             _settings: settings,
         }
