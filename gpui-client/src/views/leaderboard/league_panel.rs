@@ -629,6 +629,7 @@ impl LeaderboardView {
             .aria_label(crate::i18n::label("leaderboard.leagues.population"))
             .flex()
             .items_end()
+            .gap(colors.space(2))
             .overflow_x_scroll()
             .restrict_scroll_to_axis()
             .px(colors.space(1))
@@ -638,8 +639,7 @@ impl LeaderboardView {
             .children(groups.into_iter().map(|(division, group)| {
                 let color = names::division_color(&division, cx);
                 let grandmaster = names::is_grandmaster(&division);
-                // Give every tier the same slot, including at division boundaries.
-                // Only the bar inside the slot has a maximum width.
+                // Equal tier slots keep the extra gap exclusive to division boundaries.
                 div()
                     .flex()
                     .flex_col()
@@ -696,7 +696,7 @@ impl LeaderboardView {
                                             .child(
                                                 div()
                                                     .w_full()
-                                                    .max_w(px(28.))
+                                                    .max_w(px(30.))
                                                     .h(px(height))
                                                     .rounded_t(colors.radius("sm"))
                                                     .bg(color)
