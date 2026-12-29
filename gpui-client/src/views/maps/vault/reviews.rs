@@ -357,38 +357,83 @@ impl Reviews {
         } else {
             review.player.clone()
         };
+        let text = review.text.trim();
+        let filled = review.score.clamp(0, MAX_SCORE);
         div()
             .id(("vault-review", index))
+            // A list row is only as wide as its content without this.
+            .w_full()
             .flex()
             .flex_col()
             .gap(theme.space(1))
-            .p(theme.space(2))
+            .py(theme.space(3))
+            .pl(theme.space(2))
+            .pr(theme.space(4))
             .border_b_1()
             .border_color(theme.border)
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .gap(theme.space(2))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(player))
+                    .items_center()
+                    .gap(theme.space(3))
                     .child(
                         div()
-                            .text_color(theme.muted)
-                            .child(score_label(&review.score.to_string())),
+                            .id(("vault-review-score", index))
+                            .role(Role::Image)
+                            .aria_label(score_label(&review.score.to_string()))
+                            .flex()
+                            .flex_none()
+                            .gap(px(2.))
+                            .children((MIN_SCORE..=MAX_SCORE).map(|step| {
+                                let on = step <= filled;
+                                div()
+                                    .flex()
+                                    .text_color(if on {
+                                        theme.color("rating")
+                                    } else {
+                                        theme.subtle
+                                    })
+                                    .child(crate::theme::star(on).size(px(14.)))
+                            })),
                     )
-                    .when(!review.version.is_empty(), |row| {
-                        row.child(
-                            div()
-                                .text_color(theme.muted)
-                                .child(t_args("reviews.version", &[("version", &review.version)])),
-                        )
-                    }),
+                    // One width for every version, so the names line up.
+                    .child(
+                        div()
+                            .flex_none()
+                            .min_w(px(VERSION_WIDTH))
+                            .text_size(px(12.))
+                            .text_color(theme.muted)
+                            .when(!review.version.is_empty(), |cell| {
+                                cell.child(t_args(
+                                    "reviews.version",
+                                    &[("version", &review.version)],
+                                ))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(player),
+                    ),
             )
-            .when(!review.text.is_empty(), |row| {
-                row.child(review.text.clone())
+            .when(!text.is_empty(), |row| {
+                row.child(div().w_full().child(text.to_owned()))
             })
             .into_any_element()
     }
+}
+
+/// Room for "version 100" in the longest of the client's languages.
+const VERSION_WIDTH: f32 = 84.;
+
+/// The list takes what a tall window has left beside the rest of the dialog,
+/// and never less than a quarter of a small one.
+fn list_height(viewport: Pixels) -> Pixels {
+    let quarter = (viewport * 0.25).clamp(px(84.), px(220.));
+    (viewport * 0.8 - px(430.)).clamp(quarter, px(480.))
 }
 
 fn score_label(score: &str) -> String {
@@ -454,7 +499,7 @@ impl Render for Reviews {
                         .child(other_heading),
                 )
                 .when(!self.others.is_empty(), |panel| {
-                    let height = (window.viewport_size().height * 0.25).clamp(px(84.), px(220.));
+                    let height = list_height(window.viewport_size().height);
                     panel.child(crate::scrollbars::variable(
                         self.grid.list.clone(),
                         list(self.grid.list.clone(), cx.processor(Self::row))
@@ -469,5 +514,19 @@ impl Render for Reviews {
             .gap(theme.space(3))
             .text_size(px(13.))
             .child(body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::px;
+
+    use super::list_height;
+
+    #[test]
+    fn the_list_grows_with_the_window() {
+        assert_eq!(list_height(px(600.)), px(150.));
+        assert!(list_height(px(1000.)) > px(220.));
+        assert_eq!(list_height(px(1385.)), px(480.));
     }
 }
