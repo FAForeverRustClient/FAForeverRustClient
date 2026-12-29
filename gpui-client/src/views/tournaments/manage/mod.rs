@@ -13,6 +13,7 @@ use crate::controls::Button;
 use faf_domain::state::tourney::{
     Tourney, TourneyAdmin, TourneyState, TourneyStatus, TourneyWrite,
 };
+use faf_domain::state::MapsState;
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{Disableable, IconName, Selectable};
 use gpui_kit::prelude::*;
@@ -61,6 +62,7 @@ impl Group {
 pub(in crate::views::tournaments) fn render(
     event: &Tourney,
     state: &TourneyState,
+    maps: &MapsState,
     core: &Entity<Core>,
     ui: &Entity<DetailUi>,
     cx: &Context<TournamentsView>,
@@ -70,6 +72,7 @@ pub(in crate::views::tournaments) fn render(
     let panel = Manage {
         event,
         state,
+        maps,
         core,
         colors,
         cx,
@@ -238,9 +241,13 @@ pub(in crate::views::tournaments) fn render(
         )
 }
 
+/// Built while the state's read lock is held, so nothing drawn from here may
+/// read the state again through `core`: a second read waits behind a writer
+/// that is itself waiting for the first one.
 pub(super) struct Manage<'a> {
     event: &'a Tourney,
     state: &'a TourneyState,
+    maps: &'a MapsState,
     core: &'a Entity<Core>,
     colors: &'a Tokens,
     cx: &'a App,
@@ -360,14 +367,15 @@ impl Manage<'_> {
             list(items.clone(), move |index, _, cx| {
                 let core = &core;
                 core.read(cx)
-                    .read(|state| {
-                        let state = &state.tourney;
+                    .read(|app| {
+                        let state = &app.tourney;
                         let event = state
                             .open_event()
                             .filter(|event| event.id == tournament_id)?;
                         let panel = Manage {
                             event,
                             state,
+                            maps: &app.maps,
                             core,
                             colors: tokens(cx),
                             cx,

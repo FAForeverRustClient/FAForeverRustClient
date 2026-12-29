@@ -205,7 +205,7 @@ pub(super) fn render(
             Section::Chat => div().min_w_0().child(d.ui.read(cx).chat.clone()),
             Section::Log if organiser => audit_log(event, d, cx),
             Section::Manage if organiser => {
-                super::super::manage::render(event, s, d.core, d.ui, cx)
+                super::super::manage::render(event, s, &state.maps, d.core, d.ui, cx)
             }
             _ => return None,
         };
