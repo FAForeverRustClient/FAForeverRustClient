@@ -1862,15 +1862,20 @@ impl PlayView {
         let summary_row = |label: String, value: AnyElement| {
             div()
                 .flex()
-                .justify_between()
                 .gap(px(12.))
                 .py(px(8.))
                 .border_b_1()
                 .border_color(colors.border)
                 .text_size(px(12.))
-                .child(div().text_color(colors.muted).child(label))
-                .child(div().text_right().child(value))
+                .child(div().flex_none().text_color(colors.muted).child(label))
+                .child(div().flex_1().min_w_0().text_right().child(value))
         };
+        let map_name = div()
+            .id(("game-detail-map-name", id as usize))
+            .w_full()
+            .truncate()
+            .child(map.clone())
+            .tooltip(move |window, cx| Tooltip::new(map.clone()).build(window, cx));
         let section_title = |text: String| {
             div()
                 .mb(px(7.))
@@ -2071,7 +2076,10 @@ impl PlayView {
                     .mt(px(12.))
                     .border_t_1()
                     .border_color(colors.border)
-                    .child(summary_row(t("lobby.details.map"), map.into_any_element()))
+                    .child(summary_row(
+                        t("lobby.details.map"),
+                        map_name.into_any_element(),
+                    ))
                     .children(size.map(|size| {
                         summary_row(t("lobby.details.mapSize"), size.into_any_element())
                     }))
