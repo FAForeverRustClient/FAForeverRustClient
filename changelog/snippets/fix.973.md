@@ -1,0 +1,1 @@
+- Signing out now also ends this sign-in at FAF's login server, not only on your computer.
