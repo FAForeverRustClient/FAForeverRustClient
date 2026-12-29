@@ -179,8 +179,8 @@ impl ClassicWindow {
     }
 }
 
-/// The classic client's window, when it is installed beside this one and was
-/// used after `native` was written.
+/// The classic client's window, when that client was used after `native` was
+/// written: the first start after an update that replaced it.
 #[cfg(windows)]
 fn classic_window(native: Option<&std::path::Path>) -> Option<Saved> {
     use windows::Win32::Foundation::{POINT, RECT};
@@ -190,7 +190,8 @@ fn classic_window(native: Option<&std::path::Path>) -> Option<Saved> {
     };
     use windows::Win32::UI::WindowsAndMessaging::{WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW};
 
-    if !faf_app::infra::client_choice::is_shared_install(faf_domain::native::ClientKind::Native) {
+    // A development build runs beside an installed client and keeps to itself.
+    if cfg!(debug_assertions) {
         return None;
     }
     let path = dirs::config_dir()?

@@ -417,9 +417,10 @@ pub fn start(cx: &mut gpui_kit::App) -> (Entity<Core>, Runtime) {
     let region = faf_app::infra::region::choose(settings.general.region);
     tracing::info!(?region, "FAF addresses");
     // GitHubUpdates captures the installer choice when ports_from_env runs.
-    // Only shared Windows installs use the classic client's installers.
-    if !faf_app::infra::client_choice::is_shared_install(faf_domain::native::ClientKind::Native) {
-        faf_app::infra::offer_native_beta_installers();
+    // On Windows this client is the one the release's installer carries; on
+    // Linux it is an archive that no installer may replace.
+    if !cfg!(windows) {
+        faf_app::infra::offer_no_installers();
     }
     let (core, runtime) = start_with_ports(faf_app::infra::ports_from_env, cx);
     runtime.0.spawn(async {

@@ -752,7 +752,7 @@ pub fn render_updates_panel(
         .into_any_element(),
     );
 
-    // Back to the classic client, where the shared installer carries both.
+    // Back to the classic client, where 1.2.0 or 1.2.1 installed both.
     if faf_app::infra::client_choice::is_shared_install(ClientKind::Native) {
         let core_switch = core.clone();
         rows.push(
