@@ -1,0 +1,3 @@
+- The Leagues population chart now spaces bars evenly across divisions.
+- On narrow windows, you can scroll the population chart sideways to see every tier.
+- “Show more” now appears after the last displayed league player instead of staying pinned below the table.
