@@ -23,8 +23,8 @@ use crate::theme::{icon, tokens};
 use super::coop::model::plain_error;
 use model::{
     by_share, cycle_age_in_days, faction_color_token, faction_number, galactic_war_faction_label,
-    megabytes, now_unix_seconds, online_commanders, planets_total, ring_segments, sky, RingSegment,
-    NO_VALUE, SKY_HEIGHT, SKY_WIDTH, UNKNOWN_FACTION,
+    megabytes, now_unix_seconds, online_commanders, planets_total, ring_segments, sky, star_fade,
+    RingSegment, Star, NEBULA, NO_VALUE, SKY_HEIGHT, SKY_WIDTH, UNKNOWN_FACTION,
 };
 
 const POLL_INTERVAL: Duration = Duration::from_secs(60);
@@ -232,11 +232,7 @@ impl GalacticWarView {
             GalacticWarStatus::Failed { reason } => Some(reason.clone()),
             _ => None,
         };
-        let panel_bg = if theme_color.is_some() {
-            colors.surface.opacity(0.86)
-        } else {
-            colors.surface
-        };
+        let panel_bg = colors.surface.opacity(0.86);
 
         div()
             .id("gw-info-column")
@@ -786,11 +782,7 @@ impl GalacticWarView {
                     ),
             );
 
-        let board_bg = if theme_color.is_some() {
-            colors.surface.opacity(0.84)
-        } else {
-            colors.surface
-        };
+        let board_bg = colors.surface.opacity(0.84);
 
         let cycle_board = div()
             .id("gw-cycle-board")
@@ -986,11 +978,7 @@ impl GalacticWarView {
         cx: &App,
     ) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let panel_bg = if theme_color.is_some() {
-            colors.surface.opacity(0.86)
-        } else {
-            colors.surface
-        };
+        let panel_bg = colors.surface.opacity(0.86);
         div()
             .id("gw-how-column")
             .when(!stacked, |column| column.flex_1())
@@ -1066,57 +1054,72 @@ impl Render for GalacticWarView {
         let theme_color = own_number.map(|number| colors.color(faction_color_token(number)));
         let star_color = colors.text;
 
-        let backdrop = theme_color.map(|tint| {
-            canvas(
-                |_, _, _| {},
-                move |bounds, _, window, _| {
-                    let width = f32::from(bounds.size.width).max(1.0);
-                    let height = f32::from(bounds.size.height).max(1.0);
-                    // Subtle faction nebula wash behind the top hero.
-                    window.paint_quad(fill(
-                        Bounds::new(bounds.origin, size(px(width), px(height * 0.45))),
-                        tint.opacity(0.06),
-                    ));
-                    let field = sky();
-                    let scale = (width / SKY_WIDTH).max(height / SKY_HEIGHT);
-                    let offset_x = (width - SKY_WIDTH * scale) * 0.5;
-                    let offset_y = (height - SKY_HEIGHT * scale) * 0.5;
-                    for star in &field.faint {
-                        let sx = f32::from(bounds.origin.x) + offset_x + star.x * scale;
-                        let sy = f32::from(bounds.origin.y) + offset_y + star.y * scale;
-                        let d = (star.r * 2.0).max(1.0);
-                        window.paint_quad(fill(
-                            Bounds::new(
-                                point(px(sx - d * 0.5), px(sy - d * 0.5)),
-                                size(px(d), px(d)),
-                            ),
-                            star_color.opacity(star.opacity * 0.55),
-                        ));
+        // The sky is there with or without a faction, as in the web client; a
+        // player without one gets the nebula in a neutral colour (#966).
+        let tint = theme_color.unwrap_or(colors.muted);
+        let backdrop = canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                let width = f32::from(bounds.size.width).max(1.0);
+                let height = f32::from(bounds.size.height).max(1.0);
+                let origin = bounds.origin;
+                // GPUI has no radial gradient; the shadow of a rounded shape
+                // is its soft cloud.
+                for cloud in &NEBULA {
+                    let (rx, ry) = (cloud.rx * width, cloud.ry * height);
+                    let blur = rx.min(ry) * 0.38;
+                    let (rx, ry) = (rx - blur * 1.3, ry - blur * 1.3);
+                    window.paint_drop_shadows(
+                        Bounds::new(
+                            origin + point(px(cloud.x * width - rx), px(cloud.y * height - ry)),
+                            size(px(rx * 2.0), px(ry * 2.0)),
+                        ),
+                        Corners::all(px(rx.min(ry))),
+                        &[BoxShadow {
+                            color: tint.opacity(cloud.opacity),
+                            offset: point(px(0.), px(0.)),
+                            blur_radius: px(blur),
+                            spread_radius: px(0.),
+                            inset: false,
+                        }],
+                    );
+                }
+                let field = sky();
+                let scale = (width / SKY_WIDTH).max(height / SKY_HEIGHT);
+                let offset_x = (width - SKY_WIDTH * scale) * 0.5;
+                let offset_y = (height - SKY_HEIGHT * scale) * 0.5;
+                let mut dot = |star: &Star, diameter: f32, opacity: f32| {
+                    let x = offset_x + star.x * scale;
+                    let y = offset_y + star.y * scale;
+                    let opacity = opacity * star_fade(x / width, y / height);
+                    if opacity <= 0.0 {
+                        return;
                     }
-                    for star in &field.bright {
-                        let sx = f32::from(bounds.origin.x) + offset_x + star.x * scale;
-                        let sy = f32::from(bounds.origin.y) + offset_y + star.y * scale;
-                        let halo = star.r * 6.0;
-                        window.paint_quad(fill(
+                    window.paint_quad(
+                        fill(
                             Bounds::new(
-                                point(px(sx - halo * 0.5), px(sy - halo * 0.5)),
-                                size(px(halo), px(halo)),
+                                origin + point(px(x - diameter * 0.5), px(y - diameter * 0.5)),
+                                size(px(diameter), px(diameter)),
                             ),
-                            star_color.opacity(star.opacity * 0.08),
-                        ));
-                        let core = (star.r * 2.0).max(2.0);
-                        window.paint_quad(fill(
-                            Bounds::new(
-                                point(px(sx - core * 0.5), px(sy - core * 0.5)),
-                                size(px(core), px(core)),
-                            ),
-                            star_color.opacity(star.opacity * 0.8),
-                        ));
-                    }
-                },
-            )
-            .size_full()
-        });
+                            star_color.opacity(opacity),
+                        )
+                        .corner_radii(px(diameter * 0.5)),
+                    );
+                };
+                for star in &field.faint {
+                    let core = (star.r * 2.0 * scale).max(1.0);
+                    dot(star, core, star.opacity);
+                }
+                // The bright ones: a soft halo under a sharp point.
+                for star in &field.bright {
+                    let core = (star.r * 2.0 * scale).max(2.0);
+                    dot(star, core * 4.0, star.opacity * 0.09);
+                    dot(star, core * 2.0, star.opacity * 0.16);
+                    dot(star, core, star.opacity);
+                }
+            },
+        )
+        .size_full();
 
         let info_col = self.render_info_column(theme_color, stacked, cx);
         let center_col = self.render_center_column(
@@ -1192,9 +1195,7 @@ impl Render for GalacticWarView {
             .overflow_hidden()
             .flex()
             .flex_col()
-            .when_some(backdrop, |node, bg| {
-                node.child(div().absolute().inset_0().child(bg))
-            })
+            .child(div().absolute().inset_0().child(backdrop))
             .child(columns)
     }
 }

@@ -209,6 +209,43 @@ pub(super) struct Sky {
     pub bright: Vec<Star>,
 }
 
+/// One cloud of the nebula: its middle and reach as shares of the tab.
+pub(super) struct Cloud {
+    pub x: f32,
+    pub y: f32,
+    pub rx: f32,
+    pub ry: f32,
+    pub opacity: f32,
+}
+
+const fn cloud(x: f32, y: f32, rx: f32, ry: f32, opacity: f32) -> Cloud {
+    Cloud {
+        x,
+        y,
+        rx,
+        ry,
+        opacity,
+    }
+}
+
+/// The clouds of `.gw-backdrop` in `galactic-war.css`, each as far as its
+/// gradient reaches: the brightest above the dial, a thinner drift along the
+/// left, a faint one low on the right and one across the middle.
+pub(super) const NEBULA: [Cloud; 4] = [
+    cloud(0.50, 0.06, 0.24, 0.21, 0.30),
+    cloud(0.22, 0.34, 0.33, 0.19, 0.13),
+    cloud(0.84, 0.70, 0.21, 0.28, 0.10),
+    cloud(0.60, 0.46, 0.45, 0.165, 0.06),
+];
+
+/// How much of a star shows at a place in the tab, given as shares of its
+/// size: the stars fade out towards the edges, by the mask and the opacity of
+/// `.gw-starfield`.
+pub(super) fn star_fade(x: f32, y: f32) -> f32 {
+    let distance = ((x - 0.5) / 0.85).hypot((y - 0.4) / 0.8);
+    0.85 * (1.0 - (distance - 0.4) / 0.6).clamp(0.0, 1.0)
+}
+
 /// Deterministic seeded night sky matching `GalacticWarStarfield.tsx`.
 pub(super) fn sky() -> &'static Sky {
     static SKY: OnceLock<Sky> = OnceLock::new();
@@ -280,7 +317,7 @@ mod tests {
 
     use super::{
         by_share, cycle_age_in_days, faction_emblem_svg, faction_number, megabytes,
-        online_commanders, planets_total, ring_segments, sky, UNKNOWN_FACTION,
+        online_commanders, planets_total, ring_segments, sky, star_fade, UNKNOWN_FACTION,
     };
 
     fn faction(name: &str, planets: u32, online: u32) -> GalacticWarFaction {
@@ -399,5 +436,13 @@ mod tests {
         assert_eq!(s.faint.len(), 480);
         assert_eq!(s.bright.len(), 18);
         assert!(s.bright[0].r >= 1.1);
+    }
+
+    #[test]
+    fn stars_fade_towards_the_edges() {
+        assert_eq!(star_fade(0.5, 0.4), 0.85);
+        let near_the_edge = star_fade(0.95, 0.8);
+        assert!(near_the_edge > 0.0 && near_the_edge < 0.85);
+        assert_eq!(star_fade(0.5, 1.3), 0.0);
     }
 }
