@@ -240,7 +240,7 @@ fn bar_tooltip(bar: &ActivityBar) -> String {
 pub(super) fn render(
     state: &ActivityState,
     stats: &PlayerMapStats,
-    full: bool,
+    _full: bool,
     registered_at: &str,
     cx: &mut Context<PlayerCard>,
 ) -> AnyElement {
@@ -298,7 +298,7 @@ pub(super) fn render(
         cx,
     );
 
-    let milestones = if !full || stats.truncated {
+    let milestones = if stats.truncated {
         parts::empty(t("playerCard.activity.milestonesNeedFull"), cx).into_any_element()
     } else {
         milestones(activity, registered_at, cx)

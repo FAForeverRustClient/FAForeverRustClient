@@ -1,48 +1,61 @@
 //! A player's scanned game history, kept between runs (issue 606).
 //!
-//! The full scan behind the profile's Maps, Results and Statistics tabs walks
-//! the player's whole history, seventy-odd pages of the API for a long one,
-//! and it used to do that again every time the profile was opened. The games
-//! it read are kept here instead, per player, so the next scan only reads the
-//! pages newer than what is already known and stops at the first game it has
-//! seen before: `faftracker`'s `player-cache.js` does the same for the same
-//! reason.
+//! The full scan behind the profile's Maps, Results, Performance, and Activity
+//! tabs walks a player's whole history, seventy-odd pages of the API for a
+//! long one. Keeping the settled games on disk lets subsequent opens (both
+//! full scans and default recent scans once a player's full history has been
+//! loaded) fetch only the pages newer than what is already known and stop at
+//! the first cached game id: `faftracker`'s `player-cache.js` uses the same
+//! incremental strategy.
 //!
 //! Only settled games are kept. A game that ended in the last two days may
 //! still change under the API: its rating journal is written after the game,
-//! and a validity can be corrected. Those are read again on every scan, which
-//! costs a page and keeps the record from freezing a game in a state it was
+//! and validity can be corrected. Those are read again on every scan, which
+//! costs one page and keeps the record from freezing a game in a state it was
 //! about to leave. Rows are stored after the outcome rules have run, so a
 //! change to those rules bumps [`SCHEMA`] and every cache starts over.
 //!
-//! A cache is disposable: unreadable, from another API, or of another schema,
-//! it is ignored and the scan reads everything, as it always did.
+//! Stored compressed under `responses/player-history/` via [`super::response_cache`],
+//! with an LRU cap of [`MAX_CACHED_PLAYERS`] players so disk use stays bounded
+//! and Settings -> Storage counts and clears it alongside other cached data.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
 
 use chrono::{DateTime, Utc};
 use faf_domain::protocol::game_outcome::Outcome;
 use faf_domain::state::PlayedGame;
 use serde::{Deserialize, Serialize};
 
+/// Response-cache kind directory under `responses/`.
+const CACHE_KIND: &str = "player-history";
+
+/// Keep the most recently scanned players on disk; oldest go first.
+const MAX_CACHED_PLAYERS: usize = 24;
+
 /// Bumped whenever what a stored row means changes: the outcome rules in
-/// `game_outcome`, or how `parse_history_games` folds a game.
-const SCHEMA: u32 = 2;
+/// `game_outcome`, how `parse_history_games` folds a game, or the stored shape.
+const SCHEMA: u32 = 3;
 
 /// How long after it was played a game is taken as settled.
 const SETTLE_HOURS: i64 = 48;
 
-/// Far above any real history (thirty thousand games is a few megabytes), and
-/// a bound on what a damaged file can make the client read.
-const MAX_JSON_BYTES: u64 = 64 * 1024 * 1024;
+/// A player's previously scanned full history read back from disk.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CachedHistory {
+    pub games: Vec<PlayedGame>,
+    /// Whether the stored scan itself hit the safety cap (`MAX_HISTORY_GAMES`
+    /// or `MAX_HISTORY_PAGES`) and therefore remained truncated.
+    pub truncated: bool,
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Stored {
     schema: u32,
-    api_base: String,
     player_id: i32,
+    truncated: bool,
     games: Vec<StoredGame>,
 }
 
@@ -107,74 +120,102 @@ impl From<StoredGame> for PlayedGame {
     }
 }
 
-fn path(player_id: i32) -> Result<PathBuf, String> {
-    Ok(super::cache_dir()?
-        .join("player-history")
-        .join(format!("{player_id}.json")))
+fn cache_key(player_id: i32) -> String {
+    format!("player-{player_id}")
 }
 
-/// The settled games known for `player_id`, newest first; none when there is
-/// no usable cache.
-pub(crate) fn load(api_base: &str, player_id: i32) -> Vec<PlayedGame> {
-    match path(player_id) {
-        Ok(path) => load_at(&path, api_base, player_id),
-        Err(_) => Vec::new(),
+fn decode_stored(stored: Stored, player_id: i32) -> Option<CachedHistory> {
+    if stored.schema != SCHEMA || stored.player_id != player_id || stored.games.is_empty() {
+        return None;
     }
+    Some(CachedHistory {
+        games: stored.games.into_iter().map(PlayedGame::from).collect(),
+        truncated: stored.truncated,
+    })
 }
 
-fn load_at(path: &Path, api_base: &str, player_id: i32) -> Vec<PlayedGame> {
-    let too_large = std::fs::metadata(path).is_ok_and(|metadata| metadata.len() > MAX_JSON_BYTES);
-    if too_large {
-        return Vec::new();
+fn build_stored(
+    player_id: i32,
+    games: &[PlayedGame],
+    truncated: bool,
+    now: DateTime<Utc>,
+) -> Option<Stored> {
+    let settled_games: Vec<StoredGame> = games
+        .iter()
+        .filter(|game| settled(game, now))
+        .map(StoredGame::from)
+        .collect();
+    if settled_games.is_empty() {
+        return None;
     }
-    let Ok(bytes) = std::fs::read(path) else {
-        return Vec::new();
-    };
-    match serde_json::from_slice::<Stored>(&bytes) {
-        Ok(stored)
-            if stored.schema == SCHEMA
-                && stored.api_base == api_base
-                && stored.player_id == player_id =>
-        {
-            stored.games.into_iter().map(PlayedGame::from).collect()
-        }
-        _ => Vec::new(),
-    }
+    Some(Stored {
+        schema: SCHEMA,
+        player_id,
+        truncated,
+        games: settled_games,
+    })
 }
 
-/// Keep the settled games of a finished scan for the next one. A failure only
-/// costs the next scan its shortcut, so it is logged and nothing more.
-pub(crate) fn store(api_base: &str, player_id: i32, games: &[PlayedGame], now: DateTime<Utc>) {
-    let Ok(path) = path(player_id) else {
-        return;
-    };
-    if let Err(error) = store_at(&path, api_base, player_id, games, now) {
-        tracing::warn!(%error, player_id, "could not keep a player's game history for the next scan");
-    }
+/// The settled games known for `player_id`, newest first; `None` when there is
+/// no usable cached full history.
+pub(crate) fn load(api_base: &str, player_id: i32) -> Option<CachedHistory> {
+    let cached = super::response_cache::read_blocking::<Stored>(
+        CACHE_KIND,
+        &cache_key(player_id),
+        api_base,
+    )?;
+    decode_stored(cached.value, player_id)
 }
 
-fn store_at(
-    path: &Path,
+#[cfg(test)]
+pub(crate) fn load_at(dir: &Path, api_base: &str, player_id: i32) -> Option<CachedHistory> {
+    let cached = super::response_cache::read_at::<Stored>(dir, &cache_key(player_id), api_base)?;
+    decode_stored(cached.value, player_id)
+}
+
+/// Keep the settled games of a finished full scan for subsequent opens. Runs
+/// asynchronously on the ordered `response_cache` worker so the profile never
+/// blocks on compression or disk I/O.
+pub(crate) fn store(
     api_base: &str,
     player_id: i32,
     games: &[PlayedGame],
+    truncated: bool,
     now: DateTime<Utc>,
-) -> Result<(), String> {
-    let stored = Stored {
-        schema: SCHEMA,
-        api_base: api_base.to_string(),
-        player_id,
-        games: games
-            .iter()
-            .filter(|game| settled(game, now))
-            .map(StoredGame::from)
-            .collect(),
+) {
+    let Some(stored) = build_stored(player_id, games, truncated, now) else {
+        return;
     };
-    let bytes = serde_json::to_vec(&stored).map_err(|error| error.to_string())?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    }
-    super::settings_file::write_atomically(path, &bytes).map_err(|error| error.to_string())
+    super::response_cache::write(
+        CACHE_KIND,
+        cache_key(player_id),
+        api_base,
+        stored,
+        MAX_CACHED_PLAYERS,
+    );
+}
+
+#[cfg(test)]
+pub(crate) fn store_at(
+    dir: &Path,
+    api_base: &str,
+    player_id: i32,
+    games: &[PlayedGame],
+    truncated: bool,
+    now: DateTime<Utc>,
+    limit: usize,
+) -> Result<(), String> {
+    let Some(stored) = build_stored(player_id, games, truncated, now) else {
+        return Ok(());
+    };
+    super::response_cache::write_at(
+        dir,
+        &cache_key(player_id),
+        api_base,
+        &stored,
+        now.timestamp(),
+        limit,
+    )
 }
 
 /// Whether a game is old enough that the API will not change it any more. A
@@ -236,7 +277,6 @@ mod tests {
     #[test]
     fn keeps_only_the_settled_games_and_reads_them_back() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("player-history").join("7.json");
         let games = [
             // Yesterday: its rating journal may still be on its way.
             game(3, "2026-10-26T20:00:00Z"),
@@ -244,31 +284,83 @@ mod tests {
             // No date at all: never taken as settled.
             game(1, ""),
         ];
-        store_at(&path, "https://api", 7, &games, now()).unwrap();
-        let read: Vec<i32> = load_at(&path, "https://api", 7)
-            .iter()
-            .map(|game| game.game_id)
-            .collect();
+        store_at(dir.path(), "https://api", 7, &games, false, now(), 8).unwrap();
+        let cached = load_at(dir.path(), "https://api", 7).expect("settled game cached");
+        assert!(!cached.truncated);
+        let read: Vec<i32> = cached.games.iter().map(|game| game.game_id).collect();
         assert_eq!(read, [2]);
-        assert_eq!(load_at(&path, "https://api", 7)[0], games[1]);
+        assert_eq!(cached.games[0], games[1]);
+    }
+
+    #[test]
+    fn preserves_the_truncated_flag_and_skips_empty_unsettled_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        // Only unsettled games: nothing written.
+        store_at(
+            dir.path(),
+            "https://api",
+            7,
+            &[game(3, "2026-10-26T20:00:00Z")],
+            false,
+            now(),
+            8,
+        )
+        .unwrap();
+        assert!(load_at(dir.path(), "https://api", 7).is_none());
+
+        store_at(
+            dir.path(),
+            "https://api",
+            7,
+            &[game(2, "2026-10-20T20:00:00Z")],
+            true,
+            now(),
+            8,
+        )
+        .unwrap();
+        let cached = load_at(dir.path(), "https://api", 7).expect("truncated scan cached");
+        assert!(cached.truncated);
     }
 
     #[test]
     fn a_cache_for_another_api_or_player_is_not_used() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("7.json");
         store_at(
-            &path,
+            dir.path(),
             "https://api",
             7,
             &[game(2, "2026-10-01T00:00:00Z")],
+            false,
             now(),
+            8,
         )
         .unwrap();
-        assert!(load_at(&path, "https://test-api", 7).is_empty());
-        assert!(load_at(&path, "https://api", 8).is_empty());
-        std::fs::write(&path, b"not json").unwrap();
-        assert!(load_at(&path, "https://api", 7).is_empty());
+        assert!(load_at(dir.path(), "https://test-api", 7).is_none());
+        assert!(load_at(dir.path(), "https://api", 8).is_none());
+    }
+
+    #[test]
+    fn prunes_oldest_players_past_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        for id in 1..=4 {
+            store_at(
+                dir.path(),
+                "https://api",
+                id,
+                &[game(id * 10, "2026-10-01T00:00:00Z")],
+                false,
+                now(),
+                2,
+            )
+            .unwrap();
+            // Ensure distinct filesystem modification timestamps when pruning.
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        let present: Vec<i32> = (1..=4)
+            .filter(|&id| load_at(dir.path(), "https://api", id).is_some())
+            .collect();
+        assert_eq!(present.len(), 2);
+        assert!(present.contains(&4));
     }
 
     #[test]

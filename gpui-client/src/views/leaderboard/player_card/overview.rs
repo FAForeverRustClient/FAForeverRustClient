@@ -1170,7 +1170,7 @@ fn time_played(card: &PlayerCard, player_id: i32, cx: &mut Context<PlayerCard>) 
     };
     if let Some(stats) = card
         .history(player_id)
-        .filter(|_| whole && status == PlayerCardStatus::Ready)
+        .filter(|stats| !stats.truncated && status == PlayerCardStatus::Ready)
     {
         let hours = t_args(
             "playerCard.stats.hours",

@@ -82,7 +82,11 @@ fn discard(path: &Path) {
     }
 }
 
-fn read_at<T: DeserializeOwned>(dir: &Path, key: &str, api_base: &str) -> Option<Cached<T>> {
+pub(super) fn read_at<T: DeserializeOwned>(
+    dir: &Path,
+    key: &str,
+    api_base: &str,
+) -> Option<Cached<T>> {
     let path = dir.join(file_name(key));
     let metadata = std::fs::symlink_metadata(&path).ok()?;
     if !metadata.is_file() {
@@ -122,7 +126,7 @@ fn read_at<T: DeserializeOwned>(dir: &Path, key: &str, api_base: &str) -> Option
     }
 }
 
-fn write_at<T: Serialize>(
+pub(super) fn write_at<T: Serialize>(
     dir: &Path,
     key: &str,
     api_base: &str,
@@ -286,7 +290,13 @@ fn owned(name: &str) -> bool {
 
 fn inspect_at(root: &Path, clear: bool) -> std::io::Result<(u64, usize)> {
     let mut usage = (0, 0);
-    for kind in ["leaderboard", "tutorials", "achievements", "map-pages"] {
+    for kind in [
+        "leaderboard",
+        "tutorials",
+        "achievements",
+        "map-pages",
+        "player-history",
+    ] {
         let dir = root.join(kind);
         match dir.symlink_metadata() {
             Ok(meta) if !meta.is_dir() => continue,
@@ -334,14 +344,17 @@ mod tests {
         write_at(&dir, "page", API, &42, 100, 8).unwrap();
         let maps = root.path().join("map-pages");
         write_at(&maps, "vault", API, &42, 100, 8).unwrap();
+        let history = root.path().join("player-history");
+        write_at(&history, "player-7", API, &42, 100, 8).unwrap();
         let unrelated = dir.join("other.json.zst");
         std::fs::write(&unrelated, b"keep").unwrap();
         let (size, count) = inspect_at(root.path(), false).unwrap();
-        assert_eq!(count, 2);
+        assert_eq!(count, 3);
         assert!(size > 0);
         assert_eq!(inspect_at(root.path(), true).unwrap(), (0, 0));
         assert!(unrelated.exists());
         assert!(!maps.join(file_name("vault")).exists());
+        assert!(!history.join(file_name("player-7")).exists());
         assert!(!dir.join(file_name("page")).exists());
     }
 
