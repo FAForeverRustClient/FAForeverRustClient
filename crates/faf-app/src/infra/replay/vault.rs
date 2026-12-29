@@ -169,9 +169,7 @@ impl ReplayVaultPort for ReplayVault {
         let Some(key) = landing_cache_key(query) else {
             return;
         };
-        if result.replays.is_empty() {
-            return;
-        }
+        // A successful empty page must also replace any older cached results.
         crate::infra::response_cache::write(
             LANDING_CACHE_KIND,
             key,

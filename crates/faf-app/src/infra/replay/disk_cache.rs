@@ -359,12 +359,30 @@ pub(super) fn save_analysis_async(
 }
 
 fn is_cached_replay_file(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.ends_with(".fafreplay") || lower.ends_with(".scfareplay")
+    // The cache root is shared. Only claim names produced by the vault and decoder.
+    let Some((stem, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    if ext == "scfareplay" {
+        if let Some(hash) = stem.strip_prefix("replay_") {
+            return hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+        }
+    }
+    matches!(ext, "fafreplay" | "scfareplay")
+        && stem
+            .parse::<i32>()
+            .is_ok_and(|uid| uid > 0 && uid.to_string() == stem)
 }
 
 fn inspect_replay_cache_at(cache_root: &Path, clear: bool) -> std::io::Result<(u64, usize)> {
     let mut usage = (0u64, 0usize);
+    match cache_root.symlink_metadata() {
+        Ok(meta) if !meta.is_dir() => return Ok(usage),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(usage),
+        result => {
+            result?;
+        }
+    }
 
     // 1. Persistent local replay header index.
     let index_path = cache_root.join("local_replays_index.zst");
@@ -407,29 +425,21 @@ fn inspect_replay_cache_at(cache_root: &Path, clear: bool) -> std::io::Result<(u
     }
 
     // 3. Downloaded or extracted vault replay files stored directly in cache_dir().
-    match cache_root.symlink_metadata() {
-        Ok(meta) if meta.is_dir() => {
-            for entry in std::fs::read_dir(cache_root)? {
-                let entry = entry?;
-                if !entry.file_type()?.is_file() {
-                    continue;
-                }
-                if !is_cached_replay_file(&entry.file_name().to_string_lossy()) {
-                    continue;
-                }
-                if clear {
-                    std::fs::remove_file(entry.path())?;
-                } else {
-                    usage.0 += entry.metadata()?.len();
-                    usage.1 += 1;
-                }
-            }
+    for entry in std::fs::read_dir(cache_root)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            continue;
         }
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
+        if !is_cached_replay_file(&entry.file_name().to_string_lossy()) {
+            continue;
+        }
+        if clear {
+            std::fs::remove_file(entry.path())?;
+        } else {
+            usage.0 += entry.metadata()?.len();
+            usage.1 += 1;
+        }
     }
-
     Ok(usage)
 }
 
@@ -604,16 +614,22 @@ mod tests {
         let extracted = root.path().join("42.scfareplay");
         std::fs::write(&extracted, b"body-bytes").unwrap();
         let unrelated = root.path().join("keep-me.json");
+        let personal = root.path().join("favorite.fafreplay");
+        std::fs::write(&personal, b"keep").unwrap();
+        let decoded = root.path().join("replay_0123456789abcdef.scfareplay");
+        std::fs::write(&decoded, b"decoded").unwrap();
         std::fs::write(&unrelated, b"keep").unwrap();
 
         let (bytes, files) = inspect_replay_cache_at(root.path(), false).unwrap();
-        assert_eq!(files, 4);
+        assert_eq!(files, 5);
         assert!(bytes > 0);
 
         assert_eq!(inspect_replay_cache_at(root.path(), true).unwrap(), (0, 0));
         assert!(!index.exists());
         assert!(!downloaded.exists());
         assert!(!extracted.exists());
+        assert!(!decoded.exists());
+        assert!(personal.exists());
         assert!(unrelated.exists());
     }
 }

@@ -697,11 +697,15 @@ pub async fn handle(cmd: ReplayCommand, ctx: &ServiceCtx, out: &EventSink) {
                     // here it was a replay that did not exist (#399). Counted
                     // for `full_page` above first, so dropping it never makes
                     // a page look like the last one.
-                    search.replays.retain(|replay| !replay.end_time.is_empty());
+                    // Keep the original page length for the same pagination decision on cache hits.
                     ctx.ports
                         .replay_vault
                         .store_vault_landing(&query, &search)
                         .await;
+                    if !ctx.replays.vault_generation.is_current(generation) {
+                        return;
+                    }
+                    search.replays.retain(|replay| !replay.end_time.is_empty());
                     let has_more = full_page
                         || search
                             .total_pages

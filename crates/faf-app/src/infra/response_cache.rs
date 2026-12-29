@@ -288,8 +288,19 @@ fn owned(name: &str) -> bool {
         .is_some_and(|key| key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+fn real_directory(path: &Path) -> std::io::Result<bool> {
+    match path.symlink_metadata() {
+        Ok(meta) => Ok(meta.is_dir()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 fn inspect_at(root: &Path, clear: bool) -> std::io::Result<(u64, usize)> {
     let mut usage = (0, 0);
+    if !real_directory(root)? {
+        return Ok(usage);
+    }
     for kind in [
         "leaderboard",
         "tutorials",
@@ -299,12 +310,8 @@ fn inspect_at(root: &Path, clear: bool) -> std::io::Result<(u64, usize)> {
         "replays",
     ] {
         let dir = root.join(kind);
-        match dir.symlink_metadata() {
-            Ok(meta) if !meta.is_dir() => continue,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            result => {
-                result?;
-            }
+        if !real_directory(&dir)? {
+            continue;
         }
         for entry in std::fs::read_dir(dir)? {
             let entry = entry?;
@@ -323,7 +330,11 @@ fn inspect_at(root: &Path, clear: bool) -> std::io::Result<(u64, usize)> {
 }
 
 fn inspect_events_at(cache_root: &Path, clear: bool) -> std::io::Result<(u64, usize)> {
-    let path = cache_root.join("events").join("catalogue.json");
+    let events = cache_root.join("events");
+    if !real_directory(&events)? {
+        return Ok((0, 0));
+    }
+    let path = events.join("catalogue.json");
     let meta = match path.symlink_metadata() {
         Ok(meta) if meta.is_file() => meta,
         Ok(_) => return Ok((0, 0)),
@@ -346,6 +357,9 @@ pub fn inspect_response_cache(clear: bool) -> Option<(u64, usize)> {
     worker()?
         .send(Box::new(move || {
             let result = (|| -> std::io::Result<(u64, usize)> {
+                if !real_directory(&cache_root)? {
+                    return Ok((0, 0));
+                }
                 let (resp_bytes, resp_files) = inspect_at(&responses_root, clear)?;
                 let (evt_bytes, evt_files) = inspect_events_at(&cache_root, clear)?;
                 Ok((resp_bytes + evt_bytes, resp_files + evt_files))
@@ -382,6 +396,24 @@ mod tests {
         assert!(!history.join(file_name("player-7")).exists());
         assert!(!replays.join(file_name("landing")).exists());
         assert!(!dir.join(file_name("page")).exists());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn clearing_public_data_skips_linked_directories() {
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let file = other.path().join("catalogue.json");
+        std::fs::write(&file, b"keep").unwrap();
+        std::os::unix::fs::symlink(other.path(), root.path().join("events")).unwrap();
+        assert_eq!(inspect_events_at(root.path(), true).unwrap(), (0, 0));
+        assert!(file.exists());
+        let responses = root.path().join("responses");
+        let replays = other.path().join("replays");
+        write_at(&replays, "landing", API, &42, 100, 8).unwrap();
+        std::os::unix::fs::symlink(other.path(), &responses).unwrap();
+        assert_eq!(inspect_at(&responses, true).unwrap(), (0, 0));
+        assert!(replays.join(file_name("landing")).exists());
     }
 
     #[test]
