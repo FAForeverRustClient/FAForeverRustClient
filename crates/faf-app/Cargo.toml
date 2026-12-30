@@ -28,7 +28,7 @@ tempfile = "3"
 # features here are reqwest's defaults without the TLS one.
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "multipart", "charset", "http2", "system-proxy"] }
 tokio-tungstenite = { version = "0.24" }
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+keyring = "4.2"
 open = "5"
 url = "2"
 sha2 = "0.10"
