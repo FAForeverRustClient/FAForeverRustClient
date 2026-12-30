@@ -53,6 +53,16 @@ A maintainer does this once, on their own computer.
 The next release is then signed. The clients players have today do not check it. From that release
 on, every client does.
 
+## Adding to a published release
+
+Once releases are signed, publish a new version rather than run the workflow with
+`allow_existing_tag`. That run replaces the installers of a release players already see, and their
+new signatures only follow when `sign` is approved. Until then clients refuse the update. If it has
+to be done, approve `sign` as soon as the builds are finished.
+
+A failed Android build does not need it: "Re-run failed jobs" adds the APK and leaves the
+installers and their signatures alone.
+
 ## Changing a key
 
 - **The key in use is lost:** store the spare as `UPDATE_SIGNING_KEY`. Clients trust it already. Make

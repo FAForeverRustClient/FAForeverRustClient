@@ -1,0 +1,1 @@
+- No visible changes: the client can check that an update was signed by its maintainers. The check starts once they have set up a signing key.
