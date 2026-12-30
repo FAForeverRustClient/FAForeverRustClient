@@ -1,0 +1,1 @@
+- Android: the client now fits phone screens, with search and filters folded to one line and tabs at the bottom.
