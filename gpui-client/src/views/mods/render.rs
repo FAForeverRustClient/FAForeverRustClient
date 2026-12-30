@@ -541,12 +541,8 @@ impl ModsView {
             let min_w = if viewport_width <= 700. { 180. } else { 220. };
             let (cols, width) = vault::grid_metrics(window, cx, reserved, min_w, 12.);
             (cols, width, colors.space(3))
-        } else if viewport_width <= 700. {
-            let (_, width) = vault::grid_metrics(window, cx, px(0.), 360., 8.);
-            (1, width, colors.space(2))
         } else {
-            let (cols, width) = vault::grid_metrics(window, cx, px(0.), 360., 8.);
-            (cols, width, colors.space(2))
+            vault::installed_grid(window, cx)
         };
 
         let (row_len, heading) = if installed {
@@ -1423,22 +1419,7 @@ impl ModsView {
         let working = matches!(&self.install_status, ModInstallStatus::Installing { uid, .. } if uid == &local.uid);
         let has_update = row.has_update();
 
-        let (bg, border, hover_bg, hover_border) = if enabled {
-            (
-                colors.surface.blend(colors.ok.opacity(0.07)),
-                colors.ok.opacity(0.55),
-                colors.surface.blend(colors.ok.opacity(0.12)),
-                colors.ok.opacity(0.75),
-            )
-        } else {
-            (
-                colors.surface,
-                colors.border,
-                colors.surface_raised,
-                colors.border_strong,
-            )
-        };
-
+        let thumb_row = row.clone();
         let open_row = row.clone();
         let key_row = row.clone();
         let local_remove = local.clone();
@@ -1482,164 +1463,135 @@ impl ModsView {
                 }))
             });
 
-        div()
-            .id(SharedString::from(format!("installed-mod-card-{folder}")))
-            .role(Role::ListItem)
-            .w_full()
-            .h(px(76.))
-            .min_w_0()
-            .p(px(7.))
-            .flex()
-            .items_center()
-            .gap(colors.space(3))
-            .bg(bg)
+        let thumb = div()
+            .id(SharedString::from(format!("installed-mod-thumb-{folder}")))
+            .size(px(84.))
+            .flex_none()
+            .self_center()
+            .rounded(colors.radius("md"))
             .border_1()
-            .border_color(border)
-            .rounded(colors.radius("lg"))
-            .hover(move |style| style.bg(hover_bg).border_color(hover_border))
+            .border_color(colors.border)
+            .bg(colors.sidebar)
+            .overflow_hidden()
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_installed_detail_dialog(thumb_row.clone(), window, cx);
+            }))
+            .child(preview(
+                row.thumbnail_url.as_deref(),
+                &name,
+                self.offline,
+                px(28.),
+                cx,
+            ));
+
+        let header = div()
+            .id(SharedString::from(format!("installed-mod-open-{folder}")))
+            .role(Role::Button)
+            .aria_label(crate::i18n::label("mods.installed.openDetails"))
+            .tab_index(0)
+            .cursor_pointer()
+            .min_w_0()
+            .flex()
+            .items_start()
+            .gap(colors.space(2))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_installed_detail_dialog(open_row.clone(), window, cx);
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                    cx.stop_propagation();
+                    this.open_installed_detail_dialog(key_row.clone(), window, cx);
+                }
+            }))
             .child(
                 div()
-                    .id(SharedString::from(format!("installed-mod-open-{folder}")))
-                    .role(Role::Button)
-                    .aria_label(crate::i18n::label("mods.installed.openDetails"))
-                    .tab_index(0)
-                    .cursor_pointer()
                     .flex_1()
                     .min_w_0()
                     .flex()
-                    .items_center()
-                    .gap(colors.space(3))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_installed_detail_dialog(open_row.clone(), window, cx);
-                    }))
-                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                            cx.stop_propagation();
-                            this.open_installed_detail_dialog(key_row.clone(), window, cx);
-                        }
-                    }))
+                    .flex_col()
+                    .gap(px(1.))
                     .child(
                         div()
-                            .size(px(60.))
-                            .flex_none()
-                            .rounded(colors.radius("md"))
-                            .border_1()
-                            .border_color(colors.border)
-                            .bg(colors.sidebar)
-                            .overflow_hidden()
-                            .child(preview(
-                                row.thumbnail_url.as_deref(),
-                                &name,
-                                self.offline,
-                                px(25.),
-                                cx,
-                            )),
+                            .truncate()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(colors.text)
+                            .child(name.clone()),
                     )
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(colors.text)
-                                    .child(name.clone()),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(12.))
-                                    .text_color(colors.muted)
-                                    .child(author_line(&local.author)),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(12.))
-                                    .text_color(colors.muted)
-                                    .child(type_version),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .h_full()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .items_end()
-                    .justify_between()
-                    .gap(px(6.))
-                    .child(div().children(row.vault.as_ref().map(|meta| mod_rating(meta, cx))))
+                            .truncate()
+                            .text_size(px(11.))
+                            .text_color(colors.muted)
+                            .child(author_line(&local.author)),
+                    )
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(colors.space(1))
-                            .child(self.favorite_icon_button(
-                                "favorite-installed-mod-card",
-                                &local.uid,
-                                &name,
-                                px(28.),
-                                cx,
-                            ))
-                            .children(update_btn)
-                            .child(self.toggle_button(
-                                "toggle-installed-mod-card",
-                                local,
-                                px(28.),
-                                cx,
-                            ))
-                            .child(
-                                vault::square_icon_button(
-                                    SharedString::from(format!("installed-mod-folder-{folder}")),
-                                    "folder",
-                                    px(28.),
-                                    false,
-                                    cx,
+                            .text_size(px(11.))
+                            .text_color(colors.muted)
+                            .when(enabled, |line| {
+                                line.child(
+                                    div().flex_none().size(px(6.)).rounded_full().bg(colors.ok),
                                 )
-                                .accessibility_label(t_args(
-                                    "common.openFolderNamed",
-                                    &[("name", &name)],
-                                ))
-                                .tooltip(crate::i18n::label("common.openFolder"))
-                                .on_click(cx.listener(
-                                    move |this, _, window, cx| {
-                                        this.open_folder(folder_open.clone(), window, cx);
-                                    },
-                                )),
-                            )
-                            .child(
-                                vault::square_icon_button(
-                                    SharedString::from(format!("installed-mod-remove-{folder}")),
-                                    "trash",
-                                    px(28.),
-                                    true,
-                                    cx,
-                                )
-                                .disabled(self.busy())
-                                .accessibility_label(t_args(
-                                    "mods.installed.uninstallNamed",
-                                    &[("name", &name)],
-                                ))
-                                .tooltip(t(if working {
-                                    "mods.installed.working"
-                                } else {
-                                    "mods.installed.uninstall"
-                                }))
-                                .on_click(cx.listener(
-                                    move |this, _, window, cx| {
-                                        this.confirm_uninstall(local_remove.clone(), window, cx);
-                                    },
-                                )),
-                            ),
+                            })
+                            .child(div().min_w_0().truncate().child(type_version)),
                     ),
             )
+            .children(
+                row.vault
+                    .as_ref()
+                    .map(|meta| div().flex_none().self_start().child(mod_rating(meta, cx))),
+            );
+        let actions = vault::installed_actions()
+            .child(self.favorite_icon_button(
+                "favorite-installed-mod-card",
+                &local.uid,
+                &name,
+                px(28.),
+                cx,
+            ))
+            .child(
+                vault::square_icon_button(
+                    SharedString::from(format!("installed-mod-folder-{folder}")),
+                    "folder",
+                    px(28.),
+                    false,
+                    cx,
+                )
+                .accessibility_label(t_args("common.openFolderNamed", &[("name", &name)]))
+                .tooltip(crate::i18n::label("common.openFolder"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_folder(folder_open.clone(), window, cx);
+                })),
+            )
+            .children(update_btn)
+            .child(self.toggle_button("toggle-installed-mod-card", local, px(28.), cx))
+            .child(
+                vault::square_icon_button(
+                    SharedString::from(format!("installed-mod-remove-{folder}")),
+                    "trash",
+                    px(28.),
+                    true,
+                    cx,
+                )
+                .disabled(self.busy())
+                .accessibility_label(t_args("mods.installed.uninstallNamed", &[("name", &name)]))
+                .tooltip(t(if working {
+                    "mods.installed.working"
+                } else {
+                    "mods.installed.uninstall"
+                }))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.confirm_uninstall(local_remove.clone(), window, cx);
+                })),
+            );
+        vault::installed_tile(format!("installed-mod-card-{folder}").into(), cx)
+            .child(thumb)
+            .child(vault::installed_body().child(header).child(actions))
     }
 
     fn vault_details(

@@ -606,6 +606,48 @@ pub(in crate::views) fn submit_text(
         .icon(crate::theme::icon("search").size(px(15.)))
 }
 
+/// Installed tiles place a square preview on the left beside stacked details
+/// and a bottom-right action row.
+pub(in crate::views) fn installed_grid(window: &Window, cx: &App) -> (usize, Pixels, Pixels) {
+    let gap = tokens(cx).space(2);
+    let (columns, width) = grid_metrics(window, cx, px(0.), 340., f32::from(gap));
+    (columns, width, gap)
+}
+
+pub(in crate::views) fn installed_tile(id: SharedString, cx: &App) -> Stateful<Div> {
+    let colors = tokens(cx);
+    let hover_bg = colors.surface_raised;
+    let hover_border = colors.border_strong;
+    div()
+        .id(id)
+        .role(Role::ListItem)
+        .w_full()
+        .min_w_0()
+        .flex()
+        .items_stretch()
+        .p(px(8.))
+        .gap(px(10.))
+        .bg(colors.surface)
+        .border_1()
+        .border_color(colors.border)
+        .rounded(colors.radius("lg"))
+        .hover(move |style| style.bg(hover_bg).border_color(hover_border))
+}
+
+pub(in crate::views) fn installed_body() -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .justify_between()
+        .gap(px(6.))
+}
+
+pub(in crate::views) fn installed_actions() -> Div {
+    div().flex().items_center().justify_end().gap(px(4.))
+}
+
 /// Computes CSS `repeat(auto-fill, minmax(min_card_width, 1fr))` column count
 /// and exact card pixel width from the real sidebar width and workspace padding.
 pub(in crate::views) fn grid_metrics(

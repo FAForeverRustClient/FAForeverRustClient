@@ -1,0 +1,2 @@
+- Installed map and mod tiles show a larger preview beside the details with actions grouped at the bottom right.
+- A small green dot replaces the green outline on enabled mods.

@@ -181,12 +181,8 @@ impl MapsView {
             let min_w = if viewport_w <= 700. { 180. } else { 220. };
             let (cols, width) = vault::grid_metrics(window, cx, reserved, min_w, 12.);
             (cols, width, colors.space(3))
-        } else if viewport_w <= 700. {
-            let (_, width) = vault::grid_metrics(window, cx, px(0.), 300., 8.);
-            (1, width, colors.space(2))
         } else {
-            let (cols, width) = vault::grid_metrics(window, cx, px(0.), 300., 8.);
-            (cols, width, colors.space(2))
+            vault::installed_grid(window, cx)
         };
 
         let toolbar = self.results_toolbar(cx);
@@ -744,52 +740,37 @@ impl MapsView {
             t_count("maps.view.playerCount", map.players.max(0) as i64)
         );
 
-        div()
-            .id(SharedString::from(format!("installed-map-card-{folder}")))
-            .role(Role::ListItem)
-            .w_full()
-            .h(px(76.))
-            .min_w_0()
-            .p(px(7.))
+        let thumb = div()
+            .id(SharedString::from(format!("installed-map-thumb-{folder}")))
+            .role(Role::Button)
+            .aria_label(t_args("maps.preview.enlarge", &[("name", &name)]))
+            .size(px(84.))
+            .flex_none()
+            .self_center()
+            .rounded(colors.radius("md"))
+            .overflow_hidden()
+            .bg(colors.bg)
+            .cursor_pointer()
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.open_inspector(zoom_item.clone(), true, window, cx)
+            }))
+            .child(art);
+
+        let header = div()
             .flex()
-            .items_center()
-            .gap(colors.space(3))
-            .bg(colors.surface)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(colors.radius("lg"))
-            .hover(|style| {
-                style
-                    .bg(colors.surface_raised)
-                    .border_color(colors.border_strong)
-            })
-            .child(
-                div()
-                    .id(SharedString::from(format!("installed-map-thumb-{folder}")))
-                    .role(Role::Button)
-                    .aria_label(t_args("maps.preview.enlarge", &[("name", &name)]))
-                    .size(px(60.))
-                    .flex_none()
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .bg(colors.bg)
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        view.open_inspector(zoom_item.clone(), true, window, cx)
-                    }))
-                    .child(art),
-            )
+            .items_start()
+            .gap(colors.space(2))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
+                    .gap(px(1.))
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_size(px(13.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(colors.text)
                             .child(name.clone()),
@@ -797,120 +778,88 @@ impl MapsView {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_size(px(11.))
                             .text_color(colors.muted)
                             .child(folder.clone()),
                     )
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_size(px(11.))
                             .text_color(colors.muted)
                             .child(meta_line),
                     ),
             )
+            .children(rating.map(|rating| div().flex_none().self_start().child(rating)));
+        let actions = vault::installed_actions()
             .child(
-                div()
-                    .h_full()
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .items_end()
-                    .justify_between()
-                    .gap(px(6.))
-                    .child(div().children(rating))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(colors.space(1))
-                            .child(
-                                vault::square_icon_button(
-                                    SharedString::from(format!("installed-map-view3d-{folder}")),
-                                    "box",
-                                    px(28.),
-                                    false,
-                                    cx,
-                                )
-                                .accessibility_label(t_args(
-                                    "maps.view3d.openNamed",
-                                    &[("name", &name)],
-                                ))
-                                .tooltip(crate::i18n::label("maps.view3d.open"))
-                                .on_click(cx.listener(
-                                    move |view, _, window, cx| {
-                                        view.show_in_3d(&view3d_item, window, cx)
-                                    },
-                                )),
-                            )
-                            .child(
-                                vault::square_icon_button(
-                                    SharedString::from(format!("installed-map-analyse-{folder}")),
-                                    "grid",
-                                    px(28.),
-                                    false,
-                                    cx,
-                                )
-                                .accessibility_label(t_args(
-                                    "maps.analysis.openNamed",
-                                    &[("name", &name)],
-                                ))
-                                .tooltip(crate::i18n::label("maps.analysis.open"))
-                                .on_click(cx.listener(
-                                    move |view, _, window, cx| {
-                                        view.show_analysis(&analysis_item, window, cx)
-                                    },
-                                )),
-                            )
-                            .when(!official, |row| {
-                                row.child(
-                                    vault::square_icon_button(
-                                        SharedString::from(format!("installed-map-open-{folder}")),
-                                        "folder",
-                                        px(28.),
-                                        false,
-                                        cx,
-                                    )
-                                    .accessibility_label(t_args(
-                                        "common.openFolderNamed",
-                                        &[("name", &name)],
-                                    ))
-                                    .tooltip(crate::i18n::label("common.openFolder"))
-                                    .on_click(cx.listener(
-                                        move |view, _, _, cx| {
-                                            view.open_folder(folder_for_open.clone(), cx)
-                                        },
-                                    )),
-                                )
-                                .child(
-                                    vault::square_icon_button(
-                                        SharedString::from(format!(
-                                            "installed-map-remove-{folder}"
-                                        )),
-                                        "trash",
-                                        px(28.),
-                                        true,
-                                        cx,
-                                    )
-                                    .disabled(active_folder.is_some())
-                                    .accessibility_label(t_args(
-                                        "maps.view.uninstallNamed",
-                                        &[("name", &name)],
-                                    ))
-                                    .tooltip(t(if busy {
-                                        "maps.view.removing"
-                                    } else {
-                                        "maps.view.uninstall"
-                                    }))
-                                    .on_click(cx.listener(
-                                        move |view, _, window, cx| {
-                                            view.confirm_uninstall(&remove_item, window, cx)
-                                        },
-                                    )),
-                                )
-                            }),
-                    ),
+                vault::square_icon_button(
+                    SharedString::from(format!("installed-map-view3d-{folder}")),
+                    "box",
+                    px(28.),
+                    false,
+                    cx,
+                )
+                .accessibility_label(t_args("maps.view3d.openNamed", &[("name", &name)]))
+                .tooltip(crate::i18n::label("maps.view3d.open"))
+                .on_click(
+                    cx.listener(move |view, _, window, cx| {
+                        view.show_in_3d(&view3d_item, window, cx)
+                    }),
+                ),
             )
+            .child(
+                vault::square_icon_button(
+                    SharedString::from(format!("installed-map-analyse-{folder}")),
+                    "grid",
+                    px(28.),
+                    false,
+                    cx,
+                )
+                .accessibility_label(t_args("maps.analysis.openNamed", &[("name", &name)]))
+                .tooltip(crate::i18n::label("maps.analysis.open"))
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.show_analysis(&analysis_item, window, cx)
+                })),
+            )
+            .when(!official, |row| {
+                row.child(
+                    vault::square_icon_button(
+                        SharedString::from(format!("installed-map-open-{folder}")),
+                        "folder",
+                        px(28.),
+                        false,
+                        cx,
+                    )
+                    .accessibility_label(t_args("common.openFolderNamed", &[("name", &name)]))
+                    .tooltip(crate::i18n::label("common.openFolder"))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.open_folder(folder_for_open.clone(), cx)
+                    })),
+                )
+                .child(
+                    vault::square_icon_button(
+                        SharedString::from(format!("installed-map-remove-{folder}")),
+                        "trash",
+                        px(28.),
+                        true,
+                        cx,
+                    )
+                    .disabled(active_folder.is_some())
+                    .accessibility_label(t_args("maps.view.uninstallNamed", &[("name", &name)]))
+                    .tooltip(t(if busy {
+                        "maps.view.removing"
+                    } else {
+                        "maps.view.uninstall"
+                    }))
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        view.confirm_uninstall(&remove_item, window, cx)
+                    })),
+                )
+            });
+        vault::installed_tile(format!("installed-map-card-{folder}").into(), cx)
+            .child(thumb)
+            .child(vault::installed_body().child(header).child(actions))
             .into_any_element()
     }
 
