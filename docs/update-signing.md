@@ -17,14 +17,16 @@ then releases go out unsigned and clients take them as before.
 3. `sign` asks the reviewers of the `release` environment once more, compares the installers in the
    draft with those checksums, and signs each one's version, name and checksum. The result is one
    more asset, `installer-signatures.txt`. An installer the run did not build stops the release.
-4. The client reads that file before an update. An installer without a good signature by a trusted
+4. `publish` compares the installers with those checksums once more, right before the release goes
+   out: the Android and Linux beta builds can write to the draft until then.
+5. The client reads that file before an update. An installer without a good signature by a trusted
    key is not kept and not run. The version is part of what is signed, so an old installer cannot be
    passed off as a new release.
 
 The signature covers the installers the updater runs: `-setup.exe`, `.msi`, `.AppImage`, `.deb` and
 `.rpm`. The APK has Android's own signature. A download by hand from the release page is not checked.
 
-The parts: `scripts/installer-signatures.mjs`, the `sign` job in `.github/workflows/release.yml`
+The parts: `scripts/installer-signatures.mjs`, the `sign` and `publish` jobs in `.github/workflows/release.yml`
 and `crates/faf-app/src/infra/client_update/signature.rs`.
 
 ## Switching it on

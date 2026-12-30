@@ -6,6 +6,7 @@
 //   node scripts/installer-signatures.mjs new-key <file>   make a signing key
 //   node scripts/installer-signatures.mjs check            is this release to be signed, and can it be?
 //   node scripts/installer-signatures.mjs sign <version> <assets>
+//   node scripts/installer-signatures.mjs verify <assets>   are the installers still the ones this run built?
 //
 // `check` and `sign` run in the Release workflow and read the private key from
 // UPDATE_SIGNING_KEY. Node's own crypto does the work: the job that holds the
@@ -55,14 +56,13 @@ export function statement(version, name, sha256) {
 }
 
 /**
- * The signature file of a release: a line per installer, its signature and its
- * name.
+ * The installers of a release, each with its name and checksum.
  *
  * `assets` is what the release holds, `built` the checksums the build jobs
- * reported. An installer nobody built in this run is not signed but refused:
- * whoever can write to the draft could have put it there.
+ * reported. An installer nobody built in this run is refused: whoever can
+ * write to the draft could have put it there.
  */
-export function signInstallers({ version, assets, built, privateKey }) {
+export function builtInstallers({ assets, built }) {
   const installers = assets.filter(({ name }) => INSTALLER_ENDINGS.some((ending) => name.endsWith(ending)));
   if (installers.length === 0) throw new Error("The release holds no installers.");
   return installers.map(({ name, digest }) => {
@@ -70,6 +70,16 @@ export function signInstallers({ version, assets, built, privateKey }) {
     const sha256 = /^sha256:([0-9a-f]{64})$/.exec(digest ?? "")?.[1];
     if (!sha256) throw new Error(`GitHub gives no checksum for ${name}.`);
     if (!built.includes(sha256)) throw new Error(`${name} is not a file this run built.`);
+    return { name, sha256 };
+  });
+}
+
+/**
+ * The signature file of a release: a line per installer, its signature and its
+ * name. Refuses what `builtInstallers` refuses.
+ */
+export function signInstallers({ version, assets, built, privateKey }) {
+  return builtInstallers({ assets, built }).map(({ name, sha256 }) => {
     const signature = sign(null, Buffer.from(statement(version, name, sha256)), privateKey);
     return `${signature.toString("base64")} ${name}\n`;
   }).join("");
@@ -105,9 +115,15 @@ function newKey(file) {
   console.log(publicKeyOf(privateKey));
 }
 
+/** What the release holds, from the workflow's listing: a JSON object per line. */
+function readAssets(file) {
+  return readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+}
+
 function main([command, ...args]) {
   const trusted = () => trustedKeys(readFileSync(resolve(ROOT, TRUSTED_KEYS_FILE), "utf8"));
   const secret = process.env.UPDATE_SIGNING_KEY;
+  const built = (process.env.BUILT_SHA256 ?? "").split(/\s+/).filter(Boolean);
   switch (command) {
     case "new-key":
       newKey(args[0]);
@@ -123,13 +139,17 @@ function main([command, ...args]) {
       if (!version || !assetsFile) throw new Error("Usage: sign <version> <assets>");
       const privateKey = releaseKey(trusted(), secret);
       if (!privateKey) throw new Error("There is no trusted key to sign with.");
-      const assets = readFileSync(assetsFile, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
-      const built = (process.env.BUILT_SHA256 ?? "").split(/\s+/).filter(Boolean);
-      process.stdout.write(signInstallers({ version, assets, built, privateKey }));
+      process.stdout.write(signInstallers({ version, assets: readAssets(assetsFile), built, privateKey }));
+      break;
+    }
+    case "verify": {
+      const [assetsFile] = args;
+      if (!assetsFile) throw new Error("Usage: verify <assets>");
+      for (const { name } of builtInstallers({ assets: readAssets(assetsFile), built })) console.log(`${name} is as this run built it.`);
       break;
     }
     default:
-      throw new Error("Usage: node scripts/installer-signatures.mjs new-key <file> | check | sign <version> <assets>");
+      throw new Error("Usage: node scripts/installer-signatures.mjs new-key <file> | check | sign <version> <assets> | verify <assets>");
   }
 }
 

@@ -716,6 +716,26 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The Android and Linux beta builds can still run after `sign`, and they
+      # may write to the draft. All of them have ended by now, so what is
+      # checked here is what goes out. Clients that trust a key would refuse a
+      # swapped installer; older ones, and a download by hand, would not.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: ${{ needs.prepare.outputs.signed == 'true' }}
+        with:
+          persist-credentials: false
+
+      - name: Check that the installers are still the ones this run built
+        if: ${{ needs.prepare.outputs.signed == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          BUILT_SHA256: ${{ needs.publish-tauri.outputs.installers }} ${{ needs.publish-windows.outputs.installers }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
+            --jq '.[] | {name, digest}' > "$RUNNER_TEMP/assets.ndjson"
+          node scripts/installer-signatures.mjs verify "$RUNNER_TEMP/assets.ndjson"
+
       # Publishing a draft creates the tag at the commit the draft points at,
       # and fires the `published` webhook the Discord bridge posts from.
       - name: Publish the draft

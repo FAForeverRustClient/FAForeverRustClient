@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { publicKeyOf, readPrivateKey, releaseKey, signInstallers, TRUSTED_KEYS_FILE, trustedKeys } from "./installer-signatures.mjs";
+import { builtInstallers, publicKeyOf, readPrivateKey, releaseKey, signInstallers, TRUSTED_KEYS_FILE, trustedKeys } from "./installer-signatures.mjs";
 
 const SCRIPT = resolve(import.meta.dirname, "installer-signatures.mjs");
 /** A private key for tests, as a file by `new-key` holds it: the Ed25519 header of PKCS#8 and a fixed seed. */
@@ -34,6 +34,13 @@ describe("signInstallers", () => {
     expect(() => signInstallers({ ...release, assets: [{ ...setup, name: "a\nb-setup.exe" }] })).toThrow("no name");
     expect(() => signInstallers({ ...release, assets: [] })).toThrow("no installers");
   });
+});
+
+it("finds an installer swapped after signing without needing the key", () => {
+  const { assets, built } = release;
+  expect(builtInstallers({ assets, built })).toEqual([{ name: setup.name, sha256 }]);
+  const swapped = { ...setup, digest: `sha256:${"cd".repeat(32)}` };
+  expect(() => builtInstallers({ assets: [setup, { ...swapped, name: "other.msi" }], built })).toThrow("other.msi is not a file this run built");
 });
 
 describe("releaseKey", () => {
