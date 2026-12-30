@@ -2197,8 +2197,8 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   "settings.connectivityCheck.javaAdapter.missing": "L'adaptateur ICE Java n'a pas encore été téléchargé. Le client récupère lui-même la dernière version de FAForever, au démarrage ou quand vous rejoignez une partie ; si ce message persiste, vérifiez votre connexion internet.",
   "settings.connectivityCheck.pioneer.title": "Adaptateur Pioneer",
   "settings.connectivityCheck.pioneer.found": "Trouvé dans {path}.",
-  "settings.connectivityCheck.pioneer.missingRequired": "Introuvable, alors qu'un choix ci-dessus le démarre. Réinstallez le client ou choisissez Java.",
-  "settings.connectivityCheck.pioneer.missingOptional": "Non installé. Dynamique n'en a besoin que pour les salons hébergés sur Pioneer.",
+  "settings.connectivityCheck.pioneer.missingRequired": "Pas encore téléchargé, alors qu'un choix ci-dessus le démarre. Le client récupère lui-même la dernière version de FAForever, au démarrage ou quand vous rejoignez une partie ; si ce message persiste, vérifiez votre connexion internet ou choisissez Java.",
+  "settings.connectivityCheck.pioneer.missingOptional": "Pas encore téléchargé. Dynamique n'en a besoin que pour les salons hébergés sur Pioneer.",
   "settings.connectivityCheck.relayList.title": "Liste des relais FAF",
   "settings.connectivityCheck.relayList.found": {
     one: "L'API de FAF liste {count} serveur relais actif ({regions}).",

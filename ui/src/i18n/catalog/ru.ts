@@ -2295,8 +2295,8 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "settings.connectivityCheck.javaAdapter.missing": "Адаптер связи Java ещё не загружен. Клиент скачает последнюю версию от FAForever при запуске или при входе в игру. Если сообщение не исчезнет, проверьте подключение к интернету.",
   "settings.connectivityCheck.pioneer.title": "Адаптер Pioneer",
   "settings.connectivityCheck.pioneer.found": "Найден по пути {path}.",
-  "settings.connectivityCheck.pioneer.missingRequired": "Не найден, хотя один из выборов выше его запускает. Переустановите клиент или выберите Java.",
-  "settings.connectivityCheck.pioneer.missingOptional": "Не установлен. Режиму «Динамический» он нужен только для лобби, которые хостятся на Pioneer.",
+  "settings.connectivityCheck.pioneer.missingRequired": "Ещё не загружен, хотя один из выборов выше его запускает. Клиент скачает последнюю версию от FAForever при запуске или при входе в игру. Если сообщение не исчезнет, проверьте подключение к интернету или выберите Java.",
+  "settings.connectivityCheck.pioneer.missingOptional": "Ещё не загружен. Режиму «Динамический» он нужен только для лобби, которые хостятся на Pioneer.",
   "settings.connectivityCheck.relayList.title": "Список ретрансляторов FAF",
   "settings.connectivityCheck.relayList.found": {
     one: "API FAF перечисляет {count} активный ретранслятор ({regions}).",

@@ -201,31 +201,10 @@ pub(crate) fn locate_bundled_helpers(app: &tauri::App) {
         }
     }
 
-    // The official Java adapter is not here: it is downloaded at runtime
-    // (`infra::ice_java_release`), and `FAF_ICE_ADAPTER_JAR` is left to name a
-    // jar of one's own. A copy an older installer left in the resources is
-    // ignored.
-    //
-    // faf-pioneer is also found beside the executable, which is where the
-    // Windows installer puts it. A Linux package does not: the binary goes
-    // to /usr/bin and the resources to /usr/lib/<product>, so without this
-    // it was looked up on PATH.
-    if std::env::var("FAF_ICE_ADAPTER_PATH")
-        .unwrap_or_default()
-        .is_empty()
-    {
-        if let Ok(resource_dir) = app.path().resource_dir() {
-            let pioneer_name = if cfg!(windows) {
-                "faf-pioneer.exe"
-            } else {
-                "faf-pioneer"
-            };
-            let bundled_pioneer = resource_dir.join("natives").join(pioneer_name);
-            if bundled_pioneer.is_file() {
-                std::env::set_var("FAF_ICE_ADAPTER_PATH", bundled_pioneer);
-            }
-        }
-    }
+    // Neither ICE adapter is here: both are downloaded at runtime
+    // (`infra::ice_release`), and `FAF_ICE_ADAPTER_JAR` and
+    // `FAF_ICE_ADAPTER_PATH` are left to name one of one's own. A copy an older
+    // installer left in the resources is ignored.
 
     if std::env::var("FAF_JAVA_PATH")
         .unwrap_or_default()
@@ -474,7 +453,7 @@ pub(crate) fn start_core(app: &tauri::App, backend_version: String) -> Arc<App> 
         // this starts for an unfinished one. Desktop only: the Android client
         // joins no online games.
         #[cfg(not(target_os = "android"))]
-        faf_app::infra::ice_java_release::prefetch();
+        faf_app::infra::prefetch_ice_adapters();
     });
 
     core

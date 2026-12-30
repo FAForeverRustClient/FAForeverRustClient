@@ -41,8 +41,7 @@
     "active": true,
     "targets": "all",
     "resources": {
-      "../natives/faf-uid*": "natives/",
-      "../natives/faf-pioneer*": "natives/"
+      "../natives/faf-uid*": "natives/"
     },
     "icon": [
       "icons/32x32.png",

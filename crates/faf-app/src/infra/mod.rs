@@ -112,6 +112,8 @@ pub mod ice_java;
 pub mod ice_java_release;
 #[cfg(not(target_os = "android"))]
 pub mod ice_pioneer;
+pub mod ice_pioneer_release;
+mod ice_release;
 #[cfg(not(target_os = "android"))]
 pub mod ice_select;
 mod interrupted_work;
@@ -211,6 +213,7 @@ pub use ice_fake::FakeIce;
 pub use ice_java::{JavaAdapter, JavaConfig};
 #[cfg(not(target_os = "android"))]
 pub use ice_pioneer::{IceConfig, PioneerAdapter};
+pub use ice_release::prefetch_ice_adapters;
 #[cfg(not(target_os = "android"))]
 pub use ice_select::SelectableIce;
 pub use irc::{IrcClient, IrcConfig};

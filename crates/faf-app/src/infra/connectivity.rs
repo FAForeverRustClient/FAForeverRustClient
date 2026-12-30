@@ -35,7 +35,7 @@ use tokio::net::{TcpStream, UdpSocket};
 
 use crate::infra::ice_java::{self, IceSessionError};
 use crate::infra::session::TokenStore;
-use crate::infra::{env_or, ice_java_release, ice_pioneer, ice_select, java_runtime};
+use crate::infra::{env_or, ice_java_release, ice_pioneer_release, ice_select, java_runtime};
 use crate::ports::{
     AdapterInventory, AdapterLogTail, ConnectivityPort, JavaAdapterJar, JavaRuntimeInfo,
     JavaRuntimeProblem, KnownRelayAddresses, ProbeAnswer, RelayAddresses, RelayListError,
@@ -208,8 +208,9 @@ impl ConnectivityPort for ConnectivityProbe {
             None
         };
 
-        let pioneer = ice_pioneer::IceConfig::faf().adapter_path;
-        let pioneer = Path::new(&pioneer).is_file().then_some(pioneer);
+        let pioneer = ice_pioneer_release::current_executable()
+            .filter(|adapter| adapter.is_file())
+            .map(|adapter| adapter.to_string_lossy().into_owned());
 
         AdapterInventory {
             forced: ice_select::adapter_override(),

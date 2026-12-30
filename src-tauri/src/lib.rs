@@ -449,11 +449,15 @@ mod tests {
             .expect("native resources must use explicit bundle destinations");
 
         assert_eq!(resources["../natives/faf-uid*"], "natives/");
-        assert_eq!(resources["../natives/faf-pioneer*"], "natives/");
-        assert!(
-            !resources.contains_key("../natives/java-ice-adapter/faf-ice-adapter.jar"),
-            "the official Java ICE adapter is downloaded at runtime, not bundled"
-        );
+        for adapter in [
+            "../natives/faf-pioneer*",
+            "../natives/java-ice-adapter/faf-ice-adapter.jar",
+        ] {
+            assert!(
+                !resources.contains_key(adapter),
+                "the ICE adapters are downloaded at runtime, not bundled: {adapter}"
+            );
+        }
         assert!(
             !resources.contains_key("../natives/jre/"),
             "no JRE is downloaded outside Windows, so naming it here fails the Linux bundle"

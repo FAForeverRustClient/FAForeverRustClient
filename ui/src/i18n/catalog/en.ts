@@ -2651,8 +2651,8 @@ export const en = {
   "settings.connectivityCheck.javaAdapter.missing": "The Java ICE adapter has not been downloaded yet. The client fetches the newest release from FAForever by itself, at startup or when you join a game; check your internet connection if this stays.",
   "settings.connectivityCheck.pioneer.title": "Pioneer adapter",
   "settings.connectivityCheck.pioneer.found": "Found at {path}.",
-  "settings.connectivityCheck.pioneer.missingRequired": "Not found, and a choice above starts it. Reinstall the client, or choose Java.",
-  "settings.connectivityCheck.pioneer.missingOptional": "Not installed. Dynamic only needs it for lobbies hosted on Pioneer.",
+  "settings.connectivityCheck.pioneer.missingRequired": "Not downloaded yet, and a choice above starts it. The client fetches the newest release from FAForever by itself, at startup or when you join a game; check your internet connection if this stays, or choose Java.",
+  "settings.connectivityCheck.pioneer.missingOptional": "Not downloaded yet. Dynamic only needs it for lobbies hosted on Pioneer.",
   "settings.connectivityCheck.relayList.title": "FAF relay list",
   "settings.connectivityCheck.relayList.found": {
     one: "The FAF API lists {count} active relay server ({regions}).",

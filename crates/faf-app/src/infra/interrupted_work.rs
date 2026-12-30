@@ -39,7 +39,7 @@ pub fn recover_interrupted_work(generator_output: &str) -> InterruptedCleanup {
         Artifact::Install,
         &mut cleanup,
     );
-    if let Some(root) = super::ice_java_release::dir() {
+    for root in super::ice_release::dirs() {
         collect(&root, Artifact::IceAdapterDownload, &mut cleanup);
     }
     if let Ok(root) = super::cache_dir() {
@@ -82,7 +82,7 @@ fn matches_artifact(name: &str, kind: Artifact) -> bool {
                         .is_some_and(|version| format!("{prefix}{version}.partial") == name)
                 })
         }
-        Artifact::IceAdapterDownload => super::ice_java_release::is_partial_download(name),
+        Artifact::IceAdapterDownload => super::ice_release::is_partial_download(name),
         Artifact::Upload => name
             .strip_prefix("upload-")
             .and_then(|rest| {

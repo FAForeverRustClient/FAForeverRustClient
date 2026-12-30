@@ -55,10 +55,13 @@ function Assert-Client {
     if ((Get-FileHash -LiteralPath $client).Hash -ne $expected) {
         throw "The installed executable is not the native client that was built: $client"
     }
-    foreach ($name in 'faf-uid.exe', 'faf-pioneer.exe', 'jre/bin/java.exe', 'steam/steam_api64.dll') {
+    foreach ($name in 'faf-uid.exe', 'jre/bin/java.exe', 'steam/steam_api64.dll') {
         if (!(Test-Path -LiteralPath (Join-Path $install "natives/$name") -PathType Leaf)) {
             throw "Missing bundled helper: $name"
         }
+    }
+    if (Test-Path -LiteralPath (Join-Path $install 'natives/faf-pioneer.exe')) {
+        throw 'The Go ICE adapter an older version bundled is still installed.'
     }
     foreach ($handler in 'faf', '.fafreplay', '.scfareplay') {
         $id = $handler

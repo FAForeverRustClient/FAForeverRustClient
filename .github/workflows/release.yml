@@ -279,8 +279,8 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # `beforeBuildCommand` is only the frontend bundle. The helpers the app
-      # ships as resources (faf-uid, faf-pioneer, the JRE; the Java ICE adapter
-      # is downloaded at runtime) are downloaded here, and without this step
+      # ships as resources (faf-uid, the JRE; the ICE adapters
+      # are downloaded at runtime) are downloaded here, and without this step
       # `natives/` is empty and they are silently missing from the installer.
       - name: Prepare bundled helpers
         run: pnpm run prepare:native
@@ -464,8 +464,8 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      # The same helpers the web client's installer carries (the official Java
-      # ICE adapter is downloaded at runtime, not bundled).
+      # The same helpers the web client's installer carries (the ICE
+      # adapters are downloaded at runtime, not bundled).
       - name: Prepare bundled helpers
         run: pnpm run prepare:native
 
@@ -489,7 +489,7 @@ jobs:
           # backslashed folders do not mix reliably.
           STAGE=stage
           mkdir -p "$STAGE/natives/steam"
-          cp natives/faf-uid* natives/faf-pioneer* "$STAGE/natives/"
+          cp natives/faf-uid* "$STAGE/natives/"
           cp -R natives/jre "$STAGE/natives/jre"
           cp vendor/steamworks/README.md "$STAGE/natives/steam/"
           cp vendor/steamworks/linux64/libsteam_api.so "$STAGE/natives/steam/"
@@ -610,7 +610,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # `pnpm exec`, not `pnpm run tauri`: the package script first downloads
-      # the desktop helpers (faf-uid, faf-pioneer, a Java runtime), which
+      # the desktop helpers (faf-uid, a Java runtime), which
       # an Android build has no use for.
       - name: Build the APK
         if: steps.key.outputs.present == 'true'

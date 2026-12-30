@@ -66,7 +66,11 @@
 !macroend
 
 ; A taskbar pin made from the running native client names the removed copy.
+; The Go ICE adapter was bundled up to 1.2.1 and is downloaded by the client
+; now. The uninstaller only knows this version's files, so an old one left here
+; would also keep the folder from being removed.
 !macro NSIS_HOOK_POSTINSTALL
+  Delete "$INSTDIR\natives\faf-pioneer.exe"
   StrCpy $R4 "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
   FindFirst $R5 $R6 "$R4\*.lnk"
   ${While} $R6 != ""

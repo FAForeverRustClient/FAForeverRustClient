@@ -2213,8 +2213,8 @@ export const pl: Partial<Record<MessageKey, Message>> = {
   "settings.connectivityCheck.javaAdapter.missing": "Adapter ICE Java nie został jeszcze pobrany. Klient sam pobiera najnowszą wersję od FAForever, przy uruchomieniu lub gdy dołączasz do gry; jeśli ten komunikat nie znika, sprawdź połączenie z internetem.",
   "settings.connectivityCheck.pioneer.title": "Adapter Pioneer",
   "settings.connectivityCheck.pioneer.found": "Znaleziono w {path}.",
-  "settings.connectivityCheck.pioneer.missingRequired": "Nie znaleziono, a jeden z wyborów powyżej go uruchamia. Zainstaluj klienta ponownie albo wybierz Javę.",
-  "settings.connectivityCheck.pioneer.missingOptional": "Nie zainstalowano. Tryb Dynamiczny potrzebuje go tylko dla lobby hostowanych na Pioneer.",
+  "settings.connectivityCheck.pioneer.missingRequired": "Jeszcze nie pobrano, a jeden z wyborów powyżej go uruchamia. Klient sam pobiera najnowszą wersję od FAForever, przy uruchomieniu lub gdy dołączasz do gry; jeśli ten komunikat nie znika, sprawdź połączenie z internetem albo wybierz Javę.",
+  "settings.connectivityCheck.pioneer.missingOptional": "Jeszcze nie pobrano. Tryb Dynamiczny potrzebuje go tylko dla lobby hostowanych na Pioneer.",
   "settings.connectivityCheck.relayList.title": "Lista przekaźników FAF",
   "settings.connectivityCheck.relayList.found": {
     one: "API FAF wymienia {count} aktywny serwer przekaźnikowy ({regions}).",

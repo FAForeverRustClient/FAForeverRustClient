@@ -436,7 +436,7 @@ pub fn start(cx: &mut gpui_kit::App) -> (Entity<Core>, Runtime) {
     }
     let (core, runtime) = start_with_ports(faf_app::infra::ports_from_env, cx);
     runtime.0.spawn(async {
-        faf_app::infra::ice_java_release::prefetch();
+        faf_app::infra::prefetch_ice_adapters();
     });
     (core, runtime)
 }

@@ -81,7 +81,7 @@ gpui-client  ← depends on faf-app + faf-domain (the native client, a workspace
 | `.gitignore` | Build output, local config, and anything that could carry a secret or a player identity. Also `AGENTS.md` and `.env.local`, which are personal files by design. |
 | `docs/` | Documentation. [`docs/README.md`](README.md) says which documents are kept current and which are dated notes. |
 | `scripts/` | Build and check scripts run through pnpm, including the repository guardrails in §9. |
-| `natives/` | Where the bundled helpers (`faf-uid`, `faf-pioneer`, a Java runtime) are downloaded at build time. Ignored except for its `.gitkeep`. |
+| `natives/` | Where the bundled helpers (`faf-uid`, a Java runtime) are downloaded at build time. Ignored except for its `.gitkeep`. |
 | `e2e/` | A local FAF in Docker, and the 1v1 that CI plays on it. See [`e2e/README.md`](../e2e/README.md). |
 | `changelog/` | One snippet per pull request; the release combines them. See [`changelog/README.md`](../changelog/README.md). |
 | `vendor/` | Valve's Steamworks library, for the Steam status while a game runs. |

@@ -83,8 +83,10 @@ redistributable. None of it is shipped with the client. The table at the top of
 
 ## faf-pioneer
 
-The experimental `faf-pioneer` executable comes from
-[FAForever/faf-pioneer](https://github.com/FAForever/faf-pioneer). It is
+The client is not shipped with this experimental adapter. At runtime it
+downloads the newest release's executable from
+[FAForever/faf-pioneer](https://github.com/FAForever/faf-pioneer) and checks it
+against the SHA-256 digest GitHub Releases publishes for it. It is
 distributed under the MIT License by its contributors.
 
 ## Steamworks API library (Valve)
