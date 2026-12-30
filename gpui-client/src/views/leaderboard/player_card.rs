@@ -6,7 +6,7 @@
 //! layer, so it shows over whichever tab is active. Opening it again while it
 //! is shown swaps the profile instead of stacking a second dialog.
 //!
-//! Each tab draws from the copy of
+//! Each tab draws from the snapshot of
 //! `AppState::player_card` held here (`PlayerCard::card`), plus its own state
 //! struct on `PlayerCard`. Other slices are read at render with
 //! [`PlayerCard::read`]; the card re-renders when any of them changes.
@@ -182,10 +182,80 @@ impl Surroundings {
     }
 }
 
+/// The dialog does not use party placements or the matchmaker panel. Keep
+/// the large histories across unrelated changes such as search suggestions.
+#[derive(Default)]
+struct CardSnapshot {
+    open: bool,
+    requested_login: String,
+    profile_status: PlayerCardStatus,
+    profile_error: String,
+    history: Vec<RatingHistoryPoint>,
+    history_maximum: Option<RatingHistoryPoint>,
+    history_status: PlayerCardStatus,
+    history_error: String,
+    map_stats: Option<PlayerMapStats>,
+    map_stats_status: PlayerCardStatus,
+    map_stats_error: String,
+    account_lookup: AccountLookup,
+}
+
+impl CardSnapshot {
+    fn sync(&mut self, source: &PlayerCardState) -> bool {
+        fn update<T: Clone + PartialEq>(field: &mut T, value: &T, changed: &mut bool) {
+            if field != value {
+                field.clone_from(value);
+                *changed = true;
+            }
+        }
+        let mut changed = false;
+        update(&mut self.open, &source.open, &mut changed);
+        update(
+            &mut self.requested_login,
+            &source.requested_login,
+            &mut changed,
+        );
+        update(
+            &mut self.profile_status,
+            &source.profile_status,
+            &mut changed,
+        );
+        update(&mut self.profile_error, &source.profile_error, &mut changed);
+        update(&mut self.history, &source.history, &mut changed);
+        update(
+            &mut self.history_maximum,
+            &source.history_maximum,
+            &mut changed,
+        );
+        update(
+            &mut self.history_status,
+            &source.history_status,
+            &mut changed,
+        );
+        update(&mut self.history_error, &source.history_error, &mut changed);
+        update(&mut self.map_stats, &source.map_stats, &mut changed);
+        update(
+            &mut self.map_stats_status,
+            &source.map_stats_status,
+            &mut changed,
+        );
+        update(
+            &mut self.map_stats_error,
+            &source.map_stats_error,
+            &mut changed,
+        );
+        update(
+            &mut self.account_lookup,
+            &source.account_lookup,
+            &mut changed,
+        );
+        changed
+    }
+}
+
 pub struct PlayerCard {
     core: Entity<Core>,
-    /// The card's slice of the state, copied on every change to it.
-    card: PlayerCardState,
+    card: CardSnapshot,
     /// The loaded profile, shared so a tab can hold it while borrowing the
     /// card mutably.
     profile: Option<Rc<PlayerCardProfile>>,
@@ -242,7 +312,7 @@ impl PlayerCard {
         );
         let mut card = Self {
             core,
-            card: PlayerCardState::default(),
+            card: CardSnapshot::default(),
             profile: None,
             surroundings: Surroundings::default(),
             tab: CardTab::Overview,
@@ -282,11 +352,19 @@ impl PlayerCard {
         }
         if own {
             let was_open = self.card.open;
-            self.card = self.core.read(cx).read(|state| state.player_card.clone());
-            // Keep the large histories in one place. Child tabs share this Rc.
-            let profile = self.card.profile.take();
-            if self.profile.as_deref() != profile.as_ref() {
-                self.profile = profile.map(Rc::new);
+            let (changed, profile_changed) = self.core.read(cx).read(|state| {
+                let source = &state.player_card;
+                let changed = self.card.sync(source);
+                let profile_changed = self.profile.as_deref() != source.profile.as_ref();
+                if profile_changed {
+                    self.profile = source.profile.clone().map(Rc::new);
+                }
+                (changed, profile_changed)
+            });
+            if !changed && !profile_changed && !others && !around {
+                return;
+            }
+            if profile_changed {
                 self.profile_changed();
             }
             if was_open && !self.card.open && !self.closed {
@@ -1293,6 +1371,35 @@ impl Render for PlayerCard {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn profile_suggestions_reuse_history_and_ignore_party_changes() {
+        use super::{CardSnapshot, PlayerCardState, PlayerMapStats, RatingHistoryPoint};
+        let mut source = PlayerCardState {
+            history: vec![RatingHistoryPoint {
+                timestamp: "2026-01-01T00:00:00Z".into(),
+                rating: 1200.0,
+                mean: 1500.0,
+                deviation: 100.0,
+            }],
+            map_stats: Some(PlayerMapStats::default()),
+            ..Default::default()
+        };
+        let mut card = CardSnapshot::default();
+        assert!(card.sync(&source));
+        let timestamp = card.history[0].timestamp.as_ptr();
+        source.account_lookup.query = "name".into();
+        assert!(card.sync(&source));
+        assert_eq!(card.history[0].timestamp.as_ptr(), timestamp);
+        assert_eq!(card.account_lookup.query, "name");
+        source.party_placements.insert(7, vec![]);
+        assert!(!card.sync(&source));
+        source.history[0].rating = 1300.0;
+        source.map_stats = None;
+        assert!(card.sync(&source));
+        assert_eq!(card.history, source.history);
+        assert!(card.map_stats.is_none());
+    }
+
     /// Enter in the profile search keeps the card open (#910), the mouse's
     /// back button closes it (#911), and a question still takes Enter as OK.
     /// Run manually with

@@ -208,6 +208,8 @@ fn refusal(call: &Call) -> String {
 
 /// A league without seasons, so selecting it loads no season board.
 const EMPTY_LEAGUE: i32 = 4;
+const CACHED_LEAGUE: i32 = 5;
+const REMOVED_SEASONS: i32 = 6;
 
 fn entry(player_id: i32, player_name: &str) -> LeaderboardEntry {
     LeaderboardEntry {
@@ -254,6 +256,37 @@ struct GatedLeaderboard(Gates);
 
 #[async_trait]
 impl LeaderboardPort for GatedLeaderboard {
+    async fn cached_seasons(&self, league_id: i32) -> Option<Vec<LeagueSeason>> {
+        matches!(league_id, CACHED_LEAGUE | REMOVED_SEASONS).then(|| vec![season(league_id)])
+    }
+
+    async fn cached_season_leaderboard(&self, season_id: i32) -> Option<(u32, SeasonLeaderboard)> {
+        self.0.pass(&format!("read board {season_id}")).await;
+        matches!(season_id, 50 | 60).then(|| {
+            (
+                1,
+                SeasonLeaderboard {
+                    entries: vec![entry(1, "cached")],
+                    tiers: Vec::new(),
+                },
+            )
+        })
+    }
+
+    async fn store_ratings(&self, query: &RatingQuery, _: &RatingPage) {
+        self.0
+            .pass(&format!("store ratings {}", query.player))
+            .await;
+    }
+
+    async fn store_seasons(&self, league_id: i32, _: &[LeagueSeason]) {
+        self.0.pass(&format!("store seasons {league_id}")).await;
+    }
+
+    async fn store_season_leaderboard(&self, season_id: i32, _: &SeasonLeaderboard) {
+        self.0.pass(&format!("store board {season_id}")).await;
+    }
+
     async fn list_rating_leaderboards(&self) -> Result<Vec<RatingLeaderboard>, String> {
         FakeLeaderboard.list_rating_leaderboards().await
     }
@@ -295,7 +328,7 @@ impl LeaderboardPort for GatedLeaderboard {
         if call.refused {
             return Err(refusal(&call));
         }
-        if league_id == EMPTY_LEAGUE {
+        if matches!(league_id, EMPTY_LEAGUE | REMOVED_SEASONS) {
             return Ok(Vec::new());
         }
         Ok(vec![season(league_id)])
@@ -319,6 +352,45 @@ fn with_gated_leaderboard() -> (Arc<App>, Gates) {
         ..fake_ports()
     });
     (app, gates)
+}
+
+#[tokio::test]
+async fn league_refresh_reads_the_preview_once_and_drops_an_obsolete_board() {
+    let (app, gates) = with_gated_leaderboard();
+    run(&app, select_league(CACHED_LEAGUE)).await;
+    assert_eq!(gates.calls("read board 50"), 1);
+    assert_eq!(
+        app.snapshot().leaderboard.season_entries[0].player_name,
+        "season 50 #1"
+    );
+    run(&app, select_league(REMOVED_SEASONS)).await;
+    let board = app.snapshot().leaderboard;
+    assert!(board.seasons.is_empty());
+    assert!(board.season_entries.is_empty());
+    assert_eq!(board.selected_season_id, None);
+    assert_eq!(board.season_status, LeaderboardStatus::Idle);
+    assert_eq!(board.seasons_status, LeaderboardStatus::Ready);
+}
+
+#[tokio::test]
+async fn delayed_cache_writes_cannot_replace_newer_leaderboard_selections() {
+    let (app, gates) = with_gated_leaderboard();
+    for (command, key) in [
+        (ratings_for("old"), "store ratings old #1"),
+        (select_league(1), "store seasons 1 #1"),
+        (select_season(20), "store board 20 #1"),
+    ] {
+        gates.hold(key);
+        let pending = start_held(&app, &gates, command, key).await;
+        run(&app, ratings_for("new")).await;
+        run(&app, select_league(3)).await;
+        release_all(&gates, &[key], vec![pending]).await;
+        let board = app.snapshot().leaderboard;
+        assert_eq!(board.rating_query.player, "new");
+        assert_eq!(board.selected_league_id, Some(3));
+        assert_eq!(board.selected_season_id, Some(30));
+    }
+    assert_eq!(gates.calls("other boards"), 3);
 }
 
 fn ratings_for(player: &str) -> AppCommand {
@@ -732,9 +804,18 @@ async fn an_older_queue_never_replaces_the_reload_after_a_verdict() {
 
 /// The offline player card, except that the profile, matchmaker profile,
 /// history pages and map statistics are named per call and may be held or
-/// refused. History always comes in two pages, so a load can be caught
-/// between them.
+/// refused. Uncached history comes in two pages so a load can be caught
+/// between them. Players 10 and 11 have a settled history on disk.
 struct GatedCard(Gates);
+
+fn cached_point(day: u8) -> RatingHistoryPoint {
+    RatingHistoryPoint {
+        timestamp: format!("2026-01-{day:02}T00:00:00Z"),
+        rating: 1500.0,
+        mean: 1800.0,
+        deviation: 100.0,
+    }
+}
 
 #[async_trait]
 impl PlayerCardPort for GatedCard {
@@ -783,6 +864,31 @@ impl PlayerCardPort for GatedCard {
         player_ids: &[i32],
     ) -> Result<std::collections::BTreeMap<i32, Vec<PlayerLeaguePlacement>>, String> {
         FakePlayerCard.load_league_placements(player_ids).await
+    }
+    async fn cached_rating_history(
+        &self,
+        player_id: i32,
+        _: i32,
+    ) -> Option<(Vec<RatingHistoryPoint>, Option<RatingHistoryPoint>)> {
+        matches!(player_id, 10 | 11).then(|| (vec![cached_point(1)], None))
+    }
+    async fn load_rating_history_since(
+        &self,
+        player_id: i32,
+        _: i32,
+        since: &str,
+    ) -> Result<Vec<RatingHistoryPoint>, String> {
+        assert_eq!(since, cached_point(1).timestamp);
+        Ok(vec![cached_point(if player_id == 10 { 2 } else { 1 })])
+    }
+    async fn store_rating_history(
+        &self,
+        player_id: i32,
+        _: i32,
+        _: &[RatingHistoryPoint],
+        _: Option<&RatingHistoryPoint>,
+    ) {
+        self.0.pass(&format!("store history {player_id}")).await;
     }
     async fn load_rating_history(
         &self,
@@ -849,6 +955,20 @@ fn history_of(player_id: i32) -> AppCommand {
         },
     }
     .into()
+}
+
+#[tokio::test]
+async fn delayed_history_writes_cannot_replace_an_unchanged_cached_profile() {
+    let (app, gates) = with_gated_card();
+    let key = "store history 10 #1";
+    gates.hold(key);
+    let pending = start_held(&app, &gates, history_of(10), key).await;
+    run(&app, history_of(11)).await;
+    release_all(&gates, &[key], vec![pending]).await;
+    let card = app.snapshot().player_card;
+    assert_eq!(card.history_query.unwrap().player_id, 11);
+    assert_eq!(card.history, [cached_point(1)]);
+    assert_eq!(gates.calls("store history 11"), 0);
 }
 
 fn history_timestamps(app: &App) -> Vec<String> {

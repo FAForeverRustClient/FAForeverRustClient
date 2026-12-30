@@ -1,0 +1,4 @@
+- Opening a league reads its saved standings only once.
+- Profile searches reuse loaded histories.
+- Rating history skips unchanged saves and copies fewer points for recent games.
+- The replay list and details share map lookups.

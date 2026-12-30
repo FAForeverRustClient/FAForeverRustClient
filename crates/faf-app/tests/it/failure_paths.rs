@@ -1040,7 +1040,11 @@ async fn a_generator_that_cannot_resolve_a_name_names_the_release_that_can() {
 
 /// Reads a map name out of a replay head: games divisible by three cannot be
 /// read, game 4's head names no map, and the rest name `map_<uid>`.
-struct PartlyReadableHeads;
+#[derive(Default)]
+struct PartlyReadableHeads {
+    hold: Option<Gates>,
+    reads: AtomicUsize,
+}
 
 #[async_trait]
 impl ReplayVaultPort for PartlyReadableHeads {
@@ -1054,12 +1058,50 @@ impl ReplayVaultPort for PartlyReadableHeads {
         FakeReplay.download_vault(uid).await
     }
     async fn replay_map_name(&self, uid: i32) -> Result<Option<String>, String> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        if let Some(gates) = &self.hold {
+            gates.pass(&uid.to_string()).await;
+        }
         match uid {
             uid if uid % 3 == 0 => Err(format!("replay {uid} is not on the host")),
             4 => Ok(None),
             uid => Ok(Some(format!("map_{uid}"))),
         }
     }
+}
+
+#[tokio::test]
+async fn overlapping_replay_page_and_detail_share_map_reads() {
+    let gates = Gates::default();
+    let port = Arc::new(PartlyReadableHeads {
+        hold: Some(gates.clone()),
+        ..Default::default()
+    });
+    let app = start(Ports {
+        replay_vault: port.clone(),
+        ..fake_ports()
+    });
+    let resolve = |uids| ReplayCommand::ResolveMaps { uids }.into();
+    let detail = spawn_command(&app, resolve(vec![1]));
+    gates.wait_entered("1").await;
+    let page = spawn_command(&app, resolve(vec![1, 1, 2]));
+    gates.wait_entered("2").await;
+    assert_eq!(port.reads.load(Ordering::SeqCst), 2);
+    let mut events = app.subscribe();
+    gates.release("2");
+    tokio::time::timeout(PROMPTLY, async {
+        while !app.with_state(|state| state.replays.resolved_maps.contains_key(&2)) {
+            events.recv().await.expect("replay event");
+        }
+    })
+    .await
+    .expect("the page publishes the ready map while the shared read is pending");
+    gates.release("1");
+    finished(detail, "replay detail").await;
+    finished(page, "replay page").await;
+    run_promptly(&app, resolve(vec![1, 2]), "cached page").await;
+    assert_eq!(port.reads.load(Ordering::SeqCst), 2);
+    assert_eq!(app.snapshot().replays.resolved_maps.len(), 2);
 }
 
 /// Resolving a page of replay maps where some heads cannot be read: every
@@ -1069,7 +1111,7 @@ impl ReplayVaultPort for PartlyReadableHeads {
 #[tokio::test]
 async fn resolving_replay_maps_records_every_game_when_some_lookups_fail() {
     let app = start(Ports {
-        replay_vault: Arc::new(PartlyReadableHeads),
+        replay_vault: Arc::new(PartlyReadableHeads::default()),
         ..fake_ports()
     });
     let uids: Vec<i32> = (1..=9).collect();
@@ -1116,7 +1158,7 @@ impl ReplayVaultPort for RememberingVault {
     }
     async fn replay_map_name(&self, uid: i32) -> Result<Option<String>, String> {
         self.reads.lock().unwrap().push(uid);
-        PartlyReadableHeads.replay_map_name(uid).await
+        PartlyReadableHeads::default().replay_map_name(uid).await
     }
     async fn cached_replay_maps(&self, uids: &[i32]) -> HashMap<i32, String> {
         let names = self.names.lock().unwrap();

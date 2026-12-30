@@ -14,8 +14,10 @@ use faf_domain::state::{
     ReplayQuery, ResolvedReplayMap, Tab, VaultReplay,
 };
 use futures_util::stream::{FuturesUnordered, StreamExt};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, Weak};
 use std::{path::PathBuf, time::Duration};
+use tokio::sync::OnceCell;
 
 use crate::runtime::{Cancellable, EventSink, LatestRequest, ServiceCtx};
 use crate::services::notifications;
@@ -46,6 +48,9 @@ pub struct ReplaysContext {
     /// The downloads into the library in flight, by game id, so the status
     /// bar can call one off (`CancelDownload`).
     downloads: Cancellable<i32>,
+    /// A detail can request a map already queued by the vault page. Both
+    /// await the same header, even if the detail reaches it first.
+    map_reads: Mutex<HashMap<i32, Weak<OnceCell<()>>>>,
 }
 
 /// The replay analysis being read, while it is.
@@ -285,17 +290,40 @@ const RESOLVE_MAPS_AT_ONCE: usize = 6;
 /// How many games one resolve command will look up at all.
 const MAX_MAPS_PER_RESOLVE: usize = 120;
 
-/// One game's map, read from the head of its replay. `None` when the read
-/// failed or the head names no map.
-async fn read_replay_map(ctx: &ServiceCtx, uid: i32) -> (i32, Option<String>) {
-    let map = ctx.ports.replay_vault.replay_map_name(uid).await;
-    (uid, map.ok().flatten().filter(|map| !map.is_empty()))
+/// Only the first reader publishes the result and queues a successful name
+/// for disk. If it is cancelled, another waiter can finish the lookup.
+async fn read_replay_map(
+    ctx: &ServiceCtx,
+    out: &EventSink,
+    (uid, read): (i32, Arc<OnceCell<()>>),
+) -> Option<(i32, String)> {
+    let mut found = None;
+    read.get_or_init(|| async {
+        let map = ctx.ports.replay_vault.replay_map_name(uid).await;
+        let map = map.ok().flatten().unwrap_or_default();
+        if !map.is_empty() {
+            found = Some((uid, map.clone()));
+        }
+        // Keep failures in memory too so rendering a row cannot cause a retry loop.
+        out.emit(ReplayEvent::MapsResolved {
+            maps: vec![ResolvedReplayMap { uid, map }],
+        });
+    })
+    .await;
+    found
 }
 
 /// Name the maps of these games: the ones read before at once, the others as
 /// each of them is read.
 async fn resolve_maps(mut uids: Vec<i32>, ctx: &ServiceCtx, out: &EventSink) {
     uids.truncate(MAX_MAPS_PER_RESOLVE);
+    let mut seen = HashSet::new();
+    out.with_state(|state| {
+        uids.retain(|uid| seen.insert(*uid) && !state.replays.resolved_maps.contains_key(uid));
+    });
+    if uids.is_empty() {
+        return;
+    }
     let known = ctx.ports.replay_vault.cached_replay_maps(&uids).await;
     uids.retain(|uid| !known.contains_key(uid));
     if !known.is_empty() {
@@ -312,29 +340,43 @@ async fn resolve_maps(mut uids: Vec<i32>, ctx: &ServiceCtx, out: &EventSink) {
     // at once would be a burst at somebody else's vault for a cosmetic detail.
     // The cap is on the command as well, so a page that grows never turns into
     // a flood.
-    let mut waiting = uids.into_iter();
+    // A detail may have finished while the page read the disk cache. Check
+    // again when reserving the remaining reads. Only active batches hold
+    // strong references, so eviction from the bounded cache allows a retry.
+    let reads = out.with_state(|state| {
+        let mut active = ctx
+            .replays
+            .map_reads
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        active.retain(|_, cell| cell.strong_count() > 0);
+        uids.into_iter()
+            .filter(|uid| !state.replays.resolved_maps.contains_key(uid))
+            .map(|uid| {
+                let slot = active.entry(uid).or_default();
+                let cell = slot.upgrade().unwrap_or_else(|| {
+                    let cell = Arc::new(OnceCell::new());
+                    *slot = Arc::downgrade(&cell);
+                    cell
+                });
+                (uid, cell)
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut waiting = reads.into_iter();
     let mut reading: FuturesUnordered<_> = waiting
         .by_ref()
         .take(RESOLVE_MAPS_AT_ONCE)
-        .map(|uid| read_replay_map(ctx, uid))
+        .map(|read| read_replay_map(ctx, out, read))
         .collect();
     let mut found = HashMap::new();
-    while let Some((uid, map)) = reading.next().await {
+    while let Some(result) = reading.next().await {
         if let Some(next) = waiting.next() {
-            reading.push(read_replay_map(ctx, next));
+            reading.push(read_replay_map(ctx, out, next));
         }
-        if let Some(map) = &map {
-            found.insert(uid, map.clone());
+        if let Some((uid, map)) = result {
+            found.insert(uid, map);
         }
-        // A failure is recorded as "no map", not retried: the view asks once
-        // per game, and a row that keeps asking on every render is worse than
-        // a row that says it does not know.
-        out.emit(ReplayEvent::MapsResolved {
-            maps: vec![ResolvedReplayMap {
-                uid,
-                map: map.unwrap_or_default(),
-            }],
-        });
     }
     // Only names are kept on disk: a failed read is asked again next run.
     if !found.is_empty() {
