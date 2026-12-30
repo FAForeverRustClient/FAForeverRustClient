@@ -15,7 +15,12 @@ vi.mock("../../ipc/client");
 
 failOnConsoleError();
 
-function openChat(elevation: string, { name = "#aeolus", status = "connected" as ChatStatus } = {}) {
+interface ChatOptions {
+  name?: string;
+  status?: ChatStatus;
+}
+
+function openChat(elevation: string, { name = "#aeolus", status = "connected" }: ChatOptions = {}) {
   const channel: ChatChannel = {
     name,
     topic: "Welcome to FAF",
@@ -55,7 +60,7 @@ describe("editing a channel's topic", () => {
     ["a voiced member", "+", {}],
     ["an operator without a connection", "@", { status: "disconnected" }],
     ["a private conversation", "@", { name: "QAI" }],
-  ] as Array<[string, string, { name?: string; status?: ChatStatus }]>)(
+  ] as Array<[string, string, ChatOptions]>)(
     "is not offered to %s",
     (_, elevation, options) => {
       openChat(elevation, options);
