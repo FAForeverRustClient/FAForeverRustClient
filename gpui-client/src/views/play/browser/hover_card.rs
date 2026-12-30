@@ -266,7 +266,7 @@ impl PlayView {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{HoverCards, Instant, SocialTarget, Step, Target};
 
     #[test]
     fn a_tag_wins_over_the_row_it_lies_on() {

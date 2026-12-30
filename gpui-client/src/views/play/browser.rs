@@ -645,7 +645,7 @@ impl PlayView {
                                 }
                             }))
                             // The rows move away under a card that stays put.
-                            .on_scroll_wheel(cx.listener(|this, _, _, cx| {
+                            .on_scroll(cx.listener(|this, _, _, cx| {
                                 this.dismiss_hover_card(cx);
                             }))
                             .relative()
