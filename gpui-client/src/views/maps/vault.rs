@@ -318,15 +318,17 @@ pub(in crate::views) fn search_panel(
         }))
 }
 
+pub(in crate::views) fn four_column_search(cx: &App) -> bool {
+    cx.try_global::<crate::theme::MainWindowWidth>()
+        .is_none_or(|width| width.0 > 900.)
+}
+
 /// The fields behind "More filters", in four equal columns, two on a narrow
 /// window (`.maps-advanced-grid`, `.mods-advanced-grid`).
 pub(in crate::views) fn advanced_grid(fields: Vec<AnyElement>, cx: &App) -> AnyElement {
-    let narrow = cx
-        .try_global::<crate::theme::MainWindowWidth>()
-        .is_some_and(|width| width.0 <= 900.);
     div()
         .grid()
-        .grid_cols(if narrow { 2 } else { 4 })
+        .grid_cols(if four_column_search(cx) { 4 } else { 2 })
         .items_end()
         .gap(tokens(cx).space(3))
         .children(fields)

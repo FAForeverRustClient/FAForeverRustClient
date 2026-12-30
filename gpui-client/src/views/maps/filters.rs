@@ -675,14 +675,14 @@ impl FilterForm {
         filters.install_filter = self.installation;
     }
 
-    fn count(&self, cx: &App) -> usize {
+    fn hidden_count(&self, sizes_visible: bool, cx: &App) -> usize {
         let filled = |input: &Entity<InputState>| !input.read(cx).value().trim().is_empty();
         [
             self.ranked.is_some(),
             !self.installation.is_any(),
             self.show_hidden,
-            self.width > 0,
-            self.height > 0,
+            !sizes_visible && self.width > 0,
+            !sizes_visible && self.height > 0,
             filled(&self.after) || filled(&self.before),
             filled(&self.min_players) || filled(&self.max_players),
             filled(&self.min_rating) || filled(&self.max_rating),
@@ -937,6 +937,13 @@ impl MapsView {
         // The installed list filters as it is typed into; only the vault
         // has a Search button, as in the web panel.
         let mut primary = primary;
+        let sizes_visible = !online && vault::four_column_search(cx);
+        if sizes_visible {
+            primary.extend(
+                self.size_fields(cx)
+                    .map(|field| vault::grow(field, cx).into_any_element()),
+            );
+        }
         if online {
             primary.push(
                 vault::submit("maps-submit")
@@ -987,7 +994,8 @@ impl MapsView {
                     .into_any_element()
             })
             .collect();
-        let count = form.count(cx) + if online { 0 } else { self.terrain.count() };
+        let count =
+            form.hidden_count(sizes_visible, cx) + if online { 0 } else { self.terrain.count() };
         let label = if self.advanced {
             t("designSystem.searchPanel.fewer")
         } else if count == 0 {
@@ -1033,26 +1041,18 @@ impl MapsView {
                 .into_any_element(),
         );
         let advanced = if self.advanced {
-            vec![vault::advanced_grid(self.advanced_fields(cx), cx)]
+            vec![vault::advanced_grid(
+                self.advanced_fields(sizes_visible, cx),
+                cx,
+            )]
         } else {
             Vec::new()
         };
         vault::search_panel(primary, secondary, advanced, cx)
     }
 
-    fn advanced_fields(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn size_fields(&self, cx: &mut Context<Self>) -> [Div; 2] {
         let form = &self.forms[self.section_index()];
-        let ranking = choose(
-            "maps-rank-filter",
-            form.ranked,
-            vec![
-                (None, t("maps.view.any")),
-                (Some(true), t("maps.view.ranked")),
-                (Some(false), t("maps.view.unranked")),
-            ],
-            Self::change_draft(cx, |form, value| form.ranked = value),
-            cx,
-        );
         let size_options = MAP_SIZES
             .into_iter()
             .map(|size| {
@@ -1080,6 +1080,25 @@ impl MapsView {
             Self::change_draft(cx, |form, value| form.height = value),
             cx,
         );
+        [
+            vault::field("maps.view.width", width, cx),
+            vault::field("maps.view.height", height, cx),
+        ]
+    }
+
+    fn advanced_fields(&self, sizes_visible: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let form = &self.forms[self.section_index()];
+        let ranking = choose(
+            "maps-rank-filter",
+            form.ranked,
+            vec![
+                (None, t("maps.view.any")),
+                (Some(true), t("maps.view.ranked")),
+                (Some(false), t("maps.view.unranked")),
+            ],
+            Self::change_draft(cx, |form, value| form.ranked = value),
+            cx,
+        );
         let score = range(
             "maps-review-score",
             "maps.view.reviewScore",
@@ -1105,13 +1124,16 @@ impl MapsView {
             |value| value.to_string(),
         );
         let ranking = vault::field("maps.view.ranking", ranking, cx).into_any_element();
-        let width = vault::field("maps.view.width", width, cx).into_any_element();
-        let height = vault::field("maps.view.height", height, cx).into_any_element();
         if !self.online() {
-            let mut fields = vec![ranking, width, height, score, slots];
+            let mut fields = vec![ranking];
+            if !sizes_visible {
+                fields.extend(self.size_fields(cx).map(|field| field.into_any_element()));
+            }
+            fields.extend([score, slots]);
             fields.extend(self.terrain_fields(cx));
             return fields;
         }
+        let [width, height] = self.size_fields(cx).map(|field| field.into_any_element());
         let installation = choose(
             "maps-install-filter",
             form.installation,
