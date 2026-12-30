@@ -118,17 +118,27 @@ pub async fn handle(command: PlayerCardCommand, ctx: &ServiceCtx, out: &EventSin
                     }
                     match delta {
                         Ok(fresh) => {
-                            let merged = merge_rating_points(cached_points, fresh);
-                            let maximum = max_rating_point(cached_max, &merged);
-                            ctx.ports
-                                .player_card
-                                .store_rating_history(
-                                    query.player_id,
-                                    query.leaderboard_id,
-                                    &merged,
-                                    maximum.as_ref(),
-                                )
-                                .await;
+                            // An inclusive refresh often returns only the cached
+                            // anchor. Avoid rewriting the entire journal in that case.
+                            let unchanged = fresh.is_empty()
+                                || (fresh.len() == 1 && fresh.last() == cached_points.last());
+                            let cached_len = cached_points.len();
+                            let (merged, maximum) =
+                                merge_rating_points(cached_points, fresh, cached_max);
+                            if !unchanged || merged.len() != cached_len {
+                                ctx.ports
+                                    .player_card
+                                    .store_rating_history(
+                                        query.player_id,
+                                        query.leaderboard_id,
+                                        &merged,
+                                        maximum.as_ref(),
+                                    )
+                                    .await;
+                                if !ctx.player_card.history_generation.is_current(generation) {
+                                    return;
+                                }
+                            }
                             let points = slice_rating_points(
                                 &merged,
                                 query.period,
@@ -196,8 +206,8 @@ pub async fn handle(command: PlayerCardCommand, ctx: &ServiceCtx, out: &EventSin
                             .is_some_and(|count| loaded >= count as usize);
                         if reached_end {
                             if collect_all && !all_points.is_empty() {
-                                let merged = merge_rating_points(Vec::new(), all_points);
-                                let peak = max_rating_point(maximum, &merged);
+                                let (merged, peak) =
+                                    merge_rating_points(all_points, Vec::new(), maximum);
                                 ctx.ports
                                     .player_card
                                     .store_rating_history(
@@ -304,28 +314,21 @@ pub async fn handle(command: PlayerCardCommand, ctx: &ServiceCtx, out: &EventSin
 }
 
 fn merge_rating_points(
-    cached: Vec<RatingHistoryPoint>,
+    mut merged: Vec<RatingHistoryPoint>,
     fresh: Vec<RatingHistoryPoint>,
-) -> Vec<RatingHistoryPoint> {
-    let mut merged = cached;
+    existing: Option<RatingHistoryPoint>,
+) -> (Vec<RatingHistoryPoint>, Option<RatingHistoryPoint>) {
     merged.extend(fresh);
     merged.sort_by(|left, right| left.timestamp.cmp(&right.timestamp));
-    merged.dedup_by(|right, left| {
-        left.timestamp == right.timestamp
-            && left.mean.to_bits() == right.mean.to_bits()
-            && left.deviation.to_bits() == right.deviation.to_bits()
-    });
-    merged
-}
-
-fn max_rating_point(
-    existing: Option<RatingHistoryPoint>,
-    points: &[RatingHistoryPoint],
-) -> Option<RatingHistoryPoint> {
-    existing
-        .into_iter()
-        .chain(points.iter().cloned())
+    // Keep the peak across all rows, then match the player card reducer's
+    // timestamp identity before applying a latest-games limit.
+    let maximum = existing
+        .iter()
+        .chain(&merged)
         .max_by(|left, right| left.rating.total_cmp(&right.rating))
+        .cloned();
+    merged.dedup_by(|left, right| left.timestamp == right.timestamp);
+    (merged, maximum)
 }
 
 fn slice_rating_points(
@@ -341,24 +344,24 @@ fn slice_rating_points(
         RatingHistoryPeriod::Year => Some(now - chrono::Duration::days(365)),
         RatingHistoryPeriod::All => None,
     };
-    let mut filtered: Vec<RatingHistoryPoint> = match cutoff {
-        Some(cutoff) => points
-            .iter()
-            .filter(|point| {
-                DateTime::parse_from_rfc3339(&point.timestamp)
-                    .is_ok_and(|at| at.with_timezone(&Utc) >= cutoff)
-            })
-            .cloned()
-            .collect(),
-        None => points.to_vec(),
+    let keep = latest_games
+        .filter(|&n| n > 0)
+        .map_or(points.len(), |n| n as usize);
+    let Some(cutoff) = cutoff else {
+        return points[points.len().saturating_sub(keep)..].to_vec();
     };
-    if let Some(limit) = latest_games.filter(|&count| count > 0) {
-        let keep = limit as usize;
-        if filtered.len() > keep {
-            let start = filtered.len() - keep;
-            filtered.drain(..start);
-        }
-    }
+    // Work backwards so a small game limit never copies the entire journal.
+    let mut filtered: Vec<_> = points
+        .iter()
+        .rev()
+        .filter(|point| {
+            DateTime::parse_from_rfc3339(&point.timestamp)
+                .is_ok_and(|at| at.with_timezone(&Utc) >= cutoff)
+        })
+        .take(keep)
+        .cloned()
+        .collect();
+    filtered.reverse();
     filtered
 }
 
@@ -385,7 +388,7 @@ mod tests {
             point("2026-10-20T00:00:00Z", 1600.0),
             point("2026-10-27T10:00:00Z", 1550.0),
         ];
-        let merged = merge_rating_points(cached, fresh);
+        let (merged, higher) = merge_rating_points(cached, fresh, None);
         assert_eq!(merged.len(), 3);
         assert_eq!(
             merged
@@ -398,11 +401,19 @@ mod tests {
                 "2026-10-27T10:00:00Z",
             ]
         );
-        let peak = max_rating_point(Some(point("2025-01-01T00:00:00Z", 1700.0)), &merged)
-            .expect("peak preserved");
-        assert_eq!(peak.rating, 1700.0);
-        let higher = max_rating_point(None, &merged).expect("peak from merged");
-        assert_eq!(higher.rating, 1600.0);
+        assert_eq!(higher.unwrap().rating, 1600.0);
+        let (_, peak) =
+            merge_rating_points(merged, vec![], Some(point("2025-01-01T00:00:00Z", 1700.0)));
+        assert_eq!(peak.unwrap().rating, 1700.0);
+    }
+
+    #[test]
+    fn overlapping_rating_timestamps_do_not_grow_the_journal_or_hide_the_peak() {
+        let ts = "2026-10-20T00:00:00Z";
+        let overlap = vec![point(ts, 1500.0), point(ts, 1600.0)];
+        let (merged, peak) = merge_rating_points(overlap.clone(), overlap, None);
+        assert_eq!(merged, [point(ts, 1500.0)]);
+        assert_eq!(peak, Some(point(ts, 1600.0)));
     }
 
     #[test]
@@ -425,5 +436,13 @@ mod tests {
         assert_eq!(latest.len(), 2);
         assert_eq!(latest[0].rating, 1400.0);
         assert_eq!(latest[1].rating, 1500.0);
+        assert_eq!(
+            slice_rating_points(&points, RatingHistoryPeriod::Month, Some(2), now),
+            latest
+        );
+        assert_eq!(
+            slice_rating_points(&points, RatingHistoryPeriod::All, Some(100), now),
+            points
+        );
     }
 }

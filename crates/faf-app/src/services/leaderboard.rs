@@ -38,17 +38,50 @@ pub struct LeaderboardContext {
     season_generation: LatestRequest,
 }
 
-async fn load_season(season_id: i32, ctx: &ServiceCtx, out: &EventSink) {
-    let generation = ctx.leaderboard.season_generation.begin();
-    let cached = ctx
+enum BoardPreview {
+    Unread,
+    Missing,
+    Shown(u32),
+}
+
+async fn preview_board(
+    season_id: i32,
+    generation: u64,
+    ctx: &ServiceCtx,
+    out: &EventSink,
+) -> BoardPreview {
+    if let Some((timestamp, leaderboard)) = ctx
         .ports
         .leaderboard
         .cached_season_leaderboard(season_id)
-        .await;
+        .await
+    {
+        if ctx.leaderboard.season_generation.is_current(generation) {
+            out.emit(LeaderboardEvent::SeasonLoaded {
+                season_id,
+                leaderboard,
+            });
+            return BoardPreview::Shown(timestamp);
+        }
+    }
+    BoardPreview::Missing
+}
+
+async fn load_season(
+    season_id: i32,
+    generation: u64,
+    preview: BoardPreview,
+    ctx: &ServiceCtx,
+    out: &EventSink,
+) {
+    let preview = match preview {
+        BoardPreview::Unread => preview_board(season_id, generation, ctx, out).await,
+        other => other,
+    };
     if !ctx.leaderboard.season_generation.is_current(generation) {
         return;
     }
-    let shown = if let Some((timestamp, leaderboard)) = cached {
+    let shown = if let BoardPreview::Shown(timestamp) = preview {
         // A snapshot taken during the season never becomes final just by aging.
         let settled = DateTime::from_timestamp(i64::from(timestamp), 0).is_some_and(|saved_at| {
             saved_at <= Utc::now()
@@ -60,10 +93,6 @@ async fn load_season(season_id: i32, ctx: &ServiceCtx, out: &EventSink) {
                         .find(|season| season.id == season_id)
                         .is_some_and(|season| is_settled_season(season, saved_at))
                 })
-        });
-        out.emit(LeaderboardEvent::SeasonLoaded {
-            season_id,
-            leaderboard,
         });
         if settled {
             return;
@@ -87,6 +116,9 @@ async fn load_season(season_id: i32, ctx: &ServiceCtx, out: &EventSink) {
                 .leaderboard
                 .store_season_leaderboard(season_id, &leaderboard)
                 .await;
+            if !ctx.leaderboard.season_generation.is_current(generation) {
+                return;
+            }
             out.emit(LeaderboardEvent::SeasonLoaded {
                 season_id,
                 leaderboard,
@@ -209,6 +241,9 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
                 }
             };
             ctx.ports.leaderboard.store_ratings(&query, &page).await;
+            if !ctx.leaderboard.ratings_generation.is_current(generation) {
+                return;
+            }
             let player_ids: Vec<i32> = page.entries.iter().map(|entry| entry.player_id).collect();
             out.emit(LeaderboardEvent::RatingsLoaded {
                 cached_at: None,
@@ -306,39 +341,20 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
             let season_token = ctx.leaderboard.season_generation.begin();
             out.emit(LeaderboardEvent::SeasonsLoading { league_id });
 
-            let mut shown_seasons = false;
-            let mut shown_board = false;
-            let mut cached_first = None;
-            if let Some(cached) = ctx.ports.leaderboard.cached_seasons(league_id).await {
+            let cached = ctx.ports.leaderboard.cached_seasons(league_id).await;
+            if !ctx.leaderboard.seasons_generation.is_current(generation) {
+                return;
+            }
+            let mut preview = BoardPreview::Unread;
+            let cached_first = cached
+                .as_ref()
+                .and_then(|list| list.first())
+                .map(|season| season.id);
+            if let (Some(seasons), Some(first_id)) = (cached, cached_first) {
+                out.emit(LeaderboardEvent::SeasonsLoaded { league_id, seasons });
+                preview = preview_board(first_id, season_token, ctx, out).await;
                 if !ctx.leaderboard.seasons_generation.is_current(generation) {
                     return;
-                }
-                if !cached.is_empty() {
-                    cached_first = cached.first().map(|season| season.id);
-                    out.emit(LeaderboardEvent::SeasonsLoaded {
-                        league_id,
-                        seasons: cached,
-                    });
-                    shown_seasons = true;
-                    if let Some(first_id) = cached_first {
-                        if let Some((_, board)) = ctx
-                            .ports
-                            .leaderboard
-                            .cached_season_leaderboard(first_id)
-                            .await
-                        {
-                            if !ctx.leaderboard.seasons_generation.is_current(generation) {
-                                return;
-                            }
-                            if ctx.leaderboard.season_generation.is_current(season_token) {
-                                out.emit(LeaderboardEvent::SeasonLoaded {
-                                    season_id: first_id,
-                                    leaderboard: board,
-                                });
-                                shown_board = true;
-                            }
-                        }
-                    }
                 }
             }
 
@@ -346,39 +362,55 @@ pub async fn handle(cmd: LeaderboardCommand, ctx: &ServiceCtx, out: &EventSink) 
             if !ctx.leaderboard.seasons_generation.is_current(generation) {
                 return;
             }
-            match result {
+            let first_season = match result {
                 Ok(seasons) => {
                     ctx.ports
                         .leaderboard
                         .store_seasons(league_id, &seasons)
                         .await;
-                    let first_season = seasons.first().map(|season| season.id);
-                    out.emit(LeaderboardEvent::SeasonsLoaded { league_id, seasons });
-                    if let Some(season_id) = first_season {
-                        if ctx.leaderboard.season_generation.is_current(season_token) {
-                            load_season(season_id, ctx, out).await;
-                        }
+                    if !ctx.leaderboard.seasons_generation.is_current(generation) {
+                        return;
                     }
+                    let first_season = seasons.first().map(|season| season.id);
+                    if first_season.is_none() && cached_first.is_some() {
+                        // The service confirmed there is no board, including any
+                        // season selected manually while the preview was visible.
+                        ctx.leaderboard.season_generation.invalidate();
+                        out.emit(LeaderboardEvent::SeasonsLoading { league_id });
+                    }
+                    out.emit(LeaderboardEvent::SeasonsLoaded { league_id, seasons });
+                    first_season
                 }
-                Err(reason) if shown_seasons => {
+                Err(reason) if cached_first.is_some() => {
                     tracing::debug!(
                         %reason,
                         league_id,
                         "league seasons refresh failed; the stored list stays"
                     );
-                    if !shown_board {
-                        if let Some(season_id) = cached_first {
-                            if ctx.leaderboard.season_generation.is_current(season_token) {
-                                load_season(season_id, ctx, out).await;
-                            }
-                        }
+                    if matches!(preview, BoardPreview::Shown(_)) {
+                        return;
                     }
+                    cached_first
                 }
-                Err(reason) => out.emit(LeaderboardEvent::SeasonsLoadFailed { reason }),
+                Err(reason) => {
+                    out.emit(LeaderboardEvent::SeasonsLoadFailed { reason });
+                    return;
+                }
+            };
+            // A manual selection made during the refresh owns the board now.
+            if !ctx.leaderboard.season_generation.is_current(season_token) {
+                return;
+            }
+            if let Some(season_id) = first_season {
+                if cached_first != first_season {
+                    preview = BoardPreview::Unread;
+                }
+                load_season(season_id, season_token, preview, ctx, out).await;
             }
         }
         LeaderboardCommand::SelectSeason { season_id } => {
-            load_season(season_id, ctx, out).await;
+            let generation = ctx.leaderboard.season_generation.begin();
+            load_season(season_id, generation, BoardPreview::Unread, ctx, out).await;
         }
     }
 }

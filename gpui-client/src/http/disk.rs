@@ -1,6 +1,6 @@
 //! Persistent cache for public remote pictures. Only this worker touches the
 //! directory. Reads bypass the network queue and writes never delay display.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
@@ -473,11 +473,26 @@ impl Store {
     }
 
     fn make_room(&mut self, bytes: u64, files: usize) -> io::Result<()> {
+        // A locked file still counts against both limits. Skip it for this
+        // pass only, so the next write can retry it once the lock is gone.
+        let mut blocked = HashSet::new();
+        let mut last_error = None;
         while self.bytes + bytes > LIMIT || self.files.len() + files > MAX_FILES {
-            let Some((oldest, _)) = self.files.iter().min_by_key(|(_, entry)| entry.used) else {
-                return Err(io::Error::other("picture exceeds disk limit"));
+            let Some(oldest) = self
+                .files
+                .iter()
+                .filter(|(key, _)| !blocked.contains(*key))
+                .min_by_key(|(_, entry)| entry.used)
+                .map(|(key, _)| key.clone())
+            else {
+                return Err(
+                    last_error.unwrap_or_else(|| io::Error::other("picture exceeds disk limit"))
+                );
             };
-            self.remove(&oldest.clone())?;
+            if let Err(error) = self.remove(&oldest) {
+                blocked.insert(oldest);
+                last_error = Some(error);
+            }
         }
         Ok(())
     }
@@ -787,6 +802,32 @@ mod tests {
             cache.save(miss(&cache, URL).await, now() + DAY, PNG);
             assert!(matches!(cache.lookup(URL).await, Some(Lookup::Hit(..))));
         });
+    }
+
+    #[test]
+    fn disk_eviction_skips_blocked_files_without_losing_their_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::new(dir.path().into());
+        store.scan(Scan::Inspect).unwrap();
+        for key in ["old", "new"] {
+            store.write(key.to_string(), now() + DAY, PNG).unwrap();
+        }
+        store.files.get_mut("old").unwrap().used = UNIX_EPOCH;
+        // A directory makes remove_file fail reliably on every platform.
+        let path = dir.path().join("old");
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        let size = (PNG.len() + HEADER) as u64;
+        store.make_room(LIMIT - size, 1).unwrap();
+        assert_eq!(store.bytes, size);
+        assert!(!dir.path().join("new").exists());
+        assert!(store.make_room(0, MAX_FILES).is_err());
+        assert!(store.files.contains_key("old"));
+        assert_eq!(store.bytes, size);
+        fs::remove_dir(path).unwrap();
+        store.make_room(0, MAX_FILES).unwrap();
+        assert!(store.files.is_empty());
+        assert_eq!(store.bytes, 0);
     }
 
     #[test]

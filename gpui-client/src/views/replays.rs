@@ -216,7 +216,7 @@ pub struct ReplaysView {
     maps: MapIndex,
     art: PreviewCache,
     layout: CustomGameView,
-    asked_maps: HashSet<i32>,
+    pending_maps: HashSet<i32>,
     _subscriptions: [Subscription; 4],
 }
 
@@ -313,7 +313,7 @@ impl ReplaysView {
             maps: MapIndex::default(),
             art: PreviewCache::default(),
             layout: CustomGameView::Tiles,
-            asked_maps: HashSet::new(),
+            pending_maps: HashSet::new(),
             _subscriptions: [
                 live_subscription,
                 state_subscription,
@@ -426,6 +426,7 @@ impl ReplaysView {
         let mut maps_changed = false;
         let mut notes_changed = false;
         let mut online_vault_changed = false;
+        let mut resolved_maps_changed = false;
         let next_local = self.core.read(cx).local_replays();
         let local_library_changed = next_local.revision != self.local_library.revision
             || !Arc::ptr_eq(&next_local, &self.local_library);
@@ -495,7 +496,10 @@ impl ReplaysView {
                 self.snapshot.vault_has_more = r.vault_has_more;
                 self.snapshot.vault_total_pages = r.vault_total_pages;
                 self.snapshot.vault_total_records = r.vault_total_records;
-                self.snapshot.resolved_maps = r.resolved_maps.clone();
+                if self.snapshot.resolved_maps != r.resolved_maps {
+                    self.snapshot.resolved_maps.clone_from(&r.resolved_maps);
+                    resolved_maps_changed = true;
+                }
                 self.snapshot.known_lookups.clear();
                 self.snapshot.online_lookups.retain(|uid, _| {
                     matches!(r.online_lookups.get(uid), Some(OnlineLookup::Found(_)))
@@ -632,7 +636,7 @@ impl ReplaysView {
         if account_changed {
             self.local_search_gen = self.local_search_gen.wrapping_add(1);
             self.local_search_task = None;
-            self.asked_maps.clear();
+            self.pending_maps.clear();
             self.live.reset_lookups();
             self.online_started = false;
         }
@@ -693,7 +697,14 @@ impl ReplaysView {
                     // setting ReplayRequest, which only tracks opening a detail.
                     cx.defer_in(window, |this, window, cx| this.start_online(window, cx));
                 }
-                ReplaysSection::Online if replays => self.resolve_online_maps(cx),
+                ReplaysSection::Online
+                    if online_vault_changed
+                        || resolved_maps_changed
+                        || became_active
+                        || previous != self.source =>
+                {
+                    self.resolve_online_maps(cx)
+                }
                 _ => {}
             }
         }
@@ -858,18 +869,17 @@ impl ReplaysView {
     }
 
     fn resolve_online_maps(&mut self, cx: &App) {
-        let uids: Vec<_> = self
+        let candidates = self
             .snapshot
             .online
             .iter()
-            .filter(|replay| {
-                replay.replay_available
-                    && incomplete_vault_map(&replay.map)
-                    && !self.snapshot.resolved_maps.contains_key(&replay.uid)
-                    && self.asked_maps.insert(replay.uid)
-            })
-            .map(|replay| replay.uid)
-            .collect();
+            .filter(|replay| replay.replay_available && incomplete_vault_map(&replay.map))
+            .map(|replay| replay.uid);
+        let uids = map_requests(
+            &mut self.pending_maps,
+            candidates,
+            &self.snapshot.resolved_maps,
+        );
         if !uids.is_empty() {
             self.send(ReplayCommand::ResolveMaps { uids }, cx);
         }
@@ -1289,16 +1299,33 @@ fn format_duration(seconds: i32) -> String {
     }
 }
 
+// The domain keeps a bounded cache, including empty results for failed lookups.
+// Only suppress outstanding requests on this page so evicted names can be fetched again.
+fn map_requests(
+    pending: &mut HashSet<i32>,
+    candidates: impl Iterator<Item = i32>,
+    resolved: &HashMap<i32, String>,
+) -> Vec<i32> {
+    let mut next = HashSet::new();
+    let requests = candidates
+        .filter(|uid| !resolved.contains_key(uid) && next.insert(*uid) && !pending.contains(uid))
+        .collect();
+    *pending = next;
+    requests
+}
+
 fn incomplete_vault_map(map: &str) -> bool {
     let map = map.trim();
-    let name = map.to_ascii_lowercase();
-    map.is_empty() || name == "unknown map" || generated_placeholder(map)
+    map.is_empty() || map.eq_ignore_ascii_case("unknown map") || generated_placeholder(map)
 }
 
 fn generated_placeholder(map: &str) -> bool {
-    let name = map.trim().to_ascii_lowercase();
-    name == "neroxis map generator"
-        || (name.starts_with(GENERATED_MAP_PREFIX) && !is_generated_map(map.trim()))
+    let name = map.trim();
+    name.eq_ignore_ascii_case("neroxis map generator")
+        || (name
+            .get(..GENERATED_MAP_PREFIX.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(GENERATED_MAP_PREFIX))
+            && !is_generated_map(name))
 }
 
 #[cfg(test)]
@@ -1306,6 +1333,31 @@ mod tests {
     use super::{
         next_local_limit, search, LocalReplay, LocalReplayStatus, MapIndex, ReplaysSection,
     };
+
+    #[test]
+    fn replay_map_requests_follow_the_page_and_retry_after_eviction() {
+        use super::{map_requests, HashMap, HashSet};
+        let mut pending = HashSet::new();
+        let mut resolved = HashMap::new();
+        assert_eq!(
+            map_requests(&mut pending, [1, 1, 2].into_iter(), &resolved),
+            [1, 2]
+        );
+        assert!(map_requests(&mut pending, 1..=2, &resolved).is_empty());
+        resolved.insert(1, "Map".into());
+        resolved.insert(2, String::new());
+        assert!(map_requests(&mut pending, 1..=2, &resolved).is_empty());
+        assert!(pending.is_empty());
+        for start in (3..603).step_by(100) {
+            assert_eq!(
+                map_requests(&mut pending, start..start + 100, &resolved).len(),
+                100
+            );
+            assert_eq!(pending.len(), 100);
+        }
+        resolved.remove(&1);
+        assert_eq!(map_requests(&mut pending, 1..=2, &resolved), [1]);
+    }
 
     #[test]
     fn local_pages_preserve_sorted_indices_and_clamp_after_filtering() {
