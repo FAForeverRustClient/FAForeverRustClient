@@ -22,8 +22,8 @@ use crate::shell::tab_id;
 use crate::theme::Tokens;
 
 use super::controls::{
-    format_clock_seconds, format_installer_size, plain_error, setting_row, setting_switch,
-    settings_group, settings_select,
+    format_clock_seconds, format_installer_size, plain_error, resettable_group, setting_row,
+    setting_switch, settings_group, settings_select,
 };
 
 /// Start pages selectable in Settings, matching `START_PAGES` in
@@ -121,13 +121,13 @@ fn dispatch_updates(core: &Entity<Core>, patch: UpdatePreferencesPatch, cx: &App
         .dispatch(SettingsCommand::PatchUpdates { patch });
 }
 
-pub fn render_general_panel(
+pub fn render_general_panels(
     core: &Entity<Core>,
     general: &GeneralPreferences,
     events: &EventsPreferences,
     use_24_hour_time: bool,
     colors: &Tokens,
-) -> Stateful<Div> {
+) -> Vec<AnyElement> {
     let mut rows: Vec<AnyElement> = Vec::new();
 
     // Start page
@@ -289,9 +289,12 @@ pub fn render_general_panel(
         .into_any_element(),
     );
 
+    let startup = settings_group("settings-group-general", None, rows, colors);
+
     // Back and forward through the client (issue 840). The group is one value
     // in the patch, so it is saved whole.
     let navigation = &general.navigation;
+    let mut rows = Vec::new();
     let mut navigation_switch =
         |id: &'static str,
          key: &str,
@@ -370,30 +373,17 @@ pub fn render_general_panel(
     );
 
     let reset = core.clone();
-    rows.push(
-        div()
-            .flex()
-            .justify_end()
-            .py(px(8.))
-            .child(
-                crate::controls::button("navigation-reset")
-                    .label(t("settings.category.reset"))
-                    .on_click(move |_, _, cx| {
-                        dispatch_navigation(&reset, NavigationPreferences::default(), cx)
-                    }),
-            )
-            .into_any_element(),
+    let navigation_group = resettable_group(
+        "settings-group-navigation",
+        t("settings.category.navigation"),
+        crate::controls::button("navigation-reset").on_click(move |_, _, cx| {
+            dispatch_navigation(&reset, NavigationPreferences::default(), cx)
+        }),
+        rows,
+        colors,
     );
-    rows.push(
-        div()
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.muted)
-            .pt(px(14.))
-            .pb(px(6.))
-            .child(t("settings.category.region"))
-            .into_any_element(),
-    );
+
+    let mut rows = Vec::new();
     // Calendar week start
     let core_ws = core.clone();
     rows.push(
@@ -492,7 +482,17 @@ pub fn render_general_panel(
         .into_any_element(),
     );
 
-    settings_group("settings-group-general", None, rows, colors)
+    vec![
+        startup.into_any_element(),
+        navigation_group.into_any_element(),
+        settings_group(
+            "settings-group-region",
+            Some(t("settings.category.region")),
+            rows,
+            colors,
+        )
+        .into_any_element(),
+    ]
 }
 
 pub(super) fn reminders(

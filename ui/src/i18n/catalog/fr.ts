@@ -1652,6 +1652,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   "settings.page.paths.title": "Fichiers et dossiers",
   "settings.page.cache.title": "Stockage",
   "settings.category.advanced": "Avancé",
+  "settings.category.navigation": "Navigation",
   "settings.category.region": "Langue et région",
   "settings.category.events": "Événements",
   "settings.category.saving": "Les changements sont enregistrés automatiquement sauf si un bouton Enregistrer apparaît.",

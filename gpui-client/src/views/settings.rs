@@ -987,11 +987,14 @@ impl SettingsView {
         base::Button::new(("settings-fold", index))
             .accessibility_label(t(title))
             .aria_expanded(open)
+            .self_start()
+            .max_w_full()
             .flex()
+            .justify_start()
             .items_center()
             .gap(px(8.))
             .px(px(6.))
-            .py(px(8.))
+            .min_h(px(32.))
             .rounded(colors.radius("sm"))
             .text_size(px(13.))
             .font_weight(FontWeight::SEMIBOLD)
@@ -1022,14 +1025,13 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         match self.active_section {
-            SettingsSection::General => vec![general::render_general_panel(
+            SettingsSection::General => general::render_general_panels(
                 &self.core,
                 &self.settings.general,
                 &self.settings.events,
                 self.settings.chat.use_24_hour_time,
                 colors,
-            )
-            .into_any_element()],
+            ),
             SettingsSection::Updates => vec![general::render_updates_panel(
                 &self.core,
                 &self.settings.updates,

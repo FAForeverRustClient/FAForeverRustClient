@@ -2143,6 +2143,7 @@ export const en = {
   "settings.title": "Settings",
   "settings.intro": "Client preferences are saved automatically and synchronized through the backend.",
   "settings.category.advanced": "Advanced",
+  "settings.category.navigation": "Navigation",
   "settings.category.region": "Language and region",
   "settings.category.events": "Events",
   "settings.category.saving": "Changes save automatically unless a Save button is shown.",

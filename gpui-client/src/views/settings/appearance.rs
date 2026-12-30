@@ -28,8 +28,8 @@ use crate::i18n::{t, t_args};
 use crate::theme::{icon, Tokens};
 
 use super::controls::{
-    hsla_to_hex, parse_hex_color, plain_error, segmented_control, setting_block, setting_row,
-    setting_switch, settings_group, status_notice, NoticeAction, NoticeTone,
+    hsla_to_hex, parse_hex_color, plain_error, resettable_group, segmented_control, setting_block,
+    setting_row, setting_switch, settings_group, status_notice, NoticeAction, NoticeTone,
 };
 
 const DEFAULT_VAULT_PAGE_SIZE: u32 = 36;
@@ -917,38 +917,27 @@ pub fn render_appearance_panels(
     );
 
     let reset = core.clone();
-    group2.push(
-        div()
-            .flex()
-            .justify_end()
-            .py(px(8.))
-            .child(
-                crate::controls::button("layout-reset")
-                    .label(t("settings.category.reset"))
-                    .on_click(move |_, _, cx| {
-                        let defaults = AppearancePreferences::default();
-                        dispatch_appearance(
-                            &reset,
-                            AppearancePreferencesPatch {
-                                density: Some(defaults.density),
-                                ui_scale: Some(defaults.ui_scale),
-                                game_tile_columns: Some(defaults.game_tile_columns),
-                                sidebar_width: Some(defaults.sidebar_width),
-                                replay_flags: Some(defaults.replay_flags),
-                                ..Default::default()
-                            },
-                            cx,
-                        );
-                        reset.read(cx).dispatch(SettingsCommand::PatchBrowsing {
-                            patch: Box::new(BrowsingPreferencesPatch {
-                                vault_page_size: Some(0),
-                                ..Default::default()
-                            }),
-                        });
-                    }),
-            )
-            .into_any_element(),
-    );
+    let layout_reset = crate::controls::button("layout-reset").on_click(move |_, _, cx| {
+        let defaults = AppearancePreferences::default();
+        dispatch_appearance(
+            &reset,
+            AppearancePreferencesPatch {
+                density: Some(defaults.density),
+                ui_scale: Some(defaults.ui_scale),
+                game_tile_columns: Some(defaults.game_tile_columns),
+                sidebar_width: Some(defaults.sidebar_width),
+                replay_flags: Some(defaults.replay_flags),
+                ..Default::default()
+            },
+            cx,
+        );
+        reset.read(cx).dispatch(SettingsCommand::PatchBrowsing {
+            patch: Box::new(BrowsingPreferencesPatch {
+                vault_page_size: Some(0),
+                ..Default::default()
+            }),
+        });
+    });
     // Group 3: Hover panels & motion
     let mut group3: Vec<AnyElement> = Vec::new();
     let core_hp = core.clone();
@@ -1079,43 +1068,34 @@ pub fn render_appearance_panels(
     );
 
     let reset = core.clone();
-    group3.push(
-        div()
-            .flex()
-            .justify_end()
-            .py(px(8.))
-            .child(
-                crate::controls::button("motion-reset")
-                    .label(t("settings.category.reset"))
-                    .on_click(move |_, _, cx| {
-                        let defaults = AppearancePreferences::default();
-                        dispatch_appearance(
-                            &reset,
-                            AppearancePreferencesPatch {
-                                reduce_motion: Some(defaults.reduce_motion),
-                                hover_panels: Some(defaults.hover_panels),
-                                hover_open_delay_ms: Some(defaults.hover_open_delay_ms),
-                                hover_close_delay_ms: Some(defaults.hover_close_delay_ms),
-                                ..Default::default()
-                            },
-                            cx,
-                        );
-                    }),
-            )
-            .into_any_element(),
-    );
+    let motion_reset = crate::controls::button("motion-reset").on_click(move |_, _, cx| {
+        let defaults = AppearancePreferences::default();
+        dispatch_appearance(
+            &reset,
+            AppearancePreferencesPatch {
+                reduce_motion: Some(defaults.reduce_motion),
+                hover_panels: Some(defaults.hover_panels),
+                hover_open_delay_ms: Some(defaults.hover_open_delay_ms),
+                hover_close_delay_ms: Some(defaults.hover_close_delay_ms),
+                ..Default::default()
+            },
+            cx,
+        );
+    });
     vec![
         settings_group("settings-group-appearance-theme", None, group1, colors).into_any_element(),
-        settings_group(
+        resettable_group(
             "settings-group-appearance-layout",
-            Some(t("settings.appearance.group.layout")),
+            t("settings.appearance.group.layout"),
+            layout_reset,
             group2,
             colors,
         )
         .into_any_element(),
-        settings_group(
+        resettable_group(
             "settings-group-appearance-motion",
-            Some(t("settings.appearance.group.motion")),
+            t("settings.appearance.group.motion"),
+            motion_reset,
             group3,
             colors,
         )

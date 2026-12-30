@@ -1788,6 +1788,7 @@ export const pl: Partial<Record<MessageKey, Message>> = {
   "settings.page.paths.title": "Pliki i foldery",
   "settings.page.cache.title": "Pamięć dyskowa",
   "settings.category.advanced": "Zaawansowane",
+  "settings.category.navigation": "Nawigacja",
   "settings.category.region": "Język i region",
   "settings.category.events": "Zdarzenia",
   "settings.category.saving": "Zmiany zapisują się automatycznie, chyba że jest przycisk Zapisz.",

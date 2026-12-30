@@ -5,6 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use crate::controls::Button;
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{Disableable, Sizable};
@@ -17,6 +18,49 @@ use crate::theme::{icon, Tokens};
 pub fn settings_group(
     id: impl Into<ElementId>,
     title: Option<String>,
+    items: Vec<AnyElement>,
+    colors: &Tokens,
+) -> Stateful<Div> {
+    let header = title.map(|title| group_title(title, colors));
+    group_with_header(id, header, items, colors)
+}
+
+fn group_title(title: String, colors: &Tokens) -> Div {
+    div()
+        .text_size(px(13.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(colors.text)
+        .child(title)
+}
+
+pub(super) fn resettable_group(
+    id: impl Into<ElementId>,
+    title: String,
+    reset: Button,
+    items: Vec<AnyElement>,
+    colors: &Tokens,
+) -> Stateful<Div> {
+    let label = crate::i18n::t("settings.category.reset");
+    let reset = reset
+        .ghost()
+        .small()
+        .text_color(colors.color("faction-uef"))
+        .accessibility_label(format!("{label}, {title}"))
+        .label(label);
+    let header = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap(colors.space(2))
+        .child(group_title(title, colors))
+        .child(reset);
+    group_with_header(id, Some(header), items, colors)
+}
+
+fn group_with_header(
+    id: impl Into<ElementId>,
+    header: Option<Div>,
     items: Vec<AnyElement>,
     colors: &Tokens,
 ) -> Stateful<Div> {
@@ -41,15 +85,8 @@ pub fn settings_group(
         .id(id)
         .flex()
         .flex_col()
-        .when_some(title, |this, title| {
-            this.child(
-                div()
-                    .mb(colors.space(2))
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(colors.text)
-                    .child(title),
-            )
+        .when_some(header, |this, header| {
+            this.child(header.mb(colors.space(2)))
         })
         .child(body)
 }

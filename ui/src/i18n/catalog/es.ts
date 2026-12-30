@@ -1651,6 +1651,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   "settings.page.paths.title": "Archivos y carpetas",
   "settings.page.cache.title": "Almacenamiento",
   "settings.category.advanced": "Avanzado",
+  "settings.category.navigation": "Navegación",
   "settings.category.region": "Idioma y región",
   "settings.category.events": "Eventos",
   "settings.category.saving": "Se guarda automáticamente salvo cuando aparece el botón Guardar.",
