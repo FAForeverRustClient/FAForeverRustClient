@@ -919,6 +919,8 @@ pub fn render_appearance_panels(
     let reset = core.clone();
     group2.push(
         div()
+            .flex()
+            .justify_end()
             .py(px(8.))
             .child(
                 crate::controls::button("layout-reset")
@@ -1079,6 +1081,8 @@ pub fn render_appearance_panels(
     let reset = core.clone();
     group3.push(
         div()
+            .flex()
+            .justify_end()
             .py(px(8.))
             .child(
                 crate::controls::button("motion-reset")

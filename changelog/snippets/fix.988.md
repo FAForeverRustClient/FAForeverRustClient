@@ -1,0 +1,1 @@
+- Restore defaults buttons in General and Appearance now fit their labels and align with the other controls.

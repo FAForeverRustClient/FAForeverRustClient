@@ -372,6 +372,8 @@ pub fn render_general_panel(
     let reset = core.clone();
     rows.push(
         div()
+            .flex()
+            .justify_end()
             .py(px(8.))
             .child(
                 crate::controls::button("navigation-reset")
