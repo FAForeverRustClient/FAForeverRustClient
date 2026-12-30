@@ -1,0 +1,1 @@
+- Player cards in the custom games list follow the hover panel settings, so Instant closes them right away.
