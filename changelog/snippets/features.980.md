@@ -1,0 +1,1 @@
+- Chat shows the destination and likely file type of HTTPS links without contacting the site.
