@@ -11,12 +11,11 @@
 //! [`RelayMsg`]s for the lobby, injects the Go-only `CreateLobby` reply on the
 //! game's `Idle` state, and encodes lobby messages back to the adapter.
 //!
-//! The binary is located via `FAF_ICE_ADAPTER_PATH`, or as `faf-pioneer[.exe]`
-//! in `natives/` beside the packaged app, where `scripts/ensure-faf-pioneer.mjs`
-//! downloads it during `pnpm run tauri`. It is an experimental fallback; explicit
-//! offline/test sessions inject [`FakeIce`](super::FakeIce) instead.
+//! The binary is FAF's newest release, which the client downloads itself
+//! ([`ice_pioneer_release`](crate::infra::ice_pioneer_release)), or the one
+//! `FAF_ICE_ADAPTER_PATH` names. It is experimental and never a fallback;
+//! explicit offline/test sessions inject [`FakeIce`](super::FakeIce) instead.
 
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -36,8 +35,6 @@ use crate::sync::LockExt;
 /// Configuration for the real adapter.
 #[derive(Debug, Clone)]
 pub struct IceConfig {
-    /// Path to the `faf-pioneer` executable.
-    pub adapter_path: String,
     /// FAF API base (`api.faforever.com`); the adapter's `--api-root` is this + `/ice`.
     pub api_base: String,
     /// Directory for adapter logs (`--log-path`).
@@ -47,55 +44,12 @@ pub struct IceConfig {
 impl IceConfig {
     pub fn faf() -> Self {
         Self {
-            adapter_path: env_or("FAF_ICE_ADAPTER_PATH", default_adapter_path()),
             api_base: env_or("FAF_API_BASE", "https://api.faforever.com"),
             log_path: super::ice_java::log_directory()
                 .to_string_lossy()
                 .into_owned(),
         }
     }
-}
-
-fn default_adapter_path() -> String {
-    let file_name = if cfg!(windows) {
-        "faf-pioneer.exe"
-    } else {
-        "faf-pioneer"
-    };
-    resolve_adapter_path(file_name, std::env::current_exe().ok().as_deref())
-        .unwrap_or_else(|| file_name.into())
-        .to_string_lossy()
-        .into_owned()
-}
-
-/// Where the adapter may be looked for, and deliberately nowhere else.
-///
-/// The working directory used to be searched too, with every ancestor of it up
-/// to the drive root. This binary carries the player's game traffic, so a copy
-/// found in whatever folder the client happened to be started from is not a
-/// convenience: see `infra::helper_search_roots` for the whole argument.
-fn resolve_adapter_path(file_name: &str, executable: Option<&Path>) -> Option<PathBuf> {
-    // A development executable is in target/debug, two levels below the
-    // tracked helper. Packaged builds find it on the first root.
-    let depth = if cfg!(debug_assertions) { 4 } else { 1 };
-    executable
-        .and_then(Path::parent)
-        .into_iter()
-        .flat_map(|directory| directory.ancestors().take(depth))
-        // `natives/` is where the build script downloads it and where the
-        // bundle puts it, alongside faf-uid and the Java adapter. The bare and
-        // `resources/` candidates stay: an installed build from before the
-        // adapter was fetched rather than committed still has it there, and a
-        // hand-placed binary beside the executable is the documented escape
-        // hatch when someone runs their own build of the adapter.
-        .flat_map(|root| {
-            [
-                root.join("natives").join(file_name),
-                root.join(file_name),
-                root.join("resources").join(file_name),
-            ]
-        })
-        .find(|candidate| candidate.is_file())
 }
 
 pub struct PioneerAdapter {
@@ -136,6 +90,9 @@ impl IcePort for PioneerAdapter {
         let Some(token) = self.tokens.get() else {
             return Err("no access token (not logged in?)".into());
         };
+        // Before anything is opened for the game: the first one on a machine may
+        // wait for the download, or fail with it.
+        let adapter_path = crate::infra::ice_pioneer_release::executable_for_launch().await?;
         let _ = std::fs::create_dir_all(&self.config.log_path);
         self.memory.remember_game(params.game_id);
 
@@ -174,7 +131,7 @@ impl IcePort for PioneerAdapter {
             "starting Go ICE adapter"
         );
 
-        let mut command = Command::new(&self.config.adapter_path);
+        let mut command = Command::new(&adapter_path);
         command
             .args(&args)
             // Raw adapter output can contain local paths and network
@@ -190,7 +147,9 @@ impl IcePort for PioneerAdapter {
                 self.relay.stop();
                 if error.kind() == std::io::ErrorKind::NotFound {
                     return Err(
-                        "the bundled Go ICE adapter is missing; reinstall the client".into(),
+                        "the Go ICE adapter is gone from the disk; try again to download it, and check \
+                         whether a virus scanner removed it"
+                            .into(),
                     );
                 }
                 return Err(format!("could not start the Go ICE adapter: {error}"));
@@ -404,7 +363,6 @@ fn json_from_gpg_args(args: &[GpgArg]) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
     #[test]
     fn detects_game_state_idle() {
@@ -523,57 +481,6 @@ mod tests {
                 ],
             }),
             None
-        );
-    }
-
-    #[test]
-    fn development_build_finds_the_adapter_above_target_debug() {
-        let root = tempfile::tempdir().unwrap();
-        let executable = root.path().join("target").join("debug").join("client.exe");
-        let adapter = root.path().join("faf-pioneer.exe");
-        fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        fs::write(&adapter, b"test adapter").unwrap();
-
-        assert_eq!(
-            resolve_adapter_path("faf-pioneer.exe", Some(&executable)),
-            Some(adapter)
-        );
-    }
-
-    #[test]
-    fn the_adapter_is_found_where_the_build_script_downloads_it() {
-        // `scripts/ensure-faf-pioneer.mjs` writes it here, and the bundle ships
-        // it here, so this is the path that matters now that the binary is no
-        // longer committed at the repository root.
-        let root = tempfile::tempdir().unwrap();
-        let executable = root.path().join("target").join("debug").join("client.exe");
-        let adapter = root.path().join("natives").join("faf-pioneer.exe");
-        fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        fs::create_dir_all(adapter.parent().unwrap()).unwrap();
-        fs::write(&adapter, b"test adapter").unwrap();
-
-        assert_eq!(
-            resolve_adapter_path("faf-pioneer.exe", Some(&executable)),
-            Some(adapter)
-        );
-    }
-
-    #[test]
-    fn natives_wins_over_a_leftover_beside_the_executable() {
-        // An installed build from before this change has the old copy next to
-        // the app. Both exist during an upgrade, and the one the build script
-        // maintains is the one to run.
-        let root = tempfile::tempdir().unwrap();
-        let executable = root.path().join("client.exe");
-        let stale = root.path().join("faf-pioneer.exe");
-        let current = root.path().join("natives").join("faf-pioneer.exe");
-        fs::create_dir_all(current.parent().unwrap()).unwrap();
-        fs::write(&stale, b"old adapter").unwrap();
-        fs::write(&current, b"downloaded adapter").unwrap();
-
-        assert_eq!(
-            resolve_adapter_path("faf-pioneer.exe", Some(&executable)),
-            Some(current)
         );
     }
 }

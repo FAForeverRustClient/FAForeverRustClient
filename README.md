@@ -86,7 +86,7 @@ Env toggles for local dev, set in the terminal or in `.env.local` (copy `.env.ex
   live services are now the default for a real account session
 - `FAF_ICE_ADAPTER_KIND`: overrides the Settings choice: `java` selects the
   production `faf-ice-adapter` (the default); `go` selects the experimental
-  bundled `faf-pioneer` backend.
+  `faf-pioneer` backend.
 - `FAF_UID_PATH`: optional path override for the `faf-uid` executable. `pnpm run tauri …`
   prepares the official helper in `natives/` automatically (<https://github.com/FAForever/uid/releases>);
   `FAF_UID_VERSION` can select a different release.
@@ -94,7 +94,9 @@ Env toggles for local dev, set in the terminal or in `.env.local` (copy `.env.ex
   (the newest [FAForever/java-ice-adapter](https://github.com/FAForever/java-ice-adapter) release,
   checked against the SHA-256 GitHub publishes for it, kept in the client's data folder under `ice_adapter/`)
 - `FAF_JAVA_PATH`: override the Java 25+ executable. The client otherwise checks a bundled runtime, the official FAF Client installation, `JAVA_HOME`, then `PATH`.
-- `FAF_ICE_ADAPTER_PATH`: optional path override for the bundled `faf-pioneer`
+- `FAF_ICE_ADAPTER_PATH`: run this executable instead of the `faf-pioneer` the client downloads itself
+  (the highest numbered [FAForever/faf-pioneer](https://github.com/FAForever/faf-pioneer) release, pre-releases
+  included, checked the same way, kept under `pioneer_adapter/`)
 - `FAF_GAME_PATH`: path to `ForgedAlliance.exe` (its folder must hold `init_<mod>.lua`)
 - `FAF_CLIENT_VERSION`: client version reported to the lobby (defaults to the crate version)
 - `FAF_STATE_CENSUS=1` enables state size logging in release builds. Debug builds enable it by default. The first measurement runs two minutes after launch and repeats every 30 minutes.
@@ -168,14 +170,13 @@ recordings; [`CONTRIBUTING.md`](CONTRIBUTING.md) how a change gets in.
 
 The Tauri command prepares the platform-specific helpers in the ignored `natives/`
 directory, each pinned to a version and checked against a SHA-256 digest before it
-is used: `faf-uid` for the anti-smurf fingerprint, `faf-pioneer`, FAF's Go ICE
-adapter, and a Java runtime for the Java one. None of them is committed.
+is used: `faf-uid` for the anti-smurf fingerprint and a Java runtime for the Java ICE
+adapter. Neither is committed. The ICE adapters themselves are downloaded by the client.
 `pnpm run prepare:native` does the same on its own.
 
-- `FAF_SKIP_UID_DOWNLOAD=1` / `FAF_SKIP_PIONEER_DOWNLOAD=1` skip a download for an
-  offline or test run.
-- `FAF_UID_PATH` / `FAF_ICE_ADAPTER_PATH` point at a locally managed binary instead.
-- All three are skipped when `FAF_FAKE_AUTH` is set without `FAF_REAL_LOBBY`, since nothing
+- `FAF_SKIP_UID_DOWNLOAD=1` skips its download for an offline or test run.
+- `FAF_UID_PATH` points at a locally managed binary instead.
+- Both are skipped when `FAF_FAKE_AUTH` is set without `FAF_REAL_LOBBY`, since nothing
   needs them in that mode.
 
 Other commands:
@@ -202,7 +203,7 @@ pnpm exec tauri android build --apk --target aarch64
 ```
 
 - `pnpm exec tauri`, not `pnpm run tauri`: the package script first downloads the desktop
-  helpers (`faf-uid`, `faf-pioneer`, a Java runtime), which an Android build does not use.
+  helpers (`faf-uid`, a Java runtime), which an Android build does not use.
 - The release APK is signed with the keystore `ANDROID_KEYSTORE_PATH` names (with
   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), as the release
   workflow sets them from the `release` environment's secrets. The maintainers make that key and

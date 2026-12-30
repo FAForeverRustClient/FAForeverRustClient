@@ -20,7 +20,7 @@
 //! | DirectX June 2010 redistributable | Microsoft, download.microsoft.com | Microsoft's redistributable licence |
 //!
 //! Every download is pinned to one version and its SHA-256, the way
-//! `scripts/ensure-faf-pioneer.mjs` pins the bundled helpers: a changed file
+//! `scripts/ensure-faf-uid.mjs` pins the bundled helper: a changed file
 //! upstream fails the install instead of being run. The Microsoft digest is
 //! the one winetricks pins for the same file.
 //!

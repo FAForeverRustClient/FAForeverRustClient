@@ -2314,8 +2314,8 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "settings.connectivityCheck.javaAdapter.missing": "Der Java-ICE-Adapter wurde noch nicht heruntergeladen. Der Client holt die neueste Version von FAForever selbst, beim Start oder wenn du einem Spiel beitrittst; bleibt dieser Hinweis, prüfe deine Internetverbindung.",
   "settings.connectivityCheck.pioneer.title": "Pioneer-Adapter",
   "settings.connectivityCheck.pioneer.found": "Gefunden unter {path}.",
-  "settings.connectivityCheck.pioneer.missingRequired": "Nicht gefunden, obwohl eine Auswahl oben ihn startet. Installiere den Client neu oder wähle Java.",
-  "settings.connectivityCheck.pioneer.missingOptional": "Nicht installiert. Dynamisch braucht ihn nur für Lobbys, die auf Pioneer gehostet werden.",
+  "settings.connectivityCheck.pioneer.missingRequired": "Noch nicht heruntergeladen, obwohl eine Auswahl oben ihn startet. Der Client holt die neueste Version von FAForever selbst, beim Start oder wenn du einem Spiel beitrittst; bleibt dieser Hinweis, prüfe deine Internetverbindung oder wähle Java.",
+  "settings.connectivityCheck.pioneer.missingOptional": "Noch nicht heruntergeladen. Dynamisch braucht ihn nur für Lobbys, die auf Pioneer gehostet werden.",
   "settings.connectivityCheck.relayList.title": "Relay-Liste von FAF",
   "settings.connectivityCheck.relayList.found": {
     one: "Die FAF-API listet {count} aktiven Relay-Server ({regions}).",
