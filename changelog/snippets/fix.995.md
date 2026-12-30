@@ -1,0 +1,1 @@
+- The Report a bug button on the News tab is no longer hidden behind the stories on ultrawide screens.
