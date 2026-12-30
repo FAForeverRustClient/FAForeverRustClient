@@ -1,0 +1,5 @@
+- Changing leagues or players during a refresh no longer restores the previous selection.
+- A league with no seasons no longer shows old standings.
+- Overlapping rating history updates no longer duplicate entries.
+- Replay map names can load again after older results leave the cache.
+- A locked picture no longer blocks new pictures from being cached when other files can be removed.
