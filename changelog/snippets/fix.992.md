@@ -1,0 +1,2 @@
+- Restore defaults now sits beside the heading of each group it resets in General and Appearance.
+- General settings now group navigation controls separately from language and region.
