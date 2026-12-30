@@ -13,13 +13,13 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use faf_domain::state::{
-    Contact, Game, GameLaunch, HostGameConfig, MatchmakerQueue, MatchmakingState, PlayerProfile,
-    PlayerVeto, RatingRange, Relation,
+    Contact, Game, GameLaunch, HostGameConfig, MatchmakerQueue, MatchmakingState, ModeratorAction,
+    PlayerProfile, PlayerVeto, RatingRange, Relation,
 };
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use crate::ports::{LobbyPort, LobbySendError, LobbyUpdate};
+use crate::ports::{LobbyPort, LobbySendError, LobbyUpdate, ServerNoticeStyle};
 use crate::sync::LockExt;
 
 /// Interval between simulated lobby updates.
@@ -45,6 +45,7 @@ pub struct FakeLobby {
     /// test (`answer_join`), so a test can act between the two.
     held_joins: Arc<Mutex<Option<Vec<i32>>>>,
     relays: Arc<Mutex<Vec<GameRelay>>>,
+    moderations: Arc<Mutex<Vec<ModeratorAction>>>,
 }
 
 impl FakeLobby {
@@ -101,6 +102,11 @@ impl FakeLobby {
     /// Every game relay message sent, in order.
     pub fn game_relays(&self) -> Vec<GameRelay> {
         self.relays.lock_or_recover().clone()
+    }
+
+    /// Every moderator action sent, in order.
+    pub fn moderations(&self) -> Vec<ModeratorAction> {
+        self.moderations.lock_or_recover().clone()
     }
 }
 
@@ -334,6 +340,25 @@ impl LobbyPort for FakeLobby {
         // The fake stops at the launch order; it doesn't simulate in-game
         // relay, only records what was sent.
         self.relays.lock_or_recover().push((command, args));
+    }
+
+    fn moderate(&self, action: ModeratorAction) -> Result<(), LobbySendError> {
+        let updates = self.outgoing()?;
+        // The server passes a broadcast on to everybody, the sender included,
+        // and says nothing about the other two.
+        if let ModeratorAction::Broadcast { message } = &action {
+            let text = message.clone();
+            tokio::spawn(async move {
+                let _ = updates
+                    .send(LobbyUpdate::Notice {
+                        style: ServerNoticeStyle::Warning,
+                        text,
+                    })
+                    .await;
+            });
+        }
+        self.moderations.lock_or_recover().push(action);
+        Ok(())
     }
 
     fn disconnect(&self) {

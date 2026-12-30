@@ -993,7 +993,34 @@ pub enum LobbyCommand {
     },
     /// Stop the local FA process and connectivity adapter, if running.
     TerminateGame,
+    /// Use one of the moderator tools on the lobby server.
+    Moderate {
+        action: ModeratorAction,
+    },
     Disconnect,
+}
+
+/// What a moderator can have the lobby server do.
+///
+/// The server decides whether the account may (see
+/// [`Player::may_kick_players`](super::Player::may_kick_players) and
+/// [`Player::may_broadcast`](super::Player::may_broadcast)) and says nothing
+/// either way: neither that it was done nor that it was refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(
+    tag = "type",
+    content = "payload",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ModeratorAction {
+    /// Close the player's running Forged Alliance.
+    CloseGame { player_id: i32 },
+    /// Close the player's connection to the lobby server.
+    Disconnect { player_id: i32 },
+    /// Show a message to everybody connected to the lobby, the sender
+    /// included.
+    Broadcast { message: String },
 }
 
 /// Fold a set of changes into a games list, in place.

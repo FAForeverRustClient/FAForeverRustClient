@@ -22,7 +22,7 @@ import { useAppStore } from "../../store/store";
 import { Button } from "../../design-system/Button";
 import { Icon } from "../../design-system/Icon";
 import type { ChatChannel, ChatMessage, ChatStatus, Game, Reaction } from "../../ipc/bindings";
-import { isPrivateChannel } from "../../store/reducer";
+import { isModerator, isPrivateChannel } from "../../store/reducer";
 import { typistsAt } from "../../store/reducers/chat";
 import { CHAT_TABS_ID, ChannelTabs } from "./ChannelTabs";
 import type { ChatGameLink } from "./messages/chatFormat";
@@ -34,6 +34,7 @@ import { useDisplayedChatPreferences } from "./displayedPreferences";
 import { RosterResizeHandle, clampRosterWidth, rosterTier } from "./roster/RosterResizeHandle";
 import { UserList } from "./roster/UserList";
 import { usePlayerMenu } from "../../shared/hooks/usePlayerMenu";
+import { TextDialog } from "../../shared/components/TextDialog";
 import "./chat.css";
 import { t, type MessageKey } from "../../i18n";
 import { useTranslation } from "../../i18n/useTranslation";
@@ -42,6 +43,8 @@ import { partyChannelLabel, partyChatChannel } from "../../shared/partyChat";
 
 /** Mirrors `faf_domain::state::chat::DEFAULT_CHANNEL`. */
 const DEFAULT_CHANNEL = "#aeolus";
+/** Mirrors `faf_domain::state::chat::TOPIC_CHARACTER_LIMIT`. */
+const TOPIC_CHARACTER_LIMIT = 350;
 
 const STATUS_LABEL = {
   disconnected: "chat.status.disconnected",
@@ -99,6 +102,8 @@ const joinChannel = (channel: string) =>
   ipc.send({ kind: "Chat", command: { type: "joinChannel", payload: { channel } } });
 const leaveChannel = (channel: string) =>
   ipc.send({ kind: "Chat", command: { type: "leaveChannel", payload: { channel } } });
+const setTopic = (channel: string, topic: string) =>
+  ipc.send({ kind: "Chat", command: { type: "setTopic", payload: { channel, topic } } });
 // Game links in a message. Friend/foe, party and profile actions belong to the
 // player menu, which owns its own commands (see `usePlayerMenu`).
 const joinGame = (game: Game) =>
@@ -177,6 +182,18 @@ export function ChatView() {
 
   const isLive = chatStatus === "connected" || chatStatus === "connecting";
   const self = username || player?.name || "";
+
+  // The chat server takes a new topic from a channel's operators only, which
+  // the roster marks as moderators, as the Java client's button asks.
+  const activeUsers = active?.users;
+  const operatesChannel = useMemo(() => {
+    const own = self.toLowerCase();
+    return activeUsers?.some((user) => user.name.toLowerCase() === own && isModerator(user)) ?? false;
+  }, [activeUsers, self]);
+  const mayEditTopic = chatStatus === "connected" && operatesChannel && !isPrivateChannel(active?.name ?? "");
+  // The channel whose topic is being edited, with the topic it had: one that
+  // changes meanwhile does not take the text from under the caret.
+  const [topicEdit, setTopicEdit] = useState<{ channel: string; topic: string } | null>(null);
 
   const foes = useAppStore((s) => s.state.social.foes);
 
@@ -354,6 +371,14 @@ export function ChatView() {
           })()}
           <span className="spacer" />
           <div className="chat-head-controls">
+            {active && mayEditTopic && (
+              <Button
+                className="chat-head-button"
+                onClick={() => setTopicEdit({ channel: active.name, topic: active.topic })}
+              >
+                <Icon name="edit" size={14} /> {t("chat.topic.edit")}
+              </Button>
+            )}
             <Button className="chat-head-button" onClick={openContacts}>
               <Icon name="users" size={14} /> {t("contacts.title")}
             </Button>
@@ -498,6 +523,19 @@ export function ChatView() {
       )}
 
       {playerMenu}
+      {topicEdit && (
+        <TextDialog
+          title={t("chat.topic.edit")}
+          label={t("chat.topic.label", { channel: topicEdit.channel })}
+          initialValue={topicEdit.topic}
+          submitLabel={t("chat.topic.save")}
+          limit={TOPIC_CHARACTER_LIMIT}
+          allowEmpty
+          singleLine
+          onSubmit={(topic) => void setTopic(topicEdit.channel, topic)}
+          onClose={() => setTopicEdit(null)}
+        />
+      )}
     </div>
   );
 }

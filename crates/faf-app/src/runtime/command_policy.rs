@@ -436,7 +436,8 @@ fn chat(command: &ChatCommand) -> CommandPolicy {
         | ChatCommand::SetTyping { .. }
         | ChatCommand::React { .. }
         | ChatCommand::Unreact { .. }
-        | ChatCommand::LoadEarlierHistory { .. } => ORDINARY,
+        | ChatCommand::LoadEarlierHistory { .. }
+        | ChatCommand::SetTopic { .. } => ORDINARY,
         ChatCommand::Disconnect => release(Pair::Chat),
     }
 }
@@ -490,7 +491,8 @@ fn lobby(command: &LobbyCommand) -> CommandPolicy {
         | LobbyCommand::SetPlayMode { .. }
         | LobbyCommand::SetPlayerVetoes { .. }
         | LobbyCommand::LoadAvatars
-        | LobbyCommand::SelectAvatar { .. } => ORDINARY,
+        | LobbyCommand::SelectAvatar { .. }
+        | LobbyCommand::Moderate { .. } => ORDINARY,
         LobbyCommand::DeclineModReplacement | LobbyCommand::CancelJoin => release(Pair::Join),
         LobbyCommand::TerminateGame => unpaired_priority(Unpaired::RunningGame),
         LobbyCommand::Disconnect => release(Pair::Lobby),

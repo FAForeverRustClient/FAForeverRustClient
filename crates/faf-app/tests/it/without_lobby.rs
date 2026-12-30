@@ -20,8 +20,8 @@ use faf_app::ports::{
 use faf_app::Ports;
 use faf_domain::state::{
     AuthCommand, AvatarListStatus, Contact, FailureCause, HostGameConfig, JoinState, LobbyCommand,
-    LobbyEvent, LobbyStatus, LobbyUnavailable, MatchmakingState, PlayMode, Player, PlayerVeto,
-    Relation, SocialCommand,
+    LobbyEvent, LobbyStatus, LobbyUnavailable, MatchmakingState, ModeratorAction, PlayMode, Player,
+    PlayerVeto, Relation, SocialCommand,
 };
 use faf_domain::AppEvent;
 use serde_json::Value;
@@ -73,6 +73,10 @@ impl LobbyPort for Watched {
     }
     fn leave_party(&self) {
         self.sent();
+    }
+    fn moderate(&self, action: ModeratorAction) -> Result<(), LobbySendError> {
+        self.sent();
+        NoLobby.moderate(action)
     }
     fn kick_party_member(&self, _player_id: i32) {
         self.sent();
@@ -251,6 +255,9 @@ async fn a_request_that_needs_the_lobby_is_refused_with_the_reason() {
             notification_id: None,
         },
         LobbyCommand::InviteToParty { player_id: 23 },
+        LobbyCommand::Moderate {
+            action: ModeratorAction::CloseGame { player_id: 23 },
+        },
         LobbyCommand::LoadAvatars,
         // A tournament match's Host, which opens the host dialog.
         LobbyCommand::PrepareHost {
@@ -288,6 +295,7 @@ async fn a_request_that_needs_the_lobby_is_refused_with_the_reason() {
             "notifications.msg.hostFailed",
             "notifications.msg.hostFailed",
             "notifications.msg.inviteFailed",
+            "notifications.msg.moderatorActionFailed",
             "notifications.msg.searchFailed",
             "notifications.msg.searchFailed",
         ]

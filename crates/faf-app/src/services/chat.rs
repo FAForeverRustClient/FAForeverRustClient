@@ -18,8 +18,9 @@
 
 use faf_domain::protocol::chat_input::{self, ChatInput};
 use faf_domain::state::{
-    auto_join_channels, read_marker_key, ChatCommand, ChatEvent, ChatMessage, ChatMessageKind,
-    ChatStatus, NotificationAction, NotificationKind, SettingsEvent, SocialEvent,
+    auto_join_channels, chat::TOPIC_CHARACTER_LIMIT, read_marker_key, ChatCommand, ChatEvent,
+    ChatMessage, ChatMessageKind, ChatStatus, NotificationAction, NotificationKind, SettingsEvent,
+    SocialEvent,
 };
 
 use crate::ports::ChatUpdate;
@@ -143,6 +144,7 @@ pub async fn handle(cmd: ChatCommand, ctx: &ServiceCtx, out: &EventSink) {
                 ctx.ports.chat.load_earlier_history(channel, before);
             }
         }
+        ChatCommand::SetTopic { channel, topic } => set_topic(ctx, out, channel, &topic),
         ChatCommand::Disconnect => {
             // Hanging up is a decision, not a fault: the watchdog must not
             // undo it on its next tick.
@@ -443,6 +445,29 @@ fn set_typing(ctx: &ServiceCtx, channel: String, composing: bool) {
         }
     }
     ctx.ports.chat.set_typing(channel, composing);
+}
+
+/// Change a channel's topic from the chat header, by the Java client's rules
+/// (`ChannelTabController.onTopicTextFieldEntered`): one line, single spaces,
+/// no longer than the limit, and nothing sent for a topic that stays the same.
+/// An empty one takes the topic away, which `/topic` cannot do.
+fn set_topic(ctx: &ServiceCtx, out: &EventSink, channel: String, topic: &str) {
+    let topic: String = topic
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(TOPIC_CHARACTER_LIMIT)
+        .collect();
+    let changed = out.with_state(|state| {
+        state
+            .chat
+            .channel(&channel)
+            .is_some_and(|open| !open.is_private() && open.topic != topic)
+    });
+    if changed {
+        ctx.ports.chat.set_topic(channel, topic);
+    }
 }
 
 const READ_MARKER_PERSIST_DELAY: std::time::Duration = std::time::Duration::from_millis(400);

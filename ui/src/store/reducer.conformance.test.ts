@@ -27,6 +27,7 @@ import type {
   FfaReport,
   GalacticWarState,
   IceAdapter,
+  Player,
   PlayerSummary,
   FormatDraft,
   PoolDraft,
@@ -55,6 +56,7 @@ import fixture from "./__fixtures__/reducer-conformance.json";
 import helperFixture from "./__fixtures__/reducer-conformance-helpers.json";
 import { canLaunch, installTarget, updateAvailable } from "../shared/rules/galacticWarActions";
 import { adapterForGame } from "../shared/rules/iceAdapter";
+import { mayBroadcastToAll, mayKickPlayers } from "../shared/rules/moderatorRights";
 import { noteForPlayer } from "../shared/rules/playerNotes";
 import { noteForReplay } from "../shared/rules/replayNotes";
 import { replayReadKey } from "../shared/rules/replayReadKey";
@@ -196,6 +198,11 @@ interface HelperFixture {
     adapter: IceAdapter;
     title: string;
     expected: IceAdapter;
+  }>;
+  moderatorRights: Array<{
+    roles: string[];
+    mayKick: boolean;
+    mayBroadcast: boolean;
   }>;
   tourneyRules: Array<{
     mayPublish: boolean;
@@ -559,6 +566,17 @@ describe("derived helper twins match Rust", () => {
     "starts a $adapter join of $title on $expected",
     ({ adapter, title, expected }) => {
       expect(adapterForGame(adapter, title)).toBe(expected);
+    },
+  );
+
+  // The player menu shows the moderator tools from these, so a twin that read
+  // the roles differently would hide them from somebody who holds them.
+  it.each(helpers.moderatorRights)(
+    "shows the moderator tools for $roles as the client core does",
+    ({ roles, mayKick, mayBroadcast }) => {
+      const player: Player = { id: 7, name: "Commander", roles };
+      expect(mayKickPlayers(player)).toBe(mayKick);
+      expect(mayBroadcastToAll(player)).toBe(mayBroadcast);
     },
   );
 });

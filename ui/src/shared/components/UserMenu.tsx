@@ -17,10 +17,13 @@
 //   Add/RemoveFriend        Add/Remove friend
 //   Add/RemoveFoe           Add/Remove foe
 //   KickFromParty (Python)  Kick from party  (only when we own the party)
+//   KickGame (Java)         Kick from game   (moderators, while online)
+//   KickLobby (Java)        Kick from FAF    (moderators, while online)
+//   BroadcastMessage (Java) Broadcast        (moderators, on any name)
 //
-// Avatar picker, clan-leader messages, and moderator powers remain omitted
-// because they need separate backend flows. Player notes are local persisted
-// preferences and are available for every resolved FAF account.
+// Avatar picker and clan-leader messages remain omitted because they need
+// separate backend flows. Player notes are local persisted preferences and are
+// available for every resolved FAF account.
 //
 // Everything that acts on the account is offered whether the player is online
 // or not. Friend, foe, note and report address the account by id, which the
@@ -46,6 +49,7 @@ import type { AccountRef } from "../../store/reducers/social";
 import { DEFAULT_COLOR_PICKER_VALUE } from "./nameColors";
 import { useTranslation } from "../../i18n/useTranslation";
 import { menuPosition, type MenuAnchor } from "../rules/menuPosition";
+import type { ModeratorRequest } from "./ModeratorDialog";
 import "./user-menu.css";
 
 export interface UserMenuTarget {
@@ -71,6 +75,8 @@ export interface UserMenuActions {
   setMuted: (nickname: string, muted: boolean) => void;
   reportPlayer: (account: AccountRef) => void;
   editNote: (account: AccountRef) => void;
+  /** Opens the moderator tool's question; nothing is sent before its answer. */
+  moderate: (request: ModeratorRequest) => void;
 }
 
 interface Props {
@@ -94,6 +100,10 @@ interface Props {
   canInvite: boolean;
   /** Whether we own the party and they're in it. */
   canKickFromParty: boolean;
+  /** Whether we may close their game or connection, as a moderator. */
+  canModerate: boolean;
+  /** Whether we may send a message to everybody, as a moderator. */
+  canBroadcast: boolean;
   nameColor: string | undefined;
   actions: UserMenuActions;
   onClose: () => void;
@@ -114,6 +124,8 @@ export function UserMenu({
   liveGame,
   canInvite,
   canKickFromParty,
+  canModerate,
+  canBroadcast,
   nameColor,
   actions,
   onClose,
@@ -198,6 +210,18 @@ export function UserMenu({
     separator();
     accountItem(t("chat.menu.reportPlayer"), (known) => actions.reportPlayer(known), true);
   }
+
+  // The moderator tools. The server finds the two it closes something for
+  // among the players connected to it, so they need them online; a message to
+  // everybody is about nobody in particular.
+  separator();
+  if (!isSelf && profile && canModerate) {
+    const player = { playerId: profile.id, login: profile.login };
+    item(t("chat.menu.kickFromGame"), () => actions.moderate({ type: "closeGame", ...player }), true);
+    item(t("chat.menu.kickFromFaf"), () => actions.moderate({ type: "disconnect", ...player }), true);
+  }
+  if (canBroadcast) item(t("chat.menu.broadcast"), () => actions.moderate({ type: "broadcast" }));
+  if (entries[entries.length - 1]?.kind === "separator") entries.pop();
 
   // Keep the menu on screen: flip rather than clip when it would overflow.
   useLayoutEffect(() => {

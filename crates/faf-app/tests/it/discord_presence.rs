@@ -15,8 +15,8 @@ use faf_app::ports::{DiscordPort, DiscordRequest, LobbyPort, LobbySendError, Lob
 use faf_app::{App, Ports};
 use faf_domain::protocol::discord::Activity;
 use faf_domain::state::{
-    AuthCommand, DiscordPreferences, Game, HostGameConfig, LobbyCommand, MatchmakingState, Player,
-    PlayerVeto, Relation, SettingsCommand,
+    AuthCommand, DiscordPreferences, Game, HostGameConfig, LobbyCommand, MatchmakingState,
+    ModeratorAction, Player, PlayerVeto, Relation, SettingsCommand,
 };
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -62,6 +62,9 @@ impl LobbyPort for ScriptedLobby {
         Err(LobbySendError::Disconnected)
     }
     fn leave_party(&self) {}
+    fn moderate(&self, _action: ModeratorAction) -> Result<(), LobbySendError> {
+        Err(LobbySendError::Disconnected)
+    }
     fn kick_party_member(&self, _player_id: i32) {}
     fn invite_to_party(&self, _player_id: i32) {}
     fn accept_party_invite(&self, _player_id: i32) -> Result<(), LobbySendError> {
