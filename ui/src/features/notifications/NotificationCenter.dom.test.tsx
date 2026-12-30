@@ -106,6 +106,22 @@ it("switches the event off from the toast and from the history", async () => {
   expect(sentCommands()).toEqual([mute]);
 });
 
+it("opens Diagnostics for a crashed game, where its log is", async () => {
+  const item: ClientNotification = { id: "crash", kind: "error", title: "Forged Alliance crashed", body: "", action: { type: "openGameLog", payload: { fileName: "game-42-1-1.log" } }, text: null, read: false, createdAt: new Date().toISOString() };
+  // An error raises no desktop popup unless every kind is to.
+  seedStore((state) => ({ ...state, settings: { ...state.settings, notifications: { ...state.settings.notifications, desktopAllKinds: true } }, notifications: { items: [item] } }));
+  clearSentCommands();
+  nativeMock.nextNotificationActivation.mockResolvedValueOnce(item);
+  render(<NotificationCenter />);
+  await act(async () => {});
+  expect(nativeMock.showNotificationPopup).toHaveBeenCalledWith(
+    [expect.objectContaining({ actionLabel: "View game log" })], expect.anything(), false);
+  expect(sentCommands()).toEqual([
+    { kind: "Nav", command: { type: "select", payload: { tab: "settings" } } },
+    { kind: "Notifications", command: { type: "markRead", payload: { id: "crash" } } },
+  ]);
+});
+
 it("checks again when a popup is clicked during an empty queue response", async () => {
   const item = useAppStore.getState().state.notifications.items[0];
   let finishFirst!: (item: ClientNotification | null) => void;

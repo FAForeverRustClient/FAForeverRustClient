@@ -1,0 +1,1 @@
+- When the game crashes, the client now says so, names the likeliest cause and opens the game's log.

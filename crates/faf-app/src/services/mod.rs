@@ -76,6 +76,7 @@ pub mod coop;
 pub mod discord;
 pub mod events;
 pub mod galactic_war;
+pub mod game_crashes;
 pub mod guides;
 #[cfg(not(target_os = "android"))]
 pub mod launcher;

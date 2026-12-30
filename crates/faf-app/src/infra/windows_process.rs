@@ -24,6 +24,7 @@ extern "system" {
     fn GetProcessId(process: RawHandle) -> u32;
     fn WaitForSingleObject(handle: RawHandle, milliseconds: u32) -> u32;
     fn TerminateProcess(process: RawHandle, exit_code: u32) -> i32;
+    fn GetExitCodeProcess(process: RawHandle, exit_code: *mut u32) -> i32;
 }
 
 #[derive(Debug)]
@@ -61,6 +62,19 @@ impl Process {
     pub(crate) fn still_running_after(&self, milliseconds: u32) -> bool {
         // Sound: an open process handle with `SYNCHRONIZE` access.
         unsafe { WaitForSingleObject(self.as_raw_handle(), milliseconds) == WAIT_TIMEOUT }
+    }
+
+    /// The exit code of a process that has ended, signed as the standard
+    /// library gives it. `None` when it cannot be read, as through a handle
+    /// opened without [`PROCESS_QUERY_LIMITED_INFORMATION`]. A process still
+    /// running answers 259 like one that ended with it, so ask
+    /// [`Self::still_running_after`] first.
+    pub(crate) fn exit_code(&self) -> Option<i32> {
+        let mut code = 0;
+        // Sound: an open process handle and a place for the answer, which is
+        // only read when the call says it wrote one.
+        let read = unsafe { GetExitCodeProcess(self.as_raw_handle(), &mut code) } != 0;
+        read.then_some(code as i32)
     }
 
     /// End it, without waiting until it is gone. One that had ended by itself

@@ -207,6 +207,11 @@ pub enum NotificationAction {
     /// it straight away when it is already downloaded. Opening Settings, as
     /// this notice used to, landed on a page with no download button on it.
     UpdateClient,
+    /// Show the log of a game that crashed. A file name in the client's game
+    /// log folder, never a path.
+    OpenGameLog {
+        file_name: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

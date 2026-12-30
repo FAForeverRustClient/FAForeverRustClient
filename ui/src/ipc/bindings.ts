@@ -7406,7 +7406,14 @@ export type NotificationAction = { type: "openChat"; payload: {
  *  it straight away when it is already downloaded. Opening Settings, as
  *  this notice used to, landed on a page with no download button on it.
  */
-{ type: "updateClient" };
+{ type: "updateClient" } |
+/**
+ *  Show the log of a game that crashed. A file name in the client's game
+ *  log folder, never a path.
+ */
+{ type: "openGameLog"; payload: {
+	fileName: string,
+} };
 
 export type NotificationCommand = { type: "markRead"; payload: {
 	id: string,
