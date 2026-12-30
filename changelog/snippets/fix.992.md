@@ -1,2 +1,3 @@
-- Restore defaults now sits beside the heading of each group it resets in General and Appearance.
+- Restore defaults now appears in blue beside its group heading in General and Appearance.
 - General settings now group navigation controls separately from language and region.
+- Advanced and Companion programs in Settings now fit their labels instead of stretching across the window.

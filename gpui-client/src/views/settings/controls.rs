@@ -44,6 +44,7 @@ pub(super) fn resettable_group(
     let reset = reset
         .ghost()
         .small()
+        .text_color(colors.color("faction-uef"))
         .accessibility_label(format!("{label}, {title}"))
         .label(label);
     let header = div()
