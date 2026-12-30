@@ -626,19 +626,27 @@ impl ChatView {
         let view = cx.weak_entity();
 
         let sender_width = px(f32::from(self.model.preferences.sender_width).max(64.0));
-        let avatar_url = (show_sender_text && !name.is_empty())
+        let avatar_owner = (show_sender_text && !name.is_empty())
             .then(|| self.model.person(&name))
             .flatten()
-            .map(|p| p.avatar_url.as_str())
-            .filter(|url| !url.is_empty())
-            .map(str::to_owned);
+            .filter(|person| !person.avatar_url.is_empty());
         let avatar = div()
+            .id("chat-avatar")
             .flex_none()
             .w(px(32.0))
             .h(px(18.0))
             .mt(px(1.0))
             .overflow_hidden()
-            .children(avatar_url.map(|url| crate::avatar::avatar(url, 32., 18.)));
+            .when_some(avatar_owner, |slot, person| {
+                slot.child(crate::avatar::avatar(person.avatar_url.clone(), 32., 18.))
+                    .when(!person.avatar_tooltip.trim().is_empty(), |slot| {
+                        let tip = SharedString::from(person.avatar_tooltip.clone());
+                        slot.tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
+                        })
+                    })
+            });
         let sender = if show_sender_text && !name.is_empty() {
             let login = name.clone();
             let menu_name = name.clone();
