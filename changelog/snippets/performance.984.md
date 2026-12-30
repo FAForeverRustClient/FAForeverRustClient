@@ -1,0 +1,2 @@
+- Your online replays appear at once when you open Replays, then refresh.
+- Map names missing from the vault are remembered and no longer loaded again after every start.

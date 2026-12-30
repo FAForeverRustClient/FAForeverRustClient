@@ -14,6 +14,7 @@
 //!
 //! See `infra/replay/` for the real implementations and their protocol notes.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -48,12 +49,24 @@ pub trait ReplayVaultPort: Send + Sync {
     /// up by id is a search too (`ReplayQuery::replay_id`/`replay_ids`).
     async fn search_vault(&self, query: ReplayQuery) -> Result<VaultSearchResult, String>;
 
-    /// Last stored public landing page for an unfiltered page-1 query, or `None`.
-    async fn cached_vault_landing(&self, _query: &ReplayQuery) -> Option<VaultSearchResult> {
+    /// Last stored first page the Online tab opens with, or `None`: the
+    /// unfiltered feed, or `account`'s own games of the last year. `account`
+    /// is the signed-in player's name; a search for anybody else is a miss.
+    async fn cached_vault_landing(
+        &self,
+        _query: &ReplayQuery,
+        _account: Option<&str>,
+    ) -> Option<VaultSearchResult> {
         None
     }
 
-    async fn store_vault_landing(&self, _query: &ReplayQuery, _result: &VaultSearchResult) {}
+    async fn store_vault_landing(
+        &self,
+        _query: &ReplayQuery,
+        _account: Option<&str>,
+        _result: &VaultSearchResult,
+    ) {
+    }
 
     /// Featured mod technical names (`/data/featuredMod`), for the search
     /// form's mod filter. Both reference clients populate the same dropdown
@@ -97,6 +110,16 @@ pub trait ReplayVaultPort: Send + Sync {
     async fn replay_map_name(&self, _uid: i32) -> Result<Option<String>, String> {
         Ok(None)
     }
+
+    /// Those of these games whose map [`Self::store_replay_maps`] kept, from
+    /// this run or an earlier one.
+    async fn cached_replay_maps(&self, _uids: &[i32]) -> HashMap<i32, String> {
+        HashMap::new()
+    }
+
+    /// Keep map names read from replay files. A finished game never changes
+    /// its map, so they stay right for good.
+    async fn store_replay_maps(&self, _maps: HashMap<i32, String>) {}
 }
 
 /// The shared FAF replay folder every client records into.

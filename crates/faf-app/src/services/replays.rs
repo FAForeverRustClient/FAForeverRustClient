@@ -13,6 +13,7 @@ use faf_domain::state::{
     NavEvent, NotificationAction, NotificationKind, ReplayCommand, ReplayEvent, ReplayLaunch,
     ReplayQuery, ResolvedReplayMap, Tab, VaultReplay,
 };
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use std::collections::HashMap;
 use std::{path::PathBuf, time::Duration};
 
@@ -283,6 +284,63 @@ struct LaunchTicket {
 const RESOLVE_MAPS_AT_ONCE: usize = 6;
 /// How many games one resolve command will look up at all.
 const MAX_MAPS_PER_RESOLVE: usize = 120;
+
+/// One game's map, read from the head of its replay. `None` when the read
+/// failed or the head names no map.
+async fn read_replay_map(ctx: &ServiceCtx, uid: i32) -> (i32, Option<String>) {
+    let map = ctx.ports.replay_vault.replay_map_name(uid).await;
+    (uid, map.ok().flatten().filter(|map| !map.is_empty()))
+}
+
+/// Name the maps of these games: the ones read before at once, the others as
+/// each of them is read.
+async fn resolve_maps(mut uids: Vec<i32>, ctx: &ServiceCtx, out: &EventSink) {
+    uids.truncate(MAX_MAPS_PER_RESOLVE);
+    let known = ctx.ports.replay_vault.cached_replay_maps(&uids).await;
+    uids.retain(|uid| !known.contains_key(uid));
+    if !known.is_empty() {
+        out.emit(ReplayEvent::MapsResolved {
+            maps: known
+                .into_iter()
+                .map(|(uid, map)| ResolvedReplayMap { uid, map })
+                .collect(),
+        });
+    }
+
+    // One small ranged download per game, run a few at a time. In sequence a
+    // page of them would still be arriving after the reader had moved on; all
+    // at once would be a burst at somebody else's vault for a cosmetic detail.
+    // The cap is on the command as well, so a page that grows never turns into
+    // a flood.
+    let mut waiting = uids.into_iter();
+    let mut reading: FuturesUnordered<_> = waiting
+        .by_ref()
+        .take(RESOLVE_MAPS_AT_ONCE)
+        .map(|uid| read_replay_map(ctx, uid))
+        .collect();
+    let mut found = HashMap::new();
+    while let Some((uid, map)) = reading.next().await {
+        if let Some(next) = waiting.next() {
+            reading.push(read_replay_map(ctx, next));
+        }
+        if let Some(map) = &map {
+            found.insert(uid, map.clone());
+        }
+        // A failure is recorded as "no map", not retried: the view asks once
+        // per game, and a row that keeps asking on every render is worse than
+        // a row that says it does not know.
+        out.emit(ReplayEvent::MapsResolved {
+            maps: vec![ResolvedReplayMap {
+                uid,
+                map: map.unwrap_or_default(),
+            }],
+        });
+    }
+    // Only names are kept on disk: a failed read is asked again next run.
+    if !found.is_empty() {
+        ctx.ports.replay_vault.store_replay_maps(found).await;
+    }
+}
 
 /// A remaining wait, phrased for someone staring at a button.
 fn describe(seconds: u32) -> String {
@@ -651,7 +709,15 @@ pub async fn handle(cmd: ReplayCommand, ctx: &ServiceCtx, out: &EventSink) {
         }
         ReplayCommand::SearchVault { query } => {
             let generation = ctx.replays.vault_generation.begin();
-            let cached = ctx.ports.replay_vault.cached_vault_landing(&query).await;
+            let account = out.with_state(|state| {
+                let player = state.auth.player.as_ref();
+                player.map(|player| player.name.clone())
+            });
+            let cached = ctx
+                .ports
+                .replay_vault
+                .cached_vault_landing(&query, account.as_deref())
+                .await;
             if !ctx.replays.vault_generation.is_current(generation) {
                 return;
             }
@@ -700,7 +766,7 @@ pub async fn handle(cmd: ReplayCommand, ctx: &ServiceCtx, out: &EventSink) {
                     // Keep the original page length for the same pagination decision on cache hits.
                     ctx.ports
                         .replay_vault
-                        .store_vault_landing(&query, &search)
+                        .store_vault_landing(&query, account.as_deref(), &search)
                         .await;
                     if !ctx.replays.vault_generation.is_current(generation) {
                         return;
@@ -870,39 +936,7 @@ pub async fn handle(cmd: ReplayCommand, ctx: &ServiceCtx, out: &EventSink) {
             ctx,
             out,
         ),
-        ReplayCommand::ResolveMaps { uids } => {
-            // One small ranged download per game, run a few at a time. In
-            // sequence a page of them would still be arriving after the reader
-            // had moved on; all at once would be a burst at somebody else's
-            // vault for a cosmetic detail. The cap is on the command as well,
-            // so a page that grows never turns into a flood.
-            let mut maps = Vec::with_capacity(uids.len().min(MAX_MAPS_PER_RESOLVE));
-            for chunk in uids
-                .iter()
-                .take(MAX_MAPS_PER_RESOLVE)
-                .collect::<Vec<_>>()
-                .chunks(RESOLVE_MAPS_AT_ONCE)
-            {
-                let lookups = chunk.iter().map(|uid| async {
-                    // A failure is recorded as "no map", not retried: the view
-                    // asks once per game, and a row that keeps asking on every
-                    // render is worse than a row that says it does not know.
-                    let map = ctx
-                        .ports
-                        .replay_vault
-                        .replay_map_name(**uid)
-                        .await
-                        .ok()
-                        .flatten()
-                        .unwrap_or_default();
-                    ResolvedReplayMap { uid: **uid, map }
-                });
-                maps.extend(futures_util::future::join_all(lookups).await);
-            }
-            if !maps.is_empty() {
-                out.emit(ReplayEvent::MapsResolved { maps });
-            }
-        }
+        ReplayCommand::ResolveMaps { uids } => resolve_maps(uids, ctx, out).await,
         ReplayCommand::ResolveSimMods { uid } => {
             // A few kilobytes of the file rather than the file. A failure
             // emits nothing, so the details ask again the next time they open.

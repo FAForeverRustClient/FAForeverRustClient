@@ -248,11 +248,20 @@ struct LandingVault(Mutex<Option<VaultSearchResult>>);
 
 #[async_trait]
 impl ReplayVaultPort for LandingVault {
-    async fn cached_vault_landing(&self, _: &ReplayQuery) -> Option<VaultSearchResult> {
+    async fn cached_vault_landing(
+        &self,
+        _: &ReplayQuery,
+        _: Option<&str>,
+    ) -> Option<VaultSearchResult> {
         self.0.lock().unwrap().clone()
     }
 
-    async fn store_vault_landing(&self, _: &ReplayQuery, result: &VaultSearchResult) {
+    async fn store_vault_landing(
+        &self,
+        _: &ReplayQuery,
+        _: Option<&str>,
+        result: &VaultSearchResult,
+    ) {
         *self.0.lock().unwrap() = Some(result.clone());
     }
 
