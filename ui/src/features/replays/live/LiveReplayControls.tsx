@@ -31,7 +31,7 @@ export function LiveReplayControls(props: Props) {
   const { filters, onFilter } = props;
   return (
     <>
-      <div className="live-replay-toolbar">
+      <div className={props.filtersOpen ? "live-replay-toolbar is-open" : "live-replay-toolbar"}>
         <label className="search-field live-replay-search">
           <Icon name="search" size={15} />
           <input

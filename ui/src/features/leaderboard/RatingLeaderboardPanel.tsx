@@ -291,6 +291,7 @@ export function RatingLeaderboardPanel() {
           the table sit at its top right rather than over the player panel. */}
       <SearchPanel
         className="leaderboard-search-panel"
+        activeCount={dateFilterCount}
         onSubmit={(event) => { event.preventDefault(); submit(); }}
         // Which players, on a line of its own under the question: it picks
         // the board's population, where the line above looks somebody up.

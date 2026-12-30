@@ -42,6 +42,7 @@ export function InstalledModSearchPanel({
   return (
     <SearchPanel
       className="installed-mod-search-panel"
+      activeCount={hiddenFilterCount + (creator.trim() ? 1 : 0)}
       onSubmit={(event) => event.preventDefault()}
       secondary={(
         <>

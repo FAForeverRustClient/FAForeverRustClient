@@ -5,6 +5,7 @@ import { allReplayTags } from "../../../shared/rules/replayNotes";
 import { useAppStore } from "../../../store/store";
 import { Icon } from "../../../design-system/Icon";
 import { RangeSlider } from "../../../design-system/RangeSlider";
+import { useSearchPanelFold } from "../../../design-system/useSearchPanelFold";
 import { localGameModes, type LocalGameMode } from "./localGameModes";
 import {
   EMPTY_LOCAL_REPLAY_QUERY,
@@ -118,6 +119,7 @@ export function LocalReplaySearch({
   };
 
   const hiddenFilterCount = localReplayAdvancedFilterCount(form);
+  const fold = useSearchPanelFold(hiddenFilterCount);
   // See `activeLocalReplayPreset`: which of the three scopes the archive is
   // currently under, so the button says so.
   const preset = activeLocalReplayPreset(form, self);
@@ -135,7 +137,15 @@ export function LocalReplaySearch({
   }
 
   return (
-    <form className="vault-search local-vault-search search-panel surface-panel" onSubmit={submit}>
+    <form
+      id={fold.toggle ? fold.panelId : undefined}
+      className={`vault-search local-vault-search search-panel surface-panel${fold.className}`}
+      onSubmit={(event) => {
+        fold.fold();
+        submit(event);
+      }}
+    >
+      {fold.toggle}
       <div className="vault-search-primary search-panel-primary">
         <label className="vault-field vault-field-grow search-panel-field search-panel-field-grow">
           <span className="vault-field-label search-panel-label">{t("replays.search.player")}</span>

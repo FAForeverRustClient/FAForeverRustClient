@@ -262,11 +262,9 @@ pub(crate) fn build_main(
         // First run only: the window-state plugin replaces this with the
         // remembered geometry when there is one.
         .inner_size(1100.0, 720.0)
-        // The stylesheet already declares `min-width: 560px` on `body`, and
-        // the shell hides overflow, so a window below that clips content
-        // with no way to scroll to it. Enforcing the same floor on the
-        // window keeps a remembered geometry from restoring into a size the
-        // interface cannot be used at.
+        // Below this the interface turns into the phone layout's narrowest
+        // form (`mobile.css`), which is made for touch. The floor keeps a
+        // remembered geometry from restoring into that on a desktop.
         .min_inner_size(560.0, 480.0)
         .resizable(true)
         .visible(build == Build::First);

@@ -7,6 +7,7 @@ import { VaultSavedSearches } from "../../shared/components/VaultSavedSearches";
 // current search, filters, sorting and selection for presentation.
 
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { revealDetails } from "../../design-system/useNarrowScreen";
 import { type MapFilterDraft, type RankedFilter, useMapFilterDraft } from "./mapFilterDraft";
 import { type InstallFilter, mapsByDownload, mapsMatchingQuery, visibleVaultMaps } from "./mapVaultResults";
 import { StatusNotice } from "../../design-system/StatusNotice";
@@ -387,6 +388,7 @@ function VaultView({ busy }: { busy: boolean }) {
     <>
       <SearchPanel
         className="map-search-panel"
+        activeCount={hiddenFilterCount + (author.trim() ? 1 : 0)}
         onSubmit={(event) => {
           event.preventDefault();
           applySearch();
@@ -614,7 +616,10 @@ function VaultView({ busy }: { busy: boolean }) {
                       installed={isInstalled}
                       busy={isBusy}
                       favorite={favorite}
-                      onSelect={() => setSelectedFolder(map.folderName)}
+                      onSelect={() => {
+                        setSelectedFolder(map.folderName);
+                        revealDetails(".map-detail-panel");
+                      }}
                       onInstall={() => installMap(map.folderName, mapDownloadUrl(map))}
                       onUninstall={() => setPendingUninstall(map)}
                       onToggleFavorite={() => toggleFavorite(map.folderName, mapDownloadUrl(map))}
@@ -894,6 +899,7 @@ function InstalledView({ busy }: { busy: boolean }) {
     <>
       <SearchPanel
         className="installed-map-search-panel"
+        activeCount={hiddenFilterCount + (author.trim() ? 1 : 0)}
         onSubmit={(event) => { event.preventDefault(); setPage(1); }}
         secondary={(
           <>

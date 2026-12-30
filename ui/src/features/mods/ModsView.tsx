@@ -7,6 +7,7 @@ import { VaultSavedSearches } from "../../shared/components/VaultSavedSearches";
 // current search, filters, sorting and selection.
 
 import { useEffect, useMemo, useState } from "react";
+import { revealDetails } from "../../design-system/useNarrowScreen";
 import { Button } from "../../design-system/Button";
 import { SectionTabs, sectionPanelProps } from "../../design-system/SectionTabs";
 import { DEFAULT_VAULT_PAGE_SIZE } from "../../shared/browsingPreferences";
@@ -324,6 +325,7 @@ function VaultView({ busy }: { busy: boolean }) {
     <>
       <SearchPanel
         className="mod-search-panel"
+        activeCount={hiddenFilterCount + (creator.trim() ? 1 : 0)}
         onSubmit={(event) => {
           event.preventDefault();
           applySearch();
@@ -547,7 +549,10 @@ function VaultView({ busy }: { busy: boolean }) {
                       favorite={favoriteUids.has(mod.uid.toLocaleLowerCase())}
                       busy={busy}
                       working={isBusy}
-                      onSelect={() => setSelectedUid(mod.uid)}
+                      onSelect={() => {
+                        setSelectedUid(mod.uid);
+                        revealDetails(".mod-detail-panel");
+                      }}
                       onInstall={() => installMod(mod.uid, mod.downloadUrl)}
                       onUpdate={() => installedMod && updateMod(mod.uid, installedMod.folderName, mod.downloadUrl)}
                       onToggle={() => installedMod && toggleMod(installedMod.uid, !installedMod.enabled)}

@@ -1,0 +1,786 @@
+/* The client on a phone.
+ *
+ * Tauri ships the Android client, so this is the layout it is used in. The
+ * feature sheets were written for a desktop window and load lazily, after this
+ * file; every rule here starts with `:root` so that it wins over theirs
+ * without depending on the order.
+ *
+ * Two shapes: upright (narrow) and sideways (short). `useNarrowScreen` asks
+ * the same question for the parts that change their markup. */
+
+@media (max-width: 900px), (max-height: 500px) {
+  :root {
+    /* A finger scrolls the page, not the bar: it only shows where one is. */
+    --scrollbar-size: 4px;
+  }
+
+  :root ::-webkit-scrollbar-thumb {
+    border: 0;
+  }
+
+  :root .content-inner {
+    padding: 10px 12px 12px;
+    padding-right: max(0px, 12px - var(--content-gutter, 0px));
+  }
+
+  :root :is(.content-inner.content-news, .content-inner.content-units) {
+    padding: 0;
+  }
+
+  :root .install-banner {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+  }
+
+  /* ── Search panels: one line until they are asked for ─────────────── */
+
+  :root .search-panel {
+    gap: 10px;
+    margin-bottom: 10px;
+    padding: 8px;
+  }
+
+  :root .search-panel-fold {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 38px;
+    white-space: nowrap;
+  }
+
+  :root .search-panel.is-folded {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+
+  :root .search-panel.is-folded > .search-panel-fold {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  :root .search-panel.is-folded > .search-panel-primary {
+    display: flex;
+    grid-column: 1;
+    grid-row: 1;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  :root .search-panel.is-folded > :not(.search-panel-primary, .search-panel-fold),
+  :root .search-panel.is-folded > .search-panel-primary > :not(:first-child, .search-panel-submit),
+  :root .search-panel.is-folded .online-search-fields > :not(:first-child),
+  :root .search-panel.is-folded .search-panel-label {
+    display: none;
+  }
+
+  :root .search-panel.is-folded .online-search-fields,
+  :root .search-panel.is-folded .search-panel-primary > :first-child,
+  :root .search-panel.is-folded .online-search-fields > :first-child {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+
+  /* The button's word goes, its magnifier stays. */
+  :root .search-panel.is-folded .search-panel-submit {
+    flex: none;
+    justify-content: center;
+    width: 38px;
+    padding: 0;
+    font-size: 0;
+  }
+
+  :root .search-panel .search-panel-control,
+  :root .search-panel .search-panel-submit {
+    min-height: 38px;
+  }
+}
+
+/* ── Upright: the navigation at the bottom, the whole width for the page ── */
+
+@media (max-width: 600px) {
+  :root .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 24px auto;
+  }
+
+  :root .workspace {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  :root .client-status-bar {
+    grid-column: 1;
+    grid-row: 2;
+    border-left: 0;
+  }
+
+  :root .sidebar {
+    grid-column: 1;
+    grid-row: 3;
+    flex-direction: row;
+    align-items: center;
+    min-width: 0;
+    padding: 0 6px 0 0;
+    border-top: 1px solid var(--color-border);
+    border-right: 0;
+  }
+
+  :root .sidebar > .brand {
+    display: none;
+  }
+
+  :root .tabbar {
+    flex: 1 1 0;
+    flex-direction: row;
+    min-width: 0;
+    padding: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  :root .tabbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  :root .nav-group {
+    flex-direction: row;
+  }
+
+  :root .nav-spacer {
+    display: none;
+  }
+
+  :root .tabbar .tab {
+    flex: 0 0 66px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    width: 66px;
+    min-height: 46px;
+    padding: 4px 2px;
+  }
+
+  :root .tabbar .tab > span:not(.tab-badge) {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 11px;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :root .tabbar .tab > .tab-badge {
+    top: 2px;
+    right: 14px;
+  }
+
+  :root .sidebar > .sidebar-footer {
+    flex-direction: row;
+    gap: 4px;
+    min-height: 0;
+    padding: 4px 0 4px 6px;
+    border-top: 0;
+    border-left: 1px solid var(--color-border);
+  }
+
+  :root .notification-panel {
+    right: 8px;
+    bottom: 84px;
+    left: 8px;
+    width: auto;
+    max-height: calc(100vh - 100px);
+  }
+}
+
+/* ── Every tab, upright and sideways ──────────────────────────────────── */
+
+@media (max-width: 900px), (max-height: 500px) {
+  :root .section-tabs button {
+    min-height: 40px;
+    padding: 0 12px;
+  }
+
+  /* The dialogs keep a hair of the page around them and nothing more. */
+  :root body .modal-panel {
+    min-width: 0;
+    max-height: calc(100vh - 16px);
+  }
+
+  :root .modal-panel {
+    padding: 14px;
+  }
+
+  /* ── Play ── */
+
+  /* A list with a height of its own, so what is selected in it stays in
+     reach under it, but never one that fills the screen: with nothing beside
+     the list left to put a finger on, the page around it cannot be moved. */
+  :root .custom-games-layout > .game-browser-panel {
+    height: auto;
+    min-height: 160px;
+    max-height: max(220px, calc(var(--content-height, 600px) * 0.56));
+  }
+
+  :root .custom-games-layout > .game-detail-panel {
+    min-height: 0;
+  }
+
+  :root .custom-games-layout > .game-detail-panel.empty {
+    min-height: 120px;
+  }
+
+  /* ── Ranking ── */
+
+  :root .content.content-tab-leaderboard {
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    --content-gutter: var(--scrollbar-size);
+  }
+
+  :root .content-inner.content-leaderboard,
+  :root .leaderboard-view {
+    height: auto;
+    overflow: visible;
+  }
+
+  :root .leaderboard-table-scroll {
+    max-height: max(220px, calc(var(--content-height, 600px) * 0.56));
+  }
+
+  /* ── Replays ── */
+
+  :root .online-replay-view-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  :root .replay-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  }
+
+  :root .search-panel-primary.online-search-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root .online-search-top > .vault-search-submit {
+    margin-top: 0;
+  }
+
+  :root .online-search-sliders {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  }
+
+  /* ── Settings: the sections as a strip over the page ── */
+
+  :root .settings-view {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  :root .settings-sidebar {
+    min-width: 0;
+    gap: 8px;
+    padding: 0 0 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  :root .settings-sidebar-head {
+    padding: 0;
+  }
+
+  :root .settings-sidebar-head .view-title {
+    display: none;
+  }
+
+  :root .settings-search-field {
+    margin: 0;
+  }
+
+  :root .settings-sidebar-list {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  :root .settings-sidebar-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  :root .settings-sidebar-list > li {
+    flex: none;
+  }
+
+  :root .settings-page-head {
+    padding-bottom: 12px;
+  }
+
+  /* ── Training ── */
+
+  :root .training-facets {
+    padding: 2px 10px;
+  }
+
+  /* One line a row, moved sideways: ten topics wrapped to six lines. */
+  :root .training-facets > .training-chip-row {
+    flex-wrap: nowrap;
+    gap: 10px;
+    padding: 8px 0;
+  }
+
+  :root .training-facets .training-chip-row-label {
+    flex: 0 0 auto;
+  }
+
+  :root .training-facets .training-chip-options {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  :root .training-facets .training-filter-chip {
+    flex: none;
+  }
+}
+
+@media (max-width: 600px) {
+  :root body .modal-panel {
+    width: calc(100vw - 16px);
+  }
+
+  :root .notification-toasts:is(.is-topLeft, .is-topRight, .is-bottomLeft, .is-bottomRight) {
+    right: 8px;
+    left: 8px;
+    width: auto;
+  }
+
+  :root .notification-toasts:is(.is-bottomLeft, .is-bottomRight) {
+    bottom: 88px;
+  }
+
+  /* ── Play: the search and its switches on one line, the rest on a second ── */
+
+  :root .play-mode-tabs {
+    margin-bottom: 8px;
+  }
+
+  :root .play-toolbar {
+    gap: 6px;
+  }
+
+  :root .play-toolbar > .search-field {
+    flex: 1 1 0;
+    order: 0;
+    width: auto;
+    min-width: 130px;
+  }
+
+  :root .play-toolbar > .play-toolbar-checks-toggle,
+  :root .play-toolbar > .play-detail-toggle {
+    order: 1;
+  }
+
+  :root .play-toolbar > .play-toolbar-checks.is-open {
+    order: 2;
+  }
+
+  /* An empty line of its own height zero: what follows starts the next row
+     however little is left beside the search. */
+  :root .play-toolbar::after {
+    order: 2;
+    flex-basis: 100%;
+    height: 0;
+    margin-top: -6px;
+    content: "";
+  }
+
+  :root .play-toolbar > .btn-primary,
+  :root .play-toolbar > .btn-ghost:not(.play-toolbar-checks-toggle, .play-detail-toggle),
+  :root .play-toolbar > .play-sort,
+  :root .play-toolbar > .game-view-switch {
+    order: 3;
+  }
+
+  :root .play-toolbar > .btn-primary,
+  :root .play-toolbar > .btn-ghost:not(.play-detail-toggle) {
+    padding-inline: 10px;
+  }
+
+  :root .play-toolbar > .play-sort {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  /* ── Live replays: the switches come out with the filters ── */
+
+  :root .live-replay-toolbar {
+    align-items: center;
+  }
+
+  :root .live-replay-toolbar > .live-replay-search {
+    flex: 1 1 0;
+    min-width: 130px;
+  }
+
+  :root .live-replay-toolbar > .live-replay-stream-status,
+  :root .live-replay-toolbar:not(.is-open) > .toolbar-check,
+  :root .live-replay-toolbar:not(.is-open) > .btn-ghost:not(.live-filter-button) {
+    display: none;
+  }
+
+  :root .live-replay-toolbar > .toolbar-check {
+    order: 1;
+  }
+
+  /* ── Replay cards ── */
+
+  :root .online-replay-view-bar-right {
+    flex: 1 1 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  /* The select says what it is to a screen reader; its caption is what made
+     the line too long. */
+  :root .online-replay-page-size > span {
+    display: none;
+  }
+
+  :root .replay-card {
+    gap: 10px;
+    min-height: 0;
+    padding: 10px;
+  }
+
+  :root .replay-card-left {
+    width: 104px;
+  }
+
+  :root .replay-card-left :is(.replay-card-thumb, .replay-card-thumb-wrap) {
+    width: 104px;
+    height: 104px;
+  }
+
+  :root .replay-card .replay-meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root .replay-card-top {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  :root .replay-card-top > .replay-card-header {
+    flex-basis: 100%;
+  }
+
+  /* ── Vault cards, two beside each other ── */
+
+  :root .map-vault-grid,
+  :root .mod-vault-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  /* ── Chat: the width to the message ── */
+
+  :root .chat-message {
+    grid-template-columns: 26px minmax(0, 84px) minmax(0, 1fr) 34px;
+    column-gap: 5px;
+    padding-inline: 4px;
+  }
+
+  :root .chat-message > .chat-message-avatar,
+  :root .chat-message > .chat-message-avatar img {
+    width: 26px;
+  }
+
+  /* ── Events ── */
+
+  :root .events-search {
+    flex: 1 1 0;
+    min-width: 130px;
+  }
+
+  :root .events-period strong {
+    min-width: 0;
+  }
+
+  /* ── Training ── */
+
+  :root .training-toolbar-tools {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  :root .training-toolbar-tools .training-search {
+    flex: 1 1 100%;
+  }
+
+  /* ── Changelogs ── */
+
+  /* Its two rows of choices take most of a third of the screen, and the units
+     they choose from had no room left under them. */
+  :root .changelog-view.unit-history-view {
+    grid-template-rows: minmax(280px, 52%) minmax(0, 1fr);
+  }
+}
+
+/* ── Sideways: little height, so nothing stacks that can stand side by side ── */
+
+@media (max-height: 500px) {
+  :root .custom-games-layout > .play-toolbar {
+    position: static;
+  }
+
+  :root .settings-sidebar {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  :root .settings-sidebar-head {
+    flex: 0 0 200px;
+  }
+
+  :root .tabbar .tab {
+    min-height: 40px;
+  }
+
+  :root .changelog-view,
+  :root .changelog-view.unit-history-view {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(200px, 34%) minmax(0, 1fr);
+  }
+}
+
+/* ── Dialogs with a layout of their own ───────────────────────────────── */
+
+@media (max-width: 900px), (max-height: 500px) {
+  /* Hosting a game: four columns under each other, and the dialog scrolls
+     them. It used to keep its height and give the columns a box in the middle
+     to scroll in, with a column's own list scrolling inside that. */
+  :root .modal-panel.host-game-modal {
+    display: block;
+    height: calc(100vh - 16px);
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+
+  :root .host-top-config {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  :root .host-top-title-wrap {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+  }
+
+  :root .host-top-options-row {
+    align-items: center;
+    flex-flow: row wrap;
+    white-space: normal;
+  }
+
+  :root :is(.host-game-grid, .host-coop-grid) {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  :root .host-column {
+    height: auto;
+    min-height: 0;
+  }
+
+  :root .host-column-body {
+    max-height: 300px;
+  }
+
+  :root .host-game-modal > .play-dialog-actions {
+    position: sticky;
+    z-index: 2;
+    bottom: -14px;
+    margin-bottom: -14px;
+    padding-bottom: 14px;
+    background: var(--color-surface);
+  }
+
+  :root .faction-chips {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 600px) {
+  :root :is(.host-game-grid, .host-coop-grid) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Two and two: four of them in a line are wider than the screen. */
+  :root .matchmaker-player-factions .faction-chips {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :root .matchmaker-player-factions .faction-chip {
+    width: 100%;
+  }
+
+  /* The icon buttons (refresh) go beside the search, where they fit. */
+  :root .play-toolbar > .btn-ghost[aria-label]:not(.play-toolbar-checks-toggle, .play-detail-toggle) {
+    order: 1;
+  }
+}
+
+@media (max-width: 600px) {
+  /* The two sides of a replay under each other: beside each other a phone has
+     room for the faction icons and no names. The columns' own places are set
+     by long selectors in online-replays.css, so these are as long. */
+  :root .replay-detail-teams[data-titles-above="true"][data-layout="versus"] {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-3);
+  }
+
+  :root .replay-detail-teams[data-titles-above="true"][data-layout="versus"] > .replay-detail-versus {
+    display: none;
+  }
+
+  :root .replay-detail-teams[data-titles-above="true"][data-layout="versus"] > .replay-detail-team-column:is(:first-child, :last-child) {
+    grid-row: auto;
+    grid-column: 1;
+    min-width: 0;
+  }
+
+  :root .replay-detail-teams[data-titles-above="true"][data-layout="versus"] > .replay-detail-team-column:first-child .replay-detail-team-heading {
+    flex-direction: row;
+  }
+
+  :root .replay-detail-teams[data-titles-above="true"][data-layout="versus"] > .replay-detail-team-column:first-child .replay-detail-team-heading-text {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  /* Its head and toolbar reach out over the panel's padding, sized for the
+     desktop's scrollbar: 2px too far beside the thin one. */
+  :root .modal-panel:has(.replay-detail-hero) {
+    overflow-x: hidden;
+  }
+
+  :root .play-toolbar > .search-field {
+    min-width: 100px;
+  }
+}
+
+/* The narrowest phones: 12px more than the second toolbar row has. */
+@media (max-width: 380px) {
+  :root .play-toolbar {
+    column-gap: 4px;
+  }
+
+  :root .play-toolbar > .btn-primary,
+  :root .play-toolbar > .btn-ghost:not(.play-detail-toggle) {
+    padding-inline: 7px;
+  }
+}
+
+/* The custom games' columns are set on the element, for the draggable divider,
+   and so outlive the stylesheet's own single column: the list kept the
+   desktop's width and left the details' place beside it empty. */
+@media (max-width: 900px) {
+  :root .custom-games-layout {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  :root .custom-games-layout > .custom-games-divider {
+    display: none;
+  }
+
+  :root .installed-mod-grid,
+  :root .tournament-admin-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  }
+}
+
+/* A game filter: field and test beside each other, the value with its button
+   in a line under them. */
+@media (max-width: 600px) {
+  :root .filter-grid-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  :root .filter-rule-builder > * {
+    min-width: 0;
+  }
+
+  :root .filter-whitelist {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root .filter-rule {
+    height: auto;
+  }
+
+  :root .replay-detail-teams[data-titles-above="true"][data-layout="versus"] > .replay-detail-team-column:is(:first-child, :last-child) {
+    /* Heading and card are on the grid's rows, so a team takes two. */
+    grid-row: span 2;
+    row-gap: var(--space-2);
+  }
+}
+
+/* The map pool and the player card. */
+@media (max-width: 600px) {
+  :root .modal-panel.matchmaker-map-pool-modal {
+    width: calc(100vw - 16px);
+    min-width: 0;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+  }
+
+  :root .matchmaker-map-pool-modal > .play-dialog-actions {
+    flex-wrap: wrap;
+  }
+
+  :root .matchmaker-map-pool-modal > .play-dialog-actions > .muted {
+    flex: 1 1 100%;
+  }
+
+  /* One track that may shrink: the text beside the chart set the width. */
+  :root .player-history-view,
+  :root .player-achievements-view,
+  :root .player-clan-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root .player-history-chart-head {
+    flex-wrap: wrap;
+  }
+
+  :root .player-history-summary,
+  :root .player-achievement-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :root .player-history-toolbar .player-history-axis {
+    margin-left: 0;
+  }
+
+  :root .player-history-toolbar select {
+    min-width: 130px;
+  }
+}
