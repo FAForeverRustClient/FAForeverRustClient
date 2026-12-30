@@ -1419,6 +1419,7 @@ impl ModsView {
         let working = matches!(&self.install_status, ModInstallStatus::Installing { uid, .. } if uid == &local.uid);
         let has_update = row.has_update();
 
+        let thumb_row = row.clone();
         let open_row = row.clone();
         let key_row = row.clone();
         let local_remove = local.clone();
@@ -1446,8 +1447,8 @@ impl ModsView {
                     "installed-mod-update-{folder}"
                 )))
                 .primary()
-                .w(px(32.))
-                .h(px(32.))
+                .w(px(28.))
+                .h(px(28.))
                 .px_0()
                 .icon(crate::theme::icon("download").size(px(14.)))
                 .accessibility_label(format!("{}: {}", t("mods.vault.update"), name))
@@ -1462,6 +1463,28 @@ impl ModsView {
                 }))
             });
 
+        let thumb = div()
+            .id(SharedString::from(format!("installed-mod-thumb-{folder}")))
+            .size(px(84.))
+            .flex_none()
+            .self_center()
+            .rounded(colors.radius("md"))
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.sidebar)
+            .overflow_hidden()
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_installed_detail_dialog(thumb_row.clone(), window, cx);
+            }))
+            .child(preview(
+                row.thumbnail_url.as_deref(),
+                &name,
+                self.offline,
+                px(28.),
+                cx,
+            ));
+
         let header = div()
             .id(SharedString::from(format!("installed-mod-open-{folder}")))
             .role(Role::Button)
@@ -1470,8 +1493,8 @@ impl ModsView {
             .cursor_pointer()
             .min_w_0()
             .flex()
-            .items_center()
-            .gap(colors.space(3))
+            .items_start()
+            .gap(colors.space(2))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_installed_detail_dialog(open_row.clone(), window, cx);
             }))
@@ -1483,32 +1506,15 @@ impl ModsView {
             }))
             .child(
                 div()
-                    .size(px(66.))
-                    .flex_none()
-                    .rounded(colors.radius("md"))
-                    .border_1()
-                    .border_color(colors.border)
-                    .bg(colors.sidebar)
-                    .overflow_hidden()
-                    .child(preview(
-                        row.thumbnail_url.as_deref(),
-                        &name,
-                        self.offline,
-                        px(25.),
-                        cx,
-                    )),
-            )
-            .child(
-                div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
+                    .gap(px(1.))
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(14.))
+                            .text_size(px(13.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(colors.text)
                             .child(name.clone()),
@@ -1516,7 +1522,7 @@ impl ModsView {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_size(px(11.))
                             .text_color(colors.muted)
                             .child(author_line(&local.author)),
                     )
@@ -1525,7 +1531,7 @@ impl ModsView {
                             .flex()
                             .items_center()
                             .gap(colors.space(1))
-                            .text_size(px(12.))
+                            .text_size(px(11.))
                             .text_color(colors.muted)
                             .when(enabled, |line| {
                                 line.child(
@@ -1545,14 +1551,14 @@ impl ModsView {
                 "favorite-installed-mod-card",
                 &local.uid,
                 &name,
-                px(32.),
+                px(28.),
                 cx,
             ))
             .child(
                 vault::square_icon_button(
                     SharedString::from(format!("installed-mod-folder-{folder}")),
                     "folder",
-                    px(32.),
+                    px(28.),
                     false,
                     cx,
                 )
@@ -1562,14 +1568,13 @@ impl ModsView {
                     this.open_folder(folder_open.clone(), window, cx);
                 })),
             )
-            .child(div().flex_1())
             .children(update_btn)
-            .child(self.toggle_button("toggle-installed-mod-card", local, px(32.), cx))
+            .child(self.toggle_button("toggle-installed-mod-card", local, px(28.), cx))
             .child(
                 vault::square_icon_button(
                     SharedString::from(format!("installed-mod-remove-{folder}")),
                     "trash",
-                    px(32.),
+                    px(28.),
                     true,
                     cx,
                 )
@@ -1585,8 +1590,8 @@ impl ModsView {
                 })),
             );
         vault::installed_tile(format!("installed-mod-card-{folder}").into(), cx)
-            .child(header)
-            .child(actions)
+            .child(thumb)
+            .child(vault::installed_body().child(header).child(actions))
     }
 
     fn vault_details(

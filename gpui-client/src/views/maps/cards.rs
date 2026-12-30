@@ -740,37 +740,37 @@ impl MapsView {
             t_count("maps.view.playerCount", map.players.max(0) as i64)
         );
 
+        let thumb = div()
+            .id(SharedString::from(format!("installed-map-thumb-{folder}")))
+            .role(Role::Button)
+            .aria_label(t_args("maps.preview.enlarge", &[("name", &name)]))
+            .size(px(84.))
+            .flex_none()
+            .self_center()
+            .rounded(colors.radius("md"))
+            .overflow_hidden()
+            .bg(colors.bg)
+            .cursor_pointer()
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.open_inspector(zoom_item.clone(), true, window, cx)
+            }))
+            .child(art);
+
         let header = div()
             .flex()
-            .items_center()
-            .gap(colors.space(3))
-            .child(
-                div()
-                    .id(SharedString::from(format!("installed-map-thumb-{folder}")))
-                    .role(Role::Button)
-                    .aria_label(t_args("maps.preview.enlarge", &[("name", &name)]))
-                    .size(px(66.))
-                    .flex_none()
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .bg(colors.bg)
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        view.open_inspector(zoom_item.clone(), true, window, cx)
-                    }))
-                    .child(art),
-            )
+            .items_start()
+            .gap(colors.space(2))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
+                    .gap(px(1.))
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(14.))
+                            .text_size(px(13.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(colors.text)
                             .child(name.clone()),
@@ -778,14 +778,14 @@ impl MapsView {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_size(px(11.))
                             .text_color(colors.muted)
                             .child(folder.clone()),
                     )
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_size(px(11.))
                             .text_color(colors.muted)
                             .child(meta_line),
                     ),
@@ -796,7 +796,7 @@ impl MapsView {
                 vault::square_icon_button(
                     SharedString::from(format!("installed-map-view3d-{folder}")),
                     "box",
-                    px(32.),
+                    px(28.),
                     false,
                     cx,
                 )
@@ -812,7 +812,7 @@ impl MapsView {
                 vault::square_icon_button(
                     SharedString::from(format!("installed-map-analyse-{folder}")),
                     "grid",
-                    px(32.),
+                    px(28.),
                     false,
                     cx,
                 )
@@ -822,13 +822,12 @@ impl MapsView {
                     view.show_analysis(&analysis_item, window, cx)
                 })),
             )
-            .child(div().flex_1())
             .when(!official, |row| {
                 row.child(
                     vault::square_icon_button(
                         SharedString::from(format!("installed-map-open-{folder}")),
                         "folder",
-                        px(32.),
+                        px(28.),
                         false,
                         cx,
                     )
@@ -842,7 +841,7 @@ impl MapsView {
                     vault::square_icon_button(
                         SharedString::from(format!("installed-map-remove-{folder}")),
                         "trash",
-                        px(32.),
+                        px(28.),
                         true,
                         cx,
                     )
@@ -859,8 +858,8 @@ impl MapsView {
                 )
             });
         vault::installed_tile(format!("installed-map-card-{folder}").into(), cx)
-            .child(header)
-            .child(actions)
+            .child(thumb)
+            .child(vault::installed_body().child(header).child(actions))
             .into_any_element()
     }
 

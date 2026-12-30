@@ -606,10 +606,11 @@ pub(in crate::views) fn submit_text(
         .icon(crate::theme::icon("search").size(px(15.)))
 }
 
-/// Installed tiles reserve a full row for actions below the item details.
+/// Installed tiles place a square preview on the left beside stacked details
+/// and a bottom-right action row.
 pub(in crate::views) fn installed_grid(window: &Window, cx: &App) -> (usize, Pixels, Pixels) {
-    let gap = tokens(cx).space(3);
-    let (columns, width) = grid_metrics(window, cx, px(0.), 420., f32::from(gap));
+    let gap = tokens(cx).space(2);
+    let (columns, width) = grid_metrics(window, cx, px(0.), 340., f32::from(gap));
     (columns, width, gap)
 }
 
@@ -623,8 +624,8 @@ pub(in crate::views) fn installed_tile(id: SharedString, cx: &App) -> Stateful<D
         .w_full()
         .min_w_0()
         .flex()
-        .flex_col()
-        .p(px(12.))
+        .items_stretch()
+        .p(px(8.))
         .gap(px(10.))
         .bg(colors.surface)
         .border_1()
@@ -633,8 +634,18 @@ pub(in crate::views) fn installed_tile(id: SharedString, cx: &App) -> Stateful<D
         .hover(move |style| style.bg(hover_bg).border_color(hover_border))
 }
 
+pub(in crate::views) fn installed_body() -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .justify_between()
+        .gap(px(6.))
+}
+
 pub(in crate::views) fn installed_actions() -> Div {
-    div().flex().items_center().gap(px(6.))
+    div().flex().items_center().justify_end().gap(px(4.))
 }
 
 /// Computes CSS `repeat(auto-fill, minmax(min_card_width, 1fr))` column count
