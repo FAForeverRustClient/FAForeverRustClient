@@ -524,6 +524,70 @@ pub fn render_appearance_panels(
             .into_any_element(),
     );
 
+    // Custom colours follow one base theme, leaving the other presets untouched.
+    if let Some(custom) = cx.try_global::<crate::theme::custom::CustomTheme>() {
+        use crate::theme::custom::{change, Failure};
+        let busy = custom.busy;
+        let saved = custom.base();
+        let hint = match saved {
+            Some(base) if base == theme => t("settings.appearance.colorsActive"),
+            Some(base) => {
+                let name = THEMES
+                    .iter()
+                    .find(|(value, _, _)| *value == base)
+                    .map(|(_, key, _)| t(key))
+                    .unwrap_or_default();
+                t_args("settings.appearance.colorsSaved", &[("theme", &name)])
+            }
+            None => t("settings.appearance.colorsHint"),
+        };
+        let warning = custom.error.map(|failure| {
+            t(match failure {
+                Failure::File => "settings.appearance.colorsFileError",
+                Failure::Format => "settings.appearance.colorsFormatError",
+                Failure::Contrast => "settings.appearance.colorsContrastError",
+            })
+        });
+        let controls = div()
+            .flex()
+            .flex_wrap()
+            .gap(colors.space(2))
+            .child(
+                crate::controls::button("settings-colors-import")
+                    .disabled(busy)
+                    .label(t("settings.appearance.colorsImport"))
+                    .on_click(cx.listener(move |_, _, window, cx| {
+                        let pick =
+                            crate::file_picker::Pick::file(t("settings.appearance.colorsImport"))
+                                .filter(t("settings.appearance.colorsFilter"), &["css"]);
+                        crate::file_picker::pick(pick, window, cx, move |this, path, _, cx| {
+                            change(Some(path), theme, this.core.clone(), cx);
+                        });
+                    })),
+            )
+            .when(saved.is_some() || warning.is_some(), |row| {
+                row.child(
+                    crate::controls::button("settings-colors-clear")
+                        .disabled(busy)
+                        .label(t("settings.appearance.colorsReset"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            change(None, theme, this.core.clone(), cx);
+                        })),
+                )
+            });
+        group1.push(
+            setting_row(
+                t("settings.appearance.customColors"),
+                Some(hint),
+                warning,
+                None,
+                controls,
+                colors,
+            )
+            .into_any_element(),
+        );
+    }
+
     // Background image: picked in the native dialog, as the web row.
     let has_bg = !prefs.background_image.is_empty();
     let core_bg_clear = core.clone();

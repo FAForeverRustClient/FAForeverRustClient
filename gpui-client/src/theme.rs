@@ -3,6 +3,7 @@
 //! `[data-theme='...']` block in `tokens.css`; `forgeDark` is `:root`. Views
 //! use [`Tokens`] only, never literal colours.
 
+pub mod custom;
 pub mod icons;
 
 use std::collections::HashMap;
@@ -157,8 +158,12 @@ impl Tokens {
     /// Variables a theme leaves out fall back to `:root`, as in CSS.
     pub fn load(theme: &str) -> Self {
         let vars = theme_vars(theme);
+        Self::from_vars(&vars)
+    }
+
+    fn from_vars(vars: &HashMap<String, String>) -> Self {
         let color = |name: &str| {
-            resolve_color(&vars, name).unwrap_or_else(|| {
+            resolve_color(vars, name).unwrap_or_else(|| {
                 tracing::warn!(name, "design token missing or unreadable");
                 hsla(0.0, 0.0, 0.5, 1.0)
             })
@@ -209,7 +214,7 @@ impl Tokens {
                 vars.keys()
                     .filter_map(|full| {
                         let name = full.strip_prefix("--color-")?;
-                        Some((name.to_string(), resolve_color(&vars, full)?))
+                        Some((name.to_string(), resolve_color(vars, full)?))
                     })
                     .collect(),
             ),
@@ -702,6 +707,18 @@ fn motion_tokens(reduce_motion: bool) -> gpui_kit::component::MotionTokens {
         motion.distance_medium = rems(0.0);
     }
     motion
+}
+
+pub(crate) fn luminance(color: Hsla) -> f32 {
+    let rgb = color.to_rgb();
+    let linear = |channel: f32| {
+        if channel <= 0.04045 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
 }
 
 /// CSS `color-mix(in srgb, top share, base)`: both colours weighted with their

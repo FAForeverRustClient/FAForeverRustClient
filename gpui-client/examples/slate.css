@@ -1,0 +1,13 @@
+/* Import with FAF Dark selected in Settings > Appearance. */
+:root {
+  --color-bg: #121721;
+  --color-sidebar: #0e131b;
+  --color-surface: #1b2230;
+  --color-surface-raised: #242d3b;
+  --color-surface-hover: #303b4c;
+  --color-text: #f0f4fb;
+  --color-muted: #b0bfd1;
+  --color-subtle: #9daec2;
+  --color-accent: #99caff;
+  --color-accent-contrast: #10233b;
+}

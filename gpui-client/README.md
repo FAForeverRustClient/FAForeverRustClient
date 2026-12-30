@@ -15,6 +15,14 @@ With `FAF_FAKE_AUTH=1` it runs offline with a local test account. Without it, it
 
 Checks, as for the rest of the repository: `cargo fmt --all -- --check`, `cargo clippy --all-targets -j 1 -- -D warnings` and `cargo test -j 1`.
 
+## Custom colors
+
+Select **FAF Dark** in **Settings > Appearance**, then choose **Import CSS** and open [slate.css](examples/slate.css). Switch to another theme to see its original colors. **Reset colors** removes the saved palette and leaves your source file alone.
+
+Use one `:root` block with six-digit hex values for existing `--color-*` names from [tokens.css](../ui/src/design-system/tokens.css). Each name may appear once. Keep the UTF-8 file under 32 KiB. Only colors are supported. JavaFX stylesheets, layout rules, fonts and remote resources are unsupported.
+
+Import saves one palette for the selected base theme. The client stores only the validated colors and base theme in `custom-theme.json` beside `settings.json`. To apply edits, import the file again. If a replacement fails validation, the previous palette stays active.
+
 ## Development tools
 
 Debug builds only (`src/dev/`); a release build contains none of it.
