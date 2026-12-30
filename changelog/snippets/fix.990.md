@@ -1,0 +1,2 @@
+- Installed mod cards group Open folder and Uninstall under the three-dot menu.
+- A small green dot replaces the green outline on enabled mods.
