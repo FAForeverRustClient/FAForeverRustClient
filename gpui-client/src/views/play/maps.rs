@@ -276,6 +276,37 @@ struct PendingPreviews {
     resolve: Vec<String>,
 }
 
+impl PendingPreviews {
+    fn dispatch(self, mut send: impl FnMut(faf_domain::AppCommand)) {
+        // Match the generator, local preview reader and vault folder query
+        // limits. A single render can enqueue more names than any of them.
+        for names in self.generated.chunks(16) {
+            send(
+                MapGeneratorCommand::LoadPreviews {
+                    map_names: names.to_vec(),
+                }
+                .into(),
+            );
+        }
+        for names in self.local.chunks(64) {
+            send(
+                MapsCommand::LoadLocalPreviews {
+                    folder_names: names.to_vec(),
+                }
+                .into(),
+            );
+        }
+        for names in self.resolve.chunks(20) {
+            send(
+                MapsCommand::ResolveVaultFolders {
+                    folder_names: names.to_vec(),
+                }
+                .into(),
+            );
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct PngStamp {
     ptr: usize,
@@ -309,19 +340,39 @@ struct LocalImage {
 enum DecodeState {
     Loading(HashSet<EntityId>),
     InvalidData,
-    Ready(Result<Arc<RenderImage>, ImageCacheError>),
+    Ready(Arc<RenderImage>),
+}
+
+// A highly compressed PNG can exceed the entire decoded cache by itself.
+// Bound it on the worker so it cannot evict itself and restart on every paint.
+fn fit_preview(image: Arc<RenderImage>, limit: u32) -> Option<Arc<RenderImage>> {
+    if image.frame_count() != 1 {
+        return None;
+    }
+    let size = image.size(0);
+    let width = u32::try_from(size.width.0).ok()?;
+    let height = u32::try_from(size.height.0).ok()?;
+    let longest = width.max(height);
+    if longest <= limit {
+        return Some(image);
+    }
+    // Filtering all four channels equally preserves GPUI's BGRA order.
+    let source =
+        image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(width, height, image.as_bytes(0)?)?;
+    let side = |n: u32| ((u64::from(n) * u64::from(limit) / u64::from(longest)) as u32).max(1);
+    let small = image::imageops::thumbnail(&source, side(width), side(height));
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(small)])))
 }
 
 impl LocalImage {
-    fn start(data: String, cx: &mut App) -> Rc<Self> {
+    fn start(data: String, large: bool, cx: &mut App) -> Rc<Self> {
         let renderer = cx.svg_renderer();
         let decode = cx.background_executor().spawn(async move {
             let bytes = png_data_bytes(&data)?;
-            Some(
-                Image::from_bytes(ImageFormat::Png, bytes)
-                    .to_image_data(renderer)
-                    .map_err(ImageCacheError::from),
-            )
+            let image = Image::from_bytes(ImageFormat::Png, bytes)
+                .to_image_data(renderer)
+                .ok()?;
+            fit_preview(image, if large { 1024 } else { 256 })
         });
         let state = Rc::new(RefCell::new(DecodeState::Loading(HashSet::new())));
         let pending = state.clone();
@@ -356,7 +407,7 @@ impl LocalImage {
                     views.insert(window.current_view());
                     None
                 }
-                DecodeState::Ready(result) => Some(result.clone()),
+                DecodeState::Ready(image) => Some(Ok(image.clone())),
                 DecodeState::InvalidData => {
                     Some(Err(ImageCacheError::Asset("invalid map preview".into())))
                 }
@@ -365,7 +416,7 @@ impl LocalImage {
     }
 
     fn decoded_bytes(&self) -> usize {
-        if let DecodeState::Ready(Ok(image)) = &*self.state.borrow() {
+        if let DecodeState::Ready(image) = &*self.state.borrow() {
             (0..image.frame_count())
                 .filter_map(|i| image.as_bytes(i))
                 .map(<[u8]>::len)
@@ -376,7 +427,7 @@ impl LocalImage {
     }
 
     fn release(&self, cx: &mut App) {
-        if let DecodeState::Ready(Ok(image)) = &*self.state.borrow() {
+        if let DecodeState::Ready(image) = &*self.state.borrow() {
             cx.drop_image(image.clone(), None);
         }
     }
@@ -443,11 +494,9 @@ impl Global for SharedLocalPreviews {}
 
 #[derive(Default)]
 struct LocalPreviewStore {
-    requests: PreviewRequests,
     images: HashMap<(String, bool), CachedPng>,
     small_urls: HashMap<String, Option<SharedString>>,
     large_urls: HashMap<String, Option<SharedString>>,
-    pending: Rc<RefCell<PendingPreviews>>,
     clock: u64,
 }
 
@@ -529,11 +578,12 @@ pub(crate) fn trim_local_previews(cx: &mut App, drop_all: bool) {
     }
 }
 
-/// Lightweight per-view handle onto the process-wide [`SharedLocalPreviews`]
-/// decoded texture LRU.
+/// Share decoded textures, but keep requests scoped to their view. A miss
+/// in a listing must not suppress a later lookup from a newly opened dialog.
 #[derive(Default)]
 pub(in crate::views) struct PreviewCache {
-    _private: (),
+    requests: PreviewRequests,
+    pending: Rc<RefCell<PendingPreviews>>,
 }
 
 impl PreviewCache {
@@ -744,10 +794,7 @@ impl PreviewCache {
             .map(|preview| self.load_png(preview, cx))
             // A malformed data URL still follows the missing-preview path.
             .filter(|art| !matches!(*art.state.borrow(), DecodeState::InvalidData));
-        if !offline
-            && !folder.is_empty()
-            && local.is_none()
-            && store.borrow_mut().requests.first_request(&folder)
+        if !offline && !folder.is_empty() && local.is_none() && self.requests.first_request(&folder)
         {
             self.queue_preview_request(
                 core,
@@ -947,14 +994,8 @@ impl PreviewCache {
         resolve: bool,
         cx: &mut App,
     ) {
-        let pending_handle = cx
-            .default_global::<SharedLocalPreviews>()
-            .store
-            .borrow()
-            .pending
-            .clone();
         let should_schedule = {
-            let mut pending = pending_handle.borrow_mut();
+            let mut pending = self.pending.borrow_mut();
             if generated {
                 pending.generated.push(folder);
             } else {
@@ -968,33 +1009,11 @@ impl PreviewCache {
             schedule
         };
         if should_schedule {
-            let pending = Rc::clone(&pending_handle);
+            let pending = Rc::clone(&self.pending);
             let core = core.clone();
             cx.defer(move |cx| {
-                let (generated, local, resolve) = {
-                    let mut pending = pending.borrow_mut();
-                    pending.scheduled = false;
-                    (
-                        std::mem::take(&mut pending.generated),
-                        std::mem::take(&mut pending.local),
-                        std::mem::take(&mut pending.resolve),
-                    )
-                };
-                if !generated.is_empty() {
-                    core.read(cx).dispatch(MapGeneratorCommand::LoadPreviews {
-                        map_names: generated,
-                    });
-                }
-                if !local.is_empty() {
-                    core.read(cx).dispatch(MapsCommand::LoadLocalPreviews {
-                        folder_names: local,
-                    });
-                }
-                if !resolve.is_empty() {
-                    core.read(cx).dispatch(MapsCommand::ResolveVaultFolders {
-                        folder_names: resolve,
-                    });
-                }
+                let batch = std::mem::take(&mut *pending.borrow_mut());
+                batch.dispatch(|command| core.read(cx).dispatch(command));
             });
         }
     }
@@ -1016,7 +1035,7 @@ impl PreviewCache {
             LocalPreview::Hit(image) => return image,
             LocalPreview::Miss(key, stamp, data) => (key, stamp, data),
         };
-        let image = LocalImage::start(data, cx);
+        let image = LocalImage::start(data, key.1, cx);
         let store = cx.default_global::<SharedLocalPreviews>().store.clone();
         let (replaced, evicted) = {
             let mut store = store.borrow_mut();
@@ -1041,9 +1060,11 @@ impl PreviewCache {
         image
     }
 
-    /// Kept for transient dialog release hooks: decoded textures stay warm in
-    /// the bounded process-wide [`SharedLocalPreviews`] LRU across views.
-    pub fn clear(&mut self, _cx: &mut App) {}
+    /// Cancel any deferred work on dialog release without dropping shared textures.
+    pub fn clear(&mut self, _cx: &mut App) {
+        self.requests = PreviewRequests::default();
+        *self.pending.borrow_mut() = PendingPreviews::default();
+    }
 }
 
 fn preview_chain(
@@ -1245,6 +1266,46 @@ mod tests {
     }
 
     #[test]
+    fn preview_batches_deliver_every_name_within_backend_limits() {
+        use super::{MapGeneratorCommand, MapsCommand, PendingPreviews, PreviewCache};
+        use faf_domain::AppCommand;
+
+        let names: Vec<_> = (0..65).map(|i| format!("map_{i}")).collect();
+        let batch = PendingPreviews {
+            scheduled: true,
+            generated: names.clone(),
+            local: names.clone(),
+            resolve: names.clone(),
+        };
+        let mut delivered = [Vec::new(), Vec::new(), Vec::new()];
+        batch.dispatch(|command| {
+            let (index, limit, chunk) = match command {
+                AppCommand::MapGenerator(MapGeneratorCommand::LoadPreviews { map_names }) => {
+                    (0, 16, map_names)
+                }
+                AppCommand::Maps(MapsCommand::LoadLocalPreviews { folder_names }) => {
+                    (1, 64, folder_names)
+                }
+                AppCommand::Maps(MapsCommand::ResolveVaultFolders { folder_names }) => {
+                    (2, 20, folder_names)
+                }
+                _ => panic!("unexpected preview command"),
+            };
+            assert!((1..=limit).contains(&chunk.len()));
+            delivered[index].extend(chunk);
+        });
+        for list in delivered {
+            assert_eq!(list, names);
+        }
+
+        let mut listing = PreviewCache::default();
+        let mut dialog = PreviewCache::default();
+        assert!(listing.requests.first_request("map"));
+        assert!(!listing.requests.first_request("map"));
+        assert!(dialog.requests.first_request("map"));
+    }
+
+    #[test]
     fn preview_requests_keep_hot_folders_across_rotations() {
         use super::PreviewRequests;
         let mut requests = PreviewRequests::default();
@@ -1296,6 +1357,21 @@ mod tests {
     }
 
     #[test]
+    fn preview_downscaling_preserves_aspect_and_reuses_small_images() {
+        use super::{fit_preview, Arc, RenderImage};
+        let buffer = image::RgbaImage::from_pixel(32, 8, image::Rgba([1, 2, 3, 255]));
+        let image = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
+        let small = fit_preview(image.clone(), 16).unwrap();
+        assert_eq!(small.size(0).width.0, 16);
+        assert_eq!(small.size(0).height.0, 4);
+        assert_eq!(&small.as_bytes(0).unwrap()[..4], &[1, 2, 3, 255]);
+        assert!(Arc::ptr_eq(
+            &fit_preview(image.clone(), 32).unwrap(),
+            &image
+        ));
+    }
+
+    #[test]
     fn shared_local_preview_lru_enforces_entry_and_byte_budgets() {
         use super::{
             Arc, CachedPng, DecodeState, LocalImage, LocalPreviewStore, PngStamp, Rc, RefCell, Task,
@@ -1306,7 +1382,7 @@ mod tests {
             let buffer = image::RgbaImage::new(side, side);
             let rendered = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
             Rc::new(LocalImage {
-                state: Rc::new(RefCell::new(DecodeState::Ready(Ok(rendered)))),
+                state: Rc::new(RefCell::new(DecodeState::Ready(rendered))),
                 _task: Task::ready(()),
             })
         };

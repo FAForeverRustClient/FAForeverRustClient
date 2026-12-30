@@ -1,2 +1,2 @@
-- Switching between tabs or returning from another window keeps recent map previews and avatars decoded in memory instead of re-decoding them on every visit.
-- Local and generated map previews are shared across all views and dialogs so opening pickers or detail panels reuses already-decoded images.
+- Recent avatars and map previews reappear faster when you return from another window.
+- Tabs and dialogs reuse local and generated map previews.

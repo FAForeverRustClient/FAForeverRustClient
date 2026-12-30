@@ -915,7 +915,10 @@ fn trim(cx: &mut App) -> bool {
 
 impl Pictures {
     fn trim(&mut self, cx: &mut App) -> bool {
-        self.trim_to(cx, MAX_ENTRIES, MAX_BYTES)
+        // Only the timer owns this flag. An extra trim on focus loss must
+        // not let a second timer start while the first one is asleep.
+        self.scheduled = self.trim_to(cx, MAX_ENTRIES, MAX_BYTES);
+        self.scheduled
     }
 
     fn trim_to(&mut self, cx: &mut App, max_entries: usize, max_bytes: usize) -> bool {
@@ -964,7 +967,6 @@ impl Pictures {
             }
         }
         cache.over_budget = Budget::foreground(budget.count, budget.bytes).exceeded();
-        cache.scheduled = pending;
         for image in released {
             cx.drop_image(image, None);
         }

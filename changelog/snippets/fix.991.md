@@ -1,0 +1,1 @@
+- Long map lists no longer skip previews when many maps load at once.
