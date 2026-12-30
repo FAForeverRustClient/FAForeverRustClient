@@ -86,6 +86,11 @@ pub(super) fn handle(
             "Could not invite to the party",
             None,
         ),
+        LobbyCommand::Moderate { .. } => (
+            "notifications.msg.moderatorActionFailed",
+            "Moderator action not sent",
+            None,
+        ),
         // The page's own, with no lobby in them.
         LobbyCommand::ClearHostPrefill => {
             out.emit(LobbyEvent::HostPrefillCleared);

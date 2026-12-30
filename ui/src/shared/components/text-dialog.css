@@ -1,0 +1,57 @@
+/* A dialog that asks for one piece of text (`TextDialog.tsx`), in the frame of
+   the private note's. */
+.text-dialog {
+  width: min(520px, calc(100vw - 32px));
+  padding: 22px;
+}
+
+.text-dialog h2 {
+  margin: 0;
+  padding-right: 24px;
+}
+
+.text-dialog > p {
+  margin: var(--space-2) 0 0;
+}
+
+.text-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.text-dialog label {
+  font-weight: 600;
+}
+
+.text-dialog textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: 10px 12px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  resize: vertical;
+}
+
+.text-dialog textarea:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.text-dialog-footer,
+.text-dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.text-dialog-actions {
+  margin-left: auto;
+}
+
+.text-dialog-footer .is-over {
+  color: var(--color-error-text);
+}

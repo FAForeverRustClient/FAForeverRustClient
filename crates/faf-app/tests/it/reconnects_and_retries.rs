@@ -33,8 +33,8 @@ use faf_app::{App, Ports};
 use faf_domain::state::settings::{BrowsingPreferencesPatch, GamePreferencesPatch};
 use faf_domain::state::{
     AuthCommand, ChatCommand, ChatEvent, ChatStatus, GamePreferences, HostGameConfig, JoinState,
-    LobbyCommand, LobbyEvent, MatchmakingState, Player, PlayerVeto, Relation, SettingsCommand,
-    SettingsState,
+    LobbyCommand, LobbyEvent, MatchmakingState, ModeratorAction, Player, PlayerVeto, Relation,
+    SettingsCommand, SettingsState,
 };
 use faf_domain::{AppCommand, AppEvent, AppState};
 use tokio::sync::{broadcast, mpsc, Notify};
@@ -158,6 +158,9 @@ impl LobbyPort for RecordingLobby {
     }
     fn leave_party(&self) {
         self.inner.leave_party()
+    }
+    fn moderate(&self, action: ModeratorAction) -> Result<(), LobbySendError> {
+        self.inner.moderate(action)
     }
     fn kick_party_member(&self, player_id: i32) {
         self.inner.kick_party_member(player_id)

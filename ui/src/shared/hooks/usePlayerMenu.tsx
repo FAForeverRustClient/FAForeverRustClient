@@ -21,11 +21,13 @@ import { accountFor, type AccountRef } from "../../store/reducers/social";
 import { useAppStore } from "../../store/store";
 import { assignedPlayerColor, includesName } from "../nameColorsUtil";
 import { setPlayerMuted, setPlayerNameColor } from "../preferenceCommands";
+import { mayBroadcastToAll, mayKickPlayers } from "../rules/moderatorRights";
 import { noteForPlayer } from "../rules/playerNotes";
 import { EMPTY_REPLAY_QUERY } from "../replayQuery";
 import { requestReplaySearch } from "../replaySearchIntent";
 import { openPlayerCard } from "../playerCardActions";
 import { openReport } from "../reportIntent";
+import { ModeratorDialog, type ModeratorRequest } from "../components/ModeratorDialog";
 import { PlayerNoteModal } from "../components/PlayerNoteEditor";
 import { UserMenu, type UserMenuTarget } from "../components/UserMenu";
 // The menu's styling lives in the chat stylesheet, which a non-chat caller
@@ -127,6 +129,7 @@ export function usePlayerMenu(options: PlayerMenuOptions = {}): {
   const [menu, setMenu] = useState<UserMenuTarget | null>(null);
   const [menuContext, setMenuContext] = useState<PlayerMenuContext>({});
   const [noteTarget, setNoteTarget] = useState<AccountRef | null>(null);
+  const [moderation, setModeration] = useState<ModeratorRequest | null>(null);
 
   const openPlayerMenu = useCallback<PlayerMenuOpener>((nickname, event, context) => {
     // Replace the webview's own context menu, which offers "Reload"/"Inspect".
@@ -156,16 +159,20 @@ export function usePlayerMenu(options: PlayerMenuOptions = {}): {
   }, []);
   const closeMenu = useCallback(() => setMenu(null), []);
   const closeNote = useCallback(() => setNoteTarget(null), []);
+  const closeModeration = useCallback(() => setModeration(null), []);
 
-  const playerMenu = menu || noteTarget ? (
+  const playerMenu = menu || noteTarget || moderation ? (
     <PlayerMenuLayer
       menu={menu}
       menuContext={menuContext}
       noteTarget={noteTarget}
+      moderation={moderation}
       options={options}
       onCloseMenu={closeMenu}
       onEditNote={setNoteTarget}
       onCloseNote={closeNote}
+      onModerate={setModeration}
+      onCloseModeration={closeModeration}
     />
   ) : null;
 
@@ -174,15 +181,29 @@ export function usePlayerMenu(options: PlayerMenuOptions = {}): {
   return { openPlayerMenu, playerMenu, playerMenuTarget: menu?.nickname ?? null };
 }
 
-/** The open menu and note editor, subscribed to what they show. */
-function PlayerMenuLayer({ menu, menuContext, noteTarget, options, onCloseMenu, onEditNote, onCloseNote }: {
+/** The open menu and the dialogs it opens, subscribed to what they show. */
+function PlayerMenuLayer({
+  menu,
+  menuContext,
+  noteTarget,
+  moderation,
+  options,
+  onCloseMenu,
+  onEditNote,
+  onCloseNote,
+  onModerate,
+  onCloseModeration,
+}: {
   menu: UserMenuTarget | null;
   menuContext: PlayerMenuContext;
   noteTarget: AccountRef | null;
+  moderation: ModeratorRequest | null;
   options: PlayerMenuOptions;
   onCloseMenu: () => void;
   onEditNote: (account: AccountRef) => void;
   onCloseNote: () => void;
+  onModerate: (request: ModeratorRequest) => void;
+  onCloseModeration: () => void;
 }) {
   const social = useAppStore((s) => s.state.social);
   const player = useAppStore((s) => s.state.auth.player);
@@ -190,6 +211,8 @@ function PlayerMenuLayer({ menu, menuContext, noteTarget, options, onCloseMenu, 
   const games = useAppStore((s) => s.state.lobby.games);
   const liveGames = useAppStore((s) => s.state.lobby.liveGames);
   const party = useAppStore((s) => s.state.lobby.party);
+  // The moderator tools go over the lobby connection, so not without one.
+  const lobbyConnected = useAppStore((s) => s.state.lobby.status === "connected");
   const chatPreferences = useAppStore((s) => s.state.settings.chat);
   const playerNotes = useAppStore((s) => s.state.settings.social.playerNotes);
   const onNavigate = options.onNavigate;
@@ -240,6 +263,8 @@ function PlayerMenuLayer({ menu, menuContext, noteTarget, options, onCloseMenu, 
             party.ownerId === (player?.id ?? -1) &&
             inParty(menu.profile.id)
           }
+          canModerate={lobbyConnected && mayKickPlayers(player)}
+          canBroadcast={lobbyConnected && mayBroadcastToAll(player)}
           nameColor={menuNameColor}
           actions={{
             privateMessage: openConversation,
@@ -254,6 +279,7 @@ function PlayerMenuLayer({ menu, menuContext, noteTarget, options, onCloseMenu, 
             setNameColor: setPlayerNameColor,
             setMuted: setPlayerMuted,
             editNote: onEditNote,
+            moderate: onModerate,
             reportPlayer: (account) => { options.onNavigate?.(); openReport(account, menuContext.gameId); },
           }}
           onClose={onCloseMenu}
@@ -267,6 +293,7 @@ function PlayerMenuLayer({ menu, menuContext, noteTarget, options, onCloseMenu, 
           onClose={onCloseNote}
         />
       )}
+      {moderation && <ModeratorDialog request={moderation} onClose={onCloseModeration} />}
     </>
   );
 }

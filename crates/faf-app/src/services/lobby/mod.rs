@@ -23,6 +23,7 @@
 //!   map pools seen.
 //! - `game_notifications`: the game, friend and queue-opponent signals.
 //! - `avatars`: the avatar picker and the fallback when one lapses.
+//! - `moderation`: the moderator tools.
 //! - `updates`: the dispatch of each server update to the modules above.
 //! - `unavailable`: what a client without a lobby answers every command with.
 //!
@@ -46,6 +47,8 @@ mod joining;
 mod launch;
 #[cfg(not(target_os = "android"))]
 mod matchmaking;
+#[cfg(not(target_os = "android"))]
+mod moderation;
 mod unavailable;
 #[cfg(not(target_os = "android"))]
 mod updates;
@@ -333,6 +336,7 @@ pub async fn handle(cmd: LobbyCommand, ctx: &ServiceCtx, out: &EventSink) {
         LobbyCommand::SetPlayerVetoes { vetoes } => {
             matchmaking::set_player_vetoes(vetoes, ctx, out).await
         }
+        LobbyCommand::Moderate { action } => moderation::moderate(action, ctx, out),
         LobbyCommand::LoadAvatars => avatars::load_avatars(ctx, out).await,
         LobbyCommand::SelectAvatar { url } => {
             // Remembered in the list's spelling, which is what the fallback

@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use faf_app::infra::{fake_ports, FakeLobby};
 use faf_app::ports::{ChatPort, ChatUpdate, LobbyUpdate, SettingsPort};
 use faf_app::{App, Ports};
+use faf_domain::state::chat::TOPIC_CHARACTER_LIMIT;
 use faf_domain::state::{
     ChatCommand, ChatMessage, ChatMessageKind, ChatStatus, LobbyCommand, NotificationKind,
     SettingsCommand, SettingsState, DEFAULT_CHANNEL,
@@ -574,6 +575,90 @@ impl ChatPort for WhisperingChat {
     fn leave_channel(&self, _: String, _: String) {}
     fn set_topic(&self, _: String, _: String) {}
     fn disconnect(&self) {}
+}
+
+/// A channel that has a topic, and a record of every one it is given.
+#[derive(Default)]
+struct TopicChat {
+    topics: Mutex<Vec<(String, String)>>,
+}
+
+#[async_trait]
+impl ChatPort for TopicChat {
+    async fn connect(&self, username: String) -> mpsc::Receiver<ChatUpdate> {
+        let (tx, rx) = mpsc::channel(8);
+        for update in [
+            ChatUpdate::Status(ChatStatus::Connected, username),
+            ChatUpdate::ChannelJoined(DEFAULT_CHANNEL.into()),
+            ChatUpdate::Topic {
+                channel: DEFAULT_CHANNEL.into(),
+                topic: "Welcome to FAF".into(),
+            },
+            ChatUpdate::ChannelJoined("Ally".into()),
+        ] {
+            tx.try_send(update).unwrap();
+        }
+        rx
+    }
+    fn send_message(&self, _: String, _: String, _: String) {}
+    fn send_action(&self, _: String, _: String) {}
+    fn join_channel(&self, _: String) {}
+    fn leave_channel(&self, _: String, _: String) {}
+    fn set_topic(&self, channel: String, topic: String) {
+        self.topics.lock().unwrap().push((channel, topic));
+    }
+    fn disconnect(&self) {}
+}
+
+/// The chat header's topic field: one line, no longer than the limit, and
+/// sent only when it changes something. Unlike `/topic` it can take the topic
+/// away. A conversation has no topic to set.
+#[tokio::test]
+async fn a_topic_is_sent_as_one_line_and_only_when_it_changes() {
+    let chat = Arc::new(TopicChat::default());
+    let app = support::start(Ports {
+        chat: chat.clone(),
+        ..fake_ports()
+    });
+    app.dispatch(
+        ChatCommand::Connect {
+            username: "Aurora".into(),
+        }
+        .into(),
+    )
+    .await
+    .unwrap();
+    until(&app, |s| s.chat.channel("Ally").is_some()).await;
+
+    for (channel, topic) in [
+        (DEFAULT_CHANNEL, " Welcome   to\tFAF ".to_owned()),
+        ("Ally", "Not a channel".to_owned()),
+        ("#nowhere", "Not open here".to_owned()),
+        (DEFAULT_CHANNEL, "  Cup \n tonight ".to_owned()),
+        (DEFAULT_CHANNEL, "x".repeat(TOPIC_CHARACTER_LIMIT + 5)),
+        (DEFAULT_CHANNEL, "  ".to_owned()),
+    ] {
+        app.dispatch_and_wait(
+            ChatCommand::SetTopic {
+                channel: channel.into(),
+                topic,
+            }
+            .into(),
+        )
+        .await
+        .unwrap();
+    }
+
+    let sent = chat.topics.lock().unwrap().clone();
+    assert_eq!(
+        sent,
+        [
+            "Cup tonight".to_owned(),
+            "x".repeat(TOPIC_CHARACTER_LIMIT),
+            String::new(),
+        ]
+        .map(|topic| (DEFAULT_CHANNEL.to_owned(), topic))
+    );
 }
 
 /// A private message from a foe opens no conversation tab: with foe hiding on

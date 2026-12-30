@@ -1,15 +1,15 @@
 //! The menu behind a player's name, one for the whole client as the web's
 //! `UserMenu.tsx` and `usePlayerMenu.tsx`: profile, message and name first,
-//! what they play and have played, how you stand with them, the report, and
-//! last the colour of their name.
+//! what they play and have played, how you stand with them, the report, a
+//! moderator's tools, and last the colour of their name.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use faf_domain::state::settings::PreferenceList;
 use faf_domain::state::{
-    ChatCommand, ChatStatus, Game, LiveReplayTarget, LobbyCommand, NavCommand, Relation,
-    ReplayCommand, ReplayQuery, ReplaysSection, SettingsCommand, SocialCommand, Tab,
+    ChatCommand, ChatStatus, Game, LiveReplayTarget, LobbyCommand, LobbyStatus, NavCommand,
+    Relation, ReplayCommand, ReplayQuery, ReplaysSection, SettingsCommand, SocialCommand, Tab,
 };
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
@@ -20,6 +20,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use super::leaderboard::player_card;
+use super::moderation::{self, Kick};
 use crate::core::Core;
 use crate::i18n::{t, t_args};
 use crate::theme::{hex_color, tokens, Tokens};
@@ -98,6 +99,10 @@ struct Facts {
     muted: bool,
     in_party: bool,
     owns_party: bool,
+    /// The moderator tools this account holds, while the lobby that carries
+    /// them is there.
+    may_kick: bool,
+    may_broadcast: bool,
     hosted: Option<Game>,
     live: Option<Game>,
     color: Option<String>,
@@ -183,6 +188,7 @@ impl PlayerMenu {
                 &state.chat.username
             };
             let party = &state.lobby.party;
+            let moderator = own.filter(|_| state.lobby.status == LobbyStatus::Connected);
             let chat = &state.settings.chat;
             Facts {
                 id,
@@ -201,6 +207,8 @@ impl PlayerMenu {
                 in_party: online
                     .is_some_and(|id| party.members.iter().any(|member| member.player_id == id)),
                 owns_party: own.is_some_and(|player| party.owner_id == Some(player.id)),
+                may_kick: moderator.is_some_and(|player| player.may_kick_players()),
+                may_broadcast: moderator.is_some_and(|player| player.may_broadcast()),
                 hosted: state
                     .lobby
                     .games
@@ -445,6 +453,30 @@ impl PlayerMenu {
                         }),
                     );
             }
+        }
+
+        // The moderator tools. The server finds the two it closes something
+        // for among the players connected to it, so they need them online; a
+        // message to everybody is about nobody in particular.
+        let kickable = online.filter(|_| facts.may_kick && !is_self);
+        if kickable.is_some() || facts.may_broadcast {
+            menu = menu.separator();
+        }
+        if let Some(player_id) = kickable {
+            for (key, kick) in [
+                ("chat.menu.kickFromGame", Kick::Game),
+                ("chat.menu.kickFromFaf", Kick::Lobby),
+            ] {
+                let this = self.clone();
+                menu = menu.item(danger(key).on_click(move |_, window, cx| {
+                    moderation::confirm_kick(&this.core, kick, player_id, &this.name, window, cx);
+                }));
+            }
+        }
+        if facts.may_broadcast {
+            menu = menu.item(self.does("chat.menu.broadcast", |this, window, cx| {
+                moderation::open_broadcast(&this.core, window, cx);
+            }));
         }
 
         // Last, because it is a setting rather than an action.

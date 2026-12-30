@@ -68,7 +68,7 @@ Generated from `command_policy.rs`. Regenerate with `cargo test -p faf-app --lib
 
 | Lane | Policy patterns |
 |---|---|
-| `Ordinary` | 258 |
+| `Ordinary` | 260 |
 | `Priority` | 34 |
 
 ### Priority commands
@@ -93,7 +93,7 @@ Generated from `command_policy.rs`. Regenerate with `cargo test -p faf-app --lib
 
 | Admission | Policy patterns |
 |---|---|
-| `Concurrent` | 193 |
+| `Concurrent` | 195 |
 | `SingleFlight` | 24 |
 | `Serial` | 20 |
 | `Latest` | 8 |

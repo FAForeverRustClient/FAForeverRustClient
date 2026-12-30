@@ -17,8 +17,8 @@ use faf_app::ports::{LobbyPort, LobbySendError, LobbyUpdate, ReplayPlaybackPort}
 use faf_app::{App, Ports};
 use faf_domain::state::{
     Game, HostGameConfig, LiveReplayTarget, LiveReplayTrackingAction, LobbyCommand,
-    NotificationAction, NotificationKind, PlayerVeto, Relation, ReplayCommand, ReplayEvent,
-    LIVE_REPLAY_DELAY_SECONDS,
+    ModeratorAction, NotificationAction, NotificationKind, PlayerVeto, Relation, ReplayCommand,
+    ReplayEvent, LIVE_REPLAY_DELAY_SECONDS,
 };
 use faf_domain::AppEvent;
 use serde_json::Value;
@@ -73,6 +73,9 @@ impl LobbyPort for ScriptedLobby {
         Err(LobbySendError::Disconnected)
     }
     fn leave_party(&self) {}
+    fn moderate(&self, _action: ModeratorAction) -> Result<(), LobbySendError> {
+        Err(LobbySendError::Disconnected)
+    }
     fn kick_party_member(&self, _player_id: i32) {}
     fn invite_to_party(&self, _player_id: i32) {}
     fn accept_party_invite(&self, _player_id: i32) -> Result<(), LobbySendError> {

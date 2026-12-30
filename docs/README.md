@@ -26,6 +26,7 @@ document.
 | [`notifications-sounds.md`](notifications-sounds.md) | The notification sounds: what ships, how players add their own, how to change a default. |
 | [`notification-testing.md`](notification-testing.md) | Previewing and testing notifications from the settings. |
 | [`notes/android-game-launch.md`](notes/android-game-launch.md) | How the Android app starts the game in an engine app, and what the two exchange. In `notes/` because the code names that path. |
+| [`update-signing.md`](update-signing.md) | The signature over the installers: what it protects, how the maintainers make and store the key, and what to do when one is lost or stolen. |
 | [`dev-tools.md`](dev-tools.md) | The interface in a browser, the inspector, session recordings, local settings and `pnpm check`. |
 
 The native client's documents are beside its code:

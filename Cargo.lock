@@ -1165,6 +1165,7 @@ dependencies = [
  "open",
  "rand 0.8.6",
  "reqwest 0.12.28",
+ "ring",
  "serde",
  "serde_json",
  "sha1 0.10.6",

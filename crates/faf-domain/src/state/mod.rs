@@ -104,8 +104,8 @@ pub use lobby::{
     rating_for_game, rating_gate_blocks, reconcile_avatar, remember_avatar, title_marks_go_adapter,
     with_go_adapter_tag, AvailableAvatar, AvatarListStatus, AvatarReconciliation, Game, GameLaunch,
     HostGameConfig, JoinState, LobbyCommand, LobbyEvent, LobbyState, LobbyStatus, LobbyUnavailable,
-    MatchmakerQueue, MatchmakingState, PartyMember, PartyState, PlayMode, PlayerVeto,
-    PreparationPhase, RatingRange, GLOBAL_LEADERBOARD, GO_ADAPTER_TITLE_TAG,
+    MatchmakerQueue, MatchmakingState, ModeratorAction, PartyMember, PartyState, PlayMode,
+    PlayerVeto, PreparationPhase, RatingRange, GLOBAL_LEADERBOARD, GO_ADAPTER_TITLE_TAG,
 };
 pub use map_generator::{
     is_valid_preset_name, options_missing_from, preset_file_name, DecodedMapName, DecodedStyle,

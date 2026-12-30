@@ -18,7 +18,7 @@ use faf_domain::protocol::web_link::{Inbound, Outbound};
 use faf_domain::state::settings::WebLinkPreferencesPatch;
 use faf_domain::state::{
     AuthCommand, Game, HostGameConfig, LobbyCommand, MatchmakerQueue, MatchmakingState,
-    NotificationKind, Player, PlayerVeto, Relation, SettingsCommand,
+    ModeratorAction, NotificationKind, Player, PlayerVeto, Relation, SettingsCommand,
 };
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
@@ -86,6 +86,9 @@ impl LobbyPort for ScriptedLobby {
         Ok(())
     }
     fn leave_party(&self) {}
+    fn moderate(&self, _action: ModeratorAction) -> Result<(), LobbySendError> {
+        Err(LobbySendError::Disconnected)
+    }
     fn kick_party_member(&self, _player_id: i32) {}
     fn invite_to_party(&self, _player_id: i32) {}
     fn accept_party_invite(&self, _player_id: i32) -> Result<(), LobbySendError> {

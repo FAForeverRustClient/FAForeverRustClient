@@ -11,7 +11,7 @@
 use async_trait::async_trait;
 use faf_domain::state::{
     Contact, FailureCause, Game, GameLaunch, HostGameConfig, LobbyUnavailable, MatchmakerQueue,
-    MatchmakingState, PartyState, PlayerProfile, PlayerVeto, Relation,
+    MatchmakingState, ModeratorAction, PartyState, PlayerProfile, PlayerVeto, Relation,
 };
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -251,6 +251,11 @@ pub trait LobbyPort: Send + Sync {
     /// GPGNet/ICE messages produced by the local adapter. A no-op if there is no
     /// active connection.
     fn send_game_relay(&self, command: String, args: Vec<Value>);
+
+    /// Ask the server for a moderator action (`admin`). Accepting it here
+    /// says only that it was sent: the server answers neither a request it
+    /// carried out nor one it refused.
+    fn moderate(&self, action: ModeratorAction) -> Result<(), LobbySendError>;
 
     /// Cancel the active connection, if any. Idempotent: closing an already-closed
     /// connection is a no-op. Closing drops the update sender, which ends the

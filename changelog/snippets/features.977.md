@@ -1,0 +1,2 @@
+- Moderators can close a player's game, disconnect a player from FAF and send a message to everybody, from the player menu.
+- Channel operators can edit or clear the channel topic from the chat header.

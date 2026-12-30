@@ -16,6 +16,10 @@ use specta::Type;
 /// never closable, matching both reference clients.
 pub const DEFAULT_CHANNEL: &str = "#aeolus";
 
+/// The most characters a channel topic is given from the chat header, as in
+/// the Java client (`TOPIC_CHARACTERS_LIMIT`).
+pub const TOPIC_CHARACTER_LIMIT: usize = 350;
+
 /// Stable settings key for a player's read position in one IRC channel.
 /// Account and channel names are case-insensitive on FAF's IRC service, so
 /// normalizing both parts keeps a reconnect from creating a second marker.
@@ -1007,6 +1011,13 @@ pub enum ChatCommand {
     /// shows, when the reader has scrolled to the top of it.
     LoadEarlierHistory {
         channel: String,
+    },
+    /// Give `channel` another topic, or none with an empty one. The chat
+    /// server takes it from a channel's operators and says so to everybody
+    /// in it; from anybody else it answers with an error line.
+    SetTopic {
+        channel: String,
+        topic: String,
     },
     Disconnect,
 }

@@ -140,6 +140,10 @@ pub(super) fn path_rule(command: &AppCommand) -> PathRule<'_> {
                 emoji: _,
             }
             | ChatCommand::LoadEarlierHistory { channel: _ }
+            | ChatCommand::SetTopic {
+                channel: _,
+                topic: _,
+            }
             | ChatCommand::Disconnect,
         )
         | AppCommand::Clan(
@@ -194,6 +198,7 @@ pub(super) fn path_rule(command: &AppCommand) -> PathRule<'_> {
             | LobbyCommand::LoadAvatars
             | LobbyCommand::SelectAvatar { url: _ }
             | LobbyCommand::TerminateGame
+            | LobbyCommand::Moderate { action: _ }
             | LobbyCommand::Disconnect,
         )
         | AppCommand::Replays(
