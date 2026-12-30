@@ -1,0 +1,1 @@
+- Recent results in the matchmaker show the map generator icon for generated maps instead of an empty picture.
