@@ -606,6 +606,37 @@ pub(in crate::views) fn submit_text(
         .icon(crate::theme::icon("search").size(px(15.)))
 }
 
+/// Installed tiles reserve a full row for actions below the item details.
+pub(in crate::views) fn installed_grid(window: &Window, cx: &App) -> (usize, Pixels, Pixels) {
+    let gap = tokens(cx).space(3);
+    let (columns, width) = grid_metrics(window, cx, px(0.), 420., f32::from(gap));
+    (columns, width, gap)
+}
+
+pub(in crate::views) fn installed_tile(id: SharedString, cx: &App) -> Stateful<Div> {
+    let colors = tokens(cx);
+    let hover_bg = colors.surface_raised;
+    let hover_border = colors.border_strong;
+    div()
+        .id(id)
+        .role(Role::ListItem)
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .p(px(12.))
+        .gap(px(10.))
+        .bg(colors.surface)
+        .border_1()
+        .border_color(colors.border)
+        .rounded(colors.radius("lg"))
+        .hover(move |style| style.bg(hover_bg).border_color(hover_border))
+}
+
+pub(in crate::views) fn installed_actions() -> Div {
+    div().flex().items_center().gap(px(6.))
+}
+
 /// Computes CSS `repeat(auto-fill, minmax(min_card_width, 1fr))` column count
 /// and exact card pixel width from the real sidebar width and workspace padding.
 pub(in crate::views) fn grid_metrics(

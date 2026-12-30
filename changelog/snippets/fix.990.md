@@ -1,2 +1,2 @@
-- Installed mod cards group Open folder and Uninstall under the three-dot menu.
+- Larger installed map and mod tiles keep actions below the details so long names have more room.
 - A small green dot replaces the green outline on enabled mods.
