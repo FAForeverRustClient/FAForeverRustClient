@@ -1,0 +1,1 @@
+- Hovering over an avatar in chat shows its description again.
