@@ -94,10 +94,11 @@ pub struct PlayView {
     empty_detail_kept: bool,
     /// Whether the panel is off screen, folded or stepped aside.
     detail_away: bool,
-    /// Holds a stepped-aside panel back for the double-click interval after a
-    /// pick, so the second click still lands on the row.
     /// Open while a game's own menu is, so its lineup does not cover it.
     game_menu: Option<Subscription>,
+    hover_cards: browser::HoverCards,
+    /// Holds a stepped-aside panel back for the double-click interval after a
+    /// pick, so the second click still lands on the row.
     detail_reveal: Option<Task<()>>,
     column_drag: Option<[u32; columns::COUNT]>,
     column_resizing: Option<[u32; columns::COUNT]>,
@@ -191,6 +192,7 @@ impl PlayView {
             empty_detail_kept: false,
             detail_away: false,
             game_menu: None,
+            hover_cards: Default::default(),
             detail_reveal: None,
             column_drag: None,
             column_resizing: None,
@@ -272,6 +274,7 @@ impl PlayView {
         }
 
         if !self.tab_visible {
+            self.dismiss_hover_card(cx);
             self.held.hold(event);
             if was_visible {
                 self.sync_child_visibility(cx);
@@ -743,6 +746,9 @@ impl PlayView {
 
 impl Render for PlayView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.mode != PlayMode::Custom {
+            self.dismiss_hover_card(cx);
+        }
         let panel = match self.mode {
             PlayMode::Custom => self.browser(window, cx).into_any_element(),
             PlayMode::Matchmaking => {

@@ -14,8 +14,11 @@ use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 
 use super::*;
 
+mod hover_card;
 mod lineup;
 mod social;
+
+pub(super) use hover_card::HoverCards;
 
 use faf_domain::state::settings::{MAX_DETAIL_PX, MIN_DETAIL_PX};
 
@@ -599,6 +602,7 @@ impl PlayView {
             .flex_col()
             .gap(px(12.))
             .child(self.toolbar(stacked, cx))
+            .children(self.hover_card(window, cx))
             .child(crate::scrollbars::panel(
                 div()
                     .id("game-browser-split")
@@ -635,6 +639,15 @@ impl PlayView {
                             .id("game-browser")
                             .role(Role::List)
                             .aria_label(crate::i18n::label("lobby.mode.custom"))
+                            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                                if !*hovered {
+                                    this.leave_games(window, cx);
+                                }
+                            }))
+                            // The rows move away under a card that stays put.
+                            .on_scroll_wheel(cx.listener(|this, _, _, cx| {
+                                this.dismiss_hover_card(cx);
+                            }))
                             .relative()
                             .flex()
                             .flex_col()
@@ -942,7 +955,6 @@ impl PlayView {
         };
         let view = cx.weak_entity();
         let tags_view = view.clone();
-        let lineup_view = view.clone();
         let menu_view = view.clone();
         let menu_title = title.clone();
         // `.game-context-menu`: the game's name over joining it and its map.
@@ -954,6 +966,7 @@ impl PlayView {
                     this.game_menu = None;
                     cx.notify();
                 }));
+                this.dismiss_hover_card(cx);
                 cx.notify();
             });
             let (join, map) = (menu_view.clone(), menu_view.clone());
@@ -977,12 +990,9 @@ impl PlayView {
                 MouseButton::Right,
                 cx.listener(move |this, _, _, cx| this.select_game(id, cx)),
             )
-            .when(self.game_menu.is_none(), |row| {
-                row.hoverable_tooltip(move |_, cx| {
-                    cx.new(|_| lineup::Lineup::new(lineup_view.clone(), id))
-                        .into()
-                })
-            })
+            .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
+                this.hover_game(id, *hovered, window, cx);
+            }))
             .role(Role::ListItem)
             .aria_selected(active)
             .aria_label(t_args(
@@ -2377,9 +2387,15 @@ fn badge_element(
             .border_color(border)
             .rounded(colors.radius("sm"))
             .cursor(CursorStyle::Arrow)
-            .hoverable_tooltip(move |_, cx| {
-                cx.new(|_| social::SocialCard::new(play.clone(), game_id, foes, people.clone()))
-                    .into()
+            .on_hover(move |hovered, window, cx| {
+                let target = hover_card::SocialTarget {
+                    game_id,
+                    foes,
+                    people: people.clone(),
+                };
+                let _ = play.update(cx, |play, cx| {
+                    play.hover_social_tag(target, *hovered, window, cx);
+                });
             })
             .child(label)
             .into_any_element()
