@@ -1096,6 +1096,63 @@ async fn resolving_replay_maps_records_every_game_when_some_lookups_fail() {
     assert_eq!(resolved, expected);
 }
 
+/// Remembers the names it is given and counts the replay heads it reads.
+#[derive(Default)]
+struct RememberingVault {
+    names: std::sync::Mutex<HashMap<i32, String>>,
+    reads: std::sync::Mutex<Vec<i32>>,
+}
+
+#[async_trait]
+impl ReplayVaultPort for RememberingVault {
+    async fn search_vault(&self, query: ReplayQuery) -> Result<VaultSearchResult, String> {
+        FakeReplay.search_vault(query).await
+    }
+    async fn list_featured_mods(&self) -> Result<Vec<String>, String> {
+        FakeReplay.list_featured_mods().await
+    }
+    async fn download_vault(&self, uid: i32) -> Result<LocalReplay, String> {
+        FakeReplay.download_vault(uid).await
+    }
+    async fn replay_map_name(&self, uid: i32) -> Result<Option<String>, String> {
+        self.reads.lock().unwrap().push(uid);
+        PartlyReadableHeads.replay_map_name(uid).await
+    }
+    async fn cached_replay_maps(&self, uids: &[i32]) -> HashMap<i32, String> {
+        let names = self.names.lock().unwrap();
+        uids.iter()
+            .filter_map(|uid| Some((*uid, names.get(uid)?.clone())))
+            .collect()
+    }
+    async fn store_replay_maps(&self, maps: HashMap<i32, String>) {
+        self.names.lock().unwrap().extend(maps);
+    }
+}
+
+/// A map read once is not read again after a restart. A game whose head could
+/// not be read, or named no map, is asked about again.
+#[tokio::test]
+async fn a_replay_map_read_once_is_not_read_again_by_the_next_run() {
+    let vault = Arc::new(RememberingVault::default());
+    let mut resolved = Vec::new();
+    for _ in 0..2 {
+        vault.reads.lock().unwrap().clear();
+        let app = start(Ports {
+            replay_vault: vault.clone(),
+            ..fake_ports()
+        });
+        let uids: Vec<i32> = (1..=9).collect();
+        app.dispatch_and_wait(ReplayCommand::ResolveMaps { uids }.into())
+            .await
+            .unwrap();
+        resolved.push(app.snapshot().replays.resolved_maps);
+    }
+    let mut reads = vault.reads.lock().unwrap().clone();
+    reads.sort_unstable();
+    assert_eq!(reads, vec![3, 4, 6, 9]);
+    assert_eq!(resolved[0], resolved[1]);
+}
+
 // ── Partial failures: live game lookups ─────────────────────────────────────
 
 /// A game row the vault answers with.

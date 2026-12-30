@@ -8,9 +8,11 @@
 //! discarded, a missing directory is a miss, and nothing here is ever an
 //! error the player sees: the network answer remains the source of truth.
 //!
-//! Only responses that are the same for every player belong here. Nothing
-//! that carries an account's own data, a token or a search typed by the
-//! player is stored.
+//! Only public records belong here: what the API would answer any player who
+//! asked the same. The one list named after an account is the signed-in
+//! player's own first page of vault replays, kept under a key of its own per
+//! account. No private data, no token and no search typed by the player is
+//! stored.
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -262,6 +264,27 @@ pub(crate) fn write<T: Serialize + Send + 'static>(
     }
 }
 
+/// Write one entry and wait for it, for a caller that reads the entry back to
+/// add to it: a queued write could still be pending then, or be dropped.
+pub(crate) async fn write_now<T: Serialize + Send + 'static>(
+    kind: &'static str,
+    key: String,
+    api_base: &str,
+    value: T,
+    limit: usize,
+) {
+    let Ok(dir) = kind_dir(kind) else {
+        return;
+    };
+    let api_base = api_base.to_owned();
+    let written =
+        tokio::task::spawn_blocking(move || write_at(&dir, &key, &api_base, &value, now(), limit))
+            .await;
+    if let Ok(Err(error)) = written {
+        tracing::warn!(%error, kind, "could not store a response cache");
+    }
+}
+
 /// Remove every stored file for one cache `kind` on the ordered response-cache
 /// worker so invalidation runs after any earlier queued writes.
 pub(crate) fn clear_kind(kind: &'static str) {
@@ -308,6 +331,7 @@ fn inspect_at(root: &Path, clear: bool) -> std::io::Result<(u64, usize)> {
         "map-pages",
         "player-history",
         "replays",
+        "replay-maps",
     ] {
         let dir = root.join(kind);
         if !real_directory(&dir)? {
@@ -385,16 +409,19 @@ mod tests {
         write_at(&history, "player-7", API, &42, 100, 8).unwrap();
         let replays = root.path().join("replays");
         write_at(&replays, "landing", API, &42, 100, 8).unwrap();
+        let names = root.path().join("replay-maps");
+        write_at(&names, "names", API, &42, 100, 8).unwrap();
         let unrelated = dir.join("other.json.zst");
         std::fs::write(&unrelated, b"keep").unwrap();
         let (size, count) = inspect_at(root.path(), false).unwrap();
-        assert_eq!(count, 4);
+        assert_eq!(count, 5);
         assert!(size > 0);
         assert_eq!(inspect_at(root.path(), true).unwrap(), (0, 0));
         assert!(unrelated.exists());
         assert!(!maps.join(file_name("vault")).exists());
         assert!(!history.join(file_name("player-7")).exists());
         assert!(!replays.join(file_name("landing")).exists());
+        assert!(!names.join(file_name("names")).exists());
         assert!(!dir.join(file_name("page")).exists());
     }
 

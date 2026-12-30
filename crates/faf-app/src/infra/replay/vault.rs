@@ -6,7 +6,7 @@
 //! its join aliases, the replay redirect chain) are the rules this has to work
 //! around. Turning the documents that come back into rows is `vault_rows`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -99,6 +99,9 @@ pub struct ReplayVault {
     /// `scanned` is how far into the vault the rows came from, so a later page
     /// that needs more of them knows whether scanning again could produce any.
     local_filtered: std::sync::Mutex<Option<(ReplayQuery, LocalScan)>>,
+    /// Held while the stored map names are read, added to and written back, so
+    /// two pages resolving at once do not lose each other's names.
+    map_names: Mutex<()>,
 }
 
 struct SharedOrder {
@@ -119,6 +122,7 @@ impl ReplayVault {
             shared_games: std::sync::Mutex::new(None),
             shared_order: std::sync::Mutex::new(None),
             local_filtered: std::sync::Mutex::new(None),
+            map_names: Mutex::new(()),
         }
     }
 }
@@ -126,30 +130,75 @@ impl ReplayVault {
 const LANDING_CACHE_KIND: &str = "replays";
 const LANDING_CACHE_LIMIT: usize = 8;
 
-/// Cache key for the public, unfiltered first page of the Online Replays feed.
+/// One file for every map name read from a replay.
+const MAP_NAMES_CACHE_KIND: &str = "replay-maps";
+const MAP_NAMES_CACHE_KEY: &str = "names";
+/// How many map names are kept, the newest games first.
+const MAP_NAMES_KEPT: usize = 5_000;
+
+/// Add names to the stored ones, dropping the oldest games past the limit.
+fn merge_map_names(stored: &mut BTreeMap<i32, String>, maps: HashMap<i32, String>) {
+    stored.extend(maps.into_iter().filter(|(_, map)| !map.is_empty()));
+    while stored.len() > MAP_NAMES_KEPT {
+        stored.pop_first();
+    }
+}
+
+/// Whether `after` is the "last year" bound the Online tab opens with.
 ///
-/// Returns `None` for any player-typed search, filter, or page past the first
-/// so personal or ad-hoc queries are never written to the shared public cache.
-fn landing_cache_key(query: &ReplayQuery) -> Option<String> {
+/// The bound moves every day, so it cannot be part of the key: yesterday's
+/// list would never be found. A day either side covers a list read before
+/// midnight and clients that count in UTC.
+fn is_last_year(after: &str, today: chrono::NaiveDate) -> bool {
+    after
+        .parse::<chrono::NaiveDate>()
+        .is_ok_and(|after| (364..=366).contains(&(today - after).num_days()))
+}
+
+/// Cache key for the first page the Online tab opens with: the unfiltered
+/// feed, or the signed-in player's own games of the last year.
+///
+/// Returns `None` for a search for another player, any other filter, or a page
+/// past the first, so searches the player typed are never written to disk.
+fn landing_cache_key(
+    query: &ReplayQuery,
+    account: Option<&str>,
+    today: chrono::NaiveDate,
+) -> Option<String> {
     if !matches!(query.min_duration_minutes, None | Some(5)) {
         return None;
     }
     let default = ReplayQuery::default();
-    let normalized = ReplayQuery {
+    let own = account.filter(|account| {
+        !account.is_empty()
+            && query.player == *account
+            && query.exact_player
+            && is_last_year(&query.after, today)
+    });
+    let mut normalized = ReplayQuery {
         exact_player: default.exact_player,
         only_ranked: default.only_ranked,
         min_duration_minutes: default.min_duration_minutes,
         page_size: default.page_size,
         ..query.clone()
     };
+    if own.is_some() {
+        normalized.player.clear();
+        normalized.after.clear();
+    }
     if normalized != default {
         return None;
     }
-    let min_dur = query.min_duration_minutes.unwrap_or(0);
-    Some(format!(
-        "vault-landing p{} r{} d{}",
-        query.page_size, query.only_ranked as u8, min_dur
-    ))
+    let shape = format!(
+        "p{} r{} d{}",
+        query.page_size,
+        query.only_ranked as u8,
+        query.min_duration_minutes.unwrap_or(0)
+    );
+    Some(match own {
+        Some(account) => format!("vault-own {shape} {account}"),
+        None => format!("vault-landing {shape}"),
+    })
 }
 
 #[async_trait]
@@ -158,15 +207,25 @@ impl ReplayVaultPort for ReplayVault {
         self.query_vault(query).await
     }
 
-    async fn cached_vault_landing(&self, query: &ReplayQuery) -> Option<VaultSearchResult> {
-        let key = landing_cache_key(query)?;
+    async fn cached_vault_landing(
+        &self,
+        query: &ReplayQuery,
+        account: Option<&str>,
+    ) -> Option<VaultSearchResult> {
+        let key = landing_cache_key(query, account, chrono::Local::now().date_naive())?;
         crate::infra::response_cache::read(LANDING_CACHE_KIND, key, &self.endpoints.api_base)
             .await
             .map(|cached| cached.value)
     }
 
-    async fn store_vault_landing(&self, query: &ReplayQuery, result: &VaultSearchResult) {
-        let Some(key) = landing_cache_key(query) else {
+    async fn store_vault_landing(
+        &self,
+        query: &ReplayQuery,
+        account: Option<&str>,
+        result: &VaultSearchResult,
+    ) {
+        let today = chrono::Local::now().date_naive();
+        let Some(key) = landing_cache_key(query, account, today) else {
             return;
         };
         // A successful empty page must also replace any older cached results.
@@ -204,6 +263,27 @@ impl ReplayVaultPort for ReplayVault {
             .fetch_vault_replay_bytes(uid, Some(REPLAY_HEAD_BYTES), &|_, _| {})
             .await?;
         Ok(map_name_from_replay_head(&head))
+    }
+
+    async fn cached_replay_maps(&self, uids: &[i32]) -> HashMap<i32, String> {
+        let mut stored = self.stored_map_names().await;
+        uids.iter()
+            .filter_map(|uid| stored.remove_entry(uid))
+            .collect()
+    }
+
+    async fn store_replay_maps(&self, maps: HashMap<i32, String>) {
+        let _writing = self.map_names.lock().await;
+        let mut stored = self.stored_map_names().await;
+        merge_map_names(&mut stored, maps);
+        crate::infra::response_cache::write_now(
+            MAP_NAMES_CACHE_KIND,
+            MAP_NAMES_CACHE_KEY.into(),
+            &self.endpoints.api_base,
+            stored,
+            1,
+        )
+        .await;
     }
 
     async fn replay_sim_mods(&self, uid: i32) -> Result<Vec<String>, String> {
@@ -448,6 +528,17 @@ fn local_filter_key(query: &ReplayQuery) -> ReplayQuery {
 }
 
 impl ReplayVault {
+    async fn stored_map_names(&self) -> BTreeMap<i32, String> {
+        crate::infra::response_cache::read(
+            MAP_NAMES_CACHE_KIND,
+            MAP_NAMES_CACHE_KEY.into(),
+            &self.endpoints.api_base,
+        )
+        .await
+        .map(|cached| cached.value)
+        .unwrap_or_default()
+    }
+
     async fn fetch_vault_replay(
         &self,
         uid: i32,
@@ -1638,11 +1729,89 @@ Content-Length: {}
         assert_eq!(std::fs::read(&path).unwrap(), b"already here");
     }
 
+    /// The key of a query with nobody signed in.
+    fn public_key(query: &ReplayQuery) -> Option<String> {
+        landing_cache_key(query, None, day("2026-12-30"))
+    }
+
+    fn day(date: &str) -> chrono::NaiveDate {
+        date.parse().unwrap()
+    }
+
+    #[test]
+    fn the_signed_in_players_own_first_page_has_a_key_of_its_own() {
+        let own = ReplayQuery {
+            player: "Alice".into(),
+            after: "2025-12-30".into(),
+            ..ReplayQuery::default()
+        };
+        let key = |query: &ReplayQuery, account: &str, today: &str| {
+            landing_cache_key(query, Some(account), day(today))
+        };
+        assert_eq!(
+            key(&own, "Alice", "2026-12-30").as_deref(),
+            Some("vault-own p50 r0 d0 Alice")
+        );
+        // The bound moves with the day; the list is still the same one.
+        let next_day = ReplayQuery {
+            after: "2025-12-31".into(),
+            ..own.clone()
+        };
+        assert_eq!(
+            key(&own, "Alice", "2026-12-30"),
+            key(&next_day, "Alice", "2026-12-31")
+        );
+        assert!(key(&own, "Bob", "2026-12-30").is_none());
+        assert!(public_key(&own).is_none());
+        for other in [
+            ReplayQuery {
+                after: "2020-01-01".into(),
+                ..own.clone()
+            },
+            ReplayQuery {
+                after: String::new(),
+                ..own.clone()
+            },
+            ReplayQuery {
+                exact_player: false,
+                ..own.clone()
+            },
+            ReplayQuery {
+                map: "Setons".into(),
+                ..own.clone()
+            },
+            ReplayQuery {
+                page: 2,
+                ..own.clone()
+            },
+        ] {
+            assert!(key(&other, "Alice", "2026-12-30").is_none(), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn stored_map_names_keep_the_newest_games() {
+        let kept = MAP_NAMES_KEPT as i32;
+        let mut stored: BTreeMap<i32, String> =
+            (1..=kept).map(|uid| (uid, format!("map_{uid}"))).collect();
+        merge_map_names(
+            &mut stored,
+            HashMap::from([(kept + 1, "new".into()), (kept + 2, String::new())]),
+        );
+        assert_eq!(stored.len(), MAP_NAMES_KEPT);
+        assert!(!stored.contains_key(&1), "the oldest game goes");
+        assert_eq!(stored.get(&(kept + 1)).map(String::as_str), Some("new"));
+        assert!(
+            !stored.contains_key(&(kept + 2)),
+            "no name, nothing to keep"
+        );
+    }
+
     #[test]
     fn landing_cache_key_only_accepts_unfiltered_first_page() {
         let default = ReplayQuery::default();
         assert_eq!(
-            landing_cache_key(&default).as_deref(),
+            public_key(&default).as_deref(),
             Some("vault-landing p50 r0 d0")
         );
         let skip_short_ranked = ReplayQuery {
@@ -1652,23 +1821,23 @@ Content-Length: {}
             ..ReplayQuery::default()
         };
         assert_eq!(
-            landing_cache_key(&skip_short_ranked).as_deref(),
+            public_key(&skip_short_ranked).as_deref(),
             Some("vault-landing p25 r1 d5")
         );
         let typed_player = ReplayQuery {
             player: "Alice".into(),
             ..ReplayQuery::default()
         };
-        assert!(landing_cache_key(&typed_player).is_none());
+        assert!(public_key(&typed_player).is_none());
         let page_two = ReplayQuery {
             page: 2,
             ..ReplayQuery::default()
         };
-        assert!(landing_cache_key(&page_two).is_none());
+        assert!(public_key(&page_two).is_none());
         let custom_duration = ReplayQuery {
             min_duration_minutes: Some(37),
             ..ReplayQuery::default()
         };
-        assert!(landing_cache_key(&custom_duration).is_none());
+        assert!(public_key(&custom_duration).is_none());
     }
 }
