@@ -1,0 +1,1 @@
+- Import a custom CSS color palette in Settings under Appearance, or reset it to restore the original colors.
