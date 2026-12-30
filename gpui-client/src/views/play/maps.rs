@@ -331,6 +331,15 @@ impl LocalImage {
                 .map_or(DecodeState::InvalidData, DecodeState::Ready);
             if let DecodeState::Loading(views) = pending.replace(result) {
                 cx.update(|cx| {
+                    if cx.has_global::<SharedLocalPreviews>() {
+                        let store = cx.default_global::<SharedLocalPreviews>().store.clone();
+                        let evicted = store
+                            .borrow_mut()
+                            .evict_to(MAX_CACHED_PNGS, MAX_LOCAL_PREVIEW_BYTES);
+                        for old in evicted {
+                            old.release(cx);
+                        }
+                    }
                     for view in views {
                         cx.notify(view);
                     }
@@ -355,6 +364,17 @@ impl LocalImage {
         })
     }
 
+    fn decoded_bytes(&self) -> usize {
+        if let DecodeState::Ready(Ok(image)) = &*self.state.borrow() {
+            (0..image.frame_count())
+                .filter_map(|i| image.as_bytes(i))
+                .map(<[u8]>::len)
+                .sum()
+        } else {
+            0
+        }
+    }
+
     fn release(&self, cx: &mut App) {
         if let DecodeState::Ready(Ok(image)) = &*self.state.borrow() {
             cx.drop_image(image.clone(), None);
@@ -367,7 +387,10 @@ enum LocalPreview {
     Miss((String, bool), PngStamp, String),
 }
 
-const MAX_CACHED_PNGS: usize = 64;
+const MAX_CACHED_PNGS: usize = 128;
+const MAX_LOCAL_PREVIEW_BYTES: usize = 16 * 1024 * 1024;
+const BACKGROUND_LOCAL_PNGS: usize = 64;
+const BACKGROUND_LOCAL_BYTES: usize = 8 * 1024 * 1024;
 
 /// Hashes up to 256 bytes from the middle of `data`: the start and end of a
 /// PNG are the same headers and trailer for every map.
@@ -408,14 +431,109 @@ impl PreviewRequests {
     }
 }
 
+/// Process-wide bounded LRU cache of decoded local and generated map preview
+/// textures, shared across all tabs and dialogs so switching tabs or opening
+/// dialogs reuses already-decoded GPU textures instead of re-decoding PNGs.
 #[derive(Default)]
-pub(in crate::views) struct PreviewCache {
+struct SharedLocalPreviews {
+    store: Rc<RefCell<LocalPreviewStore>>,
+}
+
+impl Global for SharedLocalPreviews {}
+
+#[derive(Default)]
+struct LocalPreviewStore {
     requests: PreviewRequests,
     images: HashMap<(String, bool), CachedPng>,
     small_urls: HashMap<String, Option<SharedString>>,
     large_urls: HashMap<String, Option<SharedString>>,
     pending: Rc<RefCell<PendingPreviews>>,
     clock: u64,
+}
+
+impl LocalPreviewStore {
+    fn total_bytes(&self) -> usize {
+        self.images
+            .values()
+            .map(|entry| entry.image.decoded_bytes())
+            .sum()
+    }
+
+    fn lookup_png(&mut self, key: (String, bool), data: &str) -> LocalPreview {
+        self.clock = self.clock.wrapping_add(1);
+        let stamp = PngStamp::new(data);
+        if let Some(cached) = self.images.get_mut(&key) {
+            if cached.stamp == stamp {
+                cached.last_used = self.clock;
+                return LocalPreview::Hit(cached.image.clone());
+            }
+        }
+        LocalPreview::Miss(key, stamp, data.to_owned())
+    }
+
+    fn evict_to(&mut self, max_entries: usize, max_bytes: usize) -> Vec<Rc<LocalImage>> {
+        let mut total_bytes = self.total_bytes();
+        let mut evicted = Vec::new();
+        while self.images.len() > max_entries || total_bytes > max_bytes {
+            let Some(oldest_key) = self
+                .images
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some(removed) = self.images.remove(&oldest_key) {
+                total_bytes = total_bytes.saturating_sub(removed.image.decoded_bytes());
+                evicted.push(removed.image);
+            }
+        }
+        evicted
+    }
+
+    fn cached_preview_url(&mut self, folder: &str, large: bool) -> Option<SharedString> {
+        let cache = if large {
+            &mut self.large_urls
+        } else {
+            &mut self.small_urls
+        };
+        if let Some(url) = cache.get(folder) {
+            return url.clone();
+        }
+        let url = preview_url(folder, large).map(SharedString::from);
+        if cache.len() > 256 {
+            cache.clear();
+        }
+        cache.insert(folder.to_owned(), url.clone());
+        url
+    }
+}
+
+/// Trim or clear the shared local/generated map preview texture cache when the
+/// window loses focus (`drop_all == false`) or is minimized/hidden (`drop_all == true`).
+pub(crate) fn trim_local_previews(cx: &mut App, drop_all: bool) {
+    if !cx.has_global::<SharedLocalPreviews>() {
+        return;
+    }
+    let store = cx.default_global::<SharedLocalPreviews>().store.clone();
+    let released: Vec<Rc<LocalImage>> = {
+        let mut store = store.borrow_mut();
+        if drop_all {
+            store.images.drain().map(|(_, entry)| entry.image).collect()
+        } else {
+            store.evict_to(BACKGROUND_LOCAL_PNGS, BACKGROUND_LOCAL_BYTES)
+        }
+    };
+    for image in released {
+        image.release(cx);
+    }
+}
+
+/// Lightweight per-view handle onto the process-wide [`SharedLocalPreviews`]
+/// decoded texture LRU.
+#[derive(Default)]
+pub(in crate::views) struct PreviewCache {
+    _private: (),
 }
 
 impl PreviewCache {
@@ -584,6 +702,7 @@ impl PreviewCache {
             .or_else(|| record.map(|record| record.folder_name.clone()))
             .unwrap_or_else(|| normalized_folder(map));
         let generated = is_generated_map(&folder);
+        let store = cx.default_global::<SharedLocalPreviews>().store.clone();
         let (local, offline, stock_dir, playable) = core.read(cx).read(|state| {
             let data = if generated {
                 state
@@ -612,7 +731,7 @@ impl PreviewCache {
                     .then(|| paths.original_game_dir.clone())
             });
             (
-                data.map(|data| self.lookup_png((folder.clone(), large), data)),
+                data.map(|data| store.borrow_mut().lookup_png((folder.clone(), large), data)),
                 state.session.offline_auth,
                 stock,
                 // A picture behind a title is decoration and stays whole.
@@ -625,7 +744,10 @@ impl PreviewCache {
             .map(|preview| self.load_png(preview, cx))
             // A malformed data URL still follows the missing-preview path.
             .filter(|art| !matches!(*art.state.borrow(), DecodeState::InvalidData));
-        if !offline && !folder.is_empty() && local.is_none() && self.requests.first_request(&folder)
+        if !offline
+            && !folder.is_empty()
+            && local.is_none()
+            && store.borrow_mut().requests.first_request(&folder)
         {
             self.queue_preview_request(
                 core,
@@ -684,8 +806,8 @@ impl PreviewCache {
                     &map.thumbnail_url_large
                 }
             });
-            let canonical = self.cached_preview_url(&folder, large);
-            let alternate = self.cached_preview_url(&folder, !large);
+            let canonical = self.cached_preview_url(&folder, large, cx);
+            let alternate = self.cached_preview_url(&folder, !large, cx);
             let mut added: Vec<String> = Vec::with_capacity(6);
             let mut push_url = |candidate: Option<&str>, trusted: bool| {
                 let Some(raw) = candidate else {
@@ -825,8 +947,14 @@ impl PreviewCache {
         resolve: bool,
         cx: &mut App,
     ) {
+        let pending_handle = cx
+            .default_global::<SharedLocalPreviews>()
+            .store
+            .borrow()
+            .pending
+            .clone();
         let should_schedule = {
-            let mut pending = self.pending.borrow_mut();
+            let mut pending = pending_handle.borrow_mut();
             if generated {
                 pending.generated.push(folder);
             } else {
@@ -840,7 +968,7 @@ impl PreviewCache {
             schedule
         };
         if should_schedule {
-            let pending = Rc::clone(&self.pending);
+            let pending = Rc::clone(&pending_handle);
             let core = core.clone();
             cx.defer(move |cx| {
                 let (generated, local, resolve) = {
@@ -871,34 +999,16 @@ impl PreviewCache {
         }
     }
 
-    fn cached_preview_url(&mut self, folder: &str, large: bool) -> Option<SharedString> {
-        let cache = if large {
-            &mut self.large_urls
-        } else {
-            &mut self.small_urls
-        };
-        if let Some(url) = cache.get(folder) {
-            return url.clone();
-        }
-        let url = preview_url(folder, large).map(SharedString::from);
-        if cache.len() > 256 {
-            cache.clear();
-        }
-        cache.insert(folder.to_owned(), url.clone());
-        url
-    }
-
-    // Under the core read lock, copy encoded data only on a cache miss.
-    fn lookup_png(&mut self, key: (String, bool), data: &str) -> LocalPreview {
-        self.clock = self.clock.wrapping_add(1);
-        let stamp = PngStamp::new(data);
-        if let Some(cached) = self.images.get_mut(&key) {
-            if cached.stamp == stamp {
-                cached.last_used = self.clock;
-                return LocalPreview::Hit(cached.image.clone());
-            }
-        }
-        LocalPreview::Miss(key, stamp, data.to_owned())
+    fn cached_preview_url(
+        &mut self,
+        folder: &str,
+        large: bool,
+        cx: &mut App,
+    ) -> Option<SharedString> {
+        cx.default_global::<SharedLocalPreviews>()
+            .store
+            .borrow_mut()
+            .cached_preview_url(folder, large)
     }
 
     fn load_png(&mut self, preview: LocalPreview, cx: &mut App) -> Rc<LocalImage> {
@@ -907,40 +1017,33 @@ impl PreviewCache {
             LocalPreview::Miss(key, stamp, data) => (key, stamp, data),
         };
         let image = LocalImage::start(data, cx);
-        if let Some(old) = self.images.insert(
-            key,
-            CachedPng {
-                stamp,
-                image: image.clone(),
-                last_used: self.clock,
-            },
-        ) {
-            old.image.release(cx);
+        let store = cx.default_global::<SharedLocalPreviews>().store.clone();
+        let (replaced, evicted) = {
+            let mut store = store.borrow_mut();
+            let clock = store.clock;
+            let replaced = store.images.insert(
+                key,
+                CachedPng {
+                    stamp,
+                    image: image.clone(),
+                    last_used: clock,
+                },
+            );
+            let evicted = store.evict_to(MAX_CACHED_PNGS, MAX_LOCAL_PREVIEW_BYTES);
+            (replaced.map(|old| old.image), evicted)
+        };
+        if let Some(old) = replaced {
+            old.release(cx);
         }
-        if self.images.len() > MAX_CACHED_PNGS {
-            self.evict_oldest(cx);
+        for old in evicted {
+            old.release(cx);
         }
         image
     }
 
-    pub fn clear(&mut self, cx: &mut App) {
-        for (_, entry) in self.images.drain() {
-            entry.image.release(cx);
-        }
-    }
-
-    fn evict_oldest(&mut self, cx: &mut App) {
-        if let Some(oldest_key) = self
-            .images
-            .iter()
-            .min_by_key(|(_, entry)| entry.last_used)
-            .map(|(key, _)| key.clone())
-        {
-            if let Some(evicted) = self.images.remove(&oldest_key) {
-                evicted.image.release(cx);
-            }
-        }
-    }
+    /// Kept for transient dialog release hooks: decoded textures stay warm in
+    /// the bounded process-wide [`SharedLocalPreviews`] LRU across views.
+    pub fn clear(&mut self, _cx: &mut App) {}
 }
 
 fn preview_chain(
@@ -1158,10 +1261,10 @@ mod tests {
     #[test]
     fn local_preview_reuses_pending_loads_and_detects_replaced_data() {
         use super::{
-            CachedPng, DecodeState, LocalImage, LocalPreview, PngStamp, PreviewCache, Rc, RefCell,
-            Task,
+            CachedPng, DecodeState, LocalImage, LocalPreview, LocalPreviewStore, PngStamp, Rc,
+            RefCell, Task,
         };
-        let mut cache = PreviewCache::default();
+        let mut cache = LocalPreviewStore::default();
         let mut data = String::from("data:image/png;base64,AAAA");
         let key = ("test".to_owned(), false);
         let image = Rc::new(LocalImage {
@@ -1190,6 +1293,67 @@ mod tests {
         assert!(
             matches!(cache.lookup_png(key, &data), LocalPreview::Miss(_, _, bytes) if bytes == data)
         );
+    }
+
+    #[test]
+    fn shared_local_preview_lru_enforces_entry_and_byte_budgets() {
+        use super::{
+            Arc, CachedPng, DecodeState, LocalImage, LocalPreviewStore, PngStamp, Rc, RefCell, Task,
+        };
+        use gpui_kit::RenderImage;
+
+        let make_image = |side: u32| {
+            let buffer = image::RgbaImage::new(side, side);
+            let rendered = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
+            Rc::new(LocalImage {
+                state: Rc::new(RefCell::new(DecodeState::Ready(Ok(rendered)))),
+                _task: Task::ready(()),
+            })
+        };
+
+        let mut cache = LocalPreviewStore::default();
+        let img_old = make_image(16); // 1,024 bytes
+        let img_mid = make_image(16); // 1,024 bytes
+        let img_new = make_image(16); // 1,024 bytes
+
+        cache.images.insert(
+            ("old".into(), false),
+            CachedPng {
+                stamp: PngStamp::new("a"),
+                image: img_old.clone(),
+                last_used: 1,
+            },
+        );
+        cache.images.insert(
+            ("mid".into(), false),
+            CachedPng {
+                stamp: PngStamp::new("b"),
+                image: img_mid.clone(),
+                last_used: 2,
+            },
+        );
+        cache.images.insert(
+            ("new".into(), false),
+            CachedPng {
+                stamp: PngStamp::new("c"),
+                image: img_new.clone(),
+                last_used: 3,
+            },
+        );
+
+        // Byte cap of 2,048 bytes evicts only the oldest entry.
+        let evicted = cache.evict_to(10, 2048);
+        assert_eq!(evicted.len(), 1);
+        assert!(Rc::ptr_eq(&evicted[0], &img_old));
+        assert!(!cache.images.contains_key(&("old".into(), false)));
+        assert!(cache.images.contains_key(&("mid".into(), false)));
+        assert!(cache.images.contains_key(&("new".into(), false)));
+
+        // Entry cap of 1 evicts the next oldest entry.
+        let evicted = cache.evict_to(1, 1024 * 1024);
+        assert_eq!(evicted.len(), 1);
+        assert!(Rc::ptr_eq(&evicted[0], &img_mid));
+        assert!(cache.images.contains_key(&("new".into(), false)));
     }
 
     #[test]

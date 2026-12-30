@@ -505,7 +505,13 @@ impl Shell {
             });
         let activation_subscription = cx.observe_window_activation(window, |_, window, cx| {
             if !window.is_window_active() {
-                crate::http::pictures::trim_cold(cx);
+                if crate::exit::is_window_minimized(window) {
+                    crate::http::pictures::trim_cold(cx);
+                    crate::views::play::trim_local_previews(cx, true);
+                } else {
+                    crate::http::pictures::trim_background(cx);
+                    crate::views::play::trim_local_previews(cx, false);
+                }
             }
         });
         // After everything else has passed on a key: an open menu, dialog or
