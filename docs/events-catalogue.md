@@ -182,7 +182,7 @@ event, where "Average Joe Olympics #6" contains neither the word tournament nor
 the word cup, and matching on prose would also drop a game night whose
 description merely mentions one.
 
-Two dials in `sources.json`, both of them a commit in the calendar repository
+Three dials in `sources.json`, each of them a commit in the calendar repository
 rather than a client release:
 
 | In a source | Effect |
@@ -240,7 +240,7 @@ server, and a red run every six hours would train whoever owns the repository to
 ignore it.
 
 The mapping is unit tested in `scripts/events-bot.test.mjs`, which is why
-`vitest.config.ts` reaches into `scripts/` for exactly that one file: publishing
+`vitest.config.ts` includes `scripts/**/*.test.mjs`: publishing
 a wrong date to every client is not something to find out about from a player.
 
 ---
@@ -255,7 +255,8 @@ fortnightly rule is spelled.
 The path, end to end:
 
 1. `EventSubmitDialog` asks what the catalogue needs, in the player's own time
-   zone. `eventSubmission.ts` converts it, and the dialog shows the entry it
+   zone. `eventSubmission.ts` converts it (in the native client,
+   `gpui-client/src/views/events/submit.rs` and `submission.rs`), and the dialog shows the entry it
    built, so somebody who does know the format can check it.
 2. The button opens `github.com/<owner>/<repo>/issues/new` with the title, the
    labels and a body already filled in. The body carries a sentence for whoever

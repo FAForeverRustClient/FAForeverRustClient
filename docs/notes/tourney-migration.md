@@ -1,6 +1,6 @@
 # Migration: Challonge out, faf-tournaments in
 
-The record of replacing the Challonge bridge with FAF's own tournament service.
+Written 2026-08-17. The record of replacing the Challonge bridge with FAF's own tournament service.
 Kept after the fact rather than deleted: it says what the service actually
 does, which decisions were deliberate, and what has still never been run
 against a live instance.

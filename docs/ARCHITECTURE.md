@@ -1,7 +1,7 @@
 # FAF Rust Client: Architecture
 
 > **Status:** Active implementation. The core loop and primary client features are operational.
-> **Stack:** Rust backend + Tauri shell, React frontend reusing the ForgeMapToolkit design system.
+> **Stack:** Rust core with two frontends: the native GPUI client (`gpui-client/`), and the web client, a Tauri shell with a React frontend reusing the ForgeMapToolkit design system.
 > **Prime directive:** one source of truth, fully state-driven UI, no per-tab logic drift, no refactoring storms.
 
 This document is the contract for how the client is built. If a change violates a rule here, change the rule on purpose (with a PR to this file): don't quietly break it.
@@ -10,7 +10,7 @@ This document is the contract for how the client is built. If a change violates 
 
 ## 1. Core principle: one unidirectional loop across the Tauri boundary
 
-The entire client is a single, unidirectional data-flow loop. State lives in Rust. The frontend holds a **reactive projection** of it. There is exactly one way state changes.
+The entire client is a single, unidirectional data-flow loop. State lives in Rust. The frontend holds a **reactive projection** of it. There is exactly one way state changes. The diagram shows the web client; the native client runs the same loop inside one process, without the boundary and the mirror (§4.1).
 
 ```
         ┌────────────────────── Rust backend (authoritative) ───────────────────────┐
@@ -51,20 +51,23 @@ rust-client/
 │  │   ├─ events.rs           #   AppEvent = enum of per-domain event enums
 │  │   ├─ commands.rs         #   AppCommand = enum of per-domain command enums
 │  │   ├─ reducer.rs          #   reduce(&mut AppState, &AppEvent): pure, total, tested
-│  │   └─ protocol/           #   wire DTOs + encode/decode (lobby, irc, api, ice, replay). Pure.
+│  │   ├─ frontend.rs         #   what the web client's mirror is sent for each event (§3.5)
+│  │   └─ protocol/           #   wire DTOs + encode/decode, one module per format or protocol. Pure.
 │  │
 │  ├─ faf-app/                # ALL async + IO lives here.
 │  │   ├─ ports/              #   external-boundary traits; `ports/mod.rs` is canonical
 │  │   ├─ infra/              #   concrete Port impls (the ONLY place with real IO)
-│  │   ├─ services/           #   business logic, one module per feature:
-│  │   │                      #     auth/ chat/ lobby/ vault/ launcher/ replay/ social/
+│  │   ├─ services/           #   business logic, one module per feature
 │  │   └─ runtime/            #   Dispatcher, event bus (broadcast), the reduce loop, lifecycle
 │  │
-│  ├─ faf-ipc/                # specta contracts: domain/shell DTOs + owned TS export
-│  │
-│  └─ src-tauri/              # thin Tauri binary: run() assembles commands.rs, startup.rs
-│                             #   (builds faf-app, forwards every AppEvent -> emit()),
+│  └─ faf-ipc/                # specta contracts: domain/shell DTOs + owned TS export
+│
+├─ src-tauri/                 # thin Tauri binary: run() assembles commands.rs, startup.rs
+│                             #   (builds faf-app, forwards every update -> emit()),
 │                             #   window.rs + navigation.rs, tray.rs. ~no logic.
+│
+├─ gpui-client/               # the native client: a Cargo workspace of its own on
+│                             #   faf-app + faf-domain, views per tab, no logic of its own
 │
 └─ ui/src/                    # React frontend (ForgeMapToolkit design system)
    ├─ design-system/          #   reused primitives + CSS tokens (tokens.css, primitives.css)
@@ -83,11 +86,12 @@ faf-app      ← depends on faf-domain        (ports → domain, services → po
 faf-ipc      ← depends on faf-domain
 src-tauri    ← depends on faf-app + faf-ipc
 ui/          ← depends on generated faf-ipc TS bindings only
+gpui-client  ← depends on faf-app + faf-domain (never on faf-ipc or src-tauri)
 ```
 
 A service can **never** reach a socket or the filesystem directly: only through a `Port` trait. `infra` is the only module allowed to do real IO. This is what makes everything testable and stops coupling rot.
 
-Services and infra share a crate, so the compiler does not enforce this; `scripts/check-architecture.mjs` does, for exactly what it checks: no `crate::infra` path in a service, no `std::fs`/`tokio::fs` in a service, no service calling another service's `handle` directly (that goes through `runtime::run_command`), and no clock read (`SystemTime::now` and friends) in `faf-domain` outside test code. A passing check means those rules hold, not that every boundary in this document does.
+Services and infra share a crate, so the compiler does not enforce this; `scripts/check-architecture.mjs` does, for exactly what it checks: no `crate::infra` path in a service, no `std::fs`/`tokio::fs` in a service, no service calling another service's `handle` directly (that goes through `runtime::run_command`), no settings event emitted outside the settings service (that goes through `ctx.settings.merge_and_emit`), and no clock read (`SystemTime::now` and friends) in `faf-domain` outside test code. A passing check means those rules hold, not that every boundary in this document does.
 
 ### Why these 4 crates
 
@@ -235,6 +239,8 @@ Type generation does not generate behaviour. The remaining compact-delta reducer
 
 ## 4. Frontend / UI integration (ForgeMapToolkit design system + Zustand)
 
+This section describes the web client; §4.1 the native one.
+
 The ForgeMapToolkit design system is the **view layer only**.
 
 - **`design-system/`**: existing tokens + primitives lifted in as-is (`tokens.css`, `primitives.css`, primitive components). It stays a pure presentation library.
@@ -268,6 +274,16 @@ The ForgeMapToolkit design system is the **view layer only**.
 - Routing uses the typed `TABS` and `TAB_ORDER` registry in `ui/src/features/nav/tabs.tsx`; `AppShell` renders the active view selected by `state.nav.activeTab`. There is no `tabRoutes` registry.
 
 Net effect: restyle freely without touching logic; add a tab without touching any other tab.
+
+### 4.1 The native client
+
+`gpui-client/` is a second frontend, not a second client: the same `faf-app` core, the same commands, the same `AppState`. Three things differ from the web client:
+
+- **No mirror.** Views read `AppState` through `Core::read` and dispatch commands to the core directly. `src/core.rs` turns the event stream into `StateChanged` notifications that name the changed slices, so a view redraws only for what it shows. When it falls behind the stream, every view refreshes. Neither `faf-ipc`, the generated bindings nor the reducer twins are involved.
+- **No second copy of a rule.** Where the web client has a TypeScript twin of a domain rule for speed, the native client calls the Rust original.
+- **Shared sources, not shared code.** Colours and lengths come from `ui/src/design-system/tokens.css`, strings from `ui/src/i18n/catalog/`, icons and map shaders from `ui/src` too, read at build time. `GPUI_INPUTS` in `scripts/ci-changes.mjs` lists them, and a change to one builds the native client in CI.
+
+What the core lacks for either frontend is added to the core, never worked around in a view. The working rules are in [`gpui-client/README.md`](../gpui-client/README.md).
 
 ---
 
@@ -494,5 +510,5 @@ The initial rollout is complete: chat, vaults, launcher/ICE, replays, social fea
 - New state? → add a **slice** + its reducer + tests in `faf-domain/state/`.
 - New backend capability? → add a **command + event(s)** + a **service** in `faf-app/services/`.
 - New external system? → add a **`Port` trait** + an **`infra` impl** + a **mock** for tests.
-- New screen? → add a **`features/<tab>/`** folder; container selects + dispatches, view uses primitives.
+- New screen? → add a **`features/<tab>/`** folder in `ui/src` and a view in `gpui-client/src/views/`; either selects + dispatches, and composes the shared primitives.
 - Never: mutate state outside a reducer; do IO outside `infra`; put logic in a component; hand-write a cross-boundary type.

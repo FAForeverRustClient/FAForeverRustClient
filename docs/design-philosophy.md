@@ -4,10 +4,10 @@ v2 · October 2026
 
 > **I know where everything is.**
 
-This document holds the principles. The concrete values (colours, typeface, radii, spacing) live in
-`ui/src/design-system/tokens.css`, and the working rules in `AGENTS.md` ("UI Design Language").
-Where this document and those two disagree, **the code and AGENTS.md win** and this document is
-the one to fix.
+This document holds the principles, for both frontends. The concrete values (colours, typeface,
+radii, spacing) live in `ui/src/design-system/tokens.css`, which the native client reads too, and
+the rules CI enforces in [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md#9-repository-guardrails). Where this
+document and the code disagree, **the code wins** and this document is the one to fix.
 
 The FAForever client is a precision instrument for people who spend thousands of hours in it.
 Every design decision is measured against one sentence: **the user must never have to guess where

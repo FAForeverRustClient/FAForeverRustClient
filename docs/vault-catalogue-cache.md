@@ -54,6 +54,12 @@ pages are read; sorting only by the parent's timestamp cannot be used as an
 early-stop condition. Watermarks come only from parent/version timestamps, never
 related profiles or the local clock.
 
+A delta, like every search in the vault, also carries a clause that is always
+true and changes with the clock (`id=gt=-<window>`, `within_cache_window` in
+`crates/faf-app/src/infra/jsonapi.rs`). The API caches each answer for 60 minutes
+by its query alone, so without the clause a hidden map or mod stayed listed for
+up to an hour (issue 747).
+
 In a delta, a missing version or missing change timestamp aborts the read rather
 than advancing the cursor past an undecodable entry. A full read skips and logs
 such entries instead: it sets no cursor past them, and one bad record would

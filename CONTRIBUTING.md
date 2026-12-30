@@ -15,8 +15,12 @@ through `corepack enable pnpm`, and the
 ```bash
 pnpm install
 pnpm dev                # the interface alone, in a browser, with made-up data
-pnpm run tauri dev      # the whole client
+pnpm run tauri dev      # the whole web client
+cd gpui-client && cargo run    # the native client
 ```
+
+There are two frontends on one core. [`gpui-client/README.md`](gpui-client/README.md) says which
+platform ships which, and the rules the native one follows.
 
 Copy `.env.example` to `.env.local` for your own paths and toggles.
 [`docs/dev-tools.md`](docs/dev-tools.md) covers the browser mode, the inspector

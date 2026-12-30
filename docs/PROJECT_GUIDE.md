@@ -8,18 +8,23 @@
 
 ## 1. What is this?
 
-A FAF client (Supreme Commander: Forged Alliance Forever) built with **Rust + Tauri** and a
-**React** frontend. Backend logic lives in Rust; the UI is a reactive projection of it.
+A FAF client (Supreme Commander: Forged Alliance Forever) in **Rust**, with two frontends on one
+core: the **native client** (GPUI) and the **web client** (Tauri and React). All logic lives in
+the core; either UI is a reactive projection of it. The Windows installer carries the native
+client from the release after 1.2.1 on; the regular Linux packages and the Android app are the
+web client. This guide covers the core and the web client;
+[`gpui-client/README.md`](../gpui-client/README.md) covers the native one.
 
 **Tech Stack:**
 
 | Area | Technology |
 |---|---|
 | Backend / Domain Logic | Rust (Cargo workspace, 4 crates) |
-| Desktop Shell | Tauri 2 |
 | Async Runtime | tokio |
-| Frontend | React 18 + Vite + TypeScript |
-| State (Frontend) | Zustand |
+| Native client | GPUI, through the pinned `gpui-kit` |
+| Web client: shell | Tauri 2 |
+| Web client: frontend | React 18 + Vite + TypeScript |
+| Web client: state | Zustand |
 | Rust→TS Type Bridge | specta + specta-typescript (generates `bindings.ts`) |
 
 ---
@@ -35,7 +40,8 @@ UI dispatch ─▶ Tauri command ─▶ service ─▶ event ─▶ reduce(AppSt
 - **State lives in Rust** (`AppState`): the single source of truth.
 - **State only changes in the reducer**, triggered by an `Event`.
 - **Services** do IO (via ports) and **emit events**: they never touch state directly.
-- The same `Event` that mutates Rust state is forwarded to the frontend → the frontend store is a **mirror**.
+- Every change is forwarded to the web frontend, whose store is a **mirror**: small slices arrive already reduced, large ones as the event itself ([`STATE_UPDATES.md`](STATE_UPDATES.md)).
+- The native client needs no mirror: it reads `AppState` in the same process and is told which slices changed.
 - **UI components contain no logic**: they read a state slice and dispatch commands.
 
 Internalize this and you understand 90% of the code.
@@ -50,6 +56,7 @@ faf-app      ← depends on faf-domain      (runtime loop, services, ports, infr
 faf-ipc      ← depends on faf-domain      (generates the TS types)
 src-tauri    ← depends on faf-app + faf-ipc (thin Tauri glue)
 ui/          ← depends only on the generated TS types
+gpui-client  ← depends on faf-app + faf-domain (the native client, a workspace of its own)
 ```
 
 **Golden rule:** A service never reaches a socket/filesystem directly: only through a
@@ -73,8 +80,11 @@ ui/          ← depends only on the generated TS types
 | `app-icon.svg` | Source icon from which Tauri icons are generated. |
 | `.gitignore` | Build output, local config, and anything that could carry a secret or a player identity. Also `AGENTS.md` and `.env.local`, which are personal files by design. |
 | `docs/` | Documentation. [`docs/README.md`](README.md) says which documents are kept current and which are dated notes. |
-| `scripts/` | Build and check scripts run through pnpm, including the repository guardrails in §8. |
-| `natives/` | Where the `faf-uid` helper is downloaded at build time. Ignored except for its `.gitkeep`. |
+| `scripts/` | Build and check scripts run through pnpm, including the repository guardrails in §9. |
+| `natives/` | Where the bundled helpers (`faf-uid`, `faf-pioneer`, a Java runtime) are downloaded at build time. Ignored except for its `.gitkeep`. |
+| `e2e/` | A local FAF in Docker, and the 1v1 that CI plays on it. See [`e2e/README.md`](../e2e/README.md). |
+| `changelog/` | One snippet per pull request; the release combines them. See [`changelog/README.md`](../changelog/README.md). |
+| `vendor/` | Valve's Steamworks library, for the Steam status while a game runs. |
 
 ### `crates/faf-domain/`: the pure domain (no IO, no async)
 
@@ -111,7 +121,7 @@ The heart. Types, state, and the reducer live here. Trivially testable.
 | `src/infra/auth.rs` | **`FakeAuth`**: simulates login (offline); used by tests and `FAF_FAKE_AUTH=1`. |
 | `src/infra/session.rs` | **`TokenStore`**: in-memory access-token holder shared from auth to network ports (never in `AppState`). |
 | `src/infra/lobby_ws.rs` | **`LobbyClient`**: the real FAF lobby connection (`ask_session`→`auth`→`game_info`): socket I/O, handshake timing, reconnecting and graceful disconnect. The pure `src/infra/lobby_ws/session.rs` fold owns the player directory, ratings, game lists and match state, returning ordered effects for the adapter to perform. The messages themselves are decoded and encoded by `faf-domain/src/protocol/lobby.rs`. Selected automatically for account sessions; runs the bundled `faf-uid` binary (or `FAF_UID_PATH`) for the anti-smurf `unique_id`. |
-| `src/infra/lobby.rs` | **`FakeLobby`**: sends a changing game list every 2s; cancellable like the real client. |
+| `src/infra/lobby_fake.rs` | **`FakeLobby`**: sends a changing game list every 2s; cancellable like the real client. |
 | `src/infra/settings_file.rs` | **`FileSettings`**: persists settings as JSON in the OS config dir. |
 | `src/infra/settings_fake.rs` | **`FakeSettings`**: in-memory settings for tests/offline. |
 | `src/services/mod.rs` | Collection module for services. |
@@ -122,7 +132,7 @@ The heart. Types, state, and the reducer live here. Trivially testable.
 | `src/services/nav.rs` | Service **nav**: pure UI state transition (command → event). |
 | `src/services/lobby/` | Service **lobby**: subscribes to the stream, forwards each snapshot as an event. |
 | `src/services/settings.rs` | Service **settings**: `Load` → emit `Loaded`; `SetTheme` → emit + persist post-reduce slice. |
-| `tests/it/` | The integration tests, one test binary (`cargo test -p faf-app --test it`) with a module per feature area, each driving the real runtime with fake ports: `loop.rs` (the loop end to end), `auth.rs` (a swapped port, success + failure), `lobby.rs` (streaming, plus connect/disconnect teardown), and one per area since. `support.rs` starts the app and waits for it; `main.rs` lists the modules and says which two files stay binaries of their own beside the folder, and why. `cargo test -p faf-app --test it -- lobby::` runs one area. |
+| `tests/it/` | The integration tests, one test binary (`cargo test -p faf-app --test it`) with a module per feature area, each driving the real runtime with fake ports: `loop.rs` (the loop end to end), `auth.rs` (a swapped port, success + failure), `lobby.rs` (streaming, plus connect/disconnect teardown), and one per area since. `support.rs` starts the app and waits for it; `main.rs` lists the modules and says when a test stays a binary of its own beside the folder, and why. `cargo test -p faf-app --test it -- lobby::` runs one area. |
 
 > **Service structure:** A single `handle(cmd, ctx, out)` function. Reads ports via `ctx.ports`,
 > calls `out.emit(event)`. **Never touches `AppState`.**
@@ -146,11 +156,28 @@ The heart. Types, state, and the reducer live here. Trivially testable.
 | `src/commands.rs` | Every `#[tauri::command]`: `dispatch`, `dispatch_and_wait` and `snapshot` (the only way state crosses the boundary), and the folder, log, sound and shell-fact commands `ipc/native.ts` calls. |
 | `src/startup.rs` | Builds the core with `ports_from_env()`, drives its loop, forwards every `AppEvent` to the frontend (`emit("app://event")`), locates the bundled helpers, and opens a replay handed in as an argument. |
 | `src/window.rs`, `src/navigation.rs` | The main window, and the decision of which URLs may load in it versus which are handed to the OS browser. The decision is separate so it can be unit tested. |
-| `src/tray.rs` | The tray icon and its menu. |
+| `src/webview_recovery.rs` | Brings the window back after its web view died. |
+| `src/notification_popup.rs` | The desktop notification popup, a window of its own. |
+| `src/tray.rs`, `src/exit.rs` | The tray icon and its menu, and what quitting does during a game. |
+| `src/android.rs`, `src/game_app.rs` | The Android side: what the activity does for the core, and the engine app that runs the game there. |
 | `src/diagnostics.rs` | The rolling client log. |
 | `build.rs` | Tauri build hook. |
 | `tauri.conf.json` | Window, build, and bundle configuration (frontend path, dev URL, icons). |
 | `capabilities/default.json` | Tauri permissions for the main window (events, window). |
+
+### `gpui-client/`: the native client
+
+A Cargo workspace with its own `Cargo.lock` and `target/`, so the root's `cargo test` does not
+touch it. Its [README](../gpui-client/README.md) describes the structure and the rules; in short:
+
+| Path | Meaning |
+|---|---|
+| `src/core.rs` | Starts `faf-app` as `src-tauri/src/startup.rs` does and tells views which slices changed. |
+| `src/shell.rs`, `src/status_bar.rs` | The navigation rail, the active tab and the bottom row. |
+| `src/views/<tab>.rs`, `src/views/<tab>/` | One view per tab, the counterpart of `ui/src/features/<tab>/`. |
+| `src/theme.rs`, `src/i18n.rs` | The colours and strings, read from `ui/src/design-system/tokens.css` and `ui/src/i18n/catalog/` at build time. |
+| `src/map3d/` | The 3D map view, with the web client's shaders. |
+| `vendor/gpui-pre-windows/` | GPUI's Windows platform with two changes of ours, listed in [`vendor/README.md`](../gpui-client/vendor/README.md). |
 
 ### `ui/`: the React frontend
 
@@ -163,7 +190,7 @@ The heart. Types, state, and the reducer live here. Trivially testable.
 | `src/ipc/bindings.ts` | **GENERATED** from Rust. Do not edit manually. |
 | `src/ipc/initialState.ts` | **GENERATED** from `AppState::default()`: the state the store holds until the first snapshot arrives. Do not edit manually. |
 | `src/store/store.ts` | Zustand store; mirrors `AppState`. Write access only via `apply` (events) + `hydrate` (snapshot). |
-| `src/store/reducer.ts` | **Mirror reducer**: the dispatcher over `src/store/reducers/<slice>.ts`, one hand-written twin per Rust slice reducer. If you change a transition in `faf-domain/src/state/<slice>.rs`, change the twin; the conformance test (`src/store/reducer.conformance.test.ts`) replays a fixture recorded from the Rust reducer and fails when the two disagree. |
+| `src/store/reducer.ts` | **Mirror reducer**: assigns the slices Rust sends whole, and dispatches the rest to `src/store/reducers/<slice>.ts`, a hand-written twin for each slice that still travels as events (`DELTA_EVENT_KINDS` in `bindings.ts`, 18 of 32). If you change a transition of one of those in `faf-domain/src/state/<slice>.rs`, change the twin; the conformance test (`src/store/reducer.conformance.test.ts`) replays a fixture recorded from the Rust reducer and fails when the two disagree. |
 | `src/ipc/native.ts` | The second, narrower bridge: desktop capabilities that are not domain commands (open a folder, pick a file, exit). Its request and response types are written by hand and must mirror the `#[tauri::command]` in `src-tauri/src/commands.rs`; keep it small. |
 | `src/design-system/tokens.css` | **Theming contract.** Semantic CSS variables under `:root` (= `forgeDark`) + one `[data-theme="…"]` block per theme (`forgeLight`/`javaClient`/`pythonClient`). Components reference these only. |
 | `src/design-system/fonts.css` | The self-hosted `@font-face` declarations, imported from `styles.css`. A family no theme names is declared but never fetched. |
@@ -171,6 +198,7 @@ The heart. Types, state, and the reducer live here. Trivially testable.
 | `src/design-system/Button.tsx` | **`Button` primitive**: encapsulates control structure/classes so theme-specific shape changes touch one file. |
 | `src/styles.css` | Global styles + component classes (token-driven; no hardcoded hex: enforced in CI). |
 | `src/shared/` | Everything two or more features need. Sorted by kind so a reader knows what can render: `components/` (things with JSX and their stylesheets: the player menu, the map preview, the note editor), `hooks/`, `rules/` (hand-written twins of `faf-domain` decision functions, pinned by the conformance test), `format/` (dates, durations, byte counts), and the root for pure helpers with no better home (query shapes, presentation, the join flow). Unit tested next to the code. |
+| `src/dev/` | The browser mode, the inspector and session recordings ([`dev-tools.md`](dev-tools.md)). Only loaded by Vite's dev server. |
 | `src/i18n/` | The message catalogues. `catalog/en.ts` is the source of truth: a missing **key** is a compile error, a missing translation falls back to English. |
 | `src/features/shell/AppShell.tsx` | The logged-in shell: sidebar, tab bar, status bar, and the active tab's view. Routing is a lookup in the tab registry, not a router. |
 | `src/features/nav/tabs.tsx` | The tab registry: the one place a new tab is added. `TAB_ORDER` fixes the left-to-right order; labels are message keys, not text. |
@@ -198,11 +226,13 @@ How data flows concretely: useful for debugging:
 3. `runtime/mod.rs` routes to `services/auth.rs::handle`.
 4. The service emits `LoginStarted`, calls `ctx.ports.auth.login()` (→ `OAuthAuth`: opens the browser, catches the redirect, exchanges the code, looks up `/me`), emits `LoggedIn { player }`.
 5. `EventSink::emit` reduces each event into `AppState` **and** broadcasts it. Auth resets also update backend connection intent before publication; `services/lifecycle.rs` starts lobby/chat and synchronizes the party room without a frontend connection effect.
-6. `src-tauri` forwards the event as `app://event` to the frontend.
-7. `ipc/client.ts` (`onEvent`) → `store.apply` → `store/reducer.ts` updates the slice.
+6. `src-tauri` forwards the update as `app://event` to the frontend. For the sign-in that is the reduced auth, chat and notification state together, so a new account never shows the last one's messages.
+7. `ipc/client.ts` (`onMessage`) → `RevisionedMirror` checks the revision → `store/reducer.ts` updates the slices.
 8. `App.tsx` sees `auth.status === "loggedIn"` → renders `AppShell`.
 
-Backend and frontend can never diverge because both **reduce the same event stream**.
+In the native client steps 2, 6 and 7 fall away: the view dispatches to the core itself, and `core.rs` tells the shell that `Slice::Auth` changed.
+
+The mirror cannot drift from the core: it is given the reduced state, or reduces the same events under the conformance test, and a gap in the revisions fetches a fresh snapshot.
 
 ---
 
@@ -214,16 +244,16 @@ frontend half is where new contributors most often stop early.
 
 | I want to… | …then |
 |---|---|
-| **Add a state field or event to an existing slice** | Rust: the field, its `Default`, the event, the `reduce` arm and a unit test in `faf-domain/src/state/<slice>.rs`; a case in `faf-domain/tests/conformance_fixtures.rs` (a new event variant fails the test until it has one). Then `pnpm run bindings`, which also regenerates the store's initial state. Frontend: the arm in `ui/src/store/reducers/<slice>.ts`. Then `cargo test -p faf-domain --test conformance_fixtures` to regenerate the fixture, and `pnpm exec vitest run ui/src/store/reducer.conformance.test.ts` to prove the twin agrees. |
-| **Add a new slice** | All of the above, plus: `pub mod` in `faf-domain/src/state/mod.rs`; a variant in `events.rs` and `commands.rs`; the arm in `faf-domain/src/reducer.rs`; a new `ui/src/store/reducers/<slice>.ts` registered in `ui/src/store/reducer.ts`. |
+| **Add a state field or event to an existing slice** | Rust: the field, its `Default`, the event, the `reduce` arm and a unit test in `faf-domain/src/state/<slice>.rs`; a case in `faf-domain/tests/conformance_fixtures.rs` (a new event variant fails the test until it has one). A new event also needs its arm in `faf-domain/src/frontend.rs`, which decides whether the web client gets the reduced slice or the event. Then `pnpm run bindings`, which also regenerates the store's initial state. Frontend, only for a slice that still travels as events: the arm in `ui/src/store/reducers/<slice>.ts`. Then `cargo test -p faf-domain --test conformance_fixtures` to regenerate the fixture, and `pnpm exec vitest run ui/src/store/reducer.conformance.test.ts` to prove the twin agrees. |
+| **Add a new slice** | All of the above, plus: `pub mod` in `faf-domain/src/state/mod.rs`; a variant in `events.rs` and `commands.rs`; the arm in `faf-domain/src/reducer.rs`; its update in `faf-domain/src/frontend.rs`, sent whole unless it is large ([`STATE_UPDATES.md`](STATE_UPDATES.md)), and its assignment in `ui/src/store/reducer.ts`; a variant of `Slice` in `gpui-client/src/core.rs`. |
 | **Add a backend capability** | Command + event(s) in the slice (row one); the service arm in `faf-app/src/services/<slice>.rs`; a dispatch arm in `runtime/mod.rs` for a new slice. If the command can be sent twice while the first is in flight, or can be answered out of order, it needs a guard on `ServiceCtx` (`SingleFlight`, `LatestRequest` or `SerialMutation`, see `runtime/policies.rs`): every command runs on its own task, so nothing is ordered unless you order it. An integration test in `faf-app/tests/it/<slice>.rs` with a scripted port, started and awaited through `tests/it/support.rs`; a new file is also a `mod` line in `tests/it/main.rs`. |
 | **Add an external system** | `Port` trait in `faf-app/src/ports/<name>.rs` and `pub mod` in `ports/mod.rs`; the real adapter in `infra/<name>.rs` with its fake at the bottom of the same file (or `<name>_fake.rs` when the fake is large); `pub mod` and `pub use` in `infra/mod.rs`; a field in `Ports` and an entry in `fake_ports()` and `ports_from_env()`. The map at the top of `infra/mod.rs` says which kind of adapter goes where. |
-| **Add a screen or tab** | Folder `ui/src/features/<name>/` with a `<Name>View.tsx` and its stylesheet; register it in `ui/src/features/nav/tabs.tsx` (the one place tabs are listed; `AppShell` reads that registry); add the `Tab` variant in `faf-domain/src/state/nav.rs` and `pnpm run bindings`; the label and description keys in `ui/src/i18n/catalog/en.ts` and `de.ts`. |
+| **Add a screen or tab** | Folder `ui/src/features/<name>/` with a `<Name>View.tsx` and its stylesheet; register it in `ui/src/features/nav/tabs.tsx` (the one place tabs are listed; `AppShell` reads that registry); add the `Tab` variant in `faf-domain/src/state/nav.rs` and `pnpm run bindings`; the label and description keys in the catalogues under `ui/src/i18n/catalog/`. For the native client: a view in `gpui-client/src/views/<name>.rs`, built in `views/mod.rs`. |
 | **Add something two features both need** | Put it in `ui/src/shared/` (by kind: `components/`, `hooks/`, `rules/`, `format/`, or the root), never in one feature for the other to import. `pnpm run architecture` fails the cross-feature import and says so. |
 | **Add a desktop capability that is not a domain command** | A `#[tauri::command]` in `src-tauri/src/commands.rs`, registered in `run()`; the typed call in `ui/src/ipc/native.ts` with the mirrored types. Before doing this, ask whether it is really not state: most things are, and belong in the loop. |
 | **Add or change a theme** | A `[data-theme="…"]` block in `tokens.css` + a `Theme` variant in `faf-domain/state/settings/appearance.rs`. No component changes; never hardcode a color in a component (CI rejects hex outside `tokens.css`). |
 | **Changed a cross-boundary type or a state default** | `pnpm run bindings` (it rewrites both `ui/src/ipc/bindings.ts` and the store's initial state in `ui/src/ipc/initialState.ts`), and `cargo test -p faf-domain --test conformance_fixtures` if it is a state type or a default. Both are separate CI jobs and both drift silently until they run. |
-| **Added user-facing text** | A key in `ui/src/i18n/catalog/en.ts` (the source; a missing key is a compile error) and `de.ts`; `pnpm run i18n:check --list` lists literals that slipped through, and CI fails on any (`--max 0`). |
+| **Added user-facing text** | A key in `ui/src/i18n/catalog/en.ts` (the source; a missing key is a compile error) and in the other catalogues, which fall back to English where it is missing; both clients read them; `pnpm run i18n:check --list` lists literals that slipped through, and CI fails on any (`--max 0`). |
 
 **Never:** mutate state outside a reducer · do IO outside `infra/` · put logic in a component · write a cross-boundary type by hand (`ipc/native.ts` is the one deliberate exception) · import one feature from another.
 
@@ -233,15 +263,16 @@ frontend half is where new contributors most often stop early.
 
 Integration tests share an application-wide event stream. Login starts background lobby/chat work, so setup must use `dispatch_and_wait` or a state predicate rather than discarding a fixed number of events. Subscribe before the command under test and use `support::next_event` to select its feature stream, then assert the next variant. Selecting only the expected variant would hide reordered or missing transitions. The helper has a deadline and fails on stream lag or closure. Use `support::until` for final-state assertions and explicit gates for in-flight work instead of sleeps. When changing shared runtime or login lifecycles, include event-driven consumers such as reporting in the targeted integration checks, even if their source files did not change.
 
-Prerequisites: Rust (stable), Node 20+, pnpm (`corepack enable pnpm`), Tauri prereqs (Windows: WebView2 is already present).
+Prerequisites: Rust (stable), Node 24 (`.nvmrc`), pnpm (`corepack enable pnpm`), Tauri prereqs (Windows: WebView2 is already present). The native client needs only Rust, and on Linux the packages its CI job installs.
 
 ```bash
 pnpm install           # Frontend deps (once)
 pnpm run bindings      # Regenerate ui/src/ipc/bindings.ts and initialState.ts from Rust
-pnpm run tauri dev     # Start the app (Vite + Tauri)
+pnpm run tauri dev     # Start the web client (Vite + Tauri)
+cd gpui-client && cargo run -j 1   # Start the native client
 
 cargo check -j 1       # Rust compiles (single-threaded: a full build lags the desktop)
-cargo test -p <crate> -j 1 -- <test_name>   # One test, not the workspace (AGENTS.md section 6)
+cargo test -p <crate> -j 1 -- <test_name>   # One test, not the workspace
 pnpm run lint          # ESLint, including React Hooks rules
 pnpm run typecheck     # tsc over the frontend
 pnpm test              # Frontend tests
@@ -307,6 +338,14 @@ everything after it skipped.
 | Crate layering: the boundaries in [`ARCHITECTURE.md`](ARCHITECTURE.md). | `check-architecture.mjs` |
 | Integration tests do not discard awaited receiver events to count through setup; use completed setup commands and feature-filtered event assertions. | `check-architecture.mjs` |
 | Feature isolation: `ui/src/features/<a>` does not import from `features/<b>`. Shared code goes into `ui/src/shared/`; the few real dependencies are allow-listed in the script with their reason. `shell/` and `nav/` are exempt as the composition roots. | `check-architecture.mjs` |
+| No runtime import cycles in `ui/src`, however long the way round. | `check-architecture.mjs` |
+| No replica reducer in `ui/src/store/reducers/` for a slice Rust sends whole. | `check-architecture.mjs` |
+| A service starts another service's command through `runtime::run_command`, and writes a settings group through `ctx.settings.merge_and_emit`. | `check-architecture.mjs` |
+| Dates and numbers are formatted with an explicit locale, never the operating system's. | `check-architecture.mjs` |
+| A box in `ui/src/**/*.css` that scrolls keeps its scrollbar's room (`scrollbar-gutter`), or says why not in the rule. | `check-architecture.mjs` |
+| No text saved through the wrong encoding, symbols turned into strings of accented letters. | `check-architecture.mjs` |
+| No hardcoded user-facing string in `ui/src`. | `i18n-scan.mjs --max 0` |
+| Only people author commits: no AI assistant or bot as author or co-author. | `check-commit-authors.mjs` |
 
 `pnpm check` runs what a change needs of all this ([`dev-tools.md`](dev-tools.md)).
 The frontend gate by hand:
@@ -316,13 +355,21 @@ pnpm run architecture && pnpm run typecheck && pnpm run lint && pnpm test && pnp
 ```
 
 And the Rust half, where `cargo fmt` is a separate gate that a clean clippy run
-does **not** imply. This is what CI runs; locally, AGENTS.md section 6 asks for
-`-j 1` and for single targeted tests rather than the workspace sweep:
+does **not** imply. This is what CI runs; locally, prefer `-j 1` and single
+targeted tests to the workspace sweep, which slows the whole desktop down:
 
 ```bash
 cargo test --workspace
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings -D clippy::print_stderr
+```
+
+The native client is a workspace of its own, so none of that covers it. In `gpui-client/`:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --all-targets
 ```
 
 Generated files drift if you forget them, and each command has its own CI job: `pnpm run bindings` after changing a cross-boundary Rust type or a state default (it writes the bindings and the store's initial state; the doc comments travel into the generated TypeScript too, so editing only a comment still counts), and `cargo test -p faf-domain --test conformance_fixtures` after changing a state type or a default.
@@ -331,15 +378,16 @@ Generated files drift if you forget them, and each command has its own CI job: `
 
 ## 10. Current Status
 
-- **Implemented:** 28 state slices (session, install, auth, nav, notifications, chat, clan,
-  coop, events, lobby, replays, maps, map generator, mods, leaderboard, player card,
-  reporting, reviews, social, tourney, training, tutorials, uploads, galactic war, guides,
-  client update, settings, changelog), 28 ports, 31 services, the complete loop, type
-  generation, a 14-tab shell, six shipped languages, and CI with bindings-drift and
-  reducer-conformance checks.
+- **Implemented:** the complete loop, 32 state slices, 45 ports, 14 tabs in both frontends,
+  six shipped languages, type generation, and CI with bindings-drift, reducer-conformance,
+  end-to-end and installer checks (counted 2026-12-29).
 
-  The authoritative list is `crates/faf-domain/src/state/mod.rs`: this count has gone stale
-  twice, so check it there rather than trusting the sentence above.
+  Counts go stale. The authoritative lists are `AppState` in
+  `crates/faf-domain/src/state/mod.rs`, `Ports` in `crates/faf-app/src/ports/mod.rs` and `Tab`
+  in `crates/faf-domain/src/state/nav.rs`.
+- **Two frontends:** the native client covers every tab of the web client and replaces it on
+  Windows from the release after 1.2.1 on. The web client remains the regular Linux package and
+  the Android app, so a change players see usually needs both.
 - **Real auth:** `OAuthAuth`: FAF Ory Hydra, Authorization Code + PKCE. `FakeAuth` remains
   for tests and offline dev (`FAF_FAKE_AUTH=1`).
 - **Real lobby:** `LobbyClient`: FAF lobby WebSocket protocol behind `LobbyPort`, with

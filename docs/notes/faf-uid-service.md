@@ -1,5 +1,10 @@
 # The `faf-uid` service
 
+> Written 2026-09-26. **Not used by what was built:** FAF's web client
+> ([FAForever/faf-webclient](https://github.com/FAForever/faf-webclient)) shows
+> the lobbies through the lobby server's public game list and opens no lobby
+> connection of its own (its README, 2026-12-30), so it needs no proof.
+
 What the mobile web client needs from the host that runs `faf-uid`, and what we
 need to know back about it. Written to be handed to whoever operates that host.
 

@@ -9,6 +9,13 @@ much of "add Linux support" is already done, and what specifically is not. The
 answer is that the **client** is close to portable and the **game launch** is
 the real work.
 
+> **Status on 2026-12-30: all four steps below have shipped**, and issue #115 was
+> closed on 2026-09-18. The client installs what the game needs itself
+> (`crates/faf-app/src/infra/linux_runtime/mod.rs` describes it), or runs the
+> player's own command (`launch_wrapper` in the game settings) in the Wine prefix
+> from the path settings, where it also looks for `game.prefs`. The reference
+> clients' settings are found too. macOS builds have been dropped since.
+
 ## Already there
 
 Nothing in this section needs doing.

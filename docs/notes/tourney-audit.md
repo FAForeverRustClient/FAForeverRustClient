@@ -1,5 +1,8 @@
 # Audit: the tournament feature against faf-tournaments
 
+> A dated record. Newer: [`tourney-inventory.md`](tourney-inventory.md) (2026-09-28)
+> and [`tourney-audit-2026-12.md`](tourney-audit-2026-12.md) (2026-12-11).
+
 Taken 2026-08-18. Every number below is measured rather than estimated, and every claim was
 checked against the tree. Compared against `D:\Projects\FAF\faf-tournaments`
 (`server.js`, `lib/`, `public/app*.js`).

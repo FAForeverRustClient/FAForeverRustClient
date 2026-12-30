@@ -1,6 +1,11 @@
 # A mobile web client
 
-Status: proposal, September 2026. Nothing here is built yet.
+Status: proposal, September 2026. On 2026-12-30: FAF has a web client for phones
+at webclient.faforever.com, built differently from this proposal, in a
+repository of its own
+([FAForever/faf-webclient](https://github.com/FAForever/faf-webclient)). It is
+view-only and shares no code with this client; it can steer this client over the
+web link ([`web-link.md`](../web-link.md)).
 
 The goal is a phone-shaped FAF client that runs in a mobile browser and is
 installable as a PWA: the things a player wants while away from their PC. News,

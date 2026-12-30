@@ -2,13 +2,17 @@
 
 Collected from players on 2026-08-14 and kept in their words. A snapshot, not a
 backlog: nothing here is scheduled, and the client has moved since. Verified
-against the tree on 2026-09-03:
+against the tree on 2026-12-30:
 
-- **Shipped:** switching the map generator version (item 3), the advanced
-  replay search (item 7).
-- **Not shipped:** everything else. Note that item 4 asks for saving and
-  restoring a set of enabled mods, which the "presets" in the installed mods
-  view are not: those only filter what the list shows.
+- **Shipped:** several map generators at once (item 1), switching the map
+  generator version and deleting generated maps on exit (item 3), marking games
+  and sim mods as unranked (item 5), the advanced replay search (item 7),
+  renewing an expired session (item 9).
+- **Open pull request:** searching installed maps by water and biome (item 8,
+  #981).
+- **Not shipped:** two tabs side by side (item 2), saving and restoring a set of
+  enabled mods (item 4; the "presets" in the installed mods view only filter
+  what the list shows), a mark for tournament games (item 6).
 
 ---
 

@@ -1,5 +1,9 @@
 # Moderation request: mobile web client
 
+> Written 2026-09-26 for the plan in [`mobile-web-app.md`](mobile-web-app.md).
+> The web client that was built opens no lobby connection for its visitors
+> (see the status there), so what this text asks about does not happen.
+
 Text for the ticket to the FAF moderation team. Written for readers who work
 with the moderation tools but do not necessarily work on the server, so it says
 what they will *see* rather than how it happens. The mechanism is in the

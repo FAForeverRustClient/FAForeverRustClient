@@ -1,7 +1,16 @@
 # FAForever Client
 
-A modular FAF (Supreme Commander: Forged Alliance Forever) client in **Rust + Tauri**,
-with a **React** frontend reusing the ForgeMapToolkit design system.
+A modular FAF (Supreme Commander: Forged Alliance Forever) client in **Rust**, with two
+frontends on one core:
+
+- the **native client** (`gpui-client/`, built with [GPUI](https://gpui.rs)): what the Windows
+  installer carries from the release after 1.2.1 on, and a separate download for Linux;
+- the **web client** (`src-tauri/` and `ui/`, Tauri and React, reusing the ForgeMapToolkit design
+  system): the regular Linux packages and the Android app. Up to 1.2.1 it is also what the Windows
+  installer starts by default.
+
+Both show the same state and send the same commands. See
+[`gpui-client/README.md`](gpui-client/README.md) for the native one.
 
 Architecture is the contract: see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 One source of truth in Rust, a fully state-driven UI, no per-tab logic.
@@ -13,6 +22,9 @@ The unidirectional state loop is wired end-to-end and proven:
 ```
 UI dispatch ─▶ Tauri command ─▶ service ─▶ event ─▶ reduce(AppState) ─▶ emit ─▶ store ─▶ UI
 ```
+
+The native client runs the same loop without the Tauri command and the store: it dispatches to the
+core and reads `AppState` directly.
 
 The vertical slices that established the loop, each still the reference for its pattern:
 
@@ -36,28 +48,29 @@ The vertical slices that established the loop, each still the reference for its 
   `ask_session` → `auth` (token + `faf-uid` fingerprint) → `game_info`. The OAuth access
   token reaches the lobby via an in-memory `TokenStore`, never through `AppState`.
 
-Everything since is the same shape, one slice plus service plus port each. 28 slices and 14
+Everything since is the same shape, one slice plus service plus port each. 32 slices and 14
 tabs today; `ls ui/src/features` and `crates/faf-domain/src/state/mod.rs` are the current
 answer, and `docs/PROJECT_GUIDE.md` maps them:
 
 - **play**: custom game browser and hosting, matchmaker with party and map pool vetoes,
   co-op, and Galactic War (a separate application this client only installs and starts).
 - **chat**: IRC over a binary WebSocket, with reconnect after a suspend.
-- **vault**: maps, mods, replays (vault, local and live spectate), uploads, and the Neroxis
-  map generator.
+- **vault**: maps, mods, replays (vault, local and live spectate, with an analysis of the
+  recorded commands), uploads, a 3D map view, and the Neroxis map generator.
 - **community**: tournaments against FAF's own `faf-tournaments` service, leaderboards and
   player cards, clan management, moderation reports and reviews.
-- **content**: a training hub over a community catalogue kept in a Git repository, an events
-  calendar built the same way, and FAForever/fa's patch notes read in the client.
-- **client**: settings with configurable game paths, notifications, diagnostics, and client
-  self-update from GitHub releases.
+- **content**: news, a unit database, a training hub over a community catalogue kept in a Git
+  repository, an events calendar built the same way, a link directory, and FAForever/fa's patch
+  notes read in the client.
+- **client**: settings with configurable game paths, notifications, a connectivity check,
+  diagnostics, Discord presence, the web link, and client self-update from GitHub releases.
 - **six languages** (`en`, `de`, `fr`, `ru`, `es`, `pl`): a missing translation falls back to
   English, and a missing key is a compile error. See `ui/src/i18n/`.
 
-**CI** (`.github/workflows/ci.yml`) runs tests and clippy on Linux and Windows, frontend linting,
-typecheck, build, a bindings-drift check (fails if `ui/src/ipc/bindings.ts` or `ui/src/ipc/initialState.ts`
-is stale), and a tokens-only guardrail (fails if any component CSS hardcodes a
-hex color instead of a token).
+**CI** (`.github/workflows/ci.yml`) runs tests and clippy on Linux and Windows for the core and for
+the native client, the frontend's lint, typecheck, tests and build, a 1v1 on a local FAF, an upgrade of
+the Windows installer, an Android debug build, and checks that generated files are current.
+[`docs/ci.md`](docs/ci.md) says which change runs what.
 
 Env toggles for local dev, set in the terminal or in `.env.local` (copy `.env.example`):
 - `FAF_FAKE_AUTH=1`: skip the browser login (offline fake auth)
@@ -99,6 +112,9 @@ Env toggles for local dev, set in the terminal or in `.env.local` (copy `.env.ex
 - `FAF_WEB_LINK_URL`: where the web link connects (`docs/web-link.md`), such as a local web client's
   `ws://localhost:8098/api/link`. Defaults to `wss://webclient.faforever.com/api/link`.
 
+These are the ones worth knowing. Single addresses, folders and download sources have overrides of
+their own, each read where it is used: `grep -rn '"FAF_' crates src-tauri/src gpui-client/src`.
+
 Packaged and development builds write daily `faforever-client.*.log` files to
 the operating system's application log directory. At most seven files are
 retained. Debug builds also mirror the structured log to the terminal; access
@@ -112,8 +128,15 @@ crates/
   faf-domain/   pure state + events + commands + reducer (no IO, no async)
   faf-app/      runtime loop, services, ports, infra
   faf-ipc/      generates ui/src/ipc/bindings.ts from the Rust types
-src-tauri/      thin Tauri shell (commands + event forwarding)
-ui/             React frontend (ipc bridge, Zustand store, features)
+gpui-client/    the native client, a Cargo workspace of its own on the same crates
+src-tauri/      thin Tauri shell (commands + event forwarding), the Android project
+                and the Windows installer's scripts
+ui/             React frontend (ipc bridge, Zustand store, features); the native
+                client reads its strings, colours, icons and map shaders from here
+e2e/            a local FAF in Docker and the 1v1 played on it
+scripts/        build and check scripts run through pnpm
+changelog/      one snippet per pull request, combined into the release notes
+vendor/         Valve's Steamworks library
 docs/           ARCHITECTURE.md (the contract), PROJECT_GUIDE.md (the map),
                 notes/ (dated research, not maintained). See docs/README.md.
 ```
@@ -133,19 +156,27 @@ pnpm dev                    # the interface alone, in a browser, with made-up da
 pnpm check                  # what CI would check for your changes
 ```
 
+The native client is started from its own folder, and needs neither Node nor pnpm:
+
+```bash
+cd gpui-client
+FAF_FAKE_AUTH=1 cargo run   # offline, with a local test account
+```
+
 [`docs/dev-tools.md`](docs/dev-tools.md) covers the browser mode, the inspector (F9) and session
 recordings; [`CONTRIBUTING.md`](CONTRIBUTING.md) how a change gets in.
 
 The Tauri command prepares the platform-specific helpers in the ignored `natives/`
 directory, each pinned to a version and checked against a SHA-256 digest before it
-is used: `faf-uid` for the anti-smurf fingerprint and `faf-pioneer`, FAF's Go ICE
-adapter. Neither is committed.
+is used: `faf-uid` for the anti-smurf fingerprint, `faf-pioneer`, FAF's Go ICE
+adapter, and a Java runtime for the Java one. None of them is committed.
+`pnpm run prepare:native` does the same on its own.
 
 - `FAF_SKIP_UID_DOWNLOAD=1` / `FAF_SKIP_PIONEER_DOWNLOAD=1` skip a download for an
   offline or test run.
 - `FAF_UID_PATH` / `FAF_ICE_ADAPTER_PATH` point at a locally managed binary instead.
-- Both are skipped automatically when `FAF_FAKE_AUTH` is set without
-  `FAF_REAL_LOBBY`, since neither is reachable in that mode anyway.
+- All three are skipped when `FAF_FAKE_AUTH` is set without `FAF_REAL_LOBBY`, since nothing
+  needs them in that mode.
 
 Other commands:
 
@@ -191,9 +222,11 @@ pnpm exec tauri android build --apk --target aarch64
   for the ports, so no setting, flag or environment variable brings any of it back. The
   reason is in the state from startup, a request that needs the lobby is refused with it, and
   the Play tab says it. The web link and Galactic War are not offered there either.
-- What works so far: the app starts and shows the sign-in screen, and Local replays opens it
-  offline (checked on the emulator). Signing in, the vaults and replays in the game app follow
-  in later pull requests.
+- The game itself runs in an engine app the player installs and picks in Settings or before
+  signing in: Play offline opens it for games against the AI, and Watch plays a replay in one that
+  takes replays from the client. The same page shows the FAF versions it has installed and opens or
+  shares its logs. [`docs/notes/android-game-launch.md`](docs/notes/android-game-launch.md) has the
+  details.
 
 ## Conventions
 
@@ -202,7 +235,8 @@ When you add anything, follow [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §8
 - New state → a **slice** + reducer + tests in `faf-domain/state/`.
 - New capability → a **command + event(s)** + a **service** in `faf-app/services/`.
 - New external system → a **`Port` trait** + an **`infra` impl** + a mock.
-- New screen → a **`features/<tab>/`** folder; container selects + dispatches, view uses primitives.
+- New screen → a **`features/<tab>/`** folder in `ui/src` and a view in `gpui-client/src/views/`;
+  either selects + dispatches, and composes the shared primitives.
 - After changing cross-boundary types or a state default, run `pnpm run bindings`.
 
 Never: mutate state outside a reducer; do IO outside `infra`; put logic in a component;
@@ -210,7 +244,7 @@ hand-write a cross-boundary type.
 
 CI also enforces a few repository rules that no linter catches, including a ban on
 em dashes across the whole tree. They are listed with the commands that reproduce
-them in [`docs/PROJECT_GUIDE.md`](docs/PROJECT_GUIDE.md#8-repository-guardrails).
+them in [`docs/PROJECT_GUIDE.md`](docs/PROJECT_GUIDE.md#9-repository-guardrails).
 
 ## Support the developers
 
