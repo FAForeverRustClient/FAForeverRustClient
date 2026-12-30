@@ -10,6 +10,7 @@ use gpui_kit::http_client::Url;
 use super::*;
 pub(super) use crate::map_bounds::{folder_version, official_map};
 use crate::map_bounds::{normalized_folder, official_details};
+use crate::views::replays::generated_placeholder as nameless_generated_map;
 use faf_domain::AppState;
 
 #[derive(Clone, Default)]
@@ -751,7 +752,8 @@ impl PreviewCache {
             .map(|(folder, _)| folder.to_string())
             .or_else(|| record.map(|record| record.folder_name.clone()))
             .unwrap_or_else(|| normalized_folder(map));
-        let generated = is_generated_map(&folder);
+        let nameless = nameless_generated_map(&folder);
+        let generated = nameless || is_generated_map(&folder);
         let store = cx.default_global::<SharedLocalPreviews>().store.clone();
         let (local, offline, stock_dir, playable) = core.read(cx).read(|state| {
             let data = if generated {
@@ -794,7 +796,11 @@ impl PreviewCache {
             .map(|preview| self.load_png(preview, cx))
             // A malformed data URL still follows the missing-preview path.
             .filter(|art| !matches!(*art.state.borrow(), DecodeState::InvalidData));
-        if !offline && !folder.is_empty() && local.is_none() && self.requests.first_request(&folder)
+        if !offline
+            && !folder.is_empty()
+            && !nameless
+            && local.is_none()
+            && self.requests.first_request(&folder)
         {
             self.queue_preview_request(
                 core,
@@ -1144,7 +1150,11 @@ pub(in crate::views) fn large_preview_copy(
 /// generated maps have their own load paths and need no speculative GET.
 pub(in crate::views) fn predicted_url(folder: &str, thumbnail: &str) -> Option<String> {
     let folder = normalized_folder(folder);
-    if folder.is_empty() || is_generated_map(&folder) || official_map(&folder).is_some() {
+    if folder.is_empty()
+        || is_generated_map(&folder)
+        || nameless_generated_map(&folder)
+        || official_map(&folder).is_some()
+    {
         return None;
     }
     secure_url(thumbnail).or_else(|| preview_url(&folder, false))
@@ -1224,6 +1234,17 @@ pub(in crate::views) fn png_data_bytes(data: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::{folder_version, official_metadata, OFFICIAL_MAPS};
     use super::{normalized_folder, official_map, png_data_bytes, preview_url};
+
+    #[test]
+    fn a_generated_map_without_its_full_name_asks_for_no_remote_preview() {
+        use super::{nameless_generated_map, predicted_url};
+        for name in ["Neroxis Map Generator", "neroxis_map_generator_"] {
+            assert!(nameless_generated_map(&normalized_folder(name)), "{name}");
+            assert_eq!(predicted_url(name, "/assets/mapgen-placeholder.png"), None);
+        }
+        assert!(!nameless_generated_map("some_map.v0001"));
+        assert!(predicted_url("some_map.v0001", "").is_some());
+    }
 
     #[test]
     fn installing_a_generated_map_keeps_its_recipe_size() {

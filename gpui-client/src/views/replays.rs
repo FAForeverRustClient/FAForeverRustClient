@@ -1319,7 +1319,9 @@ fn incomplete_vault_map(map: &str) -> bool {
     map.is_empty() || map.eq_ignore_ascii_case("unknown map") || generated_placeholder(map)
 }
 
-fn generated_placeholder(map: &str) -> bool {
+/// A generated map the vault lists without its full name: it has no preview
+/// to fetch or draw, only the map generator's picture.
+pub(super) fn generated_placeholder(map: &str) -> bool {
     let name = map.trim();
     name.eq_ignore_ascii_case("neroxis map generator")
         || (name
