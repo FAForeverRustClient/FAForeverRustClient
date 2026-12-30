@@ -145,7 +145,9 @@ impl Line {
             let mut actions: Vec<_> = links(text).collect();
             if contains_anchor(&message.content) {
                 if let Some(link) = Link::parse(&markup::first_link_url(&message.content)) {
-                    actions.push((0..0, link));
+                    if !actions.iter().any(|(_, existing)| existing == &link) {
+                        actions.push((0..0, link));
+                    }
                 }
             }
             Box::new(Layout {
@@ -299,9 +301,16 @@ pub(super) fn replies_on_right_click(
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Link {
-    Https(String),
+    Https {
+        url: SharedString,
+        host: SharedString,
+        kind: &'static str,
+    },
     InClient(String),
-    Game { uid: i32, live: bool },
+    Game {
+        uid: i32,
+        live: bool,
+    },
 }
 
 impl Link {
@@ -319,7 +328,31 @@ impl Link {
                 if authority.is_empty() || authority.contains(['@', '%']) {
                     return None;
                 }
-                Some(Self::Https(value.to_owned()))
+                // Build the preview once, with the line's layout. Never contact
+                // a sender-selected host or pass its URL to the image loader.
+                let parsed = reqwest::Url::parse(value).ok()?;
+                let mut host = parsed.host_str()?.to_owned();
+                if let Some(port) = parsed.port() {
+                    host.push_str(&format!(":{port}"));
+                }
+                let file = parsed.path().rsplit('/').next().unwrap_or_default();
+                let extension = file
+                    .rsplit_once('.')
+                    .map(|(_, ext)| ext.to_ascii_lowercase());
+                let kind = match extension.as_deref() {
+                    Some("jpg" | "jpeg" | "png" | "gif" | "webp" | "avif") => "chat.link.image",
+                    Some("mp4" | "webm" | "mov" | "mkv") => "chat.link.video",
+                    Some("mp3" | "ogg" | "wav" | "flac") => "chat.link.audio",
+                    Some("fafreplay" | "scfareplay") => "chat.link.replay",
+                    Some("zip" | "7z" | "rar" | "gz") => "chat.link.archive",
+                    Some("pdf") => "chat.link.pdf",
+                    _ => "chat.link.website",
+                };
+                Some(Self::Https {
+                    url: value.to_owned().into(),
+                    host: host.into(),
+                    kind,
+                })
             }
             "faf" => parse_deep_link(value)
                 .ok()
@@ -368,7 +401,7 @@ impl Link {
 
     fn label(&self) -> String {
         match self {
-            Self::Https(url) => url.clone(),
+            Self::Https { host, kind, .. } => format!("{host} · {}", t(kind)),
             Self::InClient(_) => t("chat.link.openInClient"),
             Self::Game { live: true, .. } => t("chat.link.watchLive"),
             Self::Game { live: false, .. } => t("chat.link.joinGame"),
@@ -377,7 +410,7 @@ impl Link {
 
     fn open(&self, chat: &mut ChatView, window: &mut Window, cx: &mut Context<ChatView>) {
         match self {
-            Self::Https(url) => cx.open_url(url),
+            Self::Https { url, .. } => cx.open_url(url),
             Self::InClient(url) => chat.dispatch(cx, NavCommand::OpenLink { url: url.clone() }),
             Self::Game { uid, live } => chat.open_game(*uid, *live, window, cx),
         }
@@ -694,6 +727,11 @@ impl ChatView {
                                     .ghost()
                                     .small()
                                     .max_w_full()
+                                    .when(matches!(link, Link::Https { .. }), |button| {
+                                        button
+                                            .icon(icon("external"))
+                                            .tooltip(t("chat.link.privacy"))
+                                    })
                                     .label(link.label())
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         link.open(this, window, cx)
@@ -1004,6 +1042,63 @@ mod tests {
             msgid: String::new(),
             reply_to: String::new(),
         }
+    }
+
+    #[test]
+    fn chat_link_previews_use_the_destination_without_queries_or_fragments() {
+        use super::Link;
+        for (addr, destination, expected) in [
+            (
+                "https://Example.org:8443/path/a.PNG?key=private#hash",
+                "example.org:8443",
+                "chat.link.image",
+            ),
+            (
+                "https://example.org/download?name=fake.jpg",
+                "example.org",
+                "chat.link.website",
+            ),
+            (
+                "https://example.org/a.fafreplay",
+                "example.org",
+                "chat.link.replay",
+            ),
+            (
+                "https://example.org.mp4/",
+                "example.org.mp4",
+                "chat.link.website",
+            ),
+        ] {
+            let Some(Link::Https { url, host, kind }) = Link::parse(addr) else {
+                panic!("missing link")
+            };
+            assert_eq!(url.as_ref(), addr);
+            assert_eq!(host.as_ref(), destination);
+            assert_eq!(kind, expected);
+        }
+        for value in [
+            "https://example.org@other.org/image.jpg",
+            "https://a%40b.com",
+            "https://host:invalid",
+            "http://example.org/a.jpg",
+        ] {
+            assert!(Link::parse(value).is_none());
+        }
+    }
+
+    #[test]
+    fn chat_link_previews_do_not_repeat_the_same_anchor_destination() {
+        let line = super::Line::default();
+        let mut msg = message("1", "Hawk", "2026-11-03T09:30:00Z");
+        msg.content = r#"<a href="https://example.org/a.png">https://example.org/a.png</a>"#.into();
+        assert_eq!(line.layout(&msg).links.len(), 1);
+        let line = super::Line::default();
+        msg.content = r#"<a href="https://example.org/a.png">Open picture</a>"#.into();
+        let links = &line.layout(&msg).links;
+        assert_eq!(links.len(), 1);
+        assert!(
+            matches!(&links[0].1, super::Link::Https { host, kind: "chat.link.image", .. } if host.as_ref() == "example.org")
+        );
     }
 
     #[test]
