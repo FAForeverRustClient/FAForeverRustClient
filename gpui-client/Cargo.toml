@@ -85,7 +85,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # through GPUI (wgpu).
 glow = "0.17"
 
-[dev-dependencies]
+# Atomic replacement of the native client's imported palette.
 tempfile = "3"
 
 # The tray icon (`src/tray.rs`) and notifications (`src/notifications/`),

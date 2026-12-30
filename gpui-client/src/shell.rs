@@ -521,7 +521,7 @@ impl Shell {
             ready: false,
             command_error: None,
             badges: RailBadges::default(),
-            // Matches `Tokens::load("forgeDark").install(cx)` in `main.rs`.
+            // Matches the startup palette, including any saved custom colors.
             theme: Theme::ForgeDark,
             density: UiDensity::Comfortable,
             reduce_motion: false,
@@ -820,7 +820,7 @@ impl Shell {
             self.theme = theme;
             self.density = density;
             self.reduce_motion = reduce_motion;
-            Tokens::for_theme(theme)
+            crate::theme::custom::palette(theme, cx)
                 .with_density(density)
                 .with_reduce_motion(reduce_motion)
                 .install(cx);

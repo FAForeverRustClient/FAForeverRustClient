@@ -29,7 +29,7 @@ use gpui_kit::*;
 use crate::core::{Core, HeldChanges, Slice, StateChanged};
 use crate::i18n::{t, t_args};
 use crate::tab_keys::tab_key_target;
-use crate::theme::{tokens, Tokens};
+use crate::theme::{luminance, tokens, Tokens};
 use maps::{MapIndex, PreviewCache};
 
 const SEARCH_KEY: &str = "play.search";
@@ -820,18 +820,6 @@ fn player_color_for_panel(mut color: Hsla, colors: &Tokens) -> Hsla {
     }
     color.l = low;
     color
-}
-
-fn luminance(color: Hsla) -> f32 {
-    let rgb = color.to_rgb();
-    let linear = |channel: f32| {
-        if channel <= 0.04045 {
-            channel / 12.92
-        } else {
-            ((channel + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
 }
 
 fn quick_filters_button(id: &'static str, expanded: bool, active: usize) -> Button {

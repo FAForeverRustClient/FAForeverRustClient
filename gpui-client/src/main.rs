@@ -146,7 +146,7 @@ fn main() {
         text_scale::install(cx);
         // Held for the process lifetime so shutdown flushes the log.
         cx.set_global(DiagnosticsHolder(diagnostics));
-        theme::Tokens::load("forgeDark").install(cx);
+        theme::custom::install_startup(cx);
         // A development override of the language the shell picks:
         // `FAF_LANG=de cargo run`.
         if let Ok(language) = std::env::var("FAF_LANG") {
