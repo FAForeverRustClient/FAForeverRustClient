@@ -1,0 +1,2 @@
+- Updated the libraries used for Linux desktop communication and saved sign-ins with no visible changes.
+- Updated the XML parser in the desktop shell with no visible changes.
