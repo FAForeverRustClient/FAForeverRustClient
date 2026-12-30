@@ -739,7 +739,7 @@ fn range(
     .into_any_element()
 }
 
-fn choose<T: Copy + Eq + 'static>(
+pub(super) fn choose<T: Copy + Eq + 'static>(
     id: &'static str,
     current: T,
     choices: Vec<(T, String)>,
@@ -774,6 +774,7 @@ pub(super) fn kilometres(units: i32) -> String {
 
 impl MapsView {
     pub(super) fn reset_unremembered_filters(&mut self, window: &mut Window, cx: &mut App) {
+        self.terrain.clear();
         let sort = self.filters[0].sort;
         self.filters = [Filters::vault(Preset::Featured), Filters::installed()];
         self.filters[0].sort = sort;
@@ -862,6 +863,9 @@ impl MapsView {
     }
 
     fn reset_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.online() {
+            self.terrain.clear();
+        }
         let index = self.section_index();
         self.forms[index].clear(window, cx);
         self.filters[index] = if self.online() {
@@ -983,7 +987,7 @@ impl MapsView {
                     .into_any_element()
             })
             .collect();
-        let count = form.count(cx);
+        let count = form.count(cx) + if online { 0 } else { self.terrain.count() };
         let label = if self.advanced {
             t("designSystem.searchPanel.fewer")
         } else if count == 0 {
@@ -1104,7 +1108,9 @@ impl MapsView {
         let width = vault::field("maps.view.width", width, cx).into_any_element();
         let height = vault::field("maps.view.height", height, cx).into_any_element();
         if !self.online() {
-            return vec![ranking, width, height, score, slots];
+            let mut fields = vec![ranking, width, height, score, slots];
+            fields.extend(self.terrain_fields(cx));
+            return fields;
         }
         let installation = choose(
             "maps-install-filter",

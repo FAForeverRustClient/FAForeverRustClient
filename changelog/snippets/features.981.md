@@ -1,0 +1,2 @@
+- Filter installed maps by estimated water coverage.
+- Filter installed maps by biome.
