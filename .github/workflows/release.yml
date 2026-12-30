@@ -90,6 +90,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       release_id: ${{ steps.draft.outputs.release_id }}
+      signed: ${{ steps.signing.outputs.signed }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -120,6 +121,15 @@ jobs:
             exit 1
           fi
           echo "version=$TAURI" >> "$GITHUB_OUTPUT"
+
+      # Clients that trust a signing key install nothing without a signature by
+      # it. Whether this release gets one is settled here rather than in the
+      # `sign` job, an hour of builds later. See docs/update-signing.md.
+      - name: Check the signing key
+        id: signing
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: node scripts/installer-signatures.mjs check
 
       - name: Refuse to reuse a tag
         if: ${{ !inputs.allow_existing_tag }}
@@ -233,6 +243,8 @@ jobs:
           - platform: 'ubuntu-22.04'
             args: ''
     runs-on: ${{ matrix.platform }}
+    outputs:
+      installers: ${{ steps.installers.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -310,6 +322,15 @@ jobs:
           releaseId: ${{ needs.prepare.outputs.release_id }}
           args: ${{ matrix.args }}
 
+      # For the `sign` job, which signs what was built here and not whatever
+      # the draft holds by then.
+      - name: Note the installers' checksums
+        id: installers
+        run: |
+          SUMS=$(find target/release/bundle -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) -exec sha256sum {} + | cut -d' ' -f1 | paste -sd' ')
+          [ -n "$SUMS" ] || { echo "::error::No installers in target/release/bundle."; exit 1; }
+          echo "sha256=$SUMS" >> "$GITHUB_OUTPUT"
+
   # The Windows installers. They carry the native client alone and replace an
   # installed 1.2.1 or older, which had the classic client: see
   # scripts/bundle-native-client.mjs. Their names are the ones every client
@@ -321,6 +342,8 @@ jobs:
     permissions:
       contents: write
     runs-on: windows-latest
+    outputs:
+      installers: ${{ steps.installers.outputs.sha256 }}
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -358,6 +381,15 @@ jobs:
 
       - name: Build the installers
         run: node scripts/bundle-native-client.mjs --bundles nsis,msi
+
+      # For the `sign` job, as in publish-tauri.
+      - name: Note the installers' checksums
+        id: installers
+        shell: bash
+        run: |
+          BUNDLE=target/native-installer/release/bundle
+          SUMS=$(sha256sum "$BUNDLE"/nsis/*-setup.exe "$BUNDLE"/msi/*.msi | cut -d' ' -f1 | paste -sd' ')
+          echo "sha256=$SUMS" >> "$GITHUB_OUTPUT"
 
       # Into the draft `prepare` opened, by its id, as publish-tauri does. A
       # rerun replaces the files of the run before.
@@ -613,6 +645,60 @@ jobs:
             "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$NAME" \
             --input "$APK" --jq .browser_download_url
 
+  # A line per installer in one more asset, `installer-signatures.txt`, which
+  # clients that trust a key read before they install an update. Skipped while
+  # they trust none. See docs/update-signing.md.
+  sign:
+    name: Sign the installers
+    needs: [prepare, publish-tauri, publish-windows]
+    if: ${{ needs.prepare.outputs.signed == 'true' }}
+    # For the signing key, kept like Android's. A job of its own because the
+    # builds run code from hundreds of packages, and none of that may come near
+    # the key: this one installs nothing. The reviewers are asked once more,
+    # when the builds are done.
+    environment: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: List the assets in the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
+            --jq '.[] | {name, digest}' > "$RUNNER_TEMP/assets.ndjson"
+          cat "$RUNNER_TEMP/assets.ndjson"
+
+      - name: Sign what this run built
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          BUILT_SHA256: ${{ needs.publish-tauri.outputs.installers }} ${{ needs.publish-windows.outputs.installers }}
+        run: |
+          node scripts/installer-signatures.mjs sign "$VERSION" "$RUNNER_TEMP/assets.ndjson" > "$RUNNER_TEMP/installer-signatures.txt"
+          cat "$RUNNER_TEMP/installer-signatures.txt"
+
+      - name: Upload into the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # A rerun replaces the file of the run before, as the builds do.
+          NAME=installer-signatures.txt
+          OLD=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
+            --jq ".[] | select(.name == \"$NAME\") | .id")
+          if [ -n "$OLD" ]; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$OLD"
+          fi
+          gh api --method POST -H "Content-Type: text/plain" \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$NAME" \
+            --input "$RUNNER_TEMP/$NAME" --jq .browser_download_url
+
   publish:
     name: Publish the release
     # Both desktop jobs have to succeed, so a release missing a desktop
@@ -622,12 +708,34 @@ jobs:
     # of the release key, the desktop installers go out without an APK, and
     # the failed run says so. The native Linux beta is treated the same way: a
     # broken beta build never holds back the regular client.
-    needs: [prepare, publish-tauri, publish-windows, publish-native, publish-android]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.publish-tauri.result == 'success' && needs.publish-windows.result == 'success' }}
+    # A release that is to be signed waits for its signatures: without them no
+    # client that trusts a key could install it.
+    needs: [prepare, publish-tauri, publish-windows, publish-native, publish-android, sign]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.publish-tauri.result == 'success' && needs.publish-windows.result == 'success' && (needs.sign.result == 'success' || needs.prepare.outputs.signed == 'false') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      # The Android and Linux beta builds can still run after `sign`, and they
+      # may write to the draft. All of them have ended by now, so what is
+      # checked here is what goes out. Clients that trust a key would refuse a
+      # swapped installer; older ones, and a download by hand, would not.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: ${{ needs.prepare.outputs.signed == 'true' }}
+        with:
+          persist-credentials: false
+
+      - name: Check that the installers are still the ones this run built
+        if: ${{ needs.prepare.outputs.signed == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          BUILT_SHA256: ${{ needs.publish-tauri.outputs.installers }} ${{ needs.publish-windows.outputs.installers }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
+            --jq '.[] | {name, digest}' > "$RUNNER_TEMP/assets.ndjson"
+          node scripts/installer-signatures.mjs verify "$RUNNER_TEMP/assets.ndjson"
+
       # Publishing a draft creates the tag at the commit the draft points at,
       # and fires the `published` webhook the Discord bridge posts from.
       - name: Publish the draft

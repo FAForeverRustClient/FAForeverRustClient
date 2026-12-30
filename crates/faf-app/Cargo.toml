@@ -32,6 +32,9 @@ keyring = "4.2"
 open = "5"
 url = "2"
 sha2 = "0.10"
+# Checks the signature over a client update (infra/client_update/signature.rs).
+# Already in the tree for Android, under rustls.
+ring = "0.17"
 # Git's blob ids, which GitHub's contents listing states per file: a lesson
 # on disk is compared with the repository without downloading it (see
 # infra/training.rs). Already in the tree through tungstenite and zip.

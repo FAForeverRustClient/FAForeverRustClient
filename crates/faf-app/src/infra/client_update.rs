@@ -9,8 +9,7 @@
 //! ## What is trusted, and what is not
 //!
 //! This downloads a file and then executes it, so it is worth being precise
-//! about the trust chain, which is exactly as long as the Java client's and no
-//! longer:
+//! about the trust chain:
 //!
 //! - **TLS to GitHub.** Enforced by refusing any download URL that is not
 //!   `https://`.
@@ -26,12 +25,13 @@
 //!   retained at download time, even for an asset without a published digest.
 //!   This is integrity, not authenticity: whoever can publish a
 //!   release also sets its checksum.
-//! - **Nothing else.** There is *no signature check*. Anyone who can publish a
-//!   release to the configured repository can run code on every client that
-//!   accepts the update: which is true of the Java client too, and is the
-//!   reason `tauri-plugin-updater` exists. Adopting it needs a signing key that
-//!   only a release maintainer can generate, so it is left as a follow-up
-//!   rather than faked here.
+//! - **The maintainers' signature** ([`signature`]). Once this client was
+//!   built with a trusted key, an installer without a signature by it is
+//!   neither kept nor run, whoever published the release. While
+//!   `signature/trusted-keys.txt` lists no key there is no such check, and
+//!   anyone who can publish a release to the configured repository can run
+//!   code on every client that accepts the update, which is true of the Java
+//!   client too. docs/update-signing.md says how a key gets there.
 //!
 //! The downloaded file's *name* is never taken from the API. It is built from
 //! the release version (already shape-checked by
@@ -39,6 +39,7 @@
 //! [`ASSET_SUFFIXES`], so a hostile asset name cannot influence where the client writes or what it runs.
 
 mod installer;
+mod signature;
 
 use async_trait::async_trait;
 use faf_domain::protocol::changelog::{marks_required_update, parse_release_notes};
@@ -57,6 +58,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::infra::{cache_dir, dev_env_or, env_or};
 use crate::ports::{ClientUpdatePort, DownloadProgress};
+
+pub use signature::TrustedKeys;
 
 /// Installer kinds this platform can run, best first.
 ///
@@ -161,6 +164,10 @@ fn unix_now() -> u64 {
 /// the receiver it would go to is the one that was closed.
 const DOWNLOAD_CALLED_OFF: &str = "the download was called off";
 
+/// Why a release's installer is refused when it is not the maintainers'.
+const NOT_SIGNED: &str =
+    "this installer is not signed by the client's maintainers, so it was not installed";
+
 #[derive(Debug, Clone)]
 pub struct ClientUpdateConfig {
     /// GitHub API root.
@@ -173,6 +180,8 @@ pub struct ClientUpdateConfig {
     pub download_prefix: String,
     /// Whose installers this client takes from a release.
     pub installers: InstallerFlavor,
+    /// Whose signature an installer needs. Not a variable in any build.
+    pub trusted_keys: TrustedKeys,
 }
 
 impl ClientUpdateConfig {
@@ -199,6 +208,7 @@ impl ClientUpdateConfig {
             repo,
             download_prefix,
             installers: INSTALLER_FLAVOR.get().copied().unwrap_or_default(),
+            trusted_keys: TrustedKeys::shipped(),
         }
     }
 }
@@ -389,6 +399,55 @@ impl GitHubUpdates {
         path.to_string_lossy().into_owned()
     }
 
+    /// The signatures published beside `release`'s installer.
+    async fn fetch_signatures(&self, release: &ClientRelease) -> Result<String, String> {
+        // The same folder as the installer's, which was checked.
+        let url = url::Url::parse(&release.download_url)
+            .and_then(|url| url.join(signature::FILE_NAME))
+            .map_err(|e| format!("could not find the release's signatures: {e}"))?;
+        let response = self
+            .http
+            .get(url)
+            .timeout(super::http::REQUEST_DEADLINE)
+            .header(reqwest::header::USER_AGENT, USER_AGENT)
+            .send()
+            .await
+            .map_err(|e| {
+                format!(
+                    "could not reach the release's signatures: {}",
+                    crate::infra::http::describe_transport_error(&e)
+                )
+            })?;
+        match response.status() {
+            status if status.is_success() => {}
+            reqwest::StatusCode::NOT_FOUND => return Err(NOT_SIGNED.into()),
+            status => return Err(format!("the release's signatures returned {status}")),
+        }
+        let body = crate::infra::vault_install::bounded_body(
+            response,
+            "the release's signatures",
+            signature::MAX_BYTES,
+        )
+        .await?;
+        Ok(String::from_utf8_lossy(&body).into_owned())
+    }
+
+    /// Refuse an installer the maintainers did not sign, once this client
+    /// trusts a key. `signatures` is what [`Self::fetch_signatures`] found.
+    fn check_signature(
+        &self,
+        release: &ClientRelease,
+        signatures: Option<&str>,
+        digest: &[u8; 32],
+    ) -> Result<(), String> {
+        let keys = &self.config.trusted_keys;
+        let vouched = keys.is_empty()
+            || signatures.is_some_and(|signatures| {
+                keys.vouch_for(signatures, &release.version, &release.asset_name, digest)
+            });
+        vouched.then_some(()).ok_or_else(|| NOT_SIGNED.into())
+    }
+
     async fn run_download(
         &self,
         release: &ClientRelease,
@@ -436,6 +495,21 @@ impl GitHubUpdates {
         tokio::fs::create_dir_all(directory)
             .await
             .map_err(|e| format!("could not create the download directory: {e}"))?;
+        let signatures = if self.config.trusted_keys.is_empty() {
+            None
+        } else {
+            Some(tokio::select! {
+                biased;
+                () = called_off.cancelled() => return Err(DOWNLOAD_CALLED_OFF.into()),
+                () = progress.closed() => return Err(DOWNLOAD_CALLED_OFF.into()),
+                signatures = self.fetch_signatures(release) => signatures?,
+            })
+        };
+        // Known before the download when the checksum was published. What
+        // arrives is checked again below, against its own checksum.
+        if let Some(expected) = &expected {
+            self.check_signature(release, signatures.as_deref(), expected)?;
+        }
         // A completed target only arrives through our atomic rename below, but
         // a file of the right size is not proof of the right file: it used to
         // be all this checked. The published checksum is. The size, when
@@ -582,6 +656,10 @@ impl GitHubUpdates {
                 "the downloaded installer does not match the checksum published with the release"
                     .into(),
             );
+        }
+        if let Err(error) = self.check_signature(release, signatures.as_deref(), &received) {
+            let _ = tokio::fs::remove_file(&partial).await;
+            return Err(error);
         }
 
         if let Err(error) = tokio::fs::rename(&partial, target).await {
@@ -1275,6 +1353,7 @@ mod tests {
             repo: "Org/Repo".into(),
             download_prefix: "https://github.com/Org/Repo/releases/download/".into(),
             installers: InstallerFlavor::Packaged,
+            trusted_keys: TrustedKeys::default(),
         }
     }
 
@@ -1913,6 +1992,118 @@ mod tests {
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
     }
 
+    /// A release server holding `files` by path; anything else is a 404. Also
+    /// the paths it was asked for.
+    async fn serve_files(files: Vec<(&str, String)>) -> (String, Arc<Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let files: HashMap<String, String> = files
+            .into_iter()
+            .map(|(path, body)| (path.to_string(), body))
+            .collect();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind test server");
+        let base = format!("http://{}", listener.local_addr().expect("server address"));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = asked.clone();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut head = Vec::new();
+                let mut buffer = [0_u8; 1024];
+                while !head.windows(4).any(|window| window == b"\r\n\r\n") {
+                    match socket.read(&mut buffer).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => head.extend_from_slice(&buffer[..read]),
+                    }
+                }
+                let head = String::from_utf8_lossy(&head).into_owned();
+                let path = head.split(' ').nth(1).unwrap_or_default().to_string();
+                let (status, body) = match files.get(&path) {
+                    Some(body) => ("200 OK", body.as_str()),
+                    None => ("404 Not Found", ""),
+                };
+                log.lock().unwrap().push(path);
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        (base, asked)
+    }
+
+    #[tokio::test]
+    async fn with_a_trusted_key_only_a_signed_installer_is_kept() {
+        use super::signature::tests::{signed, trusting};
+
+        const INSTALLER: &str = "/v1.0.0/client-setup.exe";
+        const SIGNATURES: &str = "/v1.0.0/installer-signatures.txt";
+        let body = "an installer";
+        let digest = sha256_of(body.as_bytes());
+        let name = "client-setup.exe";
+        let good = signed(7, "1.0.0", name, &digest);
+        let stranger = signed(9, "1.0.0", name, &digest);
+
+        let whole = Some(digest);
+        for (signatures, expected, kept, fetched) in [
+            (Some(&good), whole, true, true),
+            (Some(&good), None, true, true),
+            // Refused before the download when the checksum is known already.
+            (Some(&stranger), whole, false, false),
+            (Some(&stranger), None, false, true),
+            (None, whole, false, false),
+            (None, None, false, false),
+        ] {
+            let case = format!("{signatures:?}, {expected:?}");
+            let mut files = vec![(INSTALLER, body.to_string())];
+            files.extend(signatures.map(|signatures| (SIGNATURES, signatures.clone())));
+            let (base, asked) = serve_files(files).await;
+            let directory = tempfile::tempdir().unwrap();
+            let target = directory.path().join("faf-client-1.0.0.exe");
+            let release = ClientRelease {
+                version: "1.0.0".into(),
+                asset_name: name.into(),
+                download_url: format!("{base}{INSTALLER}"),
+                ..Default::default()
+            };
+            let client = GitHubUpdates {
+                http: reqwest::Client::new(),
+                ..GitHubUpdates::new(ClientUpdateConfig {
+                    trusted_keys: trusting(&[7]),
+                    ..config()
+                })
+            };
+            let (tx, _rx) = mpsc::channel(64);
+            let running = CancellationToken::new();
+            let outcome = client
+                .run_download_to(&release, expected, &tx, &running, &target)
+                .await;
+
+            assert_eq!(target.exists(), kept, "{case}");
+            assert_eq!(client.ready.lock().unwrap().is_some(), kept, "{case}");
+            assert!(!target.with_extension("partial").exists(), "{case}");
+            assert_eq!(
+                asked.lock().unwrap().iter().any(|path| path == INSTALLER),
+                fetched,
+                "{case}"
+            );
+            if kept {
+                outcome.unwrap_or_else(|error| panic!("{case}: {error}"));
+                continue;
+            }
+            assert_eq!(outcome.unwrap_err(), NOT_SIGNED, "{case}");
+            // Nor is a copy already in the cache a way around it.
+            std::fs::write(&target, body).unwrap();
+            let again = client
+                .run_download_to(&release, expected, &tx, &running, &target)
+                .await;
+            assert_eq!(again.unwrap_err(), NOT_SIGNED, "{case}");
+            assert!(client.ready.lock().unwrap().is_none(), "{case}");
+        }
+    }
+
     #[test]
     fn encoded_dot_segments_and_release_api_override_are_rejected() {
         let client = GitHubUpdates::new(ClientUpdateConfig {
@@ -1920,6 +2111,7 @@ mod tests {
             repo: DEFAULT_REPO.into(),
             download_prefix: format!("https://github.com/{DEFAULT_REPO}/releases/download/"),
             installers: InstallerFlavor::Packaged,
+            trusted_keys: TrustedKeys::default(),
         });
         assert!(client.is_trusted(&format!(
             "https://github.com/{DEFAULT_REPO}/releases/download/v1.2.0/setup.exe"
