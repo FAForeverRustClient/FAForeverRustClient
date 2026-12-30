@@ -386,26 +386,8 @@ jobs:
       # this tree carries a few of the latter through Tauri with no successor
       # to move to, and a gate nobody can pass gets switched off rather than
       # fixed.
-      #
-      # The first two ignores are quick-xml, reached only through `plist`, and
-      # pinned there by plist's own requirement until Tauri moves. Revisit
-      # when it does. `tauri-utils` requires plist on every platform, so
-      # quick-xml *is* linked into the shipped Windows and Linux client, not
-      # only into the build. What keeps the advisories out of reach is that
-      # nothing there parses XML with it: tauri's one `plist::from_file` reads
-      # a macOS bundle's Info.plist on restart and is compiled for macOS only,
-      # and tauri-utils only writes a plist, at bundle time. macOS is not
-      # shipped.
-      #
-      # RUSTSEC-2026-0724 is zbus, the D-Bus library, so it concerns the Linux
-      # client only: a local program that can reach ours over D-Bus can stop it
-      # receiving D-Bus messages. It gives no access to data. Only zbus 6.9.0
-      # has the fix, and the Tauri plugins require 5.x. The zbus 4.4.0 in both
-      # lockfiles belongs to an optional part of keyring that is not compiled.
-      # Revisit when z-galaxy/zbus#2264 brings the fix to 5.x or the plugins
-      # move to zbus 6 (tauri-apps/plugins-workspace#3716).
       - name: cargo audit
-        run: cargo audit --ignore RUSTSEC-2026-0194 --ignore RUSTSEC-2026-0195 --ignore RUSTSEC-2026-0724
+        run: cargo audit
 
       # The policy is in deny.toml. Without one, `check licenses` fails on
       # every crate in the tree, which is why this was never run before.
@@ -414,11 +396,9 @@ jobs:
 
       # The native client (`gpui-client/`) has a lockfile of its own, which
       # the two steps above never read. Same tools and the same policy: the
-      # root deny.toml. The quick-xml ignores are not needed: those advisories
-      # come in through Tauri, and the native tree has an unaffected quick-xml.
-      # The zbus one is: gpui's Linux side (AccessKit, ashpd, oo7) requires 5.x.
+      # root deny.toml.
       - name: cargo audit (native client)
-        run: cargo audit --file gpui-client/Cargo.lock --ignore RUSTSEC-2026-0724
+        run: cargo audit --file gpui-client/Cargo.lock
 
       - name: cargo deny (native client)
         run: cargo deny --manifest-path gpui-client/Cargo.toml --config deny.toml check licenses bans sources
