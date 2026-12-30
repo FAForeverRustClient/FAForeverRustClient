@@ -8,7 +8,7 @@ use faf_domain::state::{ReviewKind, ReviewTarget, UploadKind, UploadRequest};
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::{Disableable, Selectable, Sizable, WindowExt};
+use gpui_kit::component::{Disableable, IconName, Selectable, Sizable, WindowExt};
 use gpui_kit::prelude::*;
 
 use crate::i18n::{t, t_args};
@@ -1423,26 +1423,9 @@ impl ModsView {
         let working = matches!(&self.install_status, ModInstallStatus::Installing { uid, .. } if uid == &local.uid);
         let has_update = row.has_update();
 
-        let (bg, border, hover_bg, hover_border) = if enabled {
-            (
-                colors.surface.blend(colors.ok.opacity(0.07)),
-                colors.ok.opacity(0.55),
-                colors.surface.blend(colors.ok.opacity(0.12)),
-                colors.ok.opacity(0.75),
-            )
-        } else {
-            (
-                colors.surface,
-                colors.border,
-                colors.surface_raised,
-                colors.border_strong,
-            )
-        };
-
         let open_row = row.clone();
         let key_row = row.clone();
-        let local_remove = local.clone();
-        let folder_open = folder.clone();
+        let actions = self.installed_actions(local, cx);
         let type_version = if local.version.is_empty() {
             t(type_key(local.mod_type))
         } else {
@@ -1492,11 +1475,15 @@ impl ModsView {
             .flex()
             .items_center()
             .gap(colors.space(3))
-            .bg(bg)
+            .bg(colors.surface)
             .border_1()
-            .border_color(border)
+            .border_color(colors.border)
             .rounded(colors.radius("lg"))
-            .hover(move |style| style.bg(hover_bg).border_color(hover_border))
+            .hover(move |style| {
+                style
+                    .bg(colors.surface_raised)
+                    .border_color(colors.border_strong)
+            })
             .child(
                 div()
                     .id(SharedString::from(format!("installed-mod-open-{folder}")))
@@ -1559,10 +1546,21 @@ impl ModsView {
                             )
                             .child(
                                 div()
-                                    .truncate()
+                                    .flex()
+                                    .items_center()
+                                    .gap(colors.space(1))
                                     .text_size(px(12.))
                                     .text_color(colors.muted)
-                                    .child(type_version),
+                                    .when(enabled, |line| {
+                                        line.child(
+                                            div()
+                                                .flex_none()
+                                                .size(px(6.))
+                                                .rounded_full()
+                                                .bg(colors.ok),
+                                        )
+                                    })
+                                    .child(div().min_w_0().truncate().child(type_version)),
                             ),
                     ),
             )
@@ -1595,51 +1593,52 @@ impl ModsView {
                                 px(28.),
                                 cx,
                             ))
-                            .child(
-                                vault::square_icon_button(
-                                    SharedString::from(format!("installed-mod-folder-{folder}")),
-                                    "folder",
-                                    px(28.),
-                                    false,
-                                    cx,
-                                )
-                                .accessibility_label(t_args(
-                                    "common.openFolderNamed",
-                                    &[("name", &name)],
-                                ))
-                                .tooltip(crate::i18n::label("common.openFolder"))
-                                .on_click(cx.listener(
-                                    move |this, _, window, cx| {
-                                        this.open_folder(folder_open.clone(), window, cx);
-                                    },
-                                )),
-                            )
-                            .child(
-                                vault::square_icon_button(
-                                    SharedString::from(format!("installed-mod-remove-{folder}")),
-                                    "trash",
-                                    px(28.),
-                                    true,
-                                    cx,
-                                )
-                                .disabled(self.busy())
-                                .accessibility_label(t_args(
-                                    "mods.installed.uninstallNamed",
-                                    &[("name", &name)],
-                                ))
-                                .tooltip(t(if working {
-                                    "mods.installed.working"
-                                } else {
-                                    "mods.installed.uninstall"
-                                }))
-                                .on_click(cx.listener(
-                                    move |this, _, window, cx| {
-                                        this.confirm_uninstall(local_remove.clone(), window, cx);
-                                    },
-                                )),
-                            ),
+                            .child(actions),
                     ),
             )
+    }
+
+    fn installed_actions(&self, local: &InstalledMod, cx: &Context<Self>) -> impl IntoElement {
+        let owner = cx.weak_entity();
+        let installed = local.clone();
+        let busy = self.busy();
+        let label = t("contacts.actions");
+        crate::controls::button("installed-mod-actions")
+            .ghost()
+            .w(px(28.))
+            .h(px(28.))
+            .px_0()
+            .icon(IconName::Ellipsis)
+            .accessibility_label(format!("{label}: {}", local.display_name))
+            .tooltip(label)
+            .accessible_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                let folder = installed.folder_name.clone();
+                let remove = installed.clone();
+                let open_owner = owner.clone();
+                let remove_owner = owner.clone();
+                menu.item(
+                    PopupMenuItem::new(t("common.openFolder"))
+                        .icon(crate::theme::icon("folder"))
+                        .on_click(move |_, window, cx| {
+                            let _ = open_owner.update(cx, |this, cx| {
+                                this.open_folder(folder.clone(), window, cx);
+                            });
+                        }),
+                )
+                .separator()
+                .item(
+                    PopupMenuItem::new(t("mods.installed.uninstall"))
+                        .icon(crate::theme::icon("trash"))
+                        .disabled(busy)
+                        .on_click(move |_, window, cx| {
+                            let _ = remove_owner.update(cx, |this, cx| {
+                                if !this.busy() {
+                                    this.confirm_uninstall(remove.clone(), window, cx);
+                                }
+                            });
+                        }),
+                )
+            })
     }
 
     fn vault_details(
