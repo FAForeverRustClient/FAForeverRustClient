@@ -1,0 +1,1 @@
+- The Go ICE adapter (faf-pioneer) is now downloaded and kept up to date by the client itself.
