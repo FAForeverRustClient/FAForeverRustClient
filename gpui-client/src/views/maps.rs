@@ -5,6 +5,7 @@ mod cards;
 mod filters;
 pub(in crate::views) mod generator;
 mod saved;
+mod terrain;
 pub(super) mod vault;
 
 use std::collections::HashSet;
@@ -87,6 +88,7 @@ pub struct MapsView {
     browse_total: Option<i32>,
     browse_pages: Option<i32>,
     installed: Vec<InstalledMap>,
+    terrain: terrain::TerrainFilter,
     installed_status: MapListStatus,
     install: MapInstallStatus,
     open_folder_error: Option<String>,
@@ -212,6 +214,7 @@ impl MapsView {
             browse_total: None,
             browse_pages: None,
             installed: Vec::new(),
+            terrain: Default::default(),
             installed_status: MapListStatus::Idle,
             install: MapInstallStatus::Idle,
             open_folder_error: None,
@@ -409,6 +412,7 @@ impl MapsView {
                 }
                 let installed_changed = self.installed != maps.installed;
                 if installed_changed {
+                    self.terrain = Default::default();
                     self.installed.clone_from(&maps.installed);
                     self.installed_folders = self
                         .installed
@@ -536,6 +540,7 @@ impl MapsView {
             (
                 local
                     .into_iter()
+                    .filter(|map| self.terrain.matches(&map.folder_name))
                     .map(MapItem::Installed)
                     .collect::<Vec<_>>(),
                 0,

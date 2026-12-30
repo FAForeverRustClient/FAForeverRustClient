@@ -192,6 +192,81 @@ fn pack(blocks: &[Option<&[u8]>]) -> Vec<u8> {
 ///
 /// [`super::map_files::installed_map`] checks the name and refuses a map
 /// whose layout the generator hides.
+/// Compact search data only. No scene, image or terrain arrays survive a scan.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TerrainSummary {
+    /// Rounded share of submerged height samples across the map.
+    pub water_percent: u8,
+    /// Explicit generator biome, otherwise the environment of the base texture.
+    pub biome: Option<String>,
+}
+
+fn submerged(heights: &[u16], scale: f32, surface: Option<f32>) -> Option<u8> {
+    if heights.is_empty() || !scale.is_finite() || scale <= 0. {
+        return None;
+    }
+    let Some(level) = surface else { return Some(0) };
+    if !level.is_finite() {
+        return None;
+    }
+    let wet = heights
+        .iter()
+        .filter(|&&h| f32::from(h) * scale < level)
+        .count();
+    Some((wet as f64 * 100. / heights.len() as f64).round() as u8)
+}
+
+fn base_environment(texture: &str) -> Option<String> {
+    let mut parts = texture.trim_start_matches(['/', '\\']).split(['/', '\\']);
+    if !parts.next()?.eq_ignore_ascii_case("env") {
+        return None;
+    }
+    let name = parts.next()?;
+    if !parts.next()?.eq_ignore_ascii_case("layers")
+        || name.is_empty()
+        || name.len() > 40
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return None;
+    }
+    Some(name.to_ascii_lowercase())
+}
+
+/// Read a single installed map on demand. Hidden generator modes stay opaque.
+pub fn terrain_summary(folder_name: &str) -> Option<TerrainSummary> {
+    use faf_domain::protocol::map_generator_name::{decode, DecodedStyle};
+    let generated = decode(folder_name);
+    if generated
+        .as_ref()
+        .is_some_and(|map| map.visibility.is_some())
+    {
+        return None;
+    }
+    let bytes = read_scmap(folder_name).ok()?;
+    let scene = parse_scene(&bytes).ok()?;
+    let water_percent = submerged(
+        &scene.heights,
+        scene.height_scale,
+        scene.water.present.then_some(scene.water.elevation),
+    )?;
+    let biome = match generated.and_then(|map| map.style) {
+        Some(DecodedStyle::Custom {
+            texture_style: Some(biome),
+            ..
+        }) => Some(biome.to_ascii_lowercase()),
+        _ => scene
+            .albedo
+            .first()
+            .and_then(|layer| base_environment(&layer.texture)),
+    };
+    Some(TerrainSummary {
+        water_percent,
+        biome,
+    })
+}
+
 fn read_scmap(folder_name: &str) -> Result<Vec<u8>, String> {
     let shipped = || {
         let game = super::game_updater::find_retail_install()?;
@@ -431,6 +506,22 @@ fn find_in(folder: &Path, parts: &[String]) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn terrain_search_respects_water_level_and_base_layer_environment() {
+        use super::{base_environment, submerged};
+        assert_eq!(submerged(&[0, 1, 2, 3], 0.5, Some(1.)), Some(50));
+        assert_eq!(submerged(&[1, 2, 3], 1., Some(2.)), Some(33));
+        assert_eq!(submerged(&[0, 0], 1., None), Some(0));
+        assert_eq!(submerged(&[], 1., None), None);
+        assert_eq!(submerged(&[1], 1., Some(f32::NAN)), None);
+        assert_eq!(
+            base_environment("/env/Evergreen/layers/grass.dds").as_deref(),
+            Some("evergreen")
+        );
+        assert_eq!(base_environment("/maps/custom/layers/rock.dds"), None);
+        assert_eq!(base_environment("/env/../layers/grass.dds"), None);
+    }
+
     use super::*;
 
     #[test]
