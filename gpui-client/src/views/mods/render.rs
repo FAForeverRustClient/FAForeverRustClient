@@ -363,8 +363,55 @@ impl ModsView {
         vault::search_panel(primary, secondary, advanced.into_iter().collect(), cx)
     }
 
+    fn installed_choices(&self, cx: &mut Context<Self>) -> [Div; 2] {
+        [
+            vault::field(
+                "mods.view.type",
+                choice(
+                    "installed-mod-filter-type",
+                    self.library_filters.mod_type,
+                    &INSTALLED_TYPE_OPTIONS,
+                    cx,
+                    |this, kind, _, cx| {
+                        this.library_filters.mod_type = kind;
+                        if matches!(
+                            this.library_filters.category,
+                            LibraryCategory::Ui | LibraryCategory::Sim
+                        ) {
+                            this.library_filters.category = LibraryCategory::All;
+                        }
+                        this.refresh_rows(cx);
+                        cx.notify();
+                    },
+                ),
+                cx,
+            ),
+            vault::field(
+                "mods.installed.stateLabel",
+                choice(
+                    "installed-mod-filter-state",
+                    self.library_filters.enabled,
+                    &STATE_OPTIONS,
+                    cx,
+                    |this, enabled, _, cx| {
+                        this.library_filters.enabled = enabled;
+                        if matches!(
+                            this.library_filters.category,
+                            LibraryCategory::Enabled | LibraryCategory::Disabled
+                        ) {
+                            this.library_filters.category = LibraryCategory::All;
+                        }
+                        this.refresh_rows(cx);
+                        cx.notify();
+                    },
+                ),
+                cx,
+            ),
+        ]
+    }
+
     fn installed_search(&self, cx: &mut Context<Self>) -> Div {
-        let primary = vec![
+        let mut primary = vec![
             grow(
                 vault::field(
                     "mods.view.mod",
@@ -386,6 +433,10 @@ impl ModsView {
                 cx,
             ),
         ];
+        let choices_visible = vault::four_column_search(cx);
+        if choices_visible {
+            primary.extend(self.installed_choices(cx).map(|field| grow(field, cx)));
+        }
         let mut secondary: Vec<_> = LIBRARY_CATEGORIES
             .into_iter()
             .enumerate()
@@ -415,13 +466,14 @@ impl ModsView {
             .collect();
         let mut defaults = LibraryFilters::default();
         defaults.choose(self.library_filters.category);
-        let hidden = usize::from(self.library_filters.mod_type != defaults.mod_type)
-            + usize::from(self.library_filters.enabled != defaults.enabled)
-            + usize::from(self.library_filters.ranked.is_some())
-            + usize::from(
-                !self.library_rating_min.read(cx).value().is_empty()
-                    || !self.library_rating_max.read(cx).value().is_empty(),
-            );
+        let hidden =
+            usize::from(!choices_visible && self.library_filters.mod_type != defaults.mod_type)
+                + usize::from(!choices_visible && self.library_filters.enabled != defaults.enabled)
+                + usize::from(self.library_filters.ranked.is_some())
+                + usize::from(
+                    !self.library_rating_min.read(cx).value().is_empty()
+                        || !self.library_rating_max.read(cx).value().is_empty(),
+                );
         secondary.push(div().flex_1().into_any_element());
         secondary.push(
             more("installed-mod-advanced", self.library_advanced, hidden, cx)
@@ -437,51 +489,14 @@ impl ModsView {
                 .into_any_element(),
         );
         let advanced = if self.library_advanced {
-            vec![
-                vault::field(
-                    "mods.view.type",
-                    choice(
-                        "installed-mod-filter-type",
-                        self.library_filters.mod_type,
-                        &INSTALLED_TYPE_OPTIONS,
-                        cx,
-                        |this, kind, _, cx| {
-                            this.library_filters.mod_type = kind;
-                            if matches!(
-                                this.library_filters.category,
-                                LibraryCategory::Ui | LibraryCategory::Sim
-                            ) {
-                                this.library_filters.category = LibraryCategory::All;
-                            }
-                            this.refresh_rows(cx);
-                            cx.notify();
-                        },
-                    ),
-                    cx,
-                )
-                .into_any_element(),
-                vault::field(
-                    "mods.installed.stateLabel",
-                    choice(
-                        "installed-mod-filter-state",
-                        self.library_filters.enabled,
-                        &STATE_OPTIONS,
-                        cx,
-                        |this, enabled, _, cx| {
-                            this.library_filters.enabled = enabled;
-                            if matches!(
-                                this.library_filters.category,
-                                LibraryCategory::Enabled | LibraryCategory::Disabled
-                            ) {
-                                this.library_filters.category = LibraryCategory::All;
-                            }
-                            this.refresh_rows(cx);
-                            cx.notify();
-                        },
-                    ),
-                    cx,
-                )
-                .into_any_element(),
+            let mut fields = Vec::new();
+            if !choices_visible {
+                fields.extend(
+                    self.installed_choices(cx)
+                        .map(|field| field.into_any_element()),
+                );
+            }
+            fields.extend([
                 vault::field(
                     "mods.view.ranking",
                     choice(
@@ -503,7 +518,8 @@ impl ModsView {
                     &self.library_rating_min,
                     &self.library_rating_max,
                 ),
-            ]
+            ]);
+            fields
         } else {
             Vec::new()
         };
