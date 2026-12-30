@@ -1,0 +1,2 @@
+- Filter installed maps by width and height directly from the search row on wide windows.
+- Filter installed mods by type and state directly from the search row on wide windows.
