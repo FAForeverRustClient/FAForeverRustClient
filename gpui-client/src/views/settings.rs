@@ -1022,14 +1022,13 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         match self.active_section {
-            SettingsSection::General => vec![general::render_general_panel(
+            SettingsSection::General => general::render_general_panels(
                 &self.core,
                 &self.settings.general,
                 &self.settings.events,
                 self.settings.chat.use_24_hour_time,
                 colors,
-            )
-            .into_any_element()],
+            ),
             SettingsSection::Updates => vec![general::render_updates_panel(
                 &self.core,
                 &self.settings.updates,

@@ -1831,6 +1831,7 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "settings.title": "Einstellungen",
   "settings.intro": "Einstellungen werden automatisch gespeichert und über das Backend abgeglichen.",
   "settings.category.advanced": "Erweitert",
+  "settings.category.navigation": "Navigation",
   "settings.category.region": "Sprache und Region",
   "settings.category.events": "Ereignisse",
   "settings.category.saving": "Änderungen werden automatisch gespeichert, außer bei Feldern mit Speichern-Taste.",
