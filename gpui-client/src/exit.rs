@@ -208,6 +208,22 @@ fn set_windows_visible(cx: &mut App, visible: bool) {
     }
     if visible {
         cx.activate(true);
+    } else {
+        crate::http::pictures::trim_cold(cx);
+        crate::views::play::trim_local_previews(cx, true);
+    }
+}
+
+/// Whether `window` is currently minimized.
+pub(crate) fn is_window_minimized(window: &Window) -> bool {
+    #[cfg(windows)]
+    {
+        window.is_minimized_state()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        false
     }
 }
 

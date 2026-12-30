@@ -10,6 +10,7 @@ mod host;
 mod join;
 pub mod join_progress;
 pub(super) mod maps;
+pub(crate) use maps::trim_local_previews;
 mod matchmaker;
 pub(crate) mod preview;
 

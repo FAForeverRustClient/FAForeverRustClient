@@ -11,6 +11,11 @@ use gpui_kit::*;
 
 const MAX_BYTES: usize = 48 * 1024 * 1024;
 const MAX_ENTRIES: usize = 512;
+/// Warm LRU cap retained when the window merely loses focus (for example when
+/// switching to another monitor or app) so returning and flipping tabs avoids
+/// re-decoding recent map previews and avatars from disk.
+const BACKGROUND_MAX_BYTES: usize = 24 * 1024 * 1024;
+const BACKGROUND_MAX_ENTRIES: usize = 256;
 
 #[derive(Default)]
 struct Pictures {
@@ -852,9 +857,21 @@ fn schedule_trim(cx: &mut App) {
     }
 }
 
+/// Trim cold decoded pictures down to the warm background LRU cap when the
+/// window loses focus without being minimized, keeping recently visited tabs
+/// decoded in RAM and GPU memory for fast tab switches on return.
+pub(crate) fn trim_background(cx: &mut App) {
+    if !cx.has_global::<Pictures>() {
+        return;
+    }
+    cx.update_global::<Pictures, _>(|cache, cx| {
+        cache.trim_to(cx, BACKGROUND_MAX_ENTRIES, BACKGROUND_MAX_BYTES);
+    });
+}
+
 /// Drop every decoded picture that is not currently shown in any window,
-/// releasing both RAM and GPU atlas tiles (e.g. when the main window is
-/// minimized).
+/// releasing both RAM and GPU atlas tiles (when the main window is minimized
+/// or hidden to the tray).
 pub(crate) fn trim_cold(cx: &mut App) {
     if !cx.has_global::<Pictures>() {
         return;
@@ -880,10 +897,10 @@ pub(crate) fn trim_cold(cx: &mut App) {
             }
             cx.remove_asset::<Picture>(&key);
         }
-        let remaining = Budget {
-            count: cache.entries.len(),
-            bytes: cache.entries.values().filter_map(|e| e.bytes).sum(),
-        };
+        let remaining = Budget::foreground(
+            cache.entries.len(),
+            cache.entries.values().filter_map(|e| e.bytes).sum(),
+        );
         cache.over_budget = remaining.exceeded();
         released
     });
@@ -898,11 +915,15 @@ fn trim(cx: &mut App) -> bool {
 
 impl Pictures {
     fn trim(&mut self, cx: &mut App) -> bool {
+        // Only the timer owns this flag. An extra trim on focus loss must
+        // not let a second timer start while the first one is asleep.
+        self.scheduled = self.trim_to(cx, MAX_ENTRIES, MAX_BYTES);
+        self.scheduled
+    }
+
+    fn trim_to(&mut self, cx: &mut App, max_entries: usize, max_bytes: usize) -> bool {
         let cache = self;
-        let mut budget = Budget {
-            count: cache.entries.len(),
-            bytes: 0,
-        };
+        let mut budget = Budget::with_limits(cache.entries.len(), 0, max_entries, max_bytes);
         let mut pending = false;
         cache.pending_warm = 0;
         for (source, entry) in &mut cache.entries {
@@ -945,8 +966,7 @@ impl Pictures {
                 cx.remove_asset::<Picture>(&key);
             }
         }
-        cache.over_budget = budget.exceeded();
-        cache.scheduled = pending;
+        cache.over_budget = Budget::foreground(budget.count, budget.bytes).exceeded();
         for image in released {
             cx.drop_image(image, None);
         }
@@ -957,11 +977,26 @@ impl Pictures {
 struct Budget {
     count: usize,
     bytes: usize,
+    max_entries: usize,
+    max_bytes: usize,
 }
 
 impl Budget {
+    fn foreground(count: usize, bytes: usize) -> Self {
+        Self::with_limits(count, bytes, MAX_ENTRIES, MAX_BYTES)
+    }
+
+    fn with_limits(count: usize, bytes: usize, max_entries: usize, max_bytes: usize) -> Self {
+        Self {
+            count,
+            bytes,
+            max_entries,
+            max_bytes,
+        }
+    }
+
     fn exceeded(&self) -> bool {
-        self.count > MAX_ENTRIES || self.bytes > MAX_BYTES
+        self.count > self.max_entries || self.bytes > self.max_bytes
     }
 
     fn evictions<K>(&mut self, cold: impl Iterator<Item = (Instant, K, Option<usize>)>) -> Vec<K> {
@@ -976,7 +1011,7 @@ impl Budget {
             if !self.exceeded() {
                 break;
             }
-            if size == 0 && self.count <= MAX_ENTRIES {
+            if size == 0 && self.count <= self.max_entries {
                 continue;
             }
             evict.push(key);
@@ -991,7 +1026,8 @@ impl Budget {
 mod tests {
     use super::{
         blurred, covering, fitted, mask, masked, shrink, tile_width, unfitted, Budget, Finish,
-        FramePictures, Resource, MAX_BYTES, MAX_ENTRIES,
+        FramePictures, Resource, BACKGROUND_MAX_BYTES, BACKGROUND_MAX_ENTRIES, MAX_BYTES,
+        MAX_ENTRIES,
     };
     use std::time::{Duration, Instant};
 
@@ -1205,16 +1241,10 @@ mod tests {
         let now = Instant::now();
         let older = now - Duration::from_secs(1);
         let cold = [(now, "recent", Some(10)), (older, "old", Some(20))];
-        let mut budget = Budget {
-            count: 3,
-            bytes: MAX_BYTES + 20,
-        };
+        let mut budget = Budget::foreground(3, MAX_BYTES + 20);
         assert_eq!(budget.evictions(cold.into_iter()), ["old"]);
         assert!(!budget.exceeded());
-        let mut budget = Budget {
-            count: 3,
-            bytes: MAX_BYTES + 31,
-        };
+        let mut budget = Budget::foreground(3, MAX_BYTES + 31);
         assert_eq!(budget.evictions(cold.into_iter()), ["old", "recent"]);
         // The last picture was pinned until the user left the tab.
         assert!(budget.exceeded());
@@ -1222,6 +1252,26 @@ mod tests {
             budget.evictions([(now, "released", Some(MAX_BYTES + 1))].into_iter()),
             ["released"]
         );
+        assert!(!budget.exceeded());
+    }
+
+    #[test]
+    fn background_budget_retains_recent_cold_entries_and_evicts_oldest() {
+        let now = Instant::now();
+        let older = now - Duration::from_secs(2);
+        let oldest = now - Duration::from_secs(5);
+        let cold = [
+            (now, "recent", Some(10 * 1024 * 1024)),
+            (older, "mid", Some(10 * 1024 * 1024)),
+            (oldest, "oldest", Some(10 * 1024 * 1024)),
+        ];
+        let mut budget = Budget::with_limits(
+            3,
+            30 * 1024 * 1024,
+            BACKGROUND_MAX_ENTRIES,
+            BACKGROUND_MAX_BYTES,
+        );
+        assert_eq!(budget.evictions(cold.into_iter()), ["oldest"]);
         assert!(!budget.exceeded());
     }
 
@@ -1275,10 +1325,7 @@ mod tests {
     #[test]
     fn pressure_keeps_pending_downloads_until_completion() {
         let now = Instant::now();
-        let mut budget = Budget {
-            count: MAX_ENTRIES + 2,
-            bytes: 0,
-        };
+        let mut budget = Budget::foreground(MAX_ENTRIES + 2, 0);
         let cold = [(now, "pending", None), (now, "failed", Some(0))];
         assert_eq!(budget.evictions(cold.into_iter()), ["failed"]);
         assert!(budget.exceeded());

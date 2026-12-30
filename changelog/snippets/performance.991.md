@@ -1,0 +1,2 @@
+- Recent avatars and map previews reappear faster when you return from another window.
+- Tabs and dialogs reuse local and generated map previews.
