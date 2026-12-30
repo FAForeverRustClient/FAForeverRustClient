@@ -151,9 +151,9 @@ the scale. Both reference clients convert:
 - Python: spin box 0 to 100 (percent) then `random.randrange(min, max+1) / 100`
 
 We are missing the division. Sliders up to 127 in
-[GenerateMapModal.tsx:412](ui/src/features/maps/GenerateMapModal.tsx:412) and `:423`, passed
+[GenerateMapModal.tsx:412](../../ui/src/features/maps/GenerateMapModal.tsx#L412) and `:423`, passed
 through raw in
-[protocol/map_generator.rs:554-571](crates/faf-domain/src/protocol/map_generator.rs:554). The
+[protocol/map_generator.rs:554-571](../../crates/faf-domain/src/protocol/map_generator.rs#L554). The
 comment on `:302` states the opposite outright and needs correcting.
 
 **Effect:** an untouched slider stays `None` and emits no flag, so it works. Move it once and the
@@ -191,7 +191,7 @@ The symmetry rule is the subtlest: `POINT3` has 3 symmetry points, `XZ`/`X`/`Z`/
 ```rust
 options.command_line_args.split_whitespace()
 ```
-[protocol/map_generator.rs:466](crates/faf-domain/src/protocol/map_generator.rs:466)
+[protocol/map_generator.rs:466](../../crates/faf-domain/src/protocol/map_generator.rs#L466)
 
 `--folder-path "C:\Users\Max Mustermann\maps"` becomes four arguments. The Java client has the same
 bug (`split(" ")`); the Python client does not, because it uses `shlex.split`. Since the goal is to
@@ -206,7 +206,7 @@ header) and caches them in `release_tags`.
 ### 4.5 GAP P1: option lists are not cached
 
 `load_options` starts six JVM processes every time the dialog opens
-([services/map_generator.rs:180-189](crates/faf-app/src/services/map_generator.rs:180)). Python
+([services/map_generator.rs:180-189](../../crates/faf-app/src/services/map_generator.rs#L180)). Python
 extracts once per generator version and puts the result in `mapgen_options.json`.
 
 A cache makes all the more sense because within a version the lists cannot change by definition.
@@ -227,7 +227,7 @@ On sizes we are missing 576, 704, 832, 896 and 960 against Java's grid; we do ha
 ### 4.7 MISSING P1: no generator log
 
 Python writes `map_generator.log`; Java logs through `faf-map-generator`. We deliberately log only
-*that* a line arrived ([infra/map_generator.rs:354](crates/faf-app/src/infra/map_generator.rs:354)).
+*that* a line arrived ([infra/map_generator.rs:354](../../crates/faf-app/src/infra/map_generator.rs#L354)).
 On a failure the user sees the first stderr line and nothing else.
 
 ### 4.8 MISSING P2: no confirmation prompt on join
@@ -288,7 +288,7 @@ single map.
 
 `--preview-path <folder>` writes the preview PNGs separately. We currently read the preview out of
 the map folder and try nine filename variants to find it
-([infra/map_generator.rs:474-531](crates/faf-app/src/infra/map_generator.rs:474)). Pointing
+([infra/map_generator.rs:474-531](../../crates/faf-app/src/infra/map_generator.rs#L474)). Pointing
 `--preview-path` at a temporary directory removes the guessing entirely.
 
 Note: this only applies in casual mode (`allowDebug()`); tournament and blind maps have no preview
@@ -418,7 +418,7 @@ in 1.22.1 they are `hidden`, not removed. Keeping them is the safer choice.
 | # | Item | Why not yet |
 |---|---|---|
 | 12 | A confirmation prompt before generating on lobby join | Needs a new field in the settings schema and a change to the join path, both outside the mapgen module |
-| 17 | "Delete generated maps on exit" | Also the settings schema plus a shutdown hook; the manual `CleanUp` command with favourite protection already exists |
+| 17 | "Delete generated maps on exit" | Also the settings schema plus a shutdown hook; the manual `CleanUp` command with favourite protection already exists. **Done since:** maps the player did not keep are removed when the client exits (`App::sweep_generated_maps`) |
 
 ### Verification
 

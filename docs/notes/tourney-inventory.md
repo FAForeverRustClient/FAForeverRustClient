@@ -6,10 +6,10 @@ replacement for the tournament website.
 - **Reference**: `FAForeverRustClient/faf-tournaments` at `d2cac09`
   (2026-09-28 16:09 +0200). It is the source of truth for behaviour.
 - **Client**: `develop` at `c568b94`.
-- **Supersedes** `tourney-features.md` and the open items of `tourney-audit.md`.
-  Both were written on 2026-08-19 against a local copy of the website that no
-  longer exists. Since that day the website has grown by **7,782 lines and lost
-  680** (`server.js` +2,446, `lib/swiss.js` +640, `app.results.js` +1,109,
+- **Supersedes** two earlier notes, a feature list and an audit, which are only in
+  the git history now. Both were written on 2026-08-19 against a local copy of
+  the website that no longer exists. Since that day the website has grown by
+  **7,782 lines and lost 680** (`server.js` +2,446, `lib/swiss.js` +640, `app.results.js` +1,109,
   `app.bracket.js` +960, two new modules `lib/picks.js` and `lib/presets.js`),
   so several of their statuses are now wrong. Section 9 lists which.
 
@@ -83,7 +83,7 @@ These come first because each one is a defect in what already ships.
 | 1.5 | **Starting a bracket with opponent picking on leaves the event with no way forward.** `start_bracket` answers `{picking: 1}` and opens a pick phase; the client has no pick phase UI and does not call `pick_opponent`. | `server.js` `start_bracket` | The draw waits for picks nobody can make from the client |
 | 1.6 | **The Swiss start dialog asks for a round count that the server ignores** when record cuts are on (`rounds: cutRounds || c.rounds`). | `BracketSetupDialog.tsx`, `server.js` `start_bracket` | Misleading; the number typed is silently replaced |
 | 1.7 | **"Host game" is offered to everyone on every playable match**, not to the two sides. | `BracketView.tsx` "Hosting is offered to everyone watching" | Issue #367 item 3 |
-| 1.8 | **Events created in the client can never take player-reported scores.** `create_body` sends `playerReporting: false` on purpose, and nothing can turn it back on (`edit_info`'s "Allow players to submit scores" is not offered). The website's default is on. | `tourney-features.md` §3 "report_submit" | A decision of 2026-08-18 that contradicts "replicate the website" |
+| 1.8 | **Events created in the client can never take player-reported scores.** `create_body` sends `playerReporting: false` on purpose, and nothing can turn it back on (`edit_info`'s "Allow players to submit scores" is not offered). The website's default is on. | `protocol/tourney.rs` `create_body` | A decision of 2026-08-18 that contradicts "replicate the website" |
 | 1.9 | **An organiser's forfeit or declared winner never reached the server.** Found while fixing 1.4: the service's `clean()`, meant to drop blank replay-id rows, also set `winner` and `forfeit` to `None`, and it ran on the organiser's `report` too. | `services/tourney.rs` `clean` | Every walkover and every declared winner entered in the client arrived as a bare match id, and the server refused it or recorded nothing |
 | 1.10 | **Saving an event's settings in the client switched player reporting off.** Found while fixing 1.8: `edit_info_body` sent `playerReporting: false` just like `create_body`, so an event created on the website lost the setting the first time an organiser saved its details here. | `protocol/tourney.rs` `merge_shared` | Players of that event could no longer submit scores, with nothing on screen to say why |
 
@@ -677,7 +677,7 @@ From `/auth/faf/me`: everything but `discord` (`fafId`, `fafName`, `editor`,
 - **No server work.** The client talks to the same server with a Bearer token,
   so replicating the website is client work only.
 
-## 9. Statuses in `tourney-features.md` that are now wrong
+## 9. Statuses in the earlier feature list that are now wrong
 
 | Old status | Now |
 |---|---|

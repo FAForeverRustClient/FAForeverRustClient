@@ -1,27 +1,33 @@
 # Native smoke test
 
 The automated suites cover the reducers, the runtime's command policy, the
-services against fake ports and the mounted UI. None of them start the real
-game, talk to the live lobby server or render in WebView2. This checklist is
-the part only a person at a native build can do. Run it before a release and
-after any change to joining, replay preparation, tournaments or the state
-mirror.
+services against fake ports and the mounted UI, and the end-to-end job plays a
+1v1 on a local FAF with a stand-in for the game. None of them start the real
+game, talk to the live lobby server or draw the client a player sees. This
+checklist is the part only a person at a release build can do. Run it before a
+release and after any change to joining, replay preparation, tournaments or the
+state mirror.
+
+Run it on what the platform ships: the native client on Windows, the web client
+on Linux. Log lines that name the webview exist in the web client only.
 
 Each step names what to look for. "Log" means the client log; search it for
 the quoted text.
 
 ## Before starting
 
-- Start from a release build (`pnpm tauri build`), not the dev server: the
-  timings below are meaningless under a debug build.
+- Start from a release build, not a debug one: the timings below are
+  meaningless there. The native client:
+  `cargo build --release --locked --manifest-path gpui-client/Cargo.toml`. The
+  web client: `pnpm tauri build`.
 - Set `FAF_STATE_CENSUS=1` before launching the release build for sections 1 and 8. Without it, release builds skip the state size measurements.
 - Note the time, so the log lines from this run are easy to find.
 
 ## 1. Startup and state size
 
 1. Log in with a normal account.
-2. Log: `webview hydration snapshot` appears once, with `bytes` and
-   `copy_seconds`. Write both down.
+2. Web client, log: `webview hydration snapshot` appears once, with `bytes`
+   and `copy_seconds`. Write both down.
 3. Wait two minutes on the Play tab. Log: `state census` appears with a total
    and per-slice sizes, largest first. Write down the total and the three
    largest slices.
@@ -75,14 +81,17 @@ the quoted text.
 2. Log, for the whole run: look for
    - `reducing an event held the state write lock this long` (backend reduce
      over 25 ms, with the event name);
-   - `applying backend events cost the webview this much` (webview apply time
-     per 30-second window, with the slowest event);
-   - `the webview was busy for most of the last five seconds` (stalls, with
-     where);
-   - `webview event stream fell behind; sent a full state snapshot`, with
-     `bytes` and `seconds`;
-   - `a command waited for a free slot before it could start`.
+   - `a command waited for a free slot before it could start`;
+   - web client: `applying backend events cost the webview this much` (webview
+     apply time per 30-second window, with the slowest event);
+   - web client: `the webview was busy for most of the last five seconds`
+     (stalls, with where);
+   - web client: `webview event stream fell behind; sent a full state snapshot`,
+     with `bytes` and `seconds`.
    Write down every occurrence with its numbers.
+3. Native client: write down the figures under Settings, Diagnostics,
+   Performance. [`gpui-client/BENCHMARKS.md`](../gpui-client/BENCHMARKS.md) has
+   the measurements for a before and after comparison.
 
 ## 8. Long session
 

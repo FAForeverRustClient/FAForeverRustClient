@@ -1,5 +1,8 @@
 # Map catalogue wire budget
 
+> A dated measurement, not maintained. It is about the web client: the native
+> client reads the state in the same process and never crosses this wire.
+
 Measured on 2026-11-02 from decoded production disk catalogues: 9,332 map records and 1,953 mod records. No catalogue text, account data or local filesystem paths are bundled with this report. Sizes below are compact UTF-8 JSON bytes, not heap measurements.
 
 ## Method

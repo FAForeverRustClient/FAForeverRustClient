@@ -1,7 +1,10 @@
 # Development tools
 
 What helps while working on the client. None of it is in a build: the code is
-in `ui/src/dev`, and `main.tsx` only loads it under Vite's dev server.
+in `ui/src/dev`, and `main.tsx` only loads it under Vite's dev server. The native
+client has the same inspector (F9), recordings and `.env.local` in its debug
+builds, from `gpui-client/src/dev`; a recording made in either plays in both. See
+[`gpui-client/README.md`](../gpui-client/README.md#development-tools).
 
 ## The interface in a browser
 

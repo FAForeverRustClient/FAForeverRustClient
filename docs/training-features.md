@@ -57,8 +57,8 @@ Two filter behaviours are deliberate and easy to mistake for bugs:
 
 ### The lessons (`training.section.lessons`)
 
-See [Lessons](#lessons-none-exist-yet) below: the section exists, and it says
-plainly that there is no playable lesson yet.
+See [Lessons](#lessons) below. With no playable lesson in the catalogue it says
+plainly that there is none yet.
 
 ### Replay review requests
 
@@ -145,28 +145,30 @@ answers 401 to a request that carried it. When that happens, public reads fall
 back to anonymous, so the queue still loads and the tab shows the sign-in
 button again.
 
-### Lessons: none exist yet
+### Lessons
 
-A lesson here means something the client can *start*: it patches the `tutorials`
-featured mod, fetches the map and opens an offline game. The launch path in
-`services/tutorials.rs` exists (and refuses while Forged Alliance is already
-running), but nothing reaches it today: the catalogue has no lesson entries,
-and no entry carries a map or scenario to launch. The first one, "Reclaim 01",
-is waiting for its map.
+A lesson here means something the client can *start*. The catalogue repository
+holds them as scripted map folders under `lessons/`; the client downloads one,
+opens it as an offline game and keeps the best run
+([A lesson the catalogue holds itself](training-catalogue.md#a-lesson-the-catalogue-holds-itself)).
+On 2026-12-30 it held two, "Gunships against flak" and "Balance your economy".
+Adding one is a commit there and needs no client release. The launch is in
+`services/training.rs`; the buttons are in `LessonLauncher.tsx` and
+`gpui-client/src/views/training/lessons.rs`.
 
-So the section stays and says exactly that, in every language: there is no
-playable lesson yet, with a link to the FAF wiki in the meantime. It does not
-promise that one will appear by itself, because wiring a launchable entry into
-the section is still client work. A catalogue entry of kind `lesson` that only
-has a URL is offered as "Open lesson page", never as "Start".
+The snapshot built into the client has no lessons, so a first start without a
+network shows the section with no playable lesson and a link to the FAF wiki. A
+catalogue entry of kind `lesson` that only has a URL is offered as "Open lesson
+page", never as "Start".
 
-What a scenario would be is a design question, not a client one. The useful
-shape is closer to a chess puzzle than to a co-op mission: a fixed starting
-position, one thing to get right, a win condition that fires when they do.
-That is a small amount of Lua next to a scripted campaign map, but it is still
-authoring work, and the bottleneck is a person who knows both the map editor
-and what a player at a given rating gets wrong. Nothing in the client needs to
-change when that person appears.
+`services/tutorials.rs`, the launch path for the lessons of FAF's own tutorial
+API, is still in the tree, but no screen reaches it.
+
+The useful shape of a lesson is closer to a chess puzzle than to a co-op
+mission: a fixed starting position, one thing to get right, a win condition that
+fires when they do. That is a small amount of Lua next to a scripted campaign
+map, but it is still authoring work, and the bottleneck is a person who knows
+both the map editor and what a player at a given rating gets wrong.
 
 ### Submissions
 

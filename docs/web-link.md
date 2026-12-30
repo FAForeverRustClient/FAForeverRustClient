@@ -24,8 +24,9 @@ for a connection.
   published keys (`/.well-known/jwks.json`), the issuer, the expiry, and that
   the token was issued to this client's OAuth client (`aud`; the Python
   client's id is accepted too, since remembered logins from before the switch
-  are still renewed under it, see `infra/oauth.rs`). An ID token names the
-  player and nothing more: neither the API nor the lobby accepts it. The
+  are still renewed under it, see `infra/oauth.rs`). An ID token says
+  who the player is (account name and email address) and opens nothing: neither
+  the API nor the lobby accepts it. The
   server does not store it. A fresh one comes with every token renewal
   (`infra/session.rs` keeps it beside the access token).
 - Nothing about the computer itself is sent: only the client's name and
@@ -118,4 +119,4 @@ as before.
 | `faf-app/src/infra/web_link.rs` | The WebSocket (`FAF_WEB_LINK_URL` overrides the address; `wss://` only, or `ws://` to this machine). |
 | `faf-app/src/services/web_link.rs` | The loop: connect while wanted, publish, answer, report, reconnect. Started next to Rich Presence. |
 | `faf-app/tests/it/web_link.rs` | The loop against a scripted socket and lobby. |
-| `ui/src/features/settings/WebLinkSettingsSection.tsx` | The switch. |
+| `ui/src/features/settings/WebLinkSettingsSection.tsx`, `gpui-client/src/views/settings/account.rs` | The switch, in the web and the native client. |

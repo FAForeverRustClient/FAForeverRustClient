@@ -16,7 +16,8 @@ not in this repository and cannot be.
 - Turns off with one switch, under Settings, Notifications, "FAF goes live".
   On by default, and shown only in a client that can check.
 
-A channel that has been live for three hours is announced once. The key is the
+A channel that is already live when the client starts is announced too, with
+words that say it is running rather than starting. A channel that has been live for three hours is announced once. The key is the
 platform's id for the *broadcast*, not for the channel, so going live again is
 news again. Going off air and coming back is a second announcement; reloading
 the page is not.
@@ -124,5 +125,5 @@ be implemented behind, and nothing above this line would change.
 | The boundary, including why an empty answer is normal | `crates/faf-app/src/ports/streams.rs` |
 | Twitch, the token cache, and the inert mode | `crates/faf-app/src/infra/streams.rs` |
 | The ticker and the announcement | `crates/faf-app/src/services/streams.rs` |
-| The LIVE badge | `ui/src/features/links/LinksView.tsx` |
-| The switch | `ui/src/features/settings/NotificationsSettingsSection.tsx` |
+| The LIVE badge | `ui/src/features/links/LinksView.tsx`, `gpui-client/src/views/links.rs` |
+| The switch | `ui/src/features/settings/NotificationsSettingsSection.tsx`, `gpui-client/src/views/settings/notifications.rs` |

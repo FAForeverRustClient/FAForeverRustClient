@@ -51,16 +51,21 @@ guides/                           FAForeverRustClient/guides
 │  ├─ economy-fundamentals.md
 │  └─ images/
 │     └─ setons-t1-build-order/   a guide's pictures, in a folder named after it
+├─ lessons/
+│  ├─ README.md                   how to write a lesson
+│  └─ FAF_Lesson_Gunships_01/     a playable lesson: one scripted map folder each
 └─ .github/
+   ├─ validate.mjs                the checks, also run by the workflow
    ├─ ISSUE_TEMPLATE/
    │  └─ training-submission.yml  the form a submission by hand is filled in on
    └─ workflows/
       └─ validate.yml             fail a PR whose manifest does not parse
 ```
 
-`catalogue.json` is the only file the client reads. Guides under `guides/`
-are linked from it by their raw URL, which is what makes them editable as
-Markdown rather than as strings inside JSON.
+`catalogue.json` is the only file the client reads on its own. Guides under
+`guides/` are linked from it by their raw URL, which is what makes them editable
+as Markdown rather than as strings inside JSON. A lesson's files are downloaded
+when a player starts it.
 
 Serve the manifest from
 `https://raw.githubusercontent.com/FAForeverRustClient/guides/main/catalogue.json`,
@@ -291,25 +296,18 @@ decide what is offered, never what the client is willing to fetch. That
 conclusion travels to the UI as a `readable` field on the resource, and is
 deliberately **not** written back into this file when a submission is accepted.
 
-A video entry is played in the tab as well, through
-`www.youtube-nocookie.com`, which is the only video host the client's frame
-policy allows. An uploader who has disabled embedding gets a frame saying so.
+In the web client a video entry is played in the tab as well, through
+`www.youtube-nocookie.com`, which is the only video host its frame policy
+allows. An uploader who has disabled embedding gets a frame saying so. The
+native client opens videos in the browser.
 
 ### Tagging a FAF lesson
 
-FAF's own tutorial API fills part of the library at runtime, and it carries
-none of the metadata above, so the client infers tags from the words the author
-wrote. To replace that guess, add a resource with the lesson's `tutorialId`:
-
-```json
-{ "id": "faf-lesson-7-retagged", "title": "Economy basics", "tutorialId": 7,
-  "level": "beginner", "topics": ["economy"], "gameModes": ["1v1"] }
-```
-
-Such an entry replaces the derived one **wholesale** rather than merging field
-by field. Half a merge would be worse than either half: an entry whose tags
-come from a curator and whose level comes from a keyword table is not something
-anyone can reason about.
+`tutorialId` names a lesson of FAF's own tutorial API. The client no longer
+reads that API into the library (dropped in early September 2026), so there is
+no derived entry left for such a resource to replace, and nothing starts the
+lesson from it. The field is still parsed. Do not use it for new entries: a
+playable lesson is the next section.
 
 ### A lesson the catalogue holds itself
 

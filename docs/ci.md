@@ -12,9 +12,17 @@ Expensive checks are selected by `scripts/ci-changes.mjs`:
 | Only `README.md`, Markdown under `docs/` or `changelog/` | None |
 | `docs/CONCURRENCY.md`, whose generated tables a Rust test checks | Rust |
 | Only `ui/` plus the documentation above | Frontend typecheck, lint, tests and build |
+| Files under `ui/` that the native client embeds or parses (`GPUI_INPUTS`: strings, tokens, icons, sounds, map shaders and a few more) | Frontend plus the native client |
 | Generated `ui/src/ipc/bindings.ts` or `ui/src/ipc/initialState.ts` | Frontend plus bindings regeneration |
 | Reducer conformance JSON fixtures | Frontend plus Rust fixture regeneration |
-| Anything else, including Rust, scripts, workflows and dependency manifests | All |
+| Only `gpui-client/` | The native client; its build setup (`Cargo.toml`, `Cargo.lock`, `build.rs`) also the installer upgrade |
+| Rust sources and tests under `crates/` or `src-tauri/` | All but the installer upgrade, unless the client updater changed |
+| Anything else, including scripts, workflows and dependency manifests | All |
+
+"Rust" stands for four jobs: tests and clippy on Linux, the same on Windows, the
+1v1 on a local FAF ([`e2e/README.md`](../e2e/README.md)) and the Android debug
+build. The installer upgrade installs the published 1.2.1 on a Windows runner,
+upgrades it with the installer built from the change and checks the result.
 
 This deliberately avoids maintaining a complete build dependency map. Unknown
 paths run everything. In particular, Markdown fixtures inside Rust crates are
@@ -37,8 +45,9 @@ node --test scripts/ci-changes.node-test.mjs
 
 `pnpm check` uses the same selector for the changes in a working tree.
 
-Rust caches stay separate for the workspace test, bindings and reducer jobs.
-They retain the existing dependency cache configuration. Compare successful
+Rust caches stay separate per job, and are saved on `develop` only: a pull
+request restores develop's, and one of its own would push the shared ones out of
+the repository's limit. Release builds use no shared cache. Compare successful
 GitHub job/step timings on equivalent code changes before expanding the cache:
 larger archives can cost more to restore and save, and caching project outputs
 does not by itself prove that Cargo can reuse them on a fresh checkout.

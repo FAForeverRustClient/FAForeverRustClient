@@ -1,6 +1,6 @@
 # Matchmaker state: this client against the Java and Python clients
 
-Written for issue 390, the continuation of 194: after a ladder or TMM game ends,
+Written 2026-10-01 for issue 390 (closed 2026-10-03), the continuation of 194: after a ladder or TMM game ends,
 the matchmaking panel stays on "searching" / "Starting your match" and offers
 no way to search again. The request was to compare the reference clients'
 logic with ours, list every difference, and name the likely causes.

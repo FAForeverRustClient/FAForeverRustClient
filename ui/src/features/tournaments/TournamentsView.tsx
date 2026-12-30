@@ -9,8 +9,8 @@
 // The scope is the website's own, built in lifecycle order: create an event,
 // take entrants, form teams, seed, draw, record results. A participant's path
 // through the same tab is the short one: see an event, enter it, check in,
-// play, talk. What an organiser cannot do here yet is listed in
-// `docs/tourney-features.md`, which is kept honest against `server.js`.
+// play, talk. What the service has and this tab does not is
+// listed in `docs/notes/tourney-audit-2026-12.md`.
 //
 // This file is the tab's shell: the header, the site's navigation and its
 // other pages, and the dialogs. The event list (`TournamentEventList`) and the

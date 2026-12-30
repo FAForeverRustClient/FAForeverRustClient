@@ -18,7 +18,7 @@ original source. Archive timestamps are not release dates.
 ## Tauri installer script
 
 `src-tauri/windows/native-installer-template.nsi` is the Windows installer
-script of [Tauri](https://github.com/tauri-apps/tauri) with one marked change.
+script of [Tauri](https://github.com/tauri-apps/tauri) with two marked changes.
 Tauri is distributed under the MIT License or the Apache License 2.0.
 Copyright (c) 2017 - Present Tauri Apps Contributors.
 
@@ -53,6 +53,33 @@ verified against the SHA-256 digest published with the official GitHub release.
 Temurin binaries are distributed under the GNU General Public License version 2
 with the Classpath Exception. The runtime archive includes its complete licence
 and legal notices.
+
+## faf-uid
+
+Desktop builds include the `faf-uid` executable of
+[FAForever/uid](https://github.com/FAForever/uid), unmodified, from that
+project's own releases. The client runs it as a separate program for the
+fingerprint FAF's lobby asks for. It is distributed under the GNU General Public
+License version 3; its source is in that repository.
+`scripts/ensure-faf-uid.mjs` names the release and its digests.
+
+## GPUI
+
+The native client (`gpui-client/`) is built with GPUI, the interface library of
+the [Zed](https://github.com/zed-industries/zed) editor, through the crates
+`gpui-kit` and `gpui-pre`, under the Apache License 2.0. Its Windows platform
+crate, `gpui-pre-windows`, is kept in the repository with changes of ours:
+`gpui-client/vendor/README.md` lists them, and its licence is
+`gpui-client/vendor/gpui-pre-windows/LICENSE-APACHE`.
+
+## Linux runtime
+
+On Linux, and only when the player asks for it, the client downloads what it
+needs to run the game, following
+[FAForever/faf-linux](https://github.com/FAForever/faf-linux) (MIT License):
+GE-Proton, Valve's Steam Linux Runtime, DXVK and Microsoft's DirectX June 2010
+redistributable. None of it is shipped with the client. The table at the top of
+`crates/faf-app/src/infra/linux_runtime/mod.rs` names each publisher and licence.
 
 ## faf-pioneer
 
@@ -142,8 +169,8 @@ installation of the game.
 
 ## Lucide icons
 
-The drawings in `ui/src/design-system/Icon.tsx`, except the GitHub, Twitch and
-Discord marks, are taken from [Lucide](https://lucide.dev) (`lucide-static`
+The drawings in `ui/src/design-system/Icon.tsx`, and their copies in
+`gpui-client/assets/icons/`, except the GitHub, Twitch, Kick and Discord marks, are taken from [Lucide](https://lucide.dev) (`lucide-static`
 1.55.0). Only the drawing data is copied; no Lucide package is installed. The
 same notice is kept at the top of that file, where the build carries it into
 the shipped code.
@@ -195,7 +222,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-The GitHub, Twitch and Discord marks in the same file are drawn by this
+The GitHub, Twitch, Kick and Discord marks in the same file are drawn by this
 project in the set's outline style. They are their owners' trademarks, used
 only to name the service a link leads to.
 
@@ -213,14 +240,17 @@ no attribution. This notice is here because attribution is appreciated, and
 because the next person to wonder where a binary in the tree came from should
 not have to find out the hard way.
 
-It is the only sound file the client ships. The other five notification tones
-are synthesised at runtime; see `ui/src/features/notifications/notificationSound.ts`.
+It is the only sound file the client ships; the native client embeds the same
+one. The other four notification tones are synthesised at runtime; see
+`ui/src/features/notifications/notificationSound.ts`.
 
 ## Bundled typefaces
 
-Every typeface the client uses is self-hosted in `ui/public/fonts/` and
-declared in `ui/src/design-system/fonts.css`. Nothing is fetched from a font
-CDN at runtime, so the desktop app needs no network access to render text.
+The web client's build carries the typeface below in `ui/public/fonts/`, declared
+in `ui/src/design-system/fonts.css`. No shipped theme names it today: the themes
+use fonts installed on the system, and the native client bundles none. Nothing is
+fetched from a font CDN at runtime, so the desktop app needs no network access
+to render text.
 
 | Family | Designer / publisher | Licence |
 | --- | --- | --- |
