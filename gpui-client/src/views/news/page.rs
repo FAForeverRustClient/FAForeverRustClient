@@ -102,6 +102,10 @@ const ARROW_GAP: f32 = 14.;
 
 /// The featured story's height beside the links, whatever the width.
 const FEATURE: f32 = 295.;
+/// Past this page width the support panel stops growing: it shares the
+/// featured story's fixed height, and its last line ended up under the
+/// stories on ultrawide screens.
+const WIDEST_SUPPORT: f32 = 2600.;
 /// The line height of the site's fonts, as a share of their size.
 const LINE: f32 = 1.22;
 
@@ -154,8 +158,8 @@ impl Measures {
             feature_title: step(width * 0.011, 20., 18., 14.),
             feature_text: step(width * 0.009, 16., 14., 12.),
             logo: 24.,
-            support: (width * 0.02).max(18.),
-            patreon: share(step(12.3, 12.3, 12.3, 13.8)),
+            support: (width.min(WIDEST_SUPPORT) * 0.02).max(18.),
+            patreon: (width.min(WIDEST_SUPPORT) * step(0.123, 0.123, 0.123, 0.138)).round(),
             report: 16.5,
             card: share(step(16., 23., 30., 40.)),
             picture: share(step(10., 14., 20., 24.)),
@@ -383,7 +387,9 @@ fn follow(measures: Measures) -> Div {
         .min_w_0()
         .flex()
         .flex_col()
-        .when(measures.beside, |panel| panel.h(px(measures.feature)))
+        // At least as tall as the story: a title that wraps pushes the stories
+        // down instead of reaching under them.
+        .when(measures.beside, |panel| panel.min_h(px(measures.feature)))
         .child(
             div()
                 .flex_1()
@@ -672,7 +678,7 @@ fn invitation((index, invitation): (usize, &Invitation)) -> Stateful<Div> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Measures, ARROW, ARROW_GAP, CARD_GAP};
+    use super::{Measures, ARROW, ARROW_GAP, CARD_GAP, LINE};
 
     #[test]
     fn lengths_follow_the_sites_breakpoints() {
@@ -691,6 +697,18 @@ mod tests {
             for size in [at.feature_text, at.card_text, at.menu_text, at.report] {
                 assert!(size >= 11., "{size} at {width}");
             }
+        }
+    }
+
+    #[test]
+    fn the_support_panel_fits_beside_the_featured_story() {
+        for width in [900., 1500., 2560., 3240., 3440., 5120.] {
+            let at = Measures::at(width);
+            let channels = at.logo + 20.;
+            let support = at.support * (0.5 + LINE + 0.25 + 0.75) + at.patreon * 0.204;
+            let report = at.report * (1. + LINE);
+            let height = channels + support + report;
+            assert!(height <= at.feature, "{height} at {width}");
         }
     }
 
