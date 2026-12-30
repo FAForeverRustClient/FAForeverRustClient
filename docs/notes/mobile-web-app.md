@@ -32,8 +32,7 @@ Three things are settled, and the rest of the document is written around them:
 - **It lives in its own repository.** Section 2 is about how it still shares one
   core with this one.
 - **`faf-uid` runs on Nuggets' server**, one instance serving every player's
-  lobby login, while each player connects with their own token. Section 5, and
-  the service contract in `faf-uid-service.md`.
+  lobby login, while each player connects with their own token. Section 5.
 - **A working OAuth2 registration is the blocker.** Everything else can be
   built; almost nothing can be tested against production until it exists.
   Section 4.
@@ -274,8 +273,8 @@ one-time verified `wss://…/?verify=…` URL, then `ask_session` / `session`, t
 `auth { token, unique_id, session }`. `unique_id` is the output of FAF's
 `faf-uid` binary (`github.com/FAForever/uid`, pinned with its SHA-256 in
 `scripts/ensure-faf-uid.mjs`) run against that session id. A web page cannot
-produce it; a server can. The contract for the service that does is in
-`docs/notes/faf-uid-service.md`.
+produce it; a server can. The service that does takes a session id behind a
+shared secret and answers with what the binary printed, one run per login.
 
 ### Why not a shared read-only feed
 
@@ -360,7 +359,7 @@ knowing in the order of how convincing they are:
    suspicious carries its own explanation.
 3. **The hardware profile.** A datacenter host should not look like a gaming PC
    in *Manufacturer* and *Bios Version*. This is an expectation, not a
-   measurement; see the check in `faf-uid-service.md`.
+   measurement: run `faf-uid` on that host once and look at what it reports.
 
 The cost that matters is not to our users, it is to the moderators' tooling:
 "show me every account on this machine" is the standard move against ban
@@ -451,7 +450,7 @@ server notices.
 
 **Phase 0, unblocking, and it is the owner's to do.** Decide the host and
 domain. Ask FAF to register the web OAuth client against that redirect URI. Get
-the `faf-uid` service stood up to the contract in `faf-uid-service.md`. Tell FAF
+the `faf-uid` service from section 5 stood up. Tell FAF
 that many accounts will present one uid hash from one host, and ask whether that
 hash can be exempted from association. Nothing below can be tested against
 production until the OAuth registration lands.

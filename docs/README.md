@@ -51,21 +51,14 @@ as a description of the client as it stands today.
 
 | Note | Written | What it is |
 |---|---|---|
-| [`notes/feature-comparison.md`](notes/feature-comparison.md) | 2026-08-14 | Feature by feature comparison of this client against the Python and Java clients, as they stood then. |
 | [`notes/feature-wishlist.md`](notes/feature-wishlist.md) | 2026-08-14 | Requests collected from players, with what has shipped since. |
 | [`notes/neroxis-mapgen-comparison.md`](notes/neroxis-mapgen-comparison.md) | 2026-08-16 | How the map generator integration compares with the reference clients'. |
 | [`notes/matchmaker-comparison.md`](notes/matchmaker-comparison.md) | 2026-10-01 | How the matchmaker's state compares with the Java and Python clients', difference by difference. |
-| [`notes/tourney-migration.md`](notes/tourney-migration.md) | 2026-08-17 | Replacing the Challonge bridge with faf-tournaments: the decisions behind it. |
-| [`notes/tourney-audit.md`](notes/tourney-audit.md) | 2026-08-18 | First audit of the tournament tab against the faf-tournaments service. |
-| [`notes/tourney-features.md`](notes/tourney-features.md) | 2026-08-19 | What the tournament tab did then. Superseded by the inventory. |
 | [`notes/tourney-inventory.md`](notes/tourney-inventory.md) | 2026-09-28 | The tournament tab against the tournament website, area by area and action by action. |
 | [`notes/tourney-audit-2026-12.md`](notes/tourney-audit-2026-12.md) | 2026-12-11 | What faf-tournaments changed since November, and what the client does not have yet. |
 | [`MAP_CATALOGUE_STATE.md`](MAP_CATALOGUE_STATE.md) | 2026-11-02 | How large the map and mod catalogues are on the way to the web client, and which of its files read which field. |
 | [`notes/linux-support.md`](notes/linux-support.md) | 2026-09-10 | What was missing for Linux then. All of it has shipped. |
 | [`notes/mobile-web-app.md`](notes/mobile-web-app.md) | 2026-09-26 | Proposal for a web client on phones. FAF's web client was built differently. |
-| [`notes/faf-uid-service.md`](notes/faf-uid-service.md) | 2026-09-26 | The fingerprint service that proposal would have needed. |
-| [`notes/moderation-request.md`](notes/moderation-request.md) | 2026-09-26 | What the moderators would have been asked about it. |
-| [`notes/play-tab-showcase-draft.html`](notes/play-tab-showcase-draft.html) | 2026-08-14 | An early visual draft of the play tab. Never implemented as drawn. |
 
 ## Repository guardrails
 

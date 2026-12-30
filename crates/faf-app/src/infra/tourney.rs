@@ -16,8 +16,8 @@
 //! read out of that handler rather than guessed, and the field names are its
 //! own: `key` rather than `round` for a pool assignment, `text` rather than
 //! `body` for a chat post. Read the handler before writing any request body;
-//! `docs/tourney-audit.md` records what has actually been checked
-//! against it and what has not.
+//! `docs/notes/tourney-inventory.md` compares the client with it action by
+//! action.
 
 use async_trait::async_trait;
 use faf_domain::protocol::tourney;
