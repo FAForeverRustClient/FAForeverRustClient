@@ -1747,9 +1747,11 @@ impl Render for Shell {
                 .is_some_and(|s| s.ready.get().is_none())
         {
             cx.defer(|cx| {
-                cx.global::<crate::Startup>()
-                    .ready
-                    .get_or_init(std::time::Instant::now);
+                cx.global::<crate::Startup>().ready.get_or_init(|| {
+                    #[cfg(windows)]
+                    crate::preread::start();
+                    std::time::Instant::now()
+                });
             });
         }
         #[cfg(windows)]

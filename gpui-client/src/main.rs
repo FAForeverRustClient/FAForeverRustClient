@@ -36,6 +36,8 @@ mod menu;
 mod nav_history;
 mod notice;
 mod notifications;
+#[cfg(windows)]
+mod preread;
 mod register;
 mod reporting;
 #[cfg(windows)]

@@ -1,0 +1,1 @@
+- Tabs open faster the first time after a start, most of all from a hard disk.
