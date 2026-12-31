@@ -32,7 +32,8 @@ contributors.
 ## FAF Discord emoji
 
 The pictures in `gpui-client/assets/chat-emoji/` are custom emoji of the FAForever
-Discord server, unmodified. Original rights are retained; including them here does
+Discord server, unmodified. Many show characters, emotes or people from elsewhere,
+whose rights are with their owners. Original rights are retained; including them here does
 not assert a new licence for them.
 
 ## FAF API map marker icons
