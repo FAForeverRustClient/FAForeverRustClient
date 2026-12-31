@@ -1,2 +1,5 @@
 - The map vault sidebar groups map details beneath the full-width preview.
 - Map actions stay visible while you scroll through the vault sidebar.
+- Mod vault details group the version and rating beside the status badges.
+- Mod actions stay visible while you scroll through the description.
+- Map and mod vaults place sorting at the right edge above the results and preview.

@@ -965,7 +965,126 @@ pub(in crate::views) fn detail_dialog_width(window: &Window) -> Pixels {
     (window.viewport_size().width - px(48.)).clamp(px(1.), px(510.))
 }
 
-/// The selected map or mod: its picture across the panel, then who made it,
+/// The artwork and description scroll together. Keep the action area in reach.
+#[derive(IntoElement)]
+pub(in crate::views) struct DetailSidebar {
+    pub key: SharedString,
+    pub name: String,
+    pub artwork: AnyElement,
+    pub aspect: f32,
+    pub favorite: Button,
+    pub report: Option<Button>,
+    pub body: Div,
+    pub actions: Div,
+    pub primary: Option<AnyElement>,
+    pub dialog: bool,
+}
+
+impl RenderOnce for DetailSidebar {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let colors = tokens(cx);
+        let picture = div()
+            .relative()
+            .w_full()
+            .aspect_ratio(self.aspect)
+            .flex_none()
+            .rounded_t(colors.radius("lg"))
+            .overflow_hidden()
+            .bg(colors.sidebar)
+            .child(div().absolute().inset_0().child(self.artwork));
+        let heading = div()
+            .flex()
+            .items_start()
+            .gap(colors.space(1))
+            .child(
+                div()
+                    .id("vault-sidebar-heading")
+                    .role(Role::Heading)
+                    .aria_label(self.name.clone())
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(18.))
+                    .line_height(relative(1.25))
+                    .font_weight(FontWeight::BOLD)
+                    .child(self.name.clone()),
+            )
+            .child(self.favorite)
+            .children(self.report);
+        // Keep scroll positions separate even when two versions share a title.
+        div()
+            .id(self.key)
+            .role(Role::Region)
+            .aria_label(self.name.clone())
+            .flex()
+            .flex_col()
+            .when(!self.dialog, |frame| frame.flex_1())
+            .when(self.dialog, |frame| {
+                frame.max_h((window.viewport_size().height - px(96.)).max(px(200.)))
+            })
+            .min_h_0()
+            .overflow_hidden()
+            .bg(colors.surface)
+            .border_1()
+            .border_color(colors.border)
+            .rounded(colors.radius("lg"))
+            .text_size(colors.font_size)
+            .child(crate::scrollbars::panel(
+                div()
+                    .id("vault-sidebar-scroll")
+                    .when(!self.dialog, |scroll| scroll.flex_1())
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .overflow_y_scroll()
+                    .child(picture)
+                    .child(
+                        div()
+                            .flex_none()
+                            .p(colors.space(4))
+                            .flex()
+                            .flex_col()
+                            .gap(colors.space(3))
+                            .child(heading)
+                            .child(self.body),
+                    ),
+                None,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .px(colors.space(2))
+                    .pb(colors.space(2))
+                    .gap(colors.space(2))
+                    .child(self.actions)
+                    .children(self.primary),
+            )
+    }
+}
+
+pub(in crate::views) fn action_grid(
+    actions: Vec<Button>,
+    columns: u16,
+    compact: bool,
+    cx: &App,
+) -> Div {
+    let colors = tokens(cx);
+    div()
+        .grid()
+        .grid_cols(columns)
+        .gap(colors.space(1))
+        .border_t_1()
+        .border_color(colors.border)
+        .pt(colors.space(2))
+        .children(
+            actions
+                .into_iter()
+                .map(|action| action.when(compact, |button| button.px(colors.space(2)))),
+        )
+}
+
+/// The map dialog: its picture across the panel, then who made it,
 /// its facts, the whole description and the actions one to a line. The panel
 /// scrolls inside itself when the window is too short for it.
 #[derive(IntoElement)]

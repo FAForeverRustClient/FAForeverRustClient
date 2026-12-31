@@ -7,8 +7,6 @@ use gpui_kit::prelude::*;
 use super::filters::{kilometres, known, rating_text};
 use super::*;
 
-const SUMMARY_OFFSET: Pixels = px(40.);
-
 impl Render for MapsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let source = vault::source_row(
@@ -266,7 +264,6 @@ impl MapsView {
                 .flex()
                 .flex_col()
                 .min_h_0()
-                .pt(SUMMARY_OFFSET)
                 .child(self.map_sidebar(map, cx))
         });
 
@@ -280,23 +277,31 @@ impl MapsView {
             .child(
                 div()
                     .flex()
+                    .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .gap(colors.space(4))
+                    .gap(colors.space(2))
+                    .when(!(failed && self.results.is_empty()), |column| {
+                        column.child(toolbar)
+                    })
                     .child(
                         div()
-                            .min_w_0()
-                            .flex_1()
                             .flex()
-                            .flex_col()
-                            .gap(colors.space(2))
-                            .when(!(failed && self.results.is_empty()), |column| {
-                                column.child(toolbar)
-                            })
-                            .child(body)
-                            .children(paging),
-                    )
-                    .children(inspector),
+                            .flex_1()
+                            .min_h_0()
+                            .gap(colors.space(4))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(colors.space(2))
+                                    .child(body)
+                                    .children(paging),
+                            )
+                            .children(inspector),
+                    ),
             )
     }
 
@@ -391,8 +396,8 @@ impl MapsView {
                     }),
             )
             .child(div().flex_1())
-            .child(self.sort_control(cx))
             .children(cleanup)
+            .child(self.sort_control(cx))
             .children(refresh)
     }
 
@@ -1620,97 +1625,26 @@ impl MapsView {
         });
     }
 
-    fn map_sidebar(&mut self, item: &MapItem, cx: &mut Context<Self>) -> AnyElement {
-        let colors = tokens(cx).clone();
-        let picture = div()
-            .relative()
-            .w_full()
-            .aspect_ratio(1.)
-            .flex_none()
-            .rounded_t(colors.radius("lg"))
-            .overflow_hidden()
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .child(self.detail_preview(item, cx)),
-            );
+    fn map_sidebar(&mut self, item: &MapItem, cx: &mut Context<Self>) -> vault::DetailSidebar {
         let (body, actions) = self.compact_details(item, f32::from(DETAILS_WIDTH), true, cx);
-        let heading = div()
-            .flex()
-            .items_start()
-            .gap(colors.space(1))
-            .child(
-                div()
-                    .id("map-side-detail-heading")
-                    .role(Role::Heading)
-                    .aria_label(item.name().to_owned())
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(18.))
-                    .line_height(relative(1.25))
-                    .font_weight(FontWeight::BOLD)
-                    .child(item.name().to_owned()),
-            )
-            .child(self.favorite_card_button(item, cx))
-            .children(Self::report_button(item, cx));
-        let install = match item {
+        let primary = match item {
             MapItem::Vault(data) if !self.has_map(item.folder()) => {
-                Some(self.install_button(data, cx))
+                Some(self.install_button(data, cx).into_any_element())
             }
             _ => None,
         };
-        // Scope the scroll position to this version, including maps with the same title.
-        div()
-            .id(SharedString::from(format!(
-                "map-side-detail-{}",
-                item.folder()
-            )))
-            .role(Role::Region)
-            .aria_label(item.name().to_owned())
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .overflow_hidden()
-            .bg(colors.surface)
-            .border_1()
-            .border_color(colors.border)
-            .rounded(colors.radius("lg"))
-            .text_size(colors.font_size)
-            .child(crate::scrollbars::panel(
-                div()
-                    .id("map-side-detail")
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .overflow_y_scroll()
-                    .child(picture)
-                    .child(
-                        div()
-                            .flex_none()
-                            .p(colors.space(4))
-                            .flex()
-                            .flex_col()
-                            .gap(colors.space(3))
-                            .child(heading)
-                            .child(body),
-                    ),
-                None,
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .px(colors.space(2))
-                    .pb(colors.space(2))
-                    .gap(colors.space(2))
-                    .child(actions)
-                    .children(install),
-            )
-            .into_any_element()
+        vault::DetailSidebar {
+            key: format!("map-side-detail-{}", item.folder()).into(),
+            name: item.name().to_owned(),
+            artwork: self.detail_preview(item, cx),
+            aspect: 1.,
+            favorite: self.favorite_card_button(item, cx),
+            report: Self::report_button(item, cx),
+            body,
+            actions,
+            primary,
+            dialog: false,
+        }
     }
 
     fn compact_details(
@@ -1857,18 +1791,7 @@ impl MapsView {
         } else {
             3
         };
-        let footer = div()
-            .grid()
-            .grid_cols(columns)
-            .gap(colors.space(1))
-            .border_t_1()
-            .border_color(colors.border)
-            .pt(colors.space(2))
-            .children(
-                actions
-                    .into_iter()
-                    .map(|action| action.when(sidebar, |button| button.px(colors.space(2)))),
-            );
+        let footer = vault::action_grid(actions, columns, sidebar, cx);
         (body, footer)
     }
 
