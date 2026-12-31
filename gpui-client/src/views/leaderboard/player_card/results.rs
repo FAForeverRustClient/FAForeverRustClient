@@ -435,7 +435,9 @@ fn filter_panel(card: &PlayerCard, cx: &mut Context<PlayerCard>) -> AnyElement {
                 )))
                 .small()
                 .flex_1()
+                .when(selected == value, |button| button.primary())
                 .selected(selected == value)
+                .toggled(selected == value)
                 .label(t(key))
                 .on_click(cx.listener(move |card, _, _, cx| {
                     card.results.rated = value;
