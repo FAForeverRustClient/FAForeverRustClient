@@ -7,8 +7,6 @@ use gpui_kit::prelude::*;
 use super::filters::{kilometres, known, rating_text};
 use super::*;
 
-const SUMMARY_OFFSET: Pixels = px(40.);
-
 impl Render for MapsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let source = vault::source_row(
@@ -266,8 +264,7 @@ impl MapsView {
                 .flex()
                 .flex_col()
                 .min_h_0()
-                .pt(SUMMARY_OFFSET)
-                .child(self.details(map, false, cx))
+                .child(self.map_sidebar(map, cx))
         });
 
         div()
@@ -280,23 +277,31 @@ impl MapsView {
             .child(
                 div()
                     .flex()
+                    .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .gap(colors.space(4))
+                    .gap(colors.space(2))
+                    .when(!(failed && self.results.is_empty()), |column| {
+                        column.child(toolbar)
+                    })
                     .child(
                         div()
-                            .min_w_0()
-                            .flex_1()
                             .flex()
-                            .flex_col()
-                            .gap(colors.space(2))
-                            .when(!(failed && self.results.is_empty()), |column| {
-                                column.child(toolbar)
-                            })
-                            .child(body)
-                            .children(paging),
-                    )
-                    .children(inspector),
+                            .flex_1()
+                            .min_h_0()
+                            .gap(colors.space(4))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(colors.space(2))
+                                    .child(body)
+                                    .children(paging),
+                            )
+                            .children(inspector),
+                    ),
             )
     }
 
@@ -391,9 +396,8 @@ impl MapsView {
                     }),
             )
             .child(div().flex_1())
-            .child(self.sort_control(cx))
             .children(cleanup)
-            .children(refresh)
+            .child(self.sort_control(cx).children(refresh))
     }
 
     fn empty_results(&self, cx: &App) -> Div {
@@ -924,19 +928,13 @@ impl MapsView {
         }
     }
 
-    fn details(
-        &mut self,
-        item: &MapItem,
-        dialog: bool,
-        cx: &mut Context<Self>,
-    ) -> vault::Inspector {
-        let artwork = self.detail_preview(item, cx);
-        let colors = tokens(cx).clone();
-        let map = self.info(item);
-        let folder = item.folder();
-        let mine = matches!(item, MapItem::Vault(data) if self.player_id.is_some() && self.player_id == data.author_id);
+    fn own_map(&self, item: &MapItem) -> bool {
+        matches!(item, MapItem::Vault(data) if self.player_id.is_some() && self.player_id == data.author_id)
+    }
 
-        let report = if let MapItem::Vault(data) = item {
+    fn report_button(item: &MapItem, cx: &App) -> Option<Button> {
+        let colors = tokens(cx);
+        if let MapItem::Vault(data) = item {
             let name = data.display_name.clone();
             let details = vec![
                 (
@@ -972,7 +970,15 @@ impl MapsView {
             )
         } else {
             None
-        };
+        }
+    }
+
+    fn dialog_details(&mut self, item: &MapItem, cx: &mut Context<Self>) -> vault::Inspector {
+        let artwork = self.detail_preview(item, cx);
+        let map = self.info(item);
+        let folder = item.folder();
+        let mine = self.own_map(item);
+        let report = Self::report_button(item, cx);
 
         let facts = vec![
             (
@@ -1022,7 +1028,7 @@ impl MapsView {
 
         let (actions, primary) = self.detail_buttons(item, map.map_id, mine, cx);
         vault::Inspector {
-            dialog,
+            dialog: true,
             aspect: 1.,
             id: "map-side-detail",
             name: item.name().to_owned(),
@@ -1195,62 +1201,63 @@ impl MapsView {
 
         let mut actions = vec![favorite_row];
         actions.extend(self.map_actions(item, map_id, mine, cx));
+        let primary_footer = if installed {
+            // Show the installation state in the full-width dialog footer.
+            crate::controls::button("map-detail-state")
+                .ghost()
+                .w_full()
+                .h(px(32.))
+                .disabled(true)
+                .border_1()
+                .border_color(colors.border)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(7.))
+                        .text_size(colors.font_size)
+                        .text_color(colors.color("ok-text"))
+                        .child(crate::theme::icon("check").size(px(15.)))
+                        .child(t(if built_in {
+                            "maps.vault.builtIn"
+                        } else {
+                            "maps.vault.installed"
+                        })),
+                )
+                .into_any_element()
+        } else if let MapItem::Vault(data) = item {
+            self.install_button(data, cx).into_any_element()
+        } else {
+            div().into_any_element()
+        };
+        (actions, primary_footer)
+    }
+
+    fn install_button(&self, data: &VaultMap, cx: &mut Context<Self>) -> Button {
+        let folder = data.folder_name.clone();
         let active_folder = match &self.install {
             MapInstallStatus::Installing { folder_name, .. } => Some(folder_name),
             _ => None,
         };
         let busy = active_folder.is_some_and(|name| name.eq_ignore_ascii_case(&folder));
-        let primary_footer =
-            if installed {
-                // `.map-detail-actions > .map-detail-state:disabled`: a ghost
-                // button with its border, in the ok colour at full opacity.
-                crate::controls::button("map-detail-state")
-                    .ghost()
-                    .w_full()
-                    .h(px(32.))
-                    .disabled(true)
-                    .border_1()
-                    .border_color(colors.border)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(7.))
-                            .text_size(colors.font_size)
-                            .text_color(colors.color("ok-text"))
-                            .child(crate::theme::icon("check").size(px(15.)))
-                            .child(t(if built_in {
-                                "maps.vault.builtIn"
-                            } else {
-                                "maps.vault.installed"
-                            })),
-                    )
-                    .into_any_element()
-            } else if let MapItem::Vault(data) = item {
-                let url = data.download_url.clone();
-                let folder = folder.clone();
-                vault::button(
-                    "map-install-action",
-                    if busy {
-                        "maps.vault.installing"
-                    } else {
-                        "maps.vault.installMap"
-                    },
-                )
-                .primary()
-                .w_full()
-                .h(px(32.))
-                .icon(crate::theme::icon("download").size(px(15.)))
-                .disabled(active_folder.is_some() || url.is_empty())
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.install_map(folder.clone(), url.clone(), cx)
-                }))
-                .into_any_element()
+        let url = data.download_url.clone();
+        vault::button(
+            "map-install-action",
+            if busy {
+                "maps.vault.installing"
             } else {
-                div().into_any_element()
-            };
-        (actions, primary_footer)
+                "maps.vault.installMap"
+            },
+        )
+        .primary()
+        .w_full()
+        .h(px(32.))
+        .icon(crate::theme::icon("download").size(px(15.)))
+        .disabled(active_folder.is_some() || url.is_empty())
+        .on_click(
+            cx.listener(move |view, _, _, cx| view.install_map(folder.clone(), url.clone(), cx)),
+        )
     }
 
     fn map_actions(
@@ -1617,19 +1624,48 @@ impl MapsView {
         });
     }
 
-    fn installed_details(
+    fn map_sidebar(&mut self, item: &MapItem, cx: &mut Context<Self>) -> vault::DetailSidebar {
+        let (body, actions) = self.compact_details(item, f32::from(DETAILS_WIDTH), true, cx);
+        let primary = match item {
+            MapItem::Vault(data) if !self.has_map(item.folder()) => {
+                Some(self.install_button(data, cx).into_any_element())
+            }
+            _ => None,
+        };
+        vault::DetailSidebar {
+            key: format!("map-side-detail-{}", item.folder()).into(),
+            name: item.name().to_owned(),
+            artwork: self.detail_preview(item, cx),
+            aspect: 1.,
+            favorite: self.favorite_card_button(item, cx),
+            report: Self::report_button(item, cx),
+            body,
+            actions,
+            primary,
+            dialog: false,
+        }
+    }
+
+    fn compact_details(
         &mut self,
         item: &MapItem,
         width: f32,
+        sidebar: bool,
         cx: &mut Context<Self>,
     ) -> (Div, Div) {
         let colors = tokens(cx).clone();
-        let narrow = width < 500.;
-        let artwork = self.detail_preview(item, cx);
+        let thumbnail = (!sidebar).then(|| {
+            div()
+                .size(px(if width < 500. { 100. } else { 144. }))
+                .flex_none()
+                .rounded(colors.radius("md"))
+                .overflow_hidden()
+                .child(self.detail_preview(item, cx))
+        });
         let map = self.info(item);
         let folder = item.folder();
-        let favorite = self.favorite_card_button(item, cx);
-        let badges = Self::detail_badges(&map, folder, false, cx)
+        let mine = self.own_map(item);
+        let badges = Self::detail_badges(&map, folder, mine, cx)
             .items_center()
             .when(official_map(folder), |row| {
                 row.child(vault::tag_badge(
@@ -1638,6 +1674,16 @@ impl MapsView {
                     cx,
                 ))
             })
+            .when(
+                sidebar && self.has_map(folder) && !official_map(folder),
+                |row| {
+                    row.child(vault::tag_badge(
+                        t("maps.vault.installed"),
+                        vault::TagTone::Ok,
+                        cx,
+                    ))
+                },
+            )
             .when(map.reviews > 0, |row| {
                 row.child(map_rating_chip(folder, &map, &colors))
             })
@@ -1668,7 +1714,9 @@ impl MapsView {
                             .font_weight(FontWeight::MEDIUM)
                             .child(map.created_by()),
                     )
-                    .child(favorite),
+                    .when(!sidebar, |row| {
+                        row.child(self.favorite_card_button(item, cx))
+                    }),
             )
             .child(badges)
             .child(
@@ -1699,21 +1747,14 @@ impl MapsView {
             .flex()
             .flex_col()
             .flex_none()
-            .pr(crate::scrollbars::GUTTER)
+            .when(!sidebar, |body| body.pr(crate::scrollbars::GUTTER))
             .gap(colors.space(4))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(colors.space(3))
-                    .child(
-                        div()
-                            .size(px(if narrow { 100. } else { 144. }))
-                            .flex_none()
-                            .rounded(colors.radius("md"))
-                            .overflow_hidden()
-                            .child(artwork),
-                    )
+                    .children(thumbnail)
                     .child(summary),
             )
             .child(vault::detail_description(
@@ -1741,7 +1782,7 @@ impl MapsView {
                 )
             });
 
-        let actions = self.map_actions(item, map.map_id, false, cx);
+        let actions = self.map_actions(item, map.map_id, mine, cx);
         let columns = if width < 380. {
             1
         } else if width < 600. || actions.len() <= 4 {
@@ -1749,14 +1790,7 @@ impl MapsView {
         } else {
             3
         };
-        let footer = div()
-            .grid()
-            .grid_cols(columns)
-            .gap(colors.space(1))
-            .border_t_1()
-            .border_color(colors.border)
-            .pt(colors.space(2))
-            .children(actions);
+        let footer = vault::action_grid(actions, columns, sidebar, cx);
         (body, footer)
     }
 
@@ -1778,7 +1812,7 @@ impl MapsView {
                         .find(|map| map.folder() == item.folder())
                         .unwrap_or(&item)
                         .clone();
-                    let (body, footer) = view.installed_details(&current, width, cx);
+                    let (body, footer) = view.compact_details(&current, width, false, cx);
                     (current.name().to_owned(), body, footer)
                 });
                 dialog
@@ -2010,7 +2044,7 @@ impl Render for MapInspector {
                     })
                     .into_any_element()
             } else {
-                view.details(&item, true, cx).into_any_element()
+                view.dialog_details(&item, cx).into_any_element()
             }
         })
     }

@@ -16,8 +16,6 @@ use crate::theme::tokens;
 
 use super::*;
 
-const SUMMARY_OFFSET: Pixels = px(40.);
-
 const TYPE_OPTIONS: [(Option<ModType>, &str); 3] = [
     (None, "mods.view.any"),
     (Some(ModType::Ui), "mods.view.uiMods"),
@@ -688,6 +686,16 @@ impl ModsView {
         };
 
         let pager = (!installed).then(|| self.pager(cx)).flatten();
+        let show_toolbar = installed
+            || !empty
+            || !matches!(
+                if self.category == Category::Favorites {
+                    &self.catalogue_status
+                } else {
+                    &self.browse_status
+                },
+                ModListStatus::Failed { .. }
+            );
         let main = div()
             .flex()
             .flex_col()
@@ -695,19 +703,6 @@ impl ModsView {
             .min_w_0()
             .min_h_0()
             .gap(colors.space(2))
-            .when(
-                installed
-                    || !empty
-                    || !matches!(
-                        if self.category == Category::Favorites {
-                            &self.catalogue_status
-                        } else {
-                            &self.browse_status
-                        },
-                        ModListStatus::Failed { .. }
-                    ),
-                |main| main.child(self.toolbar(cx)),
-            )
             .child(list_body)
             .children(pager);
 
@@ -724,7 +719,6 @@ impl ModsView {
                     .flex()
                     .flex_col()
                     .min_h_0()
-                    .pt(SUMMARY_OFFSET)
                     .child(self.vault_details(row, false, cx))
             }));
 
@@ -739,7 +733,16 @@ impl ModsView {
             .min_w_0()
             .gap(colors.space(3))
             .children(self.status(cx))
-            .child(workspace)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .gap(colors.space(2))
+                    .when(show_toolbar, |column| column.child(self.toolbar(cx)))
+                    .child(workspace),
+            )
     }
 
     fn status(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -950,34 +953,43 @@ impl ModsView {
                             .child(label)
                     }))
                     .child(div().flex_1())
-                    .child(vault::summary_sort(
-                        "mods.view.sortBy",
-                        choice(
-                            "vault-mod-sort",
-                            self.query.sort_by,
-                            &filters::SORTS,
+                    .child(
+                        vault::summary_sort(
+                            "mods.view.sortBy",
+                            choice(
+                                "vault-mod-sort",
+                                self.query.sort_by,
+                                &filters::SORTS,
+                                cx,
+                                |this, sort, _, cx| {
+                                    this.sort_vault(sort, cx);
+                                },
+                            ),
                             cx,
-                            |this, sort, _, cx| {
-                                this.sort_vault(sort, cx);
+                        )
+                        .when(
+                            self.category != Category::Favorites,
+                            |node| {
+                                node.child(
+                                    crate::controls::button("refresh-mod-search")
+                                        .ghost()
+                                        .w(px(32.))
+                                        .h(px(32.))
+                                        .px_0()
+                                        .text_color(colors.muted)
+                                        .icon(crate::theme::icon("refresh").size(px(15.)))
+                                        .accessibility_label(crate::i18n::label(
+                                            "mods.view.refresh",
+                                        ))
+                                        .tooltip(crate::i18n::label("mods.view.refresh"))
+                                        .disabled(self.browse_status == ModListStatus::Loading)
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.request_page(cx)),
+                                        ),
+                                )
                             },
                         ),
-                        cx,
-                    ))
-                    .when(self.category != Category::Favorites, |node| {
-                        node.child(
-                            crate::controls::button("refresh-mod-search")
-                                .ghost()
-                                .w(px(32.))
-                                .h(px(32.))
-                                .px_0()
-                                .text_color(colors.muted)
-                                .icon(crate::theme::icon("refresh").size(px(15.)))
-                                .accessibility_label(crate::i18n::label("mods.view.refresh"))
-                                .tooltip(crate::i18n::label("mods.view.refresh"))
-                                .disabled(self.browse_status == ModListStatus::Loading)
-                                .on_click(cx.listener(|this, _, _, cx| this.request_page(cx))),
-                        )
-                    })
+                    )
             })
             .when(installed, |node| {
                 node.child(
@@ -998,36 +1010,40 @@ impl ModsView {
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.check_updates(cx))),
                 )
-                .child(vault::summary_sort(
-                    "mods.view.sortBy",
-                    choice(
-                        "installed-mod-sort",
-                        self.library_filters.sort,
-                        &LIBRARY_SORTS,
-                        cx,
-                        |this, sort, _, cx| {
-                            this.library_filters.sort = sort;
-                            this.refresh_rows(cx);
-                            this.installed_scroll.scroll_to_item(0, ScrollStrategy::Top);
-                            cx.notify();
-                        },
-                    ),
-                    cx,
-                ))
                 .child(
-                    crate::controls::button("rescan-installed-mods")
-                        .ghost()
-                        .w(px(32.))
-                        .h(px(32.))
-                        .px_0()
-                        .text_color(colors.muted)
-                        .icon(crate::theme::icon("refresh").size(px(15.)))
-                        .accessibility_label(crate::i18n::label("mods.installed.rescan"))
-                        .tooltip(crate::i18n::label("mods.installed.rescan"))
-                        .disabled(self.busy() || self.installed_status == ModListStatus::Loading)
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.send(ModsCommand::LoadInstalled, cx)),
+                    vault::summary_sort(
+                        "mods.view.sortBy",
+                        choice(
+                            "installed-mod-sort",
+                            self.library_filters.sort,
+                            &LIBRARY_SORTS,
+                            cx,
+                            |this, sort, _, cx| {
+                                this.library_filters.sort = sort;
+                                this.refresh_rows(cx);
+                                this.installed_scroll.scroll_to_item(0, ScrollStrategy::Top);
+                                cx.notify();
+                            },
                         ),
+                        cx,
+                    )
+                    .child(
+                        crate::controls::button("rescan-installed-mods")
+                            .ghost()
+                            .w(px(32.))
+                            .h(px(32.))
+                            .px_0()
+                            .text_color(colors.muted)
+                            .icon(crate::theme::icon("refresh").size(px(15.)))
+                            .accessibility_label(crate::i18n::label("mods.installed.rescan"))
+                            .tooltip(crate::i18n::label("mods.installed.rescan"))
+                            .disabled(
+                                self.busy() || self.installed_status == ModListStatus::Loading,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.send(ModsCommand::LoadInstalled, cx)
+                            })),
+                    ),
                 )
                 .when(self.favorite_count > 0, |node| {
                     node.child(
@@ -1243,8 +1259,8 @@ impl ModsView {
             .min_w_0()
             .overflow_hidden()
             .rounded(colors.radius("lg"))
-            .when(selected, |card| card.border_2())
-            .when(!selected, |card| card.border_1())
+            // The first row sets the height of every row in the uniform list.
+            .border_1()
             .border_color(border)
             .bg(bg)
             .hover(move |style| style.bg(hover_bg).border_color(hover_border))
@@ -1646,7 +1662,7 @@ impl ModsView {
         row: &ModRow,
         dialog: bool,
         cx: &mut Context<Self>,
-    ) -> vault::Inspector {
+    ) -> vault::DetailSidebar {
         let colors = tokens(cx).clone();
         let record = row.vault.as_ref().expect("vault detail row");
         let name = record.display_name.as_str();
@@ -1686,44 +1702,11 @@ impl ModsView {
                 );
             });
 
-        let rating = if record.reviews > 0 {
-            t_args(
-                "mods.vault.ratingSummary",
-                &[
-                    ("rating", &rating_text(Some(record.rating_tenths))),
-                    ("reviews", &record.reviews.to_string()),
-                ],
-            )
+        let version = if record.version.is_empty() {
+            t("common.notAvailable")
         } else {
-            t("mods.vault.notRated")
+            t_args("common.version", &[("version", &record.version)])
         };
-        let updated = if record.updated_at.is_empty() {
-            &record.created_at
-        } else {
-            &record.updated_at
-        };
-        let facts = vec![
-            (
-                t("mods.vault.version"),
-                if record.version.is_empty() {
-                    t("common.notAvailable")
-                } else {
-                    t_args("common.version", &[("version", &record.version)])
-                },
-                record.version.is_empty(),
-            ),
-            (t("mods.vault.reviews"), rating, record.reviews == 0),
-            (
-                t("mods.vault.published"),
-                display_date(&record.created_at),
-                record.created_at.is_empty(),
-            ),
-            (
-                t("mods.vault.updated"),
-                display_date(updated),
-                updated.is_empty(),
-            ),
-        ];
 
         let description = {
             let clean = library::clean_description(&record.description);
@@ -1745,33 +1728,6 @@ impl ModsView {
                 cx,
             )
         };
-
-        let starred = self.favorite(&record.uid);
-        let fav_uid = record.uid.clone();
-        // `.mod-detail-favorite`, its star in the accent colour once set.
-        let favorite_row = vault::detail_action_frame("favorite-mod-detail", cx)
-            .text_color(colors.text)
-            .accessibility_label(t_args(
-                if starred {
-                    "mods.vault.removeFavoriteAria"
-                } else {
-                    "mods.vault.addFavoriteAria"
-                },
-                &[("name", name)],
-            ))
-            .child(vault::detail_action_content(
-                crate::theme::star(starred)
-                    .size(px(15.))
-                    .flex_none()
-                    .text_color(if starred { colors.accent } else { colors.muted }),
-                t(if starred {
-                    "mods.vault.favorited"
-                } else {
-                    "mods.vault.favorite"
-                }),
-                cx,
-            ))
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle_favorite(&fav_uid, cx)));
 
         let reviews_row = (record.mod_id > 0).then(|| {
             let target = ReviewTarget {
@@ -1972,6 +1928,13 @@ impl ModsView {
                     cx,
                 ))
             })
+            .when(row.installed.is_some() && !active, |tags| {
+                tags.child(vault::tag_badge(
+                    t("mods.vault.state.installed"),
+                    vault::TagTone::Neutral,
+                    cx,
+                ))
+            })
             .when(active, |tags| {
                 tags.child(
                     div()
@@ -1987,10 +1950,73 @@ impl ModsView {
                         )),
                 )
             });
-        vault::Inspector {
-            dialog,
-            aspect: 16. / 10.,
-            id: "mod-detail",
+        let date = |key: &str, value: &str| {
+            div()
+                .flex()
+                .gap(colors.space(1))
+                .child(div().text_color(colors.muted).child(t(key)))
+                .child(display_date(value))
+        };
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(colors.space(3))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(colors.space(3))
+                    .gap_y(colors.space(1))
+                    .text_size(px(13.))
+                    .text_color(colors.muted)
+                    .children(bylines),
+            )
+            .child(
+                badges.items_center().child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(colors.space(2))
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(version)
+                        .child(mod_rating(record, cx)),
+                ),
+            )
+            .child(description)
+            .when(
+                !record.created_at.is_empty() || !record.updated_at.is_empty(),
+                |body| {
+                    body.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_x(colors.space(4))
+                            .gap_y(colors.space(1))
+                            .text_size(px(12.))
+                            .when(!record.created_at.is_empty(), |row| {
+                                row.child(date("mods.vault.published", &record.created_at))
+                            })
+                            .when(
+                                !record.updated_at.is_empty()
+                                    && record.updated_at != record.created_at,
+                                |row| row.child(date("mods.vault.updated", &record.updated_at)),
+                            ),
+                    )
+                },
+            );
+        let actions = [
+            reviews_row,
+            rename_row,
+            extra_toggle_row,
+            open_folder_row,
+            uninstall_row,
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        vault::DetailSidebar {
+            key: format!("mod-detail-{}", record.uid).into(),
             name: name.to_owned(),
             artwork: preview(
                 row.thumbnail_url.as_deref(),
@@ -2000,23 +2026,23 @@ impl ModsView {
                 cx,
             )
             .into_any_element(),
-            bylines,
+            aspect: if self.offline || row.thumbnail_url.is_none() {
+                4.
+            } else {
+                16. / 10.
+            },
+            favorite: self.favorite_icon_button(
+                "favorite-mod-detail",
+                &record.uid,
+                name,
+                px(28.),
+                cx,
+            ),
             report: Some(report),
-            badges,
-            facts,
-            description,
-            actions: [
-                Some(favorite_row),
-                reviews_row,
-                rename_row,
-                extra_toggle_row,
-                open_folder_row,
-                uninstall_row,
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
-            primary: primary_footer,
+            body,
+            actions: vault::action_grid(actions, 2, true, cx),
+            primary: Some(primary_footer),
+            dialog,
         }
     }
 
