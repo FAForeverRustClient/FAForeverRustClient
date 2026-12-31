@@ -53,11 +53,11 @@ on:
         default: false
       allow_existing_tag:
         # A failed desktop build no longer needs this: nothing was published,
-        # so the draft is still there and a plain re-run picks it up. A failed
-        # Android build leaves a published release, which "Re-run failed jobs"
-        # completes with its APK. This is for adding to a release that is
-        # already out by a new run.
-        description: 'Add to an already published release instead of refusing.'
+        # so the draft is still there and a plain re-run picks it up. This is
+        # for adding to a release that is already out by a new run, which
+        # GitHub refuses for every release published since immutable releases
+        # were switched on (2026-12-31): those need a new version instead.
+        description: 'Add to an already published release instead of refusing. Only for releases up to v1.2.1.'
         type: boolean
         default: false
 
