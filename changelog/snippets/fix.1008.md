@@ -1,0 +1,2 @@
+- The map vault sidebar shows a compact preview beside the map information.
+- Map actions stay visible while you scroll through the vault sidebar.
