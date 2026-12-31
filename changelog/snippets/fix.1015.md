@@ -1,2 +1,3 @@
 - The filters on the Results tab of a profile open again when you press the button.
 - The player search in a profile shows its suggestions again.
+- The period filter on the Results tab of a profile has a calendar to pick the dates from.
