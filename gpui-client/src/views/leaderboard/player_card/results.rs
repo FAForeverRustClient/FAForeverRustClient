@@ -333,32 +333,18 @@ fn filter_menu(
     let count = filters.active_count();
     let open = card.results.panel_open;
     let title = t("playerCard.results.filter.button");
-    // `.player-results-filter-button`: the client's button with the filter
-    // mark and its word on the page's ground; it turns accent while a filter
-    // is set. The count of set filters follows the word.
-    let tone = if count > 0 {
-        colors.accent
-    } else if open {
-        colors.text
-    } else {
-        colors.muted
-    };
+    // The chat roster's filter button with its word beside the mark: filled
+    // while the panel is open or a filter is set. The count of set filters
+    // follows the word.
     let button = crate::controls::button("player-card-results-filters")
         .h(px(30.))
-        .px(colors.space(3))
-        .rounded(colors.radius("md"))
         .text_size(px(13.))
-        .font_weight(FontWeight::NORMAL)
-        .bg(colors.bg)
-        .border_color(if count > 0 {
-            colors.accent
-        } else if open {
-            colors.border_strong
-        } else {
-            colors.border
-        })
-        .text_color(tone)
-        .icon(crate::theme::icon("filter").size(px(14.)).text_color(tone))
+        .when(open || count > 0, |button| button.secondary())
+        .icon(
+            crate::theme::icon("filter")
+                .size(px(14.))
+                .text_color(colors.muted),
+        )
         .label(title.clone())
         .accessibility_label(title)
         .aria_expanded(open)
@@ -371,7 +357,15 @@ fn filter_menu(
     let view = cx.weak_entity();
     Popover::new("player-card-results-filter-panel")
         .anchor(Anchor::TopRight)
+        // The chat roster's filter panel (`.chat-roster-view-panel`).
+        .appearance(false)
         .p(colors.space(3))
+        .rounded(colors.radius("md"))
+        .bg(colors.surface_raised)
+        .text_color(colors.text)
+        .border_1()
+        .border_color(colors.border_strong)
+        .shadow(colors.popover_shadow())
         .open(open)
         .on_open_change(cx.listener(|card, open: &bool, _, cx| {
             card.results.panel_open = *open;
@@ -416,9 +410,14 @@ fn filter_panel(card: &PlayerCard, cx: &mut Context<PlayerCard>) -> AnyElement {
             )
             .child(content)
     };
+    // The roster panel's strip of choices, the chosen one in the accent.
     let rated = div()
         .flex()
-        .gap(colors.space(2))
+        .items_center()
+        .p(px(2.))
+        .border_1()
+        .border_color(colors.border)
+        .rounded(colors.radius("md"))
         .children(
             [
                 (RatedFilter::All, "playerCard.results.filter.ratedAll"),
@@ -435,7 +434,17 @@ fn filter_panel(card: &PlayerCard, cx: &mut Context<PlayerCard>) -> AnyElement {
                 )))
                 .small()
                 .flex_1()
-                .when(selected == value, |button| button.primary())
+                .min_w_0()
+                .h(px(26.))
+                .text_size(px(12.))
+                .rounded(colors.radius("sm"))
+                .map(|button| {
+                    if selected == value {
+                        button.primary()
+                    } else {
+                        button.ghost().text_color(colors.muted)
+                    }
+                })
                 .selected(selected == value)
                 .toggled(selected == value)
                 .label(t(key))
@@ -523,8 +532,15 @@ fn filter_panel(card: &PlayerCard, cx: &mut Context<PlayerCard>) -> AnyElement {
         .child(
             div().flex().justify_end().child(
                 crate::controls::button("player-card-results-reset")
-                    .ghost()
                     .small()
+                    .h(px(26.))
+                    .px(colors.space(2))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(colors.muted)
+                    .bg(gpui_kit::transparent_black())
+                    .border_color(colors.border)
+                    .rounded(colors.radius("sm"))
                     .disabled(unfiltered)
                     .label(t("playerCard.results.filter.reset"))
                     .on_click(cx.listener(|card, _, window, cx| {
