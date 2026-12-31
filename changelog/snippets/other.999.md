@@ -1,0 +1,1 @@
+- From the next version on, the client only installs updates signed by its maintainers.
