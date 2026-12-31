@@ -545,14 +545,18 @@ fn filter_menu(
         .child(button)
         .when(open, |this| {
             // Under the button towards the left: the button sits at the
-            // card's right edge.
+            // card's right edge. The card is a dialog, which is drawn deferred
+            // itself: without a popup's priority the panel lands under it.
             this.child(
-                div().absolute().top_0().right_0().child(deferred(
-                    anchored()
-                        .anchor(Anchor::TopRight)
-                        .snap_to_window()
-                        .child(panel),
-                )),
+                div().absolute().top_0().right_0().child(
+                    deferred(
+                        anchored()
+                            .anchor(Anchor::TopRight)
+                            .snap_to_window()
+                            .child(panel),
+                    )
+                    .with_priority(gpui_kit::base::POPUP_PRIORITY),
+                ),
             )
         })
         .into_any_element()
