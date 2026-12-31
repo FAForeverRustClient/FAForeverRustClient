@@ -1,0 +1,2 @@
+- Click an installed map’s name, folder, size or rating to open its details.
+- Use Enter or Space to open installed map details or enlarge the focused thumbnail.
