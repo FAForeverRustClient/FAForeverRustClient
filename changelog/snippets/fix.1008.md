@@ -1,2 +1,2 @@
-- The map vault sidebar shows a compact preview beside the map information.
+- The map vault sidebar groups map details beneath the full-width preview.
 - Map actions stay visible while you scroll through the vault sidebar.

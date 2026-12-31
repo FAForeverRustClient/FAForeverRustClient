@@ -1622,6 +1622,19 @@ impl MapsView {
 
     fn map_sidebar(&mut self, item: &MapItem, cx: &mut Context<Self>) -> AnyElement {
         let colors = tokens(cx).clone();
+        let picture = div()
+            .relative()
+            .w_full()
+            .aspect_ratio(1.)
+            .flex_none()
+            .rounded_t(colors.radius("lg"))
+            .overflow_hidden()
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .child(self.detail_preview(item, cx)),
+            );
         let (body, actions) = self.compact_details(item, f32::from(DETAILS_WIDTH), true, cx);
         let heading = div()
             .flex()
@@ -1670,9 +1683,13 @@ impl MapsView {
                     .id("map-side-detail")
                     .flex_1()
                     .min_h_0()
+                    .flex()
+                    .flex_col()
                     .overflow_y_scroll()
+                    .child(picture)
                     .child(
                         div()
+                            .flex_none()
                             .p(colors.space(4))
                             .flex()
                             .flex_col()
@@ -1704,8 +1721,14 @@ impl MapsView {
         cx: &mut Context<Self>,
     ) -> (Div, Div) {
         let colors = tokens(cx).clone();
-        let narrow = !sidebar && width < 500.;
-        let artwork = self.detail_preview(item, cx);
+        let thumbnail = (!sidebar).then(|| {
+            div()
+                .size(px(if width < 500. { 100. } else { 144. }))
+                .flex_none()
+                .rounded(colors.radius("md"))
+                .overflow_hidden()
+                .child(self.detail_preview(item, cx))
+        });
         let map = self.info(item);
         let folder = item.folder();
         let mine = self.own_map(item);
@@ -1798,14 +1821,7 @@ impl MapsView {
                     .flex()
                     .items_center()
                     .gap(colors.space(3))
-                    .child(
-                        div()
-                            .size(px(if narrow { 100. } else { 144. }))
-                            .flex_none()
-                            .rounded(colors.radius("md"))
-                            .overflow_hidden()
-                            .child(artwork),
-                    )
+                    .children(thumbnail)
                     .child(summary),
             )
             .child(vault::detail_description(
