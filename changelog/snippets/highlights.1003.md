@@ -1,0 +1,7 @@
+- Updating on Windows works again, and the installer now carries the native client alone; your settings and shortcuts stay.
+- When the game crashes, the client says so, names the likeliest cause and opens the game's log.
+- A "Connect through" choice with a FAF relay in Russia, for players there whose sign-in, chat or downloads hang.
+- Player profiles have separate Performance and Activity tabs, and Ratings shows how players are distributed and where you rank.
+- Use the FAF Discord's emoji in the desktop chat.
+- Filter installed maps by size, biome and water coverage, and installed mods by type and state.
+- Replays, leagues, tournaments and co-op show their last stored data at once while they refresh.
