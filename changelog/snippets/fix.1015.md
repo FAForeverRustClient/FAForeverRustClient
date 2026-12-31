@@ -1,0 +1,2 @@
+- The filters on the Results tab of a profile open again when you press the button.
+- The player search in a profile shows its suggestions again.
