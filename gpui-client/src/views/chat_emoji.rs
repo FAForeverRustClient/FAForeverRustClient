@@ -102,13 +102,28 @@ pub(super) fn all_emoji() -> &'static [&'static EmojiEntry] {
     &ALL_EMOJI
 }
 
-/// The flat index each group starts at in the unfiltered list.
-pub(super) fn group_offsets() -> Vec<usize> {
+/// What the picker shows: the matches of a query, or every group that is not
+/// folded. A search looks into folded groups too.
+pub(super) fn shown_emoji(query: &str, folded: &[&str]) -> Vec<&'static EmojiEntry> {
+    if !query.trim().is_empty() {
+        return search_emoji(query);
+    }
+    EMOJI_GROUPS
+        .iter()
+        .filter(|group| !folded.contains(&group.id))
+        .flat_map(|group| group.emoji.iter())
+        .collect()
+}
+
+/// The index each group starts at in [`shown_emoji`] without a query.
+pub(super) fn group_offsets(folded: &[&str]) -> Vec<usize> {
     let mut offsets = Vec::with_capacity(EMOJI_GROUPS.len());
     let mut running = 0;
     for group in EMOJI_GROUPS.iter() {
         offsets.push(running);
-        running += group.emoji.len();
+        if !folded.contains(&group.id) {
+            running += group.emoji.len();
+        }
     }
     offsets
 }
@@ -227,11 +242,30 @@ mod tests {
 
     #[test]
     fn group_offsets_align_with_flat_list() {
-        let offsets = group_offsets();
+        let offsets = group_offsets(&[]);
         assert_eq!(offsets[0], 0);
         let all = all_emoji();
         for (index, group) in emoji_groups().iter().enumerate() {
             assert_eq!(all[offsets[index]].ch, group.emoji[0].ch);
         }
+    }
+
+    #[test]
+    fn folded_groups_are_left_out_but_still_searched() {
+        let folded = ["faf", "gestures"];
+        let shown = shown_emoji("", &folded);
+        let offsets = group_offsets(&folded);
+        for (index, group) in emoji_groups().iter().enumerate() {
+            let is_shown = shown.iter().any(|entry| entry.ch == group.emoji[0].ch);
+            assert_eq!(is_shown, !folded.contains(&group.id));
+            if is_shown {
+                assert_eq!(shown[offsets[index]].ch, group.emoji[0].ch);
+            }
+        }
+        assert!(shown_emoji("cybran", &folded)
+            .iter()
+            .any(|entry| entry.ch == ":cybran:"));
+        let every: Vec<_> = emoji_groups().iter().map(|group| group.id).collect();
+        assert!(shown_emoji("", &every).is_empty());
     }
 }

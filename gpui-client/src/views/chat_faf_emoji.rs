@@ -34,7 +34,7 @@ pub(super) struct FafEmoji {
     pub name: &'static str,
     pub keywords: &'static [&'static str],
     picture: &'static [u8],
-    /// Letters, wider than high.
+    /// Clearly wider than high.
     wide: bool,
 }
 
@@ -50,7 +50,8 @@ macro_rules! faf_emoji {
     };
 }
 
-// The codes are the names on the FAF Discord.
+// The codes are the names on the FAF Discord, its moving pictures left out.
+// The game's own come first.
 faf_emoji! {
     ":uef:", "UEF", "uef.png", false, ["faction"];
     ":cybran:", "Cybran", "cybran.png", false, ["faction"];
@@ -66,6 +67,143 @@ faf_emoji! {
     ":salute:", "salute", "salute.png", false, ["soldier", "respect"];
     ":Yes:", "yes", "yes.png", true, ["agree"];
     ":No:", "no", "no.png", true, ["disagree"];
+    // `:scream:` is already the face every client draws, and the Discord has two
+    // called `pepethink`, so these two are named apart.
+    ":doge:", "doge", "doge.png", false, [];
+    ":DansGame:", "DansGame", "dansgame.png", false, [];
+    ":4Head:", "4Head", "4head.png", false, [];
+    ":PogChamp:", "PogChamp", "pogchamp.png", false, [];
+    ":Kappa:", "Kappa", "kappa.png", false, [];
+    ":WutFace:", "WutFace", "wutface.png", false, [];
+    ":LUL:", "LUL", "lul.png", false, [];
+    ":Kreygasm:", "Kreygasm", "kreygasm.png", false, [];
+    ":PJSalt:", "PJSalt", "pjsalt.png", false, [];
+    ":BabyRage:", "BabyRage", "babyrage.png", false, [];
+    ":Yoba:", "Yoba", "yoba.png", false, [];
+    ":towel_boy:", "towel boy", "towel_boy.png", false, [];
+    ":facepalm:", "facepalm", "facepalm.png", true, [];
+    ":ResidentSleeper:", "ResidentSleeper", "residentsleeper.png", false, [];
+    ":Jebaited:", "Jebaited", "jebaited.png", false, [];
+    ":owo:", "owo", "owo.png", false, [];
+    ":okbeast:", "okbeast", "okbeast.png", false, [];
+    ":bigbrain:", "bigbrain", "bigbrain.png", false, [];
+    ":brain:", "brain", "brain.png", false, [];
+    ":rollsafe:", "rollsafe", "rollsafe.png", false, [];
+    ":putin_call:", "putin call", "putin_call.png", false, [];
+    ":zthuee:", "zthuee", "zthuee.png", false, [];
+    ":diseased_ape:", "diseased ape", "diseased_ape.png", false, [];
+    ":pikachu:", "pikachu", "pikachu.png", false, [];
+    ":fafscream:", "fafscream", "fafscream.png", false, [];
+    ":hnnng:", "hnnng", "hnnng.png", false, [];
+    ":its_a_secret:", "its a secret", "its_a_secret.png", false, [];
+    ":enlightening:", "enlightening", "enlightening.png", false, [];
+    ":come_on_now:", "come on now", "come_on_now.png", false, [];
+    ":very_humorous:", "very humorous", "very_humorous.png", false, [];
+    ":is_this_how_you_intend_to_die:", "is this how you intend to die", "is_this_how_you_intend_to_die.png", false, [];
+    ":meatball:", "meatball", "meatball.png", true, [];
+    ":imfine:", "imfine", "imfine.png", false, [];
+    ":thistbh:", "thistbh", "thistbh.png", false, [];
+    ":grug:", "grug", "grug.png", false, [];
+    ":sad_cowboy:", "sad cowboy", "sad_cowboy.png", false, [];
+    ":this_saddens_me:", "this saddens me", "this_saddens_me.png", false, [];
+    ":guessilldie:", "guessilldie", "guessilldie.png", false, [];
+    ":what_have_i_witnessed:", "what have i witnessed", "what_have_i_witnessed.png", false, [];
+    ":aktchually:", "aktchually", "aktchually.png", false, [];
+    ":notlikethis:", "notlikethis", "notlikethis.png", false, [];
+    ":confusion:", "confusion", "confusion.png", true, [];
+    ":LMFAO:", "LMFAO", "lmfao.png", false, [];
+    ":good_job:", "good job", "good_job.png", false, [];
+    ":puzzling:", "puzzling", "puzzling.png", false, [];
+    ":shrek:", "shrek", "shrek.png", true, [];
+    ":thonk:", "thonk", "thonk.png", false, [];
+    ":doubt:", "doubt", "doubt.png", false, [];
+    ":janus:", "janus", "janus.png", false, [];
+    ":pinkkirbyblob:", "pinkkirbyblob", "pinkkirbyblob.png", false, [];
+    ":blobyes:", "blobyes", "blobyes.png", false, [];
+    ":simp:", "simp", "simp.png", false, [];
+    ":blobstop:", "blobstop", "blobstop.png", false, [];
+    ":blobthinking:", "blobthinking", "blobthinking.png", false, [];
+    ":blobdiamondaxe:", "blobdiamondaxe", "blobdiamondaxe.png", false, [];
+    ":blobpopcorn:", "blobpopcorn", "blobpopcorn.png", false, [];
+    ":blobcookie:", "blobcookie", "blobcookie.png", false, [];
+    ":blobflushed:", "blobflushed", "blobflushed.png", false, [];
+    ":blobcatdrink:", "blobcatdrink", "blobcatdrink.png", false, [];
+    ":1490blobgasp:", "1490blobgasp", "1490blobgasp.png", false, [];
+    ":whatthefuck:", "whatthefuck", "whatthefuck.png", false, [];
+    ":strongdoge:", "strongdoge", "strongdoge.png", false, [];
+    ":bonk:", "bonk", "bonk.png", false, [];
+    ":joeysurprised:", "joeysurprised", "joeysurprised.png", false, [];
+    ":crycat2:", "crycat2", "crycat2.png", false, [];
+    ":pepebanned:", "pepebanned", "pepebanned.png", false, [];
+    ":pepes:", "pepes", "pepes.png", false, [];
+    ":pepeboost:", "pepeboost", "pepeboost.png", false, [];
+    ":twitch:", "twitch", "twitch.png", false, [];
+    ":discordnew:", "discordnew", "discordnew.png", false, [];
+    ":patrickmoney:", "patrickmoney", "patrickmoney.png", false, [];
+    ":squidwardasleep:", "squidwardasleep", "squidwardasleep.png", false, [];
+    ":waitwhat:", "waitwhat", "waitwhat.png", false, [];
+    ":squidwardawake:", "squidwardawake", "squidwardawake.png", false, [];
+    ":spongebobbruh:", "spongebobbruh", "spongebobbruh.png", false, [];
+    ":patriksterile:", "patriksterile", "patriksterile.png", false, [];
+    ":patrikaww:", "patrikaww", "patrikaww.png", false, [];
+    ":patrickwow:", "patrickwow", "patrickwow.png", false, [];
+    ":squidwtf:", "squidwtf", "squidwtf.png", false, [];
+    ":spongewtf:", "spongewtf", "spongewtf.png", false, [];
+    ":spongesmirk:", "spongesmirk", "spongesmirk.png", false, [];
+    ":patrickboo:", "patrickboo", "patrickboo.png", false, [];
+    ":hyperpinged:", "hyperpinged", "hyperpinged.png", false, [];
+    ":kekw:", "kekw", "kekw.png", false, [];
+    ":pepeno:", "pepeno", "pepeno.png", false, [];
+    ":pressf:", "pressf", "pressf.png", false, [];
+    ":stonks:", "stonks", "stonks.png", false, [];
+    ":sus:", "sus", "sus.png", false, [];
+    ":weirdchamp:", "weirdchamp", "weirdchamp.png", false, [];
+    ":pog:", "pog", "pog.png", false, [];
+    ":monkas:", "monkas", "monkas.png", false, [];
+    ":lulw:", "lulw", "lulw.png", false, [];
+    ":pogu:", "pogu", "pogu.png", false, [];
+    ":omegalul:", "omegalul", "omegalul.png", false, [];
+    ":sadabomination:", "sadabomination", "sadabomination.png", false, [];
+    ":psycho:", "psycho", "psycho.png", false, [];
+    ":sadge:", "sadge", "sadge.png", false, [];
+    ":poggers:", "poggers", "poggers.png", false, [];
+    ":greenman:", "greenman", "greenman.png", false, [];
+    ":thinkpsycho:", "thinkpsycho", "thinkpsycho.png", false, [];
+    ":fry:", "fry", "fry.png", false, [];
+    ":kekwtf:", "kekwtf", "kekwtf.png", false, [];
+    ":take_my_money:", "take my money", "take_my_money.png", false, [];
+    ":pepehands:", "pepehands", "pepehands.png", false, [];
+    ":wazowski:", "wazowski", "wazowski.png", false, [];
+    ":itdepends:", "itdepends", "itdepends.png", false, [];
+    ":sheesh:", "sheesh", "sheesh.png", true, [];
+    ":yikes:", "yikes", "yikes.png", false, [];
+    ":i_see:", "i see", "i_see.png", false, [];
+    ":starebusiness:", "starebusiness", "starebusiness.png", false, [];
+    ":turtest:", "turtest", "turtest.png", true, [];
+    ":approved:", "approved", "approved.png", false, [];
+    ":cube_dude:", "cube dude", "cube_dude.png", false, [];
+    ":happy_cube_dude:", "happy cube dude", "happy_cube_dude.png", false, [];
+    ":dual_gap_sucks:", "dual gap sucks", "dual_gap_sucks.png", false, [];
+    ":chad:", "chad", "chad.png", false, [];
+    ":come_on_now_2:", "come on now 2", "come_on_now_2.png", false, [];
+    ":Soyjack:", "Soyjack", "soyjack.png", false, [];
+    ":YesChad:", "YesChad", "yeschad.png", false, [];
+    ":NoFAF:", "NoFAF", "nofaf.png", false, [];
+    ":Mercy:", "Mercy", "mercy.png", false, [];
+    ":Bluepill:", "Bluepill", "bluepill.png", false, [];
+    ":Redpill:", "Redpill", "redpill.png", false, [];
+    ":YungCat:", "YungCat", "yungcat.png", false, [];
+    ":skill_issue:", "skill issue", "skill_issue.png", false, [];
+    ":4realtho:", "4realtho", "4realtho.png", false, [];
+    ":banham:", "banham", "banham.png", false, [];
+    ":pepesearching:", "pepesearching", "pepesearching.png", false, [];
+    ":pepethink:", "pepethink", "pepethink.png", false, [];
+    ":PepeMoney:", "PepeMoney", "pepemoney.png", false, [];
+    ":pepe_sad:", "pepe sad", "pepe_sad.png", false, [];
+    ":pepethink2:", "pepethink2", "pepethink2.png", false, [];
+    ":f_pepe_fat:", "f pepe fat", "f_pepe_fat.png", false, [];
+    ":pepevillain:", "pepevillain", "pepevillain.png", false, [];
+    ":this:", "this", "this.png", false, [];
 }
 
 /// The emoji a code stands for, however its letters are written.
@@ -104,7 +242,7 @@ pub(super) fn picture(emoji: &FafEmoji, height: f32) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .child(bundled_icon(emoji.picture, width).flex_none())
+        .child(bundled_icon(emoji.picture, width).flex_none().h(px(height)))
 }
 
 struct Spot {

@@ -79,6 +79,8 @@ pub struct ChatView {
     emoji_search: Entity<InputState>,
     emoji_query: String,
     emoji_active: usize,
+    /// The picker's folded groups, by id, for as long as the client runs.
+    emoji_folded: Vec<&'static str>,
     search: Entity<InputState>,
     search_open: bool,
     query: String,
@@ -184,7 +186,7 @@ impl ChatView {
                         cx.notify();
                     }
                     InputEvent::PressEnter { .. } => {
-                        let results = emoji::search_emoji(&this.emoji_query);
+                        let results = emoji::shown_emoji(&this.emoji_query, &this.emoji_folded);
                         if !results.is_empty() {
                             let idx = this.emoji_active.min(results.len().saturating_sub(1));
                             this.pick_emoji(results[idx].ch, window, cx);
@@ -306,6 +308,7 @@ impl ChatView {
             emoji_search,
             emoji_query: String::new(),
             emoji_active: 0,
+            emoji_folded: Vec::new(),
             search,
             search_open: false,
             query: String::new(),
@@ -854,6 +857,17 @@ impl ChatView {
             self.emoji_search
                 .update(cx, |input, cx| input.set_value("", window, cx));
         }
+    }
+
+    pub(super) fn fold_emoji_group(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        if self.emoji_folded.contains(&id) {
+            self.emoji_folded.retain(|folded| *folded != id);
+        } else {
+            self.emoji_folded.push(id);
+        }
+        // The places of the tiles have changed.
+        self.emoji_active = 0;
+        cx.notify();
     }
 
     pub(super) fn pick_emoji(&mut self, glyph: &str, window: &mut Window, cx: &mut Context<Self>) {
