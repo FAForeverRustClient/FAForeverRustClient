@@ -13,6 +13,7 @@ import "./design-system/vault.css";
 import "./design-system/pagination.css";
 import "./design-system/resize-handle.css";
 import "./design-system/list-head.css";
+import "./mobile.css";
 
 const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
 if (favicon) favicon.href = FAF_LOGO_URL;

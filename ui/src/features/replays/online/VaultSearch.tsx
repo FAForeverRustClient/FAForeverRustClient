@@ -29,6 +29,7 @@ import type { RatingLeaderboard, ReplayQuery, ReplaySortField } from "../../../i
 import { Button } from "../../../design-system/Button";
 import { Icon } from "../../../design-system/Icon";
 import { RangeSlider } from "../../../design-system/RangeSlider";
+import { useSearchPanelFold } from "../../../design-system/useSearchPanelFold";
 import {
   advancedReplayFilterCount,
   ALL_TIME_AFTER,
@@ -237,6 +238,7 @@ export function VaultSearch({ featuredMods, leaderboards, self, friends, initial
 
   const gameModes = replayGameModes(leaderboards);
   const hiddenFilterCount = advancedReplayFilterCount(form);
+  const fold = useSearchPanelFold(hiddenFilterCount);
   // Which scope button is lit. Read off the form, so it follows a search
   // arrived at by hand or handed over from a player card as well as one of
   // these three presses. See `activeReplayPreset`.
@@ -255,7 +257,15 @@ export function VaultSearch({ featuredMods, leaderboards, self, friends, initial
   }
 
   return (
-    <form className="vault-search online-vault-search search-panel surface-panel" onSubmit={submit}>
+    <form
+      id={fold.toggle ? fold.panelId : undefined}
+      className={`vault-search online-vault-search search-panel surface-panel${fold.className}`}
+      onSubmit={(event) => {
+        fold.fold();
+        submit(event);
+      }}
+    >
+      {fold.toggle}
       {/* The fields on the left, wrapping as the window narrows, and Search
           in the top-right corner beside them whatever the width. As one more
           item in a wrapping row it fell onto a line of its own once the row

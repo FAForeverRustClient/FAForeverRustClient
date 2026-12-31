@@ -92,6 +92,19 @@ function largestTile(maps: number, width: number, height: number, compact: boole
 const WINDOW_MARGIN_X = 64;
 const WINDOW_MARGIN_Y = 24;
 
+/** Up to this window width the dialog is a phone's: nearly edge to edge
+ *  (`mobile.css`), three tiles to a row, and scrolling. Every map at once
+ *  would mean tiles too small to read or to hit with a finger. */
+const PHONE_WIDTH = 600;
+const PHONE_MARGIN_X = 8;
+const PHONE_COLUMNS = 3;
+
+/** The tiles for a phone, from the width alone: the dialog scrolls. */
+export function phoneMapPool(width: number): MapPoolLayout {
+  const tile = Math.floor((width - (PHONE_COLUMNS - 1) * MAP_POOL_GAP) / PHONE_COLUMNS);
+  return { columns: PHONE_COLUMNS, tile: Math.max(MAP_POOL_MIN_TILE, tile), compact: true };
+}
+
 /**
  * The layout for a pool of `count` maps whose tile grid is `gridRef`, a
  * direct child of the dialog's `.modal-panel`.
@@ -124,9 +137,10 @@ export function useMapPoolLayout(count: number, gridRef: RefObject<HTMLElement |
       // `scrollHeight` is the panel's padding and everything in it, so taking
       // the grid away leaves the chrome around it.
       const chrome = panel.scrollHeight - grid.offsetHeight + borderY;
-      const width = window.innerWidth - 2 * WINDOW_MARGIN_X - paddingX - borderX;
+      const phone = window.innerWidth <= PHONE_WIDTH;
+      const width = window.innerWidth - 2 * (phone ? PHONE_MARGIN_X : WINDOW_MARGIN_X) - paddingX - borderX;
       const height = window.innerHeight - 2 * WINDOW_MARGIN_Y - chrome;
-      const next = fitMapPool(count, width, height);
+      const next = phone ? phoneMapPool(width) : fitMapPool(count, width, height);
       setLayout((current) =>
         current.columns === next.columns && current.tile === next.tile && current.compact === next.compact
           ? current

@@ -2,7 +2,9 @@
 // Nav command and the active tab is read from state. No local routing state: the
 // backend is the source of truth, so backend events can switch tabs too.
 
+import { useEffect, useRef } from "react";
 import { ipc } from "../../ipc/client";
+import { runsOnAndroid } from "../../shared/platform";
 import { useAppStore } from "../../store/store";
 import { GameFoldersMenu } from "../game-folders/GameFoldersMenu";
 import { openTabForMode, TABS, tabsForMode } from "./tabs";
@@ -73,6 +75,12 @@ export function TabBar({ onPointerSelect }: TabBarProps) {
   // not open to this session. Same projection the shell renders from.
   const active = useAppStore((s) => openTabForMode(mode, s.state.nav.activeTab));
   const tabs = tabsForMode(mode);
+  // On a phone the tabs are a strip that scrolls sideways, and the open one
+  // can be past its edge: at the start, or when the client switches tabs.
+  const barRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    barRef.current?.querySelector(".tab-active")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [active]);
   // Looked up per render rather than read from the `TABS` registry, whose
   // `label` is a fixed English string. Resolving through the hook is what makes
   // the bar follow a language change instead of being fixed at import time.
@@ -131,7 +139,7 @@ export function TabBar({ onPointerSelect }: TabBarProps) {
   };
 
   return (
-    <nav className="tabbar" aria-label={t("nav.main")}>
+    <nav ref={barRef} className="tabbar" aria-label={t("nav.main")}>
       <div className="nav-group">
         {tabs.filter((id) => !BOTTOM_TABS.includes(id)).map(renderTab)}
       </div>
@@ -159,7 +167,9 @@ export function TabBar({ onPointerSelect }: TabBarProps) {
             issue put it, between the links out and the settings. Offline too:
             these folders are on this disk and are exactly what a session with
             no account can still use. */}
-        <GameFoldersMenu />
+        {/* Android keeps the folders in the app's private storage, which no
+            file manager can open. */}
+        {!runsOnAndroid() && <GameFoldersMenu />}
         {tabs.filter((id) => id === "settings").map(renderTab)}
       </div>
     </nav>

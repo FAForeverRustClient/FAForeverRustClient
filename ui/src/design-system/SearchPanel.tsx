@@ -3,6 +3,7 @@ import { Button } from "./Button";
 import { Icon } from "./Icon";
 import "./search-panel.css";
 import { useTranslation } from "../i18n/useTranslation";
+import { useSearchPanelFold } from "./useSearchPanelFold";
 
 interface SearchPanelProps {
   children: ReactNode;
@@ -10,6 +11,8 @@ interface SearchPanelProps {
   advanced?: ReactNode;
   onSubmit?: FormEventHandler<HTMLFormElement>;
   className?: string;
+  /** How many filters outside the first field are set; shown while a phone folds them away. */
+  activeCount?: number;
 }
 
 /** Shared two-tier search surface used by data-heavy catalogue screens. */
@@ -19,12 +22,19 @@ export function SearchPanel({
   advanced,
   onSubmit,
   className = "",
+  activeCount = 0,
 }: SearchPanelProps) {
+  const fold = useSearchPanelFold(activeCount);
   return (
     <form
-      className={`search-panel surface-panel ${className}`.trim()}
-      onSubmit={onSubmit}
+      id={fold.toggle ? fold.panelId : undefined}
+      className={`search-panel surface-panel ${className}`.trim() + fold.className}
+      onSubmit={(event) => {
+        fold.fold();
+        onSubmit?.(event);
+      }}
     >
+      {fold.toggle}
       <div className="search-panel-primary">{children}</div>
       {secondary && <div className="search-panel-secondary">{secondary}</div>}
       {advanced}

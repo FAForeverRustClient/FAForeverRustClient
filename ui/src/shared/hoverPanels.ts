@@ -18,6 +18,7 @@
 // are module-level stores outside the React tree.
 
 import { useAppStore } from "../store/store";
+import { runsOnAndroid } from "./platform";
 
 /**
  * How long after the last panel closed the next one still opens at once.
@@ -69,9 +70,14 @@ function appearance() {
   return useAppStore.getState().state.settings.appearance;
 }
 
-/** Whether hover panels are shown at all. */
+/**
+ * Whether hover panels are shown at all.
+ *
+ * Never on Android: a finger does not hover, and a tap opened the panel over
+ * the very row it chose, with nothing to move away to close it.
+ */
 export function hoverPanelsEnabled(): boolean {
-  return appearance().hoverPanels;
+  return !runsOnAndroid() && appearance().hoverPanels;
 }
 
 /**

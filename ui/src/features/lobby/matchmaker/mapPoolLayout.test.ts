@@ -7,6 +7,7 @@ import {
   MAP_POOL_MAX_TILE,
   MAP_POOL_MIN_TILE,
   fitMapPool,
+  phoneMapPool,
   type MapPoolLayout,
 } from "./mapPoolLayout";
 
@@ -65,5 +66,16 @@ describe("fitMapPool", () => {
     const layout = fitMapPool(200, 600, 300);
     expect(layout.tile).toBe(MAP_POOL_MIN_TILE);
     expect(extent(200, layout).width).toBeLessThanOrEqual(600);
+  });
+});
+
+describe("phoneMapPool", () => {
+  it("keeps three tiles to a row within a phone's width", () => {
+    for (const width of [310, 340, 380, 560]) {
+      const layout = phoneMapPool(width);
+      expect(layout.columns).toBe(3);
+      expect(extent(12, layout).width).toBeLessThanOrEqual(width);
+      expect(layout.tile).toBeGreaterThanOrEqual(MAP_POOL_MIN_TILE);
+    }
   });
 });
