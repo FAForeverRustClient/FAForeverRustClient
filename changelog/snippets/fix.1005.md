@@ -1,2 +1,4 @@
 - Click an installed map’s name, folder, size or rating to open its details.
 - Use Enter or Space to open installed map details or enlarge the focused thumbnail.
+- Installed map details now show a compact preview beside the map information and keep actions visible while scrolling.
+- Selecting a map in the vault no longer shifts its thumbnail and text.
