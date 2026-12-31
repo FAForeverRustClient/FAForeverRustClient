@@ -1,9 +1,5 @@
-//! The Links tab, a port of `ui/src/features/links/` (`LinksView.tsx`,
-//! `linkDirectory.ts`): FAF's own destinations in two cards (websites and
-//! community, streams and videos, the Twitch channel marked live while it
-//! broadcasts), then the repositories and the people thanked. Every address
-//! opens in the system browser. Keep the constructor's signature:
-//! `views::build` calls it.
+//! FAF destinations, live channels, repositories and acknowledgments.
+//! Links open in the system browser.
 
 use faf_domain::state::{LiveStream, StreamsCommand};
 use gpui_kit::component::scroll::ScrollableElement;
@@ -25,8 +21,7 @@ const SECTIONS: [(Section, &str); 2] = [
     (Section::Watch, "links.section.watch"),
 ];
 
-/// One destination. All of them are run by FAF (#651), so every row carries
-/// the Official tag.
+/// All directory entries belong to FAF. Show their origin once per section.
 struct DirectoryLink {
     id: &'static str,
     icon: &'static str,
@@ -223,16 +218,14 @@ impl LinksView {
     }
 }
 
-/// A card: a raised header band with an uppercase title and optional count,
-/// over a body container (`.links-card.surface`).
-fn card(
+fn section(
     id: &'static str,
-    title: String,
-    count: Option<usize>,
+    key: &str,
+    official: bool,
     body: Div,
     colors: &Tokens,
 ) -> Stateful<Div> {
-    let heading_id = SharedString::from(format!("{id}-heading"));
+    let title = t(key);
     div()
         .id(id)
         .role(Role::Region)
@@ -240,153 +233,123 @@ fn card(
         .flex()
         .flex_col()
         .min_w_0()
-        .overflow_hidden()
-        .bg(colors.surface)
-        .border_1()
-        .border_color(colors.border)
-        .rounded(colors.radius("md"))
+        .gap(colors.space(2))
         .child(
             div()
-                .flex_none()
-                .px(colors.space(3))
-                .pt(colors.space(3))
-                .pb(px(10.))
-                .bg(colors.surface_raised)
-                .border_b_1()
-                .border_color(colors.border)
+                .flex()
+                .items_center()
+                .gap(colors.space(2))
+                .min_h(px(24.))
+                .when(!official, |row| row.child(icon("github").size(px(18.))))
                 .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(colors.space(2))
-                        .child(
-                            div()
-                                .id(heading_id)
-                                .role(Role::Heading)
-                                .aria_level(3)
-                                .text_size(px(12.))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(colors.text)
-                                .child(title.to_uppercase()),
-                        )
-                        .when_some(count, |this, count| {
-                            let radius = (f32::from(colors.radius("sm")) - 2.0).max(0.0);
-                            this.child(
-                                div()
-                                    .min_w(px(20.))
-                                    .h(px(18.))
-                                    .px(px(5.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(radius))
-                                    .bg(colors.surface_hover)
-                                    .text_size(px(11.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .line_height(px(11.))
-                                    .text_color(colors.muted)
-                                    .child(count.to_string()),
-                            )
-                        }),
-                ),
+                        .id(SharedString::from(format!("{id}-heading")))
+                        .role(Role::Heading)
+                        .aria_level(3)
+                        .text_size(px(16.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .when(official, |row| {
+                    row.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(colors.space(1))
+                            .text_size(px(12.))
+                            .text_color(colors.color("ok-text"))
+                            .child(icon("shield").size(px(14.)))
+                            .child(t("links.origin.official")),
+                    )
+                }),
         )
-        .child(body)
+        .child(
+            body.flex()
+                .flex_col()
+                .min_w_0()
+                .bg(colors.surface)
+                .border_1()
+                .border_color(colors.border)
+                .rounded(colors.radius("lg"))
+                .p(colors.space(1)),
+        )
 }
 
-/// The Official tag beside a directory name (`.links-tag.links-tag-official`).
-fn official_tag(text: String, colors: &Tokens) -> Div {
-    div()
-        .flex_none()
-        .px(px(5.))
-        .rounded(colors.radius("sm"))
-        .border_1()
-        .border_color(colors.ok.opacity(0.35))
-        .bg(colors.ok.opacity(0.12))
-        .text_color(colors.color("ok-text"))
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .line_height(px(17.))
-        .child(text)
-}
-
-/// The Live badge at the start of a broadcasting channel's hint
-/// (`.links-tag.links-tag-live`).
-fn live_tag(text: String, colors: &Tokens) -> Div {
-    div()
-        .flex_none()
-        .px(px(5.))
-        .rounded(colors.radius("sm"))
-        .bg(colors.error)
-        .text_color(colors.text)
-        .text_size(px(11.))
-        .font_weight(FontWeight::BOLD)
-        .line_height(px(17.))
-        .child(text)
-}
-
-/// A row that opens `href` in the system browser (`.links-row`).
-#[allow(clippy::too_many_arguments)]
+/// Both the directory and repository lists use the whole row as the link.
 fn link_row(
     id: SharedString,
-    glyph: &'static str,
-    glyph_size: Pixels,
-    gap: Pixels,
-    is_live: bool,
-    name: Div,
-    hint: Div,
+    glyph: Option<&'static str>,
+    name: String,
+    hint: String,
     href: &'static str,
-    label: String,
-    tooltip: Option<String>,
+    live: bool,
     colors: &Tokens,
 ) -> Stateful<Div> {
-    let group_name = id.clone();
-    let icon_color = if is_live {
-        colors.color("error-text")
+    let host = display_host(href);
+    let destination = if glyph.is_some() {
+        format!("{host} ({})", t("links.origin.officialTitle"))
     } else {
-        colors.muted
+        href.trim_start_matches("https://").to_owned()
     };
-    let hover_bg = if is_live {
-        colors.error.opacity(0.18)
+    let label = if live {
+        format!("{name}, {}, {hint}, {destination}", t("links.live"))
+    } else {
+        format!("{name}, {destination}")
+    };
+    let hover_bg = if live {
+        colors.error.opacity(0.16)
     } else {
         colors.surface_hover
     };
-    let mut row = div()
-        .id(id)
-        .group(group_name.clone())
+    div()
+        .id(id.clone())
+        .group(id.clone())
         .role(Role::Link)
         .aria_label(label)
         .tab_index(0)
         .flex()
-        .items_start()
-        .gap(gap)
+        .items_center()
+        .gap(colors.space(3))
         .min_w_0()
-        // 6 px padding + 2 px transparent border matches the web's 8 px padding
-        // and lets the 2 px focus ring paint without shifting the row.
-        .p(px(6.))
+        .px(px(10.))
+        .py(px(8.))
         .border_2()
         .border_color(colors.accent.opacity(0.))
-        .rounded(colors.radius("sm"))
-        .when(is_live, |this| this.bg(colors.error.opacity(0.12)))
+        .rounded(colors.radius("md"))
+        .when(live, |row| row.bg(colors.error.opacity(0.08)))
         .cursor_pointer()
         .hover(move |style| style.bg(hover_bg))
+        .active(|style| style.opacity(0.8))
         .focus_visible(|style| style.border_color(colors.accent))
         .on_click(move |_, _, cx| cx.open_url(href))
+        .on_a11y_action(AccessibleAction::Click, move |_, _, cx| cx.open_url(href))
         .on_key_down(move |event: &KeyDownEvent, _, cx| {
             if matches!(event.keystroke.key.as_str(), "enter" | "space") {
                 cx.open_url(href);
                 cx.stop_propagation();
             }
         })
-        .child(
-            div()
-                .flex_none()
-                .mt(px(1.))
-                .text_color(icon_color)
-                .when(!is_live, |this| {
-                    this.group_hover(group_name, |style| style.text_color(colors.text))
-                })
-                .child(icon(glyph).size(glyph_size)),
-        )
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(destination.clone()).build(window, cx)
+        })
+        .when_some(glyph, |row, glyph| {
+            row.child(
+                div()
+                    .flex_none()
+                    .size(px(36.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(colors.radius("md"))
+                    .bg(colors.surface_raised)
+                    .text_color(if live {
+                        colors.color("error-text")
+                    } else {
+                        colors.text
+                    })
+                    .child(icon(glyph).size(px(18.))),
+            )
+        })
         .child(
             div()
                 .flex()
@@ -394,240 +357,215 @@ fn link_row(
                 .flex_1()
                 .min_w_0()
                 .gap(px(2.))
-                .child(name)
                 .child(
-                    hint.text_size(px(12.))
-                        .line_height(px(17.))
-                        .text_color(colors.muted),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(colors.space(2))
+                        .items_center()
+                        .text_size(px(14.))
+                        .line_height(px(19.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(name)
+                        .when(live, |line| {
+                            line.child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(colors.color("error-text"))
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(t("links.live")),
+                            )
+                        }),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .text_color(colors.muted)
+                        .child(hint),
                 ),
-        );
-    if let Some(tip) = tooltip {
-        row = row.tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-        });
-    }
-    row
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_color(colors.subtle)
+                .group_hover(id, |style| style.text_color(colors.text))
+                .child(icon("external").size(px(15.))),
+        )
 }
 
 impl LinksView {
     fn directory_row(&self, link: &DirectoryLink, colors: &Tokens) -> Stateful<Div> {
         let live = live_for(link, &self.live);
-        let host = display_host(link.href);
-        let name = t(link.name);
-        let origin_title = t("links.origin.officialTitle");
-        let name_line = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(6.))
-            .min_w_0()
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(colors.text)
-                    .child(name.clone()),
-            )
-            .child(official_tag(t("links.origin.official"), colors));
-        let hint_line = match live {
+        let hint = match live {
             Some(stream) => {
                 let title = if stream.title.trim().is_empty() {
                     t("links.liveNow")
                 } else {
                     stream.title.clone()
                 };
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(live_tag(t("links.live"), colors))
-                    .child(div().min_w_0().child(match stream.viewers {
-                        Some(viewers) => t_plural(
-                            "links.liveWithViewers",
-                            viewers.into(),
-                            &[("title", &title)],
-                        ),
-                        None => title,
-                    }))
+                match stream.viewers {
+                    Some(viewers) => t_plural(
+                        "links.liveWithViewers",
+                        viewers.into(),
+                        &[("title", &title)],
+                    ),
+                    None => title,
+                }
             }
-            None => div().min_w_0().child(t(link.hint)),
+            None => t(link.hint),
         };
         link_row(
             SharedString::from(format!("links-{}", link.id)),
-            link.icon,
-            px(18.),
-            colors.space(3),
-            live.is_some(),
-            name_line,
-            hint_line,
+            Some(link.icon),
+            t(link.name),
+            hint,
             link.href,
-            format!("{name}, {host} ({origin_title})"),
-            Some(format!("{host} ({origin_title})")),
+            live.is_some(),
             colors,
         )
     }
 }
 
+fn repositories(colors: &Tokens) -> Stateful<Div> {
+    let body = div().children(REPOSITORY_GROUPS.iter().map(|&(group, key)| {
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(colors.space(3))
+                    .px(colors.space(3))
+                    .pt(colors.space(2))
+                    .pb(colors.space(1))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("links-repo-heading-{group}")))
+                            .role(Role::Heading)
+                            .aria_level(4)
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.muted)
+                            .child(t(key)),
+                    )
+                    .child(div().flex_1().h(px(1.)).bg(colors.border)),
+            )
+            .children(REPOSITORIES.iter().filter(|repo| repo.0 == group).map(
+                |&(_, name, description, href)| {
+                    link_row(
+                        SharedString::from(format!("links-repo-{href}")),
+                        None,
+                        t(name),
+                        t(description),
+                        href,
+                        false,
+                        colors,
+                    )
+                },
+            ))
+    }));
+    section(
+        "links-repositories",
+        "contribution.repositories",
+        false,
+        body,
+        colors,
+    )
+}
+
+fn thanks(colors: &Tokens) -> Stateful<Div> {
+    div()
+        .id("links-thanks")
+        .role(Role::Region)
+        .aria_label(t("contribution.specialThanks"))
+        .border_t_1()
+        .border_color(colors.border)
+        .pt(colors.space(4))
+        .flex()
+        .flex_wrap()
+        .gap_x(px(24.))
+        .gap_y(colors.space(2))
+        .items_center()
+        .child(
+            div()
+                .id("links-thanks-heading")
+                .role(Role::Heading)
+                .aria_level(3)
+                .flex()
+                .items_center()
+                .gap(colors.space(2))
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(icon("users").size(px(16.)))
+                .child(t("contribution.specialThanks")),
+        )
+        .children(ACKNOWLEDGMENTS.iter().map(|&(name, note)| {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_baseline()
+                .gap_x(colors.space(1))
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .child(name)
+                .when_some(note, |row, key| {
+                    row.child(
+                        div()
+                            .text_color(colors.muted)
+                            .font_weight(FontWeight::NORMAL)
+                            .child(format!("({})", t(key))),
+                    )
+                })
+        }))
+}
+
 impl Render for LinksView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        // Matches `@container (max-width: 760px)` after sidebar and page padding.
-        let viewport = f32::from(window.viewport_size().width);
-        let rail = crate::shell::rail_width(window, cx);
-        let wide = viewport - rail - 56. > 760.;
-
+        let padding = crate::theme::page_padding(cx);
+        let available =
+            f32::from(window.viewport_size().width - padding * 2. - crate::scrollbars::GUTTER)
+                - crate::shell::rail_width(window, cx);
+        let wide = available >= 820.;
         let directory = div()
             .flex()
-            .when(!wide, |this| this.flex_col())
-            .items_stretch()
-            .gap(colors.space(3))
-            .pt(colors.space(4))
-            .children(SECTIONS.iter().map(|&(section, key)| {
-                let links: Vec<&DirectoryLink> = DIRECTORY
-                    .iter()
-                    .filter(|link| link.section == section)
-                    .collect();
-                let id = match section {
+            .flex_col()
+            .min_w_0()
+            .gap(px(20.))
+            .when(wide, |column| column.flex_1())
+            .children(SECTIONS.iter().map(|&(kind, key)| {
+                let id = match kind {
                     Section::Play => "links-section-play",
                     Section::Watch => "links-section-watch",
                 };
-                let body = div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .p(colors.space(2))
-                    .children(links.iter().map(|link| self.directory_row(link, &colors)));
-                card(id, t(key), Some(links.len()), body, &colors)
-                    .when(wide, |this| this.flex_1().flex_basis(px(0.)))
+                let body = div().children(
+                    DIRECTORY
+                        .iter()
+                        .filter(|link| link.section == kind)
+                        .map(|link| self.directory_row(link, &colors)),
+                );
+                section(id, key, true, body, &colors)
             }));
-
-        let repo_groups = div()
-            .flex()
-            .when(!wide, |this| this.flex_col())
-            .items_start()
-            .gap(colors.space(3))
-            .p(colors.space(2))
-            .children(REPOSITORY_GROUPS.iter().map(|&(group, title)| {
-                div()
-                    .when(wide, |this| this.flex_1().flex_basis(px(0.)))
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .mx(colors.space(2))
-                            .my(colors.space(1))
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(colors.muted)
-                            .child(t(title)),
-                    )
-                    .children(
-                        REPOSITORIES
-                            .iter()
-                            .filter(|repository| repository.0 == group)
-                            .map(|&(_, name, description, href)| {
-                                let label = t(name);
-                                link_row(
-                                    SharedString::from(format!("links-repo-{href}")),
-                                    "github",
-                                    px(16.),
-                                    colors.space(2),
-                                    false,
-                                    div()
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(colors.text)
-                                        .child(label.clone()),
-                                    div().min_w_0().child(t(description)),
-                                    href,
-                                    format!("{label}, {}", display_host(href)),
-                                    None,
-                                    &colors,
-                                )
-                            }),
-                    )
-            }));
-
-        let repositories = card(
-            "links-repositories",
-            t("contribution.repositories"),
-            None,
-            repo_groups,
-            &colors,
-        )
-        // Matches `grid-template-columns: repeat(4, 1fr)` with `grid-column: span 3`.
-        .when(wide, |this| this.flex_basis(px(0.)).flex_grow(3.09));
-
-        let thanks_body = div()
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .p(colors.space(2))
-            .children(ACKNOWLEDGMENTS.iter().map(|&(name, note)| {
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(colors.space(2))
-                    .min_w_0()
-                    .p(colors.space(2))
-                    .child(
-                        div()
-                            .flex_none()
-                            .mt(px(1.))
-                            .text_color(colors.muted)
-                            .child(icon("user").size(px(16.))),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(colors.text)
-                                    .child(name),
-                            )
-                            .when_some(note, |this, note| {
-                                this.child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .line_height(px(17.))
-                                        .text_color(colors.muted)
-                                        .child(t(note)),
-                                )
-                            }),
-                    )
-            }));
-
-        let thanks = card(
-            "links-thanks",
-            t("contribution.specialThanks"),
-            None,
-            thanks_body,
-            &colors,
-        )
-        .when(wide, |this| this.flex_basis(px(0.)).flex_grow(1.0));
 
         div()
             .id("links")
             .size_full()
             .overflow_y_scrollbar()
-            .pt(crate::theme::page_padding(cx))
-            .px(crate::theme::page_padding(cx))
+            .pt(padding)
+            .px(padding)
             .pb(px(18.))
             .text_size(colors.font_size)
+            .text_color(colors.text)
             .child(
                 div()
                     .w_full()
-                    .max_w(px(1100.))
+                    .max_w(px(1200.))
                     .flex()
                     .flex_col()
+                    .gap(px(20.))
                     .child(
                         div()
                             .id("links-heading")
@@ -636,20 +574,17 @@ impl Render for LinksView {
                             .text_size(px(20.))
                             .line_height(px(24.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(colors.text)
                             .child(t("links.title")),
                     )
-                    .child(directory)
                     .child(
                         div()
                             .flex()
-                            .when(!wide, |this| this.flex_col())
-                            .items_stretch()
-                            .gap(colors.space(3))
-                            .pt(colors.space(4))
-                            .child(repositories)
-                            .child(thanks),
-                    ),
+                            .when(!wide, |row| row.flex_col())
+                            .gap(px(20.))
+                            .child(directory)
+                            .child(repositories(&colors).when(wide, |column| column.flex_1())),
+                    )
+                    .child(thanks(&colors)),
             )
     }
 }
