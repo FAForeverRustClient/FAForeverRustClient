@@ -1,0 +1,2 @@
+- Wide map and mod vault searches show Ranking and Installation beside the search fields.
+- Wide installed map and mod searches show Ranking by default.
