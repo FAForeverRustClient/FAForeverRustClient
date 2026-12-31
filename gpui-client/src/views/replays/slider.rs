@@ -275,7 +275,6 @@ impl RenderOnce for RangeField {
         let unbounded = readout.is_none();
         div()
             .w_full()
-            .max_w(px(240.))
             .min_w_0()
             .flex()
             .flex_col()
