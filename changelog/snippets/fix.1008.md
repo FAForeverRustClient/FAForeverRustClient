@@ -4,3 +4,4 @@
 - Mod actions stay visible while you scroll through the description.
 - Map and mod vaults place sorting at the right edge above the results and preview.
 - Sort and refresh controls now have consistent spacing in Maps and Mods.
+- Selecting a mod in another row no longer shifts the vault cards.

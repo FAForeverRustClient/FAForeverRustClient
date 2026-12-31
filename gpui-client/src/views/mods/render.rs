@@ -1228,8 +1228,8 @@ impl ModsView {
             .min_w_0()
             .overflow_hidden()
             .rounded(colors.radius("lg"))
-            .when(selected, |card| card.border_2())
-            .when(!selected, |card| card.border_1())
+            // The first row sets the height of every row in the uniform list.
+            .border_1()
             .border_color(border)
             .bg(bg)
             .hover(move |style| style.bg(hover_bg).border_color(hover_border))
