@@ -196,8 +196,8 @@ impl MapFilters {
         let (players, width, height) = map.meta.unwrap_or_default();
         (title_lower.contains(query) || folder_lower.contains(query))
             && self.player_count.contains(players)
-            && self.width_km.contains(maps::kilometres(width))
-            && self.height_km.contains(maps::kilometres(height))
+            && self.width_km.contains(maps::rounded_kilometres(width))
+            && self.height_km.contains(maps::rounded_kilometres(height))
             && (self.ranked_filter == Ranking::All
                 || map.ranked == (self.ranked_filter == Ranking::Ranked))
     }

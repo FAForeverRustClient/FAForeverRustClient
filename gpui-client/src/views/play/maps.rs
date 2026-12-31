@@ -4,12 +4,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use faf_domain::protocol::map_generator::is_generated_map;
+use faf_domain::protocol::map_generator_name::stated_map_size;
 use faf_domain::state::maps::{base_folder_name, CatalogueMap, VaultMap};
 use gpui_kit::http_client::Url;
 
 use super::*;
 pub(super) use crate::map_bounds::{folder_version, official_map};
 use crate::map_bounds::{normalized_folder, official_details};
+use crate::views::maps::kilometres;
 use crate::views::replays::generated_placeholder as nameless_generated_map;
 use faf_domain::AppState;
 
@@ -125,7 +127,7 @@ pub(super) fn installed_map<'a>(maps: &'a MapsState, name: &str) -> Option<&'a I
         })
 }
 
-pub(super) fn map_size(index: &MapIndex, name: &str, state: &AppState) -> Option<String> {
+pub(in crate::views) fn map_size(index: &MapIndex, name: &str, state: &AppState) -> Option<String> {
     map_cells(index, name, state).and_then(|(width, height)| dimensions(width, height))
 }
 
@@ -150,9 +152,7 @@ pub(in crate::views) fn compact_map_size_cached(
 ) -> Option<String> {
     let known = |width: i32, height: i32| (width > 0 && height > 0).then_some((width, height));
     let folder = normalized_folder(name);
-    let (width, height) = decoded
-        .get(name)
-        .and_then(|&size| known(size, size))
+    let (width, height) = stated_cells(name)
         .or_else(|| official_metadata(name).and_then(|(_, width, height)| known(width, height)))
         .or_else(|| {
             installed
@@ -170,21 +170,19 @@ pub(in crate::views) fn compact_map_size_cached(
             index
                 .find(name)
                 .and_then(|map| known(map.width, map.height))
-        })?;
+        })
+        .or_else(|| decoded.get(name).and_then(|&size| known(size, size)))?;
     format_compact_size(width, height)
 }
 
 fn format_compact_size(width: i32, height: i32) -> Option<String> {
     let (width, height) = (kilometres(width), kilometres(height));
     Some(if width == height {
-        t_args("common.kilometres", &[("size", &width.to_string())])
+        t_args("common.kilometres", &[("size", &width)])
     } else {
         t_args(
             "common.kilometresArea",
-            &[
-                ("width", &width.to_string()),
-                ("height", &height.to_string()),
-            ],
+            &[("width", &width), ("height", &height)],
         )
     })
 }
@@ -200,18 +198,22 @@ pub(in crate::views) fn playable_cells(map: &InstalledMap) -> Option<(i32, i32)>
     Some((b.x1 - b.x0, b.z1 - b.z0))
 }
 
+/// The size a generated map's own name states. The installed files give the
+/// terrain padded to a power of two instead: 1024 for a 768 map.
+pub(in crate::views) fn stated_cells(name: &str) -> Option<(i32, i32)> {
+    if !is_generated_map(name) {
+        return None;
+    }
+    let size = i32::try_from(stated_map_size(name)?).ok()?;
+    Some((size, size))
+}
+
 fn map_cells(index: &MapIndex, name: &str, state: &AppState) -> Option<(i32, i32)> {
     let known = |width: i32, height: i32| (width > 0 && height > 0).then_some((width, height));
     // The recipe is available even before installation and stays authoritative
     // when the installed scenario reports the padded terrain size.
-    if let Some(decoded) = state.map_generator.decoded.get(name) {
-        let size = decoded.map_size as i32;
-        if size > 0 {
-            return Some((size, size));
-        }
-    }
-    official_metadata(name)
-        .and_then(|(_, width, height)| known(width, height))
+    stated_cells(name)
+        .or_else(|| official_metadata(name).and_then(|(_, width, height)| known(width, height)))
         .or_else(|| {
             let map = installed_map(&state.maps, name)?;
             playable_cells(map).or_else(|| known(map.width, map.height))
@@ -221,13 +223,18 @@ fn map_cells(index: &MapIndex, name: &str, state: &AppState) -> Option<(i32, i32
                 .find(name)
                 .and_then(|map| known(map.width, map.height))
         })
+        .or_else(|| {
+            let size = state.map_generator.decoded.get(name)?.map_size as i32;
+            known(size, size)
+        })
 }
 
 pub(super) fn dimensions(width: i32, height: i32) -> Option<String> {
     (width > 0 && height > 0).then(|| format!("{} × {} km", kilometres(width), kilometres(height)))
 }
 
-pub(super) fn kilometres(cells: i32) -> i32 {
+/// Whole kilometres, the steps of the host dialog's size filter.
+pub(super) fn rounded_kilometres(cells: i32) -> i32 {
     (f64::from(cells) / 51.2).round() as i32
 }
 
@@ -1248,16 +1255,13 @@ mod tests {
 
     #[test]
     fn installing_a_generated_map_keeps_its_recipe_size() {
-        use super::{map_size, AppState, MapIndex};
+        use super::{compact_map_size_cached, map_size, AppState, MapIndex};
         let name = "neroxis_map_generator_1.23.0_rsg7toq2e6rfo_bygqf7yibecqo737";
         let mut state = AppState::default();
         let index = MapIndex::default();
-        let decoded = faf_domain::protocol::map_generator_name::decode(name).unwrap();
-        assert_eq!(decoded.map_size, 832);
-        state.map_generator.decoded.insert(name.into(), decoded);
         assert_eq!(
             map_size(&index, name, &state).as_deref(),
-            Some("16 × 16 km")
+            Some("16.25 × 16.25 km")
         );
         state.maps.installed.push(
             serde_json::from_value(serde_json::json!({
@@ -1267,7 +1271,12 @@ mod tests {
         );
         assert_eq!(
             map_size(&index, name, &state).as_deref(),
-            Some("16 × 16 km")
+            Some("16.25 × 16.25 km")
+        );
+        let installed = [(name.to_owned(), (1024, 1024))].into();
+        assert_eq!(
+            compact_map_size_cached(&index, name, &installed, &Default::default()),
+            compact_map_size_cached(&index, name, &Default::default(), &Default::default()),
         );
     }
 

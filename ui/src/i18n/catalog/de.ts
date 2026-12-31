@@ -611,6 +611,7 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "uploads.rules.accept": "Ich verstehe die {rules} und akzeptiere sie.",
   "uploads.rules.word": "Vault-Regeln",
   "uploads.allowRanked": "Gewertete Partien auf dieser Karte erlauben",
+  "uploads.allowRankedHint": "Nur ankreuzen, wenn die Karte ausgewogen ist und keinen verbotenen Code enthält; eine falsche Bestätigung kann zu einem Bann führen. Ohne Haken wird die Karte als ungewertet veröffentlicht, und Partien darauf zählen nicht für die Wertung.",
   "uploads.published": "Veröffentlicht. Es kann einen Moment dauern, bis sie erscheint.",
   "uploads.close": "Schließen",
   "uploads.cancel": "Abbrechen",

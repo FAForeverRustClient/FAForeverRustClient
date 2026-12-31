@@ -1,0 +1,1 @@
+- The map upload dialog explains what a map needs to allow ranked games.

@@ -254,6 +254,7 @@ export const fr: Partial<Record<MessageKey, Message>> = {
   "uploads.rules.accept": "Je comprends et j’accepte les {rules}.",
   "uploads.rules.word": "règles du vault",
   "uploads.allowRanked": "Autoriser les parties classées sur cette carte",
+  "uploads.allowRankedHint": "Ne cochez cette case que si la carte est bien équilibrée et ne contient aucun code interdit ; une fausse confirmation peut entraîner un bannissement. Sinon, la carte est publiée comme non classée et ses parties ne comptent pas pour le classement.",
   "uploads.published": "Publié. Cela peut prendre un instant avant d'apparaître.",
   "uploads.close": "Fermer",
   "uploads.cancel": "Annuler",

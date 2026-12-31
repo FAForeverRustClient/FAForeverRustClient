@@ -255,6 +255,7 @@ export const pl: Partial<Record<MessageKey, Message>> = {
   "uploads.rules.accept": "Rozumiem i akceptuję {rules}.",
   "uploads.rules.word": "zasady skarbca",
   "uploads.allowRanked": "Zezwól na gry rankingowe na tej mapie",
+  "uploads.allowRankedHint": "Zaznacz tylko wtedy, gdy mapa jest dobrze zbalansowana i nie zawiera zabronionego kodu; fałszywe potwierdzenie może skutkować banem. Bez zaznaczenia mapa zostanie opublikowana jako nierankingowa, a gry na niej nie wpłyną na ranking.",
   "uploads.published": "Opublikowano. Pojawienie się może chwilę potrwać.",
   "uploads.close": "Zamknij",
   "uploads.cancel": "Anuluj",

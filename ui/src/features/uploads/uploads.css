@@ -154,6 +154,13 @@
   border-top: 1px solid var(--color-border);
 }
 
+.upload-ranked-hint {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .upload-rules-accept {
   align-items: flex-start;
   gap: var(--space-2);

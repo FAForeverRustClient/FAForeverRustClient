@@ -253,6 +253,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   "uploads.rules.accept": "Entiendo y acepto las {rules}.",
   "uploads.rules.word": "reglas del vault",
   "uploads.allowRanked": "Permitir partidas clasificatorias en este mapa",
+  "uploads.allowRankedHint": "Márcalo solo si el mapa está bien equilibrado y no contiene código prohibido; una confirmación falsa puede acarrear una expulsión. Si no lo marcas, el mapa se publica como no clasificatorio y sus partidas no cuentan para la puntuación.",
   "uploads.published": "Publicado. Puede tardar un momento en aparecer.",
   "uploads.close": "Cerrar",
   "uploads.cancel": "Cancelar",

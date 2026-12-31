@@ -390,6 +390,16 @@ pub fn decode(map_name: &str) -> Option<DecodedMapName> {
     Some(decoded)
 }
 
+/// The size a generated map's name states, in generator units.
+///
+/// `None` for a name without a size byte, where [`decode`] falls back on the
+/// generator's default: a default must not outrank a size read off the disk.
+pub fn stated_map_size(map_name: &str) -> Option<u32> {
+    let options = map_name.split('_').nth(5)?;
+    decode_base32(options)?.get(1)?;
+    Some(decode(map_name)?.map_size).filter(|&size| size > 0)
+}
+
 /// The generator options that make maps like this one, or `None` when an
 /// ordinal was too new for this client's tables to name.
 ///
@@ -693,6 +703,20 @@ mod tests {
     fn size_in_km_matches_the_generators_conversion() {
         let decoded = decode("neroxis_map_generator_1.22.1_aaaaaaaaaayds_ayeaeaaj").unwrap();
         assert!((decoded.size_km() - 10.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn only_a_name_with_a_size_byte_states_a_size() {
+        // The map of issue #1012: 768 units, installed as 1024.
+        assert_eq!(
+            stated_map_size("neroxis_map_generator_1.22.1_tkluthp6yflic_bigae"),
+            Some(768)
+        );
+        assert_eq!(
+            stated_map_size("neroxis_map_generator_1.22.1_aaaaaaaaaayds"),
+            None
+        );
+        assert_eq!(stated_map_size("scmp_009"), None);
     }
 
     #[test]

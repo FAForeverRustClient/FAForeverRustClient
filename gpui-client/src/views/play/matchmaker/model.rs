@@ -964,7 +964,7 @@ pub(super) fn format_map_size(width: i32, height: i32) -> String {
         if (rounded - rounded.round()).abs() < 0.005 {
             format!("{}", rounded.round() as i64)
         } else {
-            format!("{rounded:.1}")
+            format!("{rounded:.2}")
                 .trim_end_matches('0')
                 .trim_end_matches('.')
                 .to_owned()

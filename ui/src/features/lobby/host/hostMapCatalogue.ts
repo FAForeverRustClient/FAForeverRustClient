@@ -9,6 +9,7 @@ import {
   isGeneratedMap,
   isOfficialMap,
   kilometresArea,
+  kilometresLabel,
   OFFICIAL_BASE_MAPS,
   playableCells,
 } from "../../../shared/mapPresentation";
@@ -80,7 +81,7 @@ export function formatMapMeta(map: { maxPlayers: number; width: number; height: 
     parts.push(translate("lobby.host.mapPlayersShort", { count: map.maxPlayers }));
   }
   if (map.width > 0 && map.height > 0) {
-    parts.push(kilometresArea(toKilometres(map.width), toKilometres(map.height)));
+    parts.push(kilometresArea(kilometresLabel(map.width), kilometresLabel(map.height)));
   }
   return parts.join(" · ");
 }
@@ -97,7 +98,7 @@ const OFFICIAL_BY_NAME = new Map(
 /** Map dimensions in kilometres, which is the unit players actually use. */
 export function formatMapDimensions(width: number, height: number): string {
   if (width <= 0) return "";
-  return kilometresArea(toKilometres(width), toKilometres(height));
+  return kilometresArea(kilometresLabel(width), kilometresLabel(height));
 }
 
 /** The vault with a by-name index over it, rebuilt only when the vault loads. */

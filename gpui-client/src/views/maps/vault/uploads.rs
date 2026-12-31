@@ -397,17 +397,24 @@ impl Render for Publish {
                 panel.child(
                     rules
                         .when(request.kind == UploadKind::Map, |panel| {
-                            panel.child(
-                                Checkbox::new("upload-ranked")
-                                    .text_label(cx, t("uploads.allowRanked"))
-                                    .checked(request.ranked)
-                                    .on_click(cx.listener(|this, ranked: &bool, _, cx| {
-                                        this.send(
-                                            UploadsCommand::SetRanked { ranked: *ranked },
-                                            cx,
-                                        );
-                                    })),
-                            )
+                            panel
+                                .child(
+                                    Checkbox::new("upload-ranked")
+                                        .text_label(cx, t("uploads.allowRanked"))
+                                        .checked(request.ranked)
+                                        .on_click(cx.listener(|this, ranked: &bool, _, cx| {
+                                            this.send(
+                                                UploadsCommand::SetRanked { ranked: *ranked },
+                                                cx,
+                                            );
+                                        })),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(theme.muted)
+                                        .child(t("uploads.allowRankedHint")),
+                                )
                         })
                         .child(
                             div()

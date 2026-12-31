@@ -29,6 +29,7 @@ use crate::i18n::{t, t_args, t_count};
 use crate::theme::tokens;
 use crate::views::play::maps::{MapIndex, PreviewCache};
 
+pub(in crate::views) use filters::kilometres;
 use filters::{FilterForm, Filters, Preset, Sort};
 
 const SECTIONS: [(MapsSection, &str); 2] = [
