@@ -136,7 +136,7 @@ impl MapsView {
         cx.notify();
     }
 
-    pub(super) fn terrain_fields(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn terrain_scan_field(&self, cx: &mut Context<Self>) -> Div {
         let state = &self.terrain;
         let label = if state.scan.is_some() {
             t_args(
@@ -152,6 +152,7 @@ impl MapsView {
             t("maps.terrain.scan")
         };
         let scan = vault::button_text("maps-terrain-scan", label)
+            .h(vault::FIELD_HEIGHT)
             .disabled(self.installed.is_empty())
             .tooltip(t("maps.terrain.hint"))
             .on_click(cx.listener(|view, _, _, cx| view.toggle_terrain_scan(cx)));
@@ -167,7 +168,12 @@ impl MapsView {
                 ));
             }
         }
-        let mut fields = vec![field.into_any_element()];
+        field.flex_basis(px(200.)).max_w_full()
+    }
+
+    pub(super) fn terrain_fields(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let state = &self.terrain;
+        let mut fields = Vec::new();
         if state.summaries.is_none() {
             return fields;
         }

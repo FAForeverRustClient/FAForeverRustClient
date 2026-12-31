@@ -1,2 +1,4 @@
 - Wide map and mod vault searches show Ranking and Installation beside the search fields.
 - Wide installed map and mod searches show Ranking by default.
+- Installed mods show Review score beside Ranking when there is room.
+- Advanced map and mod filters share the available row width as you resize the window.

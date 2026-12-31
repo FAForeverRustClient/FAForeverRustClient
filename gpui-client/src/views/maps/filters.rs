@@ -1043,10 +1043,9 @@ impl MapsView {
                 .into_any_element(),
         );
         let advanced = if self.advanced {
-            vec![vault::advanced_grid(
-                self.advanced_fields(choices_visible, cx),
-                cx,
-            )]
+            let row = vault::advanced_row(self.advanced_fields(choices_visible, cx), cx)
+                .when(!online, |row| row.child(self.terrain_scan_field(cx)));
+            vec![row.into_any_element()]
         } else {
             Vec::new()
         };

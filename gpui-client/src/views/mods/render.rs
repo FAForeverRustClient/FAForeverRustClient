@@ -270,6 +270,7 @@ impl ModsView {
             secondary.push(
                 Checkbox::new(("mods-quick-type", kind as usize))
                     .search_panel_label(cx, t(key))
+                    .min_h(vault::CONTROL_HEIGHT)
                     .checked(self.kind == Some(kind))
                     .on_click(cx.listener(move |this, _: &bool, _, cx| {
                         this.kind = filters::next_kind(this.kind, kind);
@@ -376,7 +377,8 @@ impl ModsView {
         } else {
             Vec::new()
         };
-        let advanced = (!advanced.is_empty()).then(|| vault::advanced_grid(advanced, cx));
+        let advanced =
+            (!advanced.is_empty()).then(|| vault::advanced_row(advanced, cx).into_any_element());
         vault::search_panel(primary, secondary, advanced.into_iter().collect(), cx)
     }
 
@@ -472,6 +474,17 @@ impl ModsView {
                     .map(|field| vault::search_choice(field, cx)),
             );
         }
+        let score_visible = vault::search_choices_fit(window, cx, 150. + 220.);
+        let score = || {
+            rating_fields(
+                "installed-mods-review-score",
+                &self.library_rating_min,
+                &self.library_rating_max,
+            )
+        };
+        if score_visible {
+            primary.push(grow(div().child(score()), cx));
+        }
         let mut secondary: Vec<_> = LIBRARY_CATEGORIES
             .into_iter()
             .enumerate()
@@ -499,31 +512,35 @@ impl ModsView {
                 .into_any_element()
             })
             .collect();
-        let mut defaults = LibraryFilters::default();
-        defaults.choose(self.library_filters.category);
-        let hidden =
-            usize::from(!choices_visible && self.library_filters.mod_type != defaults.mod_type)
-                + usize::from(!choices_visible && self.library_filters.enabled != defaults.enabled)
-                + usize::from(!choices_visible && self.library_filters.ranked.is_some())
-                + usize::from(
-                    !self.library_rating_min.read(cx).value().is_empty()
-                        || !self.library_rating_max.read(cx).value().is_empty(),
-                );
         secondary.push(div().flex_1().into_any_element());
-        secondary.push(
-            more("installed-mod-advanced", self.library_advanced, hidden, cx)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.library_advanced = !this.library_advanced;
-                    cx.notify();
-                }))
-                .into_any_element(),
-        );
+        if !score_visible {
+            let mut defaults = LibraryFilters::default();
+            defaults.choose(self.library_filters.category);
+            let hidden =
+                usize::from(!choices_visible && self.library_filters.mod_type != defaults.mod_type)
+                    + usize::from(
+                        !choices_visible && self.library_filters.enabled != defaults.enabled,
+                    )
+                    + usize::from(!choices_visible && self.library_filters.ranked.is_some())
+                    + usize::from(
+                        !self.library_rating_min.read(cx).value().is_empty()
+                            || !self.library_rating_max.read(cx).value().is_empty(),
+                    );
+            secondary.push(
+                more("installed-mod-advanced", self.library_advanced, hidden, cx)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.library_advanced = !this.library_advanced;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
         secondary.push(
             vault::button("installed-mod-clear", "mods.view.clear")
                 .on_click(cx.listener(|this, _, window, cx| this.reset_library(window, cx)))
                 .into_any_element(),
         );
-        let advanced = if self.library_advanced {
+        let advanced = if self.library_advanced && !score_visible {
             let mut fields = Vec::new();
             if !choices_visible {
                 fields.extend(
@@ -531,16 +548,13 @@ impl ModsView {
                         .map(|field| field.into_any_element()),
                 );
             }
-            fields.push(rating_fields(
-                "installed-mods-review-score",
-                &self.library_rating_min,
-                &self.library_rating_max,
-            ));
+            fields.push(score());
             fields
         } else {
             Vec::new()
         };
-        let advanced = (!advanced.is_empty()).then(|| vault::advanced_grid(advanced, cx));
+        let advanced =
+            (!advanced.is_empty()).then(|| vault::advanced_row(advanced, cx).into_any_element());
         vault::search_panel(primary, secondary, advanced.into_iter().collect(), cx)
     }
 

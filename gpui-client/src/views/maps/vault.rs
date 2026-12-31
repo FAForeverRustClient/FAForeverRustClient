@@ -17,9 +17,9 @@ use crate::i18n::{t, t_args};
 use crate::theme::tokens;
 
 /// The web `.btn`'s `min-height`.
-const CONTROL_HEIGHT: Pixels = px(32.);
+pub(in crate::views) const CONTROL_HEIGHT: Pixels = px(32.);
 /// The search panel's inputs and its submit button (`.search-panel-submit`).
-const FIELD_HEIGHT: Pixels = px(34.);
+pub(in crate::views) const FIELD_HEIGHT: Pixels = px(34.);
 /// Nine page buttons at once, matching `MAX_PAGE_INDICATORS` in `Pagination.tsx`.
 pub(in crate::views) const MAX_PAGE_INDICATORS: u32 = 9;
 
@@ -318,11 +318,6 @@ pub(in crate::views) fn search_panel(
         }))
 }
 
-pub(in crate::views) fn four_column_search(cx: &App) -> bool {
-    cx.try_global::<crate::theme::MainWindowWidth>()
-        .is_none_or(|width| width.0 > 900.)
-}
-
 /// Two text fields and two selects, plus room for a third select or search controls.
 pub(in crate::views) fn search_choices_fit(window: &Window, cx: &App, extra: f32) -> bool {
     let available = f32::from(window.viewport_size().width)
@@ -336,16 +331,22 @@ pub(in crate::views) fn search_choice(node: Div, cx: &App) -> AnyElement {
     grow(node, cx).flex_basis(px(150.)).into_any_element()
 }
 
-/// The fields behind "More filters", in four equal columns, two on a narrow
-/// window (`.maps-advanced-grid`, `.mods-advanced-grid`).
-pub(in crate::views) fn advanced_grid(fields: Vec<AnyElement>, cx: &App) -> AnyElement {
+/// Share each line between its fields, leaving room for the terrain action.
+pub(in crate::views) fn advanced_row(fields: Vec<AnyElement>, cx: &App) -> Div {
     div()
-        .grid()
-        .grid_cols(if four_column_search(cx) { 4 } else { 2 })
-        .items_end()
+        .flex()
+        .flex_wrap()
+        .items_start()
+        .min_w_0()
         .gap(tokens(cx).space(3))
-        .children(fields)
-        .into_any_element()
+        .when(fields.len() == 1, |row| row.max_w(px(420.)))
+        .children(fields.into_iter().map(|field| {
+            div()
+                .flex_grow(1.)
+                .flex_basis(px(220.))
+                .min_w_0()
+                .child(field)
+        }))
 }
 
 /// The order of the results, over them at the right (`.maps-summary-sort`):
