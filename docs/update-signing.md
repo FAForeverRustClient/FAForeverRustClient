@@ -5,9 +5,9 @@ was published, but whoever can publish a release sets the checksum too. A signat
 gap: it is made with a key that only an approved run of the Release workflow can read, and a client
 that trusts the key installs nothing else.
 
-**State:** the mechanism is in place. It starts working once a public key is in
-[`trusted-keys.txt`](../crates/faf-app/src/infra/client_update/signature/trusted-keys.txt). Until
-then releases go out unsigned and clients take them as before.
+**State:** switched on. [`trusted-keys.txt`](../crates/faf-app/src/infra/client_update/signature/trusted-keys.txt)
+lists the key in use and a spare. The first release built with them is signed, and clients check
+every update from that release on.
 
 ## How it works
 
