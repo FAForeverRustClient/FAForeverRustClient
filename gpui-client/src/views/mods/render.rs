@@ -922,34 +922,43 @@ impl ModsView {
                             .child(label)
                     }))
                     .child(div().flex_1())
-                    .child(vault::summary_sort(
-                        "mods.view.sortBy",
-                        choice(
-                            "vault-mod-sort",
-                            self.query.sort_by,
-                            &filters::SORTS,
+                    .child(
+                        vault::summary_sort(
+                            "mods.view.sortBy",
+                            choice(
+                                "vault-mod-sort",
+                                self.query.sort_by,
+                                &filters::SORTS,
+                                cx,
+                                |this, sort, _, cx| {
+                                    this.sort_vault(sort, cx);
+                                },
+                            ),
                             cx,
-                            |this, sort, _, cx| {
-                                this.sort_vault(sort, cx);
+                        )
+                        .when(
+                            self.category != Category::Favorites,
+                            |node| {
+                                node.child(
+                                    crate::controls::button("refresh-mod-search")
+                                        .ghost()
+                                        .w(px(32.))
+                                        .h(px(32.))
+                                        .px_0()
+                                        .text_color(colors.muted)
+                                        .icon(crate::theme::icon("refresh").size(px(15.)))
+                                        .accessibility_label(crate::i18n::label(
+                                            "mods.view.refresh",
+                                        ))
+                                        .tooltip(crate::i18n::label("mods.view.refresh"))
+                                        .disabled(self.browse_status == ModListStatus::Loading)
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.request_page(cx)),
+                                        ),
+                                )
                             },
                         ),
-                        cx,
-                    ))
-                    .when(self.category != Category::Favorites, |node| {
-                        node.child(
-                            crate::controls::button("refresh-mod-search")
-                                .ghost()
-                                .w(px(32.))
-                                .h(px(32.))
-                                .px_0()
-                                .text_color(colors.muted)
-                                .icon(crate::theme::icon("refresh").size(px(15.)))
-                                .accessibility_label(crate::i18n::label("mods.view.refresh"))
-                                .tooltip(crate::i18n::label("mods.view.refresh"))
-                                .disabled(self.browse_status == ModListStatus::Loading)
-                                .on_click(cx.listener(|this, _, _, cx| this.request_page(cx))),
-                        )
-                    })
+                    )
             })
             .when(installed, |node| {
                 node.child(
@@ -970,36 +979,40 @@ impl ModsView {
                     )
                     .on_click(cx.listener(|this, _, _, cx| this.check_updates(cx))),
                 )
-                .child(vault::summary_sort(
-                    "mods.view.sortBy",
-                    choice(
-                        "installed-mod-sort",
-                        self.library_filters.sort,
-                        &LIBRARY_SORTS,
-                        cx,
-                        |this, sort, _, cx| {
-                            this.library_filters.sort = sort;
-                            this.refresh_rows(cx);
-                            this.installed_scroll.scroll_to_item(0, ScrollStrategy::Top);
-                            cx.notify();
-                        },
-                    ),
-                    cx,
-                ))
                 .child(
-                    crate::controls::button("rescan-installed-mods")
-                        .ghost()
-                        .w(px(32.))
-                        .h(px(32.))
-                        .px_0()
-                        .text_color(colors.muted)
-                        .icon(crate::theme::icon("refresh").size(px(15.)))
-                        .accessibility_label(crate::i18n::label("mods.installed.rescan"))
-                        .tooltip(crate::i18n::label("mods.installed.rescan"))
-                        .disabled(self.busy() || self.installed_status == ModListStatus::Loading)
-                        .on_click(
-                            cx.listener(|this, _, _, cx| this.send(ModsCommand::LoadInstalled, cx)),
+                    vault::summary_sort(
+                        "mods.view.sortBy",
+                        choice(
+                            "installed-mod-sort",
+                            self.library_filters.sort,
+                            &LIBRARY_SORTS,
+                            cx,
+                            |this, sort, _, cx| {
+                                this.library_filters.sort = sort;
+                                this.refresh_rows(cx);
+                                this.installed_scroll.scroll_to_item(0, ScrollStrategy::Top);
+                                cx.notify();
+                            },
                         ),
+                        cx,
+                    )
+                    .child(
+                        crate::controls::button("rescan-installed-mods")
+                            .ghost()
+                            .w(px(32.))
+                            .h(px(32.))
+                            .px_0()
+                            .text_color(colors.muted)
+                            .icon(crate::theme::icon("refresh").size(px(15.)))
+                            .accessibility_label(crate::i18n::label("mods.installed.rescan"))
+                            .tooltip(crate::i18n::label("mods.installed.rescan"))
+                            .disabled(
+                                self.busy() || self.installed_status == ModListStatus::Loading,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.send(ModsCommand::LoadInstalled, cx)
+                            })),
+                    ),
                 )
                 .when(self.favorite_count > 0, |node| {
                     node.child(

@@ -397,8 +397,7 @@ impl MapsView {
             )
             .child(div().flex_1())
             .children(cleanup)
-            .child(self.sort_control(cx))
-            .children(refresh)
+            .child(self.sort_control(cx).children(refresh))
     }
 
     fn empty_results(&self, cx: &App) -> Div {
