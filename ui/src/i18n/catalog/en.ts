@@ -700,6 +700,7 @@ export const en = {
   "uploads.rules.accept": "I understand and accept the {rules}.",
   "uploads.rules.word": "vault rules",
   "uploads.allowRanked": "Allow ranked games on this map",
+  "uploads.allowRankedHint": "Tick this only if the map is properly balanced and contains no prohibited code; a false confirmation can get you banned. Left unticked, the map is published as unranked and games on it do not count towards ratings.",
   "uploads.published": "Published. It may take a moment to appear.",
   "uploads.close": "Close",
   "uploads.cancel": "Cancel",

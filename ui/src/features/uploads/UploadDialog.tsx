@@ -333,11 +333,15 @@ export function UploadDialog() {
               <input
                 type="checkbox"
                 checked={request.ranked}
+                aria-describedby="upload-ranked-hint"
                 disabled={busy || done}
                 onChange={(event) => setRanked(event.target.checked)}
               />
               {t("uploads.allowRanked")}
             </label>
+          )}
+          {isMap && (
+            <p id="upload-ranked-hint" className="upload-ranked-hint">{t("uploads.allowRankedHint")}</p>
           )}
           {/* One sentence with the rules in it, rather than a link above a
               tick box repeating the same three words. The link is the words
