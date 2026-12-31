@@ -1,0 +1,4 @@
+- Installed mod details show one title, a smaller preview and a full-width description.
+- Mod actions stay visible while you scroll through long descriptions.
+- Confirmation dialogs for actions like uninstalling mods and maps now open in the center of the window.
+- Map and mod trash buttons keep their red outline when hovered or pressed.
