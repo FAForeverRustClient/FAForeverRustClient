@@ -1043,6 +1043,7 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "chat.emoji.open": "Вставить эмодзи",
   "chat.emoji.search": "Поиск эмодзи",
   "chat.emoji.noResults": "Ни одно эмодзи не подходит под запрос.",
+  "chat.emoji.group.faf": "FAF",
   "chat.emoji.group.faces": "Лица",
   "chat.emoji.group.gestures": "Жесты",
   "chat.emoji.group.game": "Игра",

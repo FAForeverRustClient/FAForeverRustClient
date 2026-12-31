@@ -3,6 +3,8 @@
 
 use std::sync::LazyLock;
 
+use super::faf_emoji::FAF_EMOJI;
+
 const EMOJI_CATALOG: &str = include_str!("../../../ui/src/features/chat/messages/emoji.ts");
 
 /// Tiles per row in the picker grid. Layout and arrow-key stepping share this.
@@ -33,7 +35,19 @@ static EMOJI_GROUPS: LazyLock<Vec<EmojiGroup>> = LazyLock::new(|| {
     let Some((block, _)) = rest.split_once("] as const;") else {
         return Vec::new();
     };
-    let mut groups: Vec<EmojiGroup> = Vec::new();
+    // The FAF Discord's come first: no other chat has them.
+    let mut groups = vec![EmojiGroup {
+        id: "faf",
+        label: "chat.emoji.group.faf",
+        emoji: FAF_EMOJI
+            .iter()
+            .map(|emoji| EmojiEntry {
+                ch: emoji.code,
+                name: emoji.name,
+                keywords: emoji.keywords.to_vec(),
+            })
+            .collect(),
+    }];
     let mut current_id: Option<&'static str> = None;
     let mut current_label: Option<&'static str> = None;
     let mut current_entries: Vec<EmojiEntry> = Vec::new();
@@ -159,6 +173,7 @@ mod tests {
         assert_eq!(
             groups.iter().map(|group| group.label).collect::<Vec<_>>(),
             [
+                "chat.emoji.group.faf",
                 "chat.emoji.group.faces",
                 "chat.emoji.group.gestures",
                 "chat.emoji.group.game",

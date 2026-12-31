@@ -2,6 +2,8 @@
 
 #[path = "chat_emoji.rs"]
 mod emoji;
+#[path = "chat_faf_emoji.rs"]
+mod faf_emoji;
 #[path = "chat_game_card.rs"]
 mod game_card;
 #[path = "chat_layout.rs"]

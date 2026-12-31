@@ -456,6 +456,7 @@ export const en = {
   "chat.emoji.open": "Insert emoji",
   "chat.emoji.search": "Search emoji",
   "chat.emoji.noResults": "No emoji match that search.",
+  "chat.emoji.group.faf": "FAF",
   "chat.emoji.group.faces": "Faces",
   "chat.emoji.group.gestures": "Gestures",
   "chat.emoji.group.game": "Game",

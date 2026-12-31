@@ -14,6 +14,7 @@ use crate::i18n::{t, t_args, t_count};
 use crate::theme::{icon, tokens, Tokens};
 
 use super::emoji::{self, EmojiEntry, EMOJI_COLUMNS};
+use super::faf_emoji;
 use super::people::clamp_roster_width;
 use super::{now_seconds, ChatView};
 
@@ -769,7 +770,10 @@ impl ChatView {
                                     this.emoji_active = flat;
                                     this.pick_emoji(glyph, window, cx);
                                 }))
-                                .child(glyph)
+                                .map(|tile| match faf_emoji::by_code(glyph) {
+                                    Some(faf) => tile.child(faf_emoji::picture(faf, 20.0)),
+                                    None => tile.child(glyph),
+                                })
                         }))
                 }),
         )
