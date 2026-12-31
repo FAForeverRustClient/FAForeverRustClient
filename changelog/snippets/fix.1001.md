@@ -1,0 +1,1 @@
+- Buttons on a map picture, such as Download map, have a solid background.
