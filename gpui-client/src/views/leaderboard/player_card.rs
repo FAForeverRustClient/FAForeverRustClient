@@ -1092,80 +1092,90 @@ impl PlayerCard {
                     .aria_label(crate::i18n::label("playerCard.lookup.label")),
             )
             .when(!suggestions.is_empty(), |this| {
-                this.child(deferred(
-                    anchored().snap_to_window().child(crate::scrollbars::panel(
-                        div()
-                            .id("player-card-suggestions")
-                            .role(Role::ListBox)
-                            // `.player-card-suggestions`: as wide as the
-                            // field, 4 px under it.
-                            .mt(px(34.))
-                            .w(field_width)
-                            .max_h(px(240.))
-                            .overflow_y_scroll()
-                            .occlude()
-                            .bg(colors.surface_raised)
-                            .border_1()
-                            .border_color(colors.border_strong)
-                            .rounded(colors.radius("md"))
-                            .shadow(colors.shadow_medium())
-                            .p(px(4.))
-                            .children(suggestions.into_iter().enumerate().map(|(index, entry)| {
-                                let (id, login) = (entry.id, entry.login.clone());
-                                // `.player-card-suggestion-item`: the flag,
-                                // then the clan tag and the name.
-                                div()
-                                    .id(("player-card-suggestion", index))
-                                    .role(Role::ListBoxOption)
-                                    .aria_selected(index == active)
-                                    .flex()
-                                    .items_center()
-                                    .gap(colors.space(2))
-                                    .px(px(10.))
-                                    .py(px(6.))
-                                    .rounded(colors.radius("sm"))
-                                    .text_size(px(13.))
-                                    .when(index == active, |this| this.bg(colors.surface_hover))
-                                    .hover(|style| style.bg(colors.surface_hover))
-                                    .cursor_pointer()
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |card, _, _, cx| {
-                                            card.lookup_select(Some(id), login.clone(), cx);
-                                            cx.stop_propagation();
-                                        }),
-                                    )
-                                    .child(div().size(px(16.)).flex_none().children(
-                                        crate::flags::flag(&entry.country).map(|flag| {
-                                            img(flag).size(px(16.)).object_fit(ObjectFit::Contain)
-                                        }),
-                                    ))
-                                    .when(!entry.clan.is_empty(), |this| {
-                                        this.child(
-                                            div()
-                                                .flex_none()
-                                                .text_color(colors.muted)
-                                                .child(format!("[{}]", entry.clan)),
-                                        )
-                                    })
-                                    .child(div().min_w_0().truncate().child(entry.login))
-                                    .when_some(entry.former_name, |this, former| {
-                                        this.child(
-                                            div()
-                                                .min_w_0()
-                                                .text_size(px(12.))
-                                                .text_color(colors.muted)
-                                                .truncate()
-                                                .child(t_args(
-                                                    "playerCard.lookup.formerly",
-                                                    &[("name", &former)],
-                                                )),
-                                        )
-                                    })
-                            })),
-                        None,
-                    )),
-                ))
+                // Above the card's own dialog, which is drawn deferred too.
+                this.child(
+                    deferred(
+                        anchored().snap_to_window().child(crate::scrollbars::panel(
+                            div()
+                                .id("player-card-suggestions")
+                                .role(Role::ListBox)
+                                // `.player-card-suggestions`: as wide as the
+                                // field, 4 px under it.
+                                .mt(px(34.))
+                                .w(field_width)
+                                .max_h(px(240.))
+                                .overflow_y_scroll()
+                                .occlude()
+                                .bg(colors.surface_raised)
+                                .border_1()
+                                .border_color(colors.border_strong)
+                                .rounded(colors.radius("md"))
+                                .shadow(colors.shadow_medium())
+                                .p(px(4.))
+                                .children(suggestions.into_iter().enumerate().map(
+                                    |(index, entry)| {
+                                        let (id, login) = (entry.id, entry.login.clone());
+                                        // `.player-card-suggestion-item`: the flag,
+                                        // then the clan tag and the name.
+                                        div()
+                                            .id(("player-card-suggestion", index))
+                                            .role(Role::ListBoxOption)
+                                            .aria_selected(index == active)
+                                            .flex()
+                                            .items_center()
+                                            .gap(colors.space(2))
+                                            .px(px(10.))
+                                            .py(px(6.))
+                                            .rounded(colors.radius("sm"))
+                                            .text_size(px(13.))
+                                            .when(index == active, |this| {
+                                                this.bg(colors.surface_hover)
+                                            })
+                                            .hover(|style| style.bg(colors.surface_hover))
+                                            .cursor_pointer()
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(move |card, _, _, cx| {
+                                                    card.lookup_select(Some(id), login.clone(), cx);
+                                                    cx.stop_propagation();
+                                                }),
+                                            )
+                                            .child(div().size(px(16.)).flex_none().children(
+                                                crate::flags::flag(&entry.country).map(|flag| {
+                                                    img(flag)
+                                                        .size(px(16.))
+                                                        .object_fit(ObjectFit::Contain)
+                                                }),
+                                            ))
+                                            .when(!entry.clan.is_empty(), |this| {
+                                                this.child(
+                                                    div()
+                                                        .flex_none()
+                                                        .text_color(colors.muted)
+                                                        .child(format!("[{}]", entry.clan)),
+                                                )
+                                            })
+                                            .child(div().min_w_0().truncate().child(entry.login))
+                                            .when_some(entry.former_name, |this, former| {
+                                                this.child(
+                                                    div()
+                                                        .min_w_0()
+                                                        .text_size(px(12.))
+                                                        .text_color(colors.muted)
+                                                        .truncate()
+                                                        .child(t_args(
+                                                            "playerCard.lookup.formerly",
+                                                            &[("name", &former)],
+                                                        )),
+                                                )
+                                            })
+                                    },
+                                )),
+                            None,
+                        )),
+                    )
+                    .with_priority(gpui_kit::base::POPUP_PRIORITY),
+                )
             })
     }
 

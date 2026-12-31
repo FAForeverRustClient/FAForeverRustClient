@@ -15,6 +15,7 @@ use crate::checkbox::Checkbox;
 use faf_domain::state::{PlayerCardProfile, PlayerCardStatus, PlayerGameResult};
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Disableable, Icon, IconName, Selectable, Sizable};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -24,6 +25,7 @@ use super::parts::{self, Record3, StatTile};
 use super::{CardTab, PlayerCard};
 use crate::i18n::{t, t_args};
 use crate::theme::tokens;
+use crate::views::date_input;
 use crate::views::leaderboard::format;
 use filters::{RatedFilter, ResultFilters};
 
@@ -44,8 +46,6 @@ pub(super) struct State {
     from: Option<Entity<InputState>>,
     to: Option<Entity<InputState>>,
     panel_open: bool,
-    /// Where the press that last closed the panel from outside landed.
-    closed_at: Option<Point<Pixels>>,
     extra_rows: usize,
     vault: VaultIndex,
     _subscriptions: Vec<Subscription>,
@@ -152,8 +152,8 @@ pub(super) fn render(
     let filters = ResultFilters {
         rated: card.results.rated,
         queues: card.results.queues.clone(),
-        from: from.read(cx).value().to_string(),
-        to: to.read(cx).value().to_string(),
+        from: date_input::date_value(&from, cx),
+        to: date_input::date_value(&to, cx),
     };
     let colors = tokens(cx).clone();
     let shown: Vec<usize> = filters::filter_results(&stats.games, &filters);
@@ -265,7 +265,6 @@ pub(super) fn render(
             .into_any_element()
     };
     let hidden = (stats.total_games - stats.games.len() as i32).max(0);
-    let options = filters::queue_options(&stats.games);
     div()
         .flex()
         .flex_col()
@@ -281,7 +280,7 @@ pub(super) fn render(
         .child(parts::tab_card(
             t("playerCard.tab.results"),
             Some(format::number(count as i64)),
-            Some(filter_menu(card, &filters, options, &from, &to, cx)),
+            Some(filter_menu(card, &filters, cx)),
             Some(t_args(
                 "playerCard.results.note",
                 &[("hidden", &format::number(hidden.into()))],
@@ -303,13 +302,7 @@ fn date_inputs(
         return (from.clone(), to.clone());
     }
     let mut field = |cx: &mut Context<PlayerCard>| {
-        let input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("____-__-__")
-                .validate(|text, _| {
-                    text.len() <= 10 && text.chars().all(|c| c.is_ascii_digit() || c == '-')
-                })
-        });
+        let input = date_input::date_state("", window, cx);
         let subscription = cx.subscribe(&input, |card, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 card.results.reset_rows();
@@ -328,69 +321,82 @@ fn date_inputs(
     (from, to)
 }
 
-/// The "Filters" button and the panel it opens under itself: rated or not,
-/// the period, and the queues.
+/// The "Filters" button and the panel it opens under itself. The kit's
+/// popover draws the panel above the card's dialog, takes the focus while it
+/// is open, and stays open while a date is picked from a calendar inside it.
 fn filter_menu(
     card: &PlayerCard,
     filters: &ResultFilters,
-    queues: Vec<(String, usize)>,
-    from: &Entity<InputState>,
-    to: &Entity<InputState>,
     cx: &mut Context<PlayerCard>,
 ) -> AnyElement {
     let colors = tokens(cx).clone();
     let count = filters.active_count();
     let open = card.results.panel_open;
-    let typed = !filters.from.is_empty() || !filters.to.is_empty();
     let title = t("playerCard.results.filter.button");
-    // `.player-results-filter-button`: the client's button with the filter
-    // mark and its word on the page's ground; it turns accent while a filter
-    // is set. The count of set filters follows the word.
-    let tone = if count > 0 {
-        colors.accent
-    } else if open {
-        colors.text
-    } else {
-        colors.muted
-    };
+    // The chat roster's filter button with its word beside the mark: filled
+    // while the panel is open or a filter is set. The count of set filters
+    // follows the word.
     let button = crate::controls::button("player-card-results-filters")
         .h(px(30.))
-        .px(colors.space(3))
-        .rounded(colors.radius("md"))
         .text_size(px(13.))
-        .font_weight(FontWeight::NORMAL)
-        .bg(colors.bg)
-        .border_color(if count > 0 {
-            colors.accent
-        } else if open {
-            colors.border_strong
-        } else {
-            colors.border
-        })
-        .text_color(tone)
-        .icon(crate::theme::icon("filter").size(px(14.)).text_color(tone))
+        .when(open || count > 0, |button| button.secondary())
+        .icon(
+            crate::theme::icon("filter")
+                .size(px(14.))
+                .text_color(colors.muted),
+        )
         .label(title.clone())
-        .accessibility_label(title.clone())
+        .accessibility_label(title)
         .aria_expanded(open)
         .when(count > 0, |this| {
             this.child(parts::count_chip(count.to_string(), cx))
         })
-        .on_click(cx.listener(|card, event: &ClickEvent, _, cx| {
-            // A press on the button while the panel is open has already
-            // closed it from the panel's outside-press handler; that press
-            // must not open it again.
-            let pressed_at = match event {
-                ClickEvent::Mouse(click) => Some(click.down.position),
-                _ => None,
-            };
-            let just_closed = pressed_at.is_some() && card.results.closed_at == pressed_at;
-            card.results.closed_at = None;
-            if !just_closed {
-                card.results.panel_open = !card.results.panel_open;
-            }
+        // The popover opens on the press; the listener makes UI Automation
+        // offer Invoke, as in `date_input`.
+        .on_click(|_, _, _| {});
+    let view = cx.weak_entity();
+    Popover::new("player-card-results-filter-panel")
+        .anchor(Anchor::TopRight)
+        // The chat roster's filter panel (`.chat-roster-view-panel`).
+        .appearance(false)
+        .p(colors.space(3))
+        .rounded(colors.radius("md"))
+        .bg(colors.surface_raised)
+        .text_color(colors.text)
+        .border_1()
+        .border_color(colors.border_strong)
+        .shadow(colors.popover_shadow())
+        .open(open)
+        .on_open_change(cx.listener(|card, open: &bool, _, cx| {
+            card.results.panel_open = *open;
             cx.notify();
-        }));
+        }))
+        .trigger(button)
+        .content(move |_, _, cx| {
+            view.update(cx, |card, cx| filter_panel(card, cx))
+                .unwrap_or_else(|_| div().into_any_element())
+        })
+        .into_any_element()
+}
 
+/// What the "Filters" button opens: rated or not, the period, and the queues.
+fn filter_panel(card: &PlayerCard, cx: &mut Context<PlayerCard>) -> AnyElement {
+    let (Some(from), Some(to)) = (&card.results.from, &card.results.to) else {
+        return div().into_any_element();
+    };
+    let colors = tokens(cx).clone();
+    let queues = card
+        .profile
+        .as_ref()
+        .and_then(|profile| card.history(profile.player_id))
+        .map(|stats| filters::queue_options(&stats.games))
+        .unwrap_or_default();
+    let chosen = &card.results.queues;
+    let selected = card.results.rated;
+    let unfiltered = selected == RatedFilter::All
+        && chosen.is_empty()
+        && from.read(cx).value().is_empty()
+        && to.read(cx).value().is_empty();
     let section = |label: String, content: AnyElement| {
         div()
             .flex()
@@ -404,9 +410,14 @@ fn filter_menu(
             )
             .child(content)
     };
+    // The roster panel's strip of choices, the chosen one in the accent.
     let rated = div()
         .flex()
-        .gap(colors.space(2))
+        .items_center()
+        .p(px(2.))
+        .border_1()
+        .border_color(colors.border)
+        .rounded(colors.radius("md"))
         .children(
             [
                 (RatedFilter::All, "playerCard.results.filter.ratedAll"),
@@ -423,7 +434,19 @@ fn filter_menu(
                 )))
                 .small()
                 .flex_1()
-                .selected(filters.rated == value)
+                .min_w_0()
+                .h(px(26.))
+                .text_size(px(12.))
+                .rounded(colors.radius("sm"))
+                .map(|button| {
+                    if selected == value {
+                        button.primary()
+                    } else {
+                        button.ghost().text_color(colors.muted)
+                    }
+                })
+                .selected(selected == value)
+                .toggled(selected == value)
                 .label(t(key))
                 .on_click(cx.listener(move |card, _, _, cx| {
                     card.results.rated = value;
@@ -433,7 +456,8 @@ fn filter_menu(
             }),
         )
         .into_any_element();
-    let date = |key: &str, input: &Entity<InputState>| {
+    let date = |id: &'static str, key: &str, input: &Entity<InputState>| {
+        let field = Input::new(input).small().bg(colors.bg).aria_label(t(key));
         div()
             .flex()
             .flex_col()
@@ -442,13 +466,21 @@ fn filter_menu(
             .gap(px(2.))
             .text_size(px(12.))
             .child(div().text_color(colors.muted).child(t(key)))
-            .child(Input::new(input).small().bg(colors.bg).aria_label(t(key)))
+            .child(date_input::date_input(id, input, field, false, cx))
     };
     let period = div()
         .flex()
         .gap(colors.space(2))
-        .child(date("playerCard.results.filter.from", from))
-        .child(date("playerCard.results.filter.to", to))
+        .child(date(
+            "player-card-results-from",
+            "playerCard.results.filter.from",
+            from,
+        ))
+        .child(date(
+            "player-card-results-to",
+            "playerCard.results.filter.to",
+            to,
+        ))
         .into_any_element();
     let queue_list = div()
         .id("player-card-results-queues")
@@ -458,7 +490,7 @@ fn filter_menu(
         .max_h(px(220.))
         .overflow_y_scrollbar()
         .children(queues.into_iter().map(|(queue, games)| {
-            let checked = filters.queues.contains(&queue);
+            let checked = chosen.contains(&queue);
             let toggled = queue.clone();
             div()
                 .flex()
@@ -489,44 +521,27 @@ fn filter_menu(
                 )
         }))
         .into_any_element();
-    let panel = div()
-        .id("player-card-results-filter-panel")
-        .role(Role::Dialog)
-        .aria_label(title)
-        .occlude()
-        .mt(px(34.))
+    div()
         .w(px(300.))
         .flex()
         .flex_col()
         .gap(colors.space(3))
-        .p(colors.space(3))
-        .bg(colors.surface_raised)
-        .border_1()
-        .border_color(colors.border_strong)
-        .rounded(colors.radius("md"))
-        .shadow(colors.popover_shadow())
-        .on_key_down(cx.listener(|card, event: &KeyDownEvent, _, cx| {
-            // Escape closes the panel, not the card under it.
-            if event.keystroke.key == "escape" {
-                card.results.panel_open = false;
-                cx.stop_propagation();
-                cx.notify();
-            }
-        }))
-        .on_mouse_down_out(cx.listener(|card, event: &MouseDownEvent, _, cx| {
-            card.results.panel_open = false;
-            card.results.closed_at = Some(event.position);
-            cx.notify();
-        }))
         .child(section(t("playerCard.results.filter.rated"), rated))
         .child(section(t("playerCard.results.filter.period"), period))
         .child(section(t("playerCard.results.queue"), queue_list))
         .child(
             div().flex().justify_end().child(
                 crate::controls::button("player-card-results-reset")
-                    .ghost()
                     .small()
-                    .disabled(count == 0 && !typed)
+                    .h(px(26.))
+                    .px(colors.space(2))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(colors.muted)
+                    .bg(gpui_kit::transparent_black())
+                    .border_color(colors.border)
+                    .rounded(colors.radius("sm"))
+                    .disabled(unfiltered)
                     .label(t("playerCard.results.filter.reset"))
                     .on_click(cx.listener(|card, _, window, cx| {
                         card.results.rated = RatedFilter::All;
@@ -538,23 +553,7 @@ fn filter_menu(
                         cx.notify();
                     })),
             ),
-        );
-    div()
-        .relative()
-        .flex_none()
-        .child(button)
-        .when(open, |this| {
-            // Under the button towards the left: the button sits at the
-            // card's right edge.
-            this.child(
-                div().absolute().top_0().right_0().child(deferred(
-                    anchored()
-                        .anchor(Anchor::TopRight)
-                        .snap_to_window()
-                        .child(panel),
-                )),
-            )
-        })
+        )
         .into_any_element()
 }
 
