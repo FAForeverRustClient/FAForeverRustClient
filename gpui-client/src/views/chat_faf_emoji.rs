@@ -587,7 +587,9 @@ fn paint_selection(layout: &TextLayout, range: &Range<usize>, color: Hsla, windo
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // By name: `gpui_kit` has a `test` attribute of its own.
+    use super::{codes, EmojiLine, FAF_EMOJI};
+    use gpui_kit::{black, HighlightStyle, SharedString};
 
     fn line(text: &'static str) -> Option<EmojiLine> {
         EmojiLine::new(&text.into(), std::iter::empty())
