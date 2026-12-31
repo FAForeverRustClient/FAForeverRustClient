@@ -1,0 +1,4 @@
+- External links groups community and media links beside GitHub projects on wide windows.
+- Official links are marked once per section.
+- Hover over a repository link to see its GitHub path.
+- Special thanks now appears below the directory.
