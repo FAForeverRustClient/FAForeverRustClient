@@ -155,6 +155,15 @@ async fn load_notes(ctx: &ServiceCtx, out: &EventSink) {
 /// enough that a security release is not waiting for somebody to restart.
 const RECHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
+/// How soon the client looks again after a check that failed.
+///
+/// A failed check knows nothing, not even that the running build is one the
+/// server no longer accepts. Waiting out [`RECHECK_INTERVAL`] kept players on
+/// such a build for a whole evening when GitHub refused their address for less
+/// than an hour. Four attempts an hour are few enough not to be what uses that
+/// allowance up.
+const RETRY_INTERVAL: Duration = Duration::from_secs(15 * 60);
+
 /// Start the re-check ticker. Called once from the runtime loop.
 ///
 /// The first tick fires immediately and is skipped deliberately: the startup
@@ -165,10 +174,25 @@ const RECHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 pub fn spawn(ctx: Arc<ServiceCtx>, sink: EventSink) {
     background::spawn(ctx.clone(), sink.clone());
     tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(RECHECK_INTERVAL);
-        ticker.tick().await;
+        let mut ticker = tokio::time::interval(RETRY_INTERVAL);
+        // After a night asleep, one look rather than one for every tick missed.
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut looked_at = ticker.tick().await;
         loop {
-            ticker.tick().await;
+            let now = ticker.tick().await;
+            let (held, failed) = sink.with_state(|state| {
+                let update = &state.client_update;
+                (
+                    update.release.is_some(),
+                    matches!(update.status, ClientUpdateStatus::Failed { .. }),
+                )
+            });
+            // With a release in hand a failure is its download's, not a check's.
+            let retry = failed && !held;
+            if !retry && now.duration_since(looked_at) < RECHECK_INTERVAL {
+                continue;
+            }
+            looked_at = now;
             // Nothing to look for once a newer release is already in hand, and
             // looking anyway would take something away: the check's first act
             // is to set the status to `Checking`, which is not a state the
@@ -176,7 +200,7 @@ pub fn spawn(ctx: Arc<ServiceCtx>, sink: EventSink) {
             // path is the button the user is about to press. A release that
             // has been found is news the client is already showing; the ticker
             // exists for the client that has not heard any yet.
-            if sink.with_state(|state| state.client_update.release.is_some()) {
+            if held {
                 reevaluate_overdue(&ctx, &sink, chrono::Utc::now());
                 continue;
             }

@@ -1,0 +1,3 @@
+- Required updates are now found even when GitHub's API refuses requests from your internet connection.
+- After a failed update check, the client looks again within 15 minutes instead of after six hours.
+- The client log names the client's version at startup.

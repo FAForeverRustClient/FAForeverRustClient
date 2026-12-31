@@ -21,6 +21,8 @@ struct Script {
     finish_install: Notify,
     cancellations: AtomicUsize,
     fail: AtomicBool,
+    checks: AtomicUsize,
+    fail_check: AtomicBool,
     /// Publish 1.0.0 as a required release.
     required: AtomicBool,
     finish: Notify,
@@ -34,6 +36,10 @@ impl ClientUpdatePort for Updates {
         &self,
         _: faf_domain::state::ReleaseChannel,
     ) -> Result<Option<ClientRelease>, String> {
+        self.0.checks.fetch_add(1, Ordering::SeqCst);
+        if self.0.fail_check.load(Ordering::SeqCst) {
+            return Err("github unreachable".into());
+        }
         Ok(Some(ClientRelease {
             version: "1.0.0".into(),
             download_url: "https://example.invalid/installer".into(),
@@ -259,6 +265,29 @@ async fn update_notice_ticker_uses_the_held_release_without_a_network_check() {
         chrono::Utc::now() + chrono::Duration::days(3),
     );
     assert!(sink.with_state(|s| s.client_update.overdue));
+}
+
+#[tokio::test(start_paused = true)]
+async fn update_check_that_failed_is_repeated_long_before_the_next_regular_one() {
+    let minutes = |minutes: u64| std::time::Duration::from_secs(minutes * 60);
+    let (ctx, sink, script) = harness();
+    script.fail_check.store(true, Ordering::SeqCst);
+    run_command(ClientUpdateCommand::Check.into(), &ctx, &sink).await;
+    assert!(
+        sink.with_state(|s| matches!(s.client_update.status, ClientUpdateStatus::Failed { .. }))
+    );
+
+    // Paused time runs on by itself while everything waits.
+    tokio::time::sleep(minutes(10)).await;
+    assert_eq!(script.checks.load(Ordering::SeqCst), 1);
+    script.fail_check.store(false, Ordering::SeqCst);
+    tokio::time::sleep(minutes(10)).await;
+    assert_eq!(script.checks.load(Ordering::SeqCst), 2);
+    assert!(sink.with_state(|s| s.client_update.release.is_some()));
+
+    // With the release in hand there is nothing left to ask for.
+    tokio::time::sleep(minutes(60)).await;
+    assert_eq!(script.checks.load(Ordering::SeqCst), 2);
 }
 
 #[tokio::test]
