@@ -2029,19 +2029,12 @@ impl ModsView {
         let folder = row
             .installed
             .as_ref()
-            .map(|m| m.folder_name.clone())
-            .unwrap_or_default();
-        let heading = row
-            .installed
-            .as_ref()
-            .map(|m| m.display_name.clone())
-            .unwrap_or_default();
-        let fallback = row;
+            .expect("installed detail row")
+            .folder_name
+            .clone();
         window.open_dialog(cx, move |dialog, window, cx| {
-            let viewport_w = f32::from(window.viewport_size().width);
-            let width = (viewport_w - 32.).min(720.);
-            let stacked = viewport_w <= 720.;
-            let content = parent.update(cx, |this, cx| {
+            let width = (f32::from(window.viewport_size().width) - 32.).min(680.);
+            let (title, body, footer) = parent.update(cx, |this, cx| {
                 let current = this
                     .installed_rows
                     .iter()
@@ -2050,18 +2043,24 @@ impl ModsView {
                             .as_ref()
                             .is_some_and(|m| m.folder_name == folder)
                     })
-                    .cloned()
-                    .unwrap_or_else(|| fallback.clone());
-                this.installed_detail_body(&current, stacked, cx)
+                    .unwrap_or(&row);
+                let local = current.installed.as_ref().expect("installed detail row");
+                (
+                    local.display_name.clone(),
+                    this.installed_detail_body(current, width < 500., cx),
+                    this.installed_detail_footer(current, cx),
+                )
             });
             dialog
-                .title(heading.clone())
+                .centered()
+                .title(div().pr(px(24.)).child(title))
                 .width(px(width))
-                .child(content)
+                .footer(footer)
+                .child(body)
         });
     }
 
-    fn installed_detail_body(&self, row: &ModRow, stacked: bool, cx: &mut Context<Self>) -> Div {
+    fn installed_detail_body(&self, row: &ModRow, narrow: bool, cx: &App) -> Div {
         let colors = tokens(cx).clone();
         let local = row.installed.as_ref().expect("installed detail row");
         let meta = row.vault.as_ref();
@@ -2070,53 +2069,13 @@ impl ModsView {
             t("common.notAvailable")
         } else if let Some(vault_meta) = meta.filter(|_| update_available) {
             format!(
-                "{} -> {}",
+                "{} → {}",
                 t_args("common.version", &[("version", &local.version)]),
                 t_args("common.version", &[("version", &vault_meta.version)])
             )
         } else {
             t_args("common.version", &[("version", &local.version)])
         };
-        let mut facts = vec![
-            (
-                t("mods.vault.version"),
-                version_value,
-                local.version.is_empty(),
-            ),
-            (
-                t("mods.installed.stateLabel"),
-                t(if local.enabled {
-                    "mods.installed.enabled"
-                } else {
-                    "mods.installed.disabled"
-                }),
-                false,
-            ),
-        ];
-        if let Some(vault_meta) = meta {
-            let rating = if vault_meta.reviews > 0 {
-                t_args(
-                    "mods.vault.ratingSummary",
-                    &[
-                        ("rating", &rating_text(Some(vault_meta.rating_tenths))),
-                        ("reviews", &vault_meta.reviews.to_string()),
-                    ],
-                )
-            } else {
-                t("mods.vault.notRated")
-            };
-            let updated = if vault_meta.updated_at.is_empty() {
-                &vault_meta.created_at
-            } else {
-                &vault_meta.updated_at
-            };
-            facts.push((t("mods.vault.reviews"), rating, vault_meta.reviews == 0));
-            facts.push((
-                t("mods.vault.updated"),
-                display_date(updated),
-                updated.is_empty(),
-            ));
-        }
 
         let description = meta
             .map(|r| library::clean_description(&r.description))
@@ -2128,25 +2087,174 @@ impl ModsView {
             .map(str::to_owned)
             .unwrap_or_else(|| t("mods.vault.noDescription"));
 
-        let view_in_vault = meta.map(|vault_meta| {
-            let name = vault_meta.display_name.clone();
-            vault::detail_action(
-                "show-mod-in-vault",
-                "globe",
-                t("mods.installed.viewInVault"),
-                false,
+        let preview_box = div()
+            .size(px(if narrow { 76. } else { 104. }))
+            .flex_none()
+            .rounded(colors.radius("md"))
+            .border_1()
+            .border_color(colors.border)
+            .bg(colors.sidebar)
+            .overflow_hidden()
+            .child(preview(
+                row.thumbnail_url.as_deref(),
+                &local.display_name,
+                self.offline,
+                px(28.),
                 cx,
+            ));
+
+        let status = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(colors.space(2))
+            .child(vault::tag_badge(
+                t(type_key(local.mod_type)),
+                vault::TagTone::Neutral,
+                cx,
+            ))
+            .child(if local.enabled {
+                vault::tag_badge(t("mods.installed.enabled"), vault::TagTone::Ok, cx)
+            } else {
+                vault::tag_badge(t("mods.installed.disabled"), vault::TagTone::Neutral, cx)
+            })
+            .children(meta.map(|record| mod_rating(record, cx)));
+
+        let fact = |key: &str, value: String| {
+            div()
+                .flex()
+                .min_w_0()
+                .gap(colors.space(1))
+                .text_size(px(12.))
+                .child(div().text_color(colors.muted).child(t(key)))
+                .child(div().min_w_0().font_weight(FontWeight::MEDIUM).child(value))
+        };
+        let details = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(colors.space(2))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(author_line(&local.author)),
             )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_vault_search = Some(name.clone());
-                this.send(
-                    NavCommand::SelectModsSection {
-                        section: ModsSection::Vault,
-                    },
-                    cx,
-                );
-                window.close_dialog(cx);
-            }))
+            .child(status)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x(colors.space(4))
+                    .gap_y(colors.space(1))
+                    .child(fact("mods.vault.version", version_value))
+                    .children(meta.map(|record| {
+                        let date = if record.updated_at.is_empty() {
+                            &record.created_at
+                        } else {
+                            &record.updated_at
+                        };
+                        fact("mods.vault.updated", display_date(date))
+                    })),
+            );
+
+        let identifier = |id, key: &str, value: &str| {
+            div()
+                .flex()
+                .items_center()
+                .gap(colors.space(2))
+                .text_size(px(12.))
+                .child(div().flex_none().text_color(colors.muted).child(t(key)))
+                .child(
+                    mod_fact(id, value.to_owned(), value.to_owned())
+                        .min_w_0()
+                        .truncate(),
+                )
+        };
+
+        // Only this body scrolls. A long description must not push the actions off screen.
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .pr(crate::scrollbars::GUTTER)
+            .gap(colors.space(4))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(colors.space(3))
+                    .child(preview_box)
+                    .child(details),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(colors.space(1))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(t("mods.vault.description")),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .line_height(relative(1.45))
+                            .text_color(colors.muted)
+                            .child(description),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .border_t_1()
+                    .border_color(colors.border)
+                    .pt(colors.space(3))
+                    .gap(colors.space(1))
+                    .child(identifier(
+                        "installed-mod-folder",
+                        "mods.installed.folder",
+                        &local.folder_name,
+                    ))
+                    .child(identifier(
+                        "installed-mod-uid",
+                        "mods.installed.uid",
+                        &local.uid,
+                    )),
+            )
+    }
+
+    fn installed_detail_footer(&self, row: &ModRow, cx: &mut Context<Self>) -> Div {
+        let local = row.installed.as_ref().expect("installed detail row");
+        let colors = tokens(cx).clone();
+        let action = |id: &'static str, icon: &str, key: &str| {
+            crate::controls::button(id)
+                .ghost()
+                .small()
+                .h(px(32.))
+                .px(colors.space(2))
+                .icon(crate::theme::icon(icon).size(px(15.)))
+                .label(t(key))
+        };
+
+        let view_in_vault = row.vault.as_ref().map(|vault_meta| {
+            let name = vault_meta.display_name.clone();
+            action("show-mod-in-vault", "globe", "mods.installed.viewInVault").on_click(
+                cx.listener(move |this, _, window, cx| {
+                    this.open_vault_search = Some(name.clone());
+                    this.send(
+                        NavCommand::SelectModsSection {
+                            section: ModsSection::Vault,
+                        },
+                        cx,
+                    );
+                    window.close_dialog(cx);
+                }),
+            )
         });
 
         let publish_row = (!self.offline).then(|| {
@@ -2158,247 +2266,65 @@ impl ModsView {
                 source_path: None,
                 rename_to: String::new(),
             };
-            vault::detail_action(
-                "publish-installed-mod",
-                "upload",
-                t("mods.installed.publish"),
-                false,
-                cx,
-            )
-            .disabled(self.busy())
-            .on_click(cx.listener(move |this, _, window, cx| {
-                window.close_dialog(cx);
-                vault::uploads::open(&this.core, request.clone(), window, cx);
-            }))
+            action("publish-installed-mod", "upload", "mods.installed.publish")
+                .disabled(self.busy())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    window.close_dialog(cx);
+                    vault::uploads::open(&this.core, request.clone(), window, cx);
+                }))
         });
 
         let folder = local.folder_name.clone();
-        let open_folder_row = vault::detail_action(
-            "open-installed-mod-folder",
-            "folder",
-            t("common.openFolder"),
-            false,
-            cx,
-        )
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.open_folder(folder.clone(), window, cx);
-        }));
+        let open_folder_row = action("open-installed-mod-folder", "folder", "common.openFolder")
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_folder(folder.clone(), window, cx);
+            }));
 
         let local_remove = local.clone();
-        let uninstall_row = vault::detail_action(
-            "uninstall-mod",
-            "trash",
-            t("mods.vault.uninstall"),
-            true,
-            cx,
-        )
-        .disabled(self.busy())
-        .on_click(cx.listener(move |this, _, window, cx| {
-            window.close_dialog(cx);
-            this.confirm_uninstall(local_remove.clone(), window, cx);
-        }));
-
-        let primary_footer = if update_available {
-            self.install_button(row, false, cx)
-                .map(|btn| {
-                    btn.w_full()
-                        .h(px(32.))
-                        .icon(crate::theme::icon("download").size(px(15.)))
-                        .into_any_element()
-                })
-                .unwrap_or_else(|| div().into_any_element())
-        } else {
-            let uid = local.uid.clone();
-            let next_enabled = !local.enabled;
-            let toggling = matches!(&self.toggle_status, ModToggleStatus::Toggling { uid: busy } if *busy == local.uid);
-            let btn = vault::button(
-                "toggle-installed-mod-detail",
-                if toggling {
-                    "mods.vault.toggling"
-                } else if local.enabled {
-                    "mods.vault.disable"
-                } else {
-                    "mods.vault.enable"
-                },
-            )
-            .w_full()
-            .h(px(32.))
-            .icon(crate::theme::icon(if local.enabled { "close" } else { "check" }).size(px(15.)))
+        let uninstall_row = action("uninstall-mod", "trash", "mods.vault.uninstall")
+            .text_color(colors.color("error-text"))
             .disabled(self.busy())
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.send(
-                    ModsCommand::ToggleMod {
-                        uid: uid.clone(),
-                        enabled: next_enabled,
-                    },
-                    cx,
-                );
+            .on_click(cx.listener(move |this, _, window, cx| {
+                window.close_dialog(cx);
+                this.confirm_uninstall(local_remove.clone(), window, cx);
             }));
-            if local.enabled {
-                btn.into_any_element()
-            } else {
-                btn.primary().into_any_element()
-            }
+
+        let primary = if let Some(update) = self.install_button(row, false, cx) {
+            update
+                .h(px(32.))
+                .icon(crate::theme::icon("download").size(px(15.)))
+        } else {
+            self.toggle_button("toggle-installed-mod-detail", local, px(32.), cx)
+                .icon(
+                    crate::theme::icon(if local.enabled { "close" } else { "check" }).size(px(15.)),
+                )
+                .when(!local.enabled, |button| button.primary())
         };
 
-        let preview_box = div()
-            .size(px(220.))
-            .flex_none()
-            .rounded(colors.radius("md"))
-            .border_1()
-            .border_color(colors.border)
-            .bg(colors.sidebar)
-            .overflow_hidden()
-            .child(preview(
-                row.thumbnail_url.as_deref(),
-                &local.display_name,
-                self.offline,
-                px(34.),
-                cx,
-            ));
-
-        let body_col = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap(colors.space(4))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .text_size(px(20.))
-                            .font_weight(FontWeight::BOLD)
-                            .line_height(relative(1.25))
-                            .child(local.display_name.clone()),
-                    )
-                    .child(div().text_size(px(12.)).text_color(colors.muted).child(
-                        if local.author.is_empty() {
-                            t("mods.vault.unknownAuthor")
-                        } else {
-                            t_args("mods.vault.authoredBy", &[("author", &local.author)])
-                        },
-                    ))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(px(4.))
-                            .child(vault::tag_badge(
-                                t(type_key(local.mod_type)),
-                                match local.mod_type {
-                                    ModType::Ui => vault::TagTone::Neutral,
-                                    ModType::Sim => vault::TagTone::Accent,
-                                },
-                                cx,
-                            ))
-                            .when(local.enabled, |tags| {
-                                tags.child(vault::tag_badge(
-                                    t("mods.vault.inUse"),
-                                    vault::TagTone::Ok,
-                                    cx,
-                                ))
-                            })
-                            .when(update_available, |tags| {
-                                tags.child(vault::tag_badge(
-                                    t("mods.view.updatesAvailable"),
-                                    vault::TagTone::Accent,
-                                    cx,
-                                ))
-                            }),
-                    ),
-            )
-            .child(
-                div()
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .child(vault::facts_strip(facts, cx)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(colors.space(2))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .font_weight(FontWeight(650.))
-                                    .text_color(colors.subtle)
-                                    .child(t("mods.installed.folder").to_uppercase()),
-                            )
-                            .child(div().text_size(px(12.)).child(local.folder_name.clone())),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .font_weight(FontWeight(650.))
-                                    .text_color(colors.subtle)
-                                    .child(t("mods.installed.uid").to_uppercase()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(colors.muted)
-                                    .child(local.uid.clone()),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .font_weight(FontWeight(650.))
-                            .text_color(colors.subtle)
-                            .child(t("mods.vault.description").to_uppercase()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .line_height(relative(1.45))
-                            .text_color(colors.muted)
-                            .child(description),
-                    ),
-            )
-            .child(vault::detail_actions(
-                [
-                    view_in_vault,
-                    publish_row,
-                    Some(open_folder_row),
-                    Some(uninstall_row),
-                ]
-                .into_iter()
-                .flatten()
-                .collect(),
-                primary_footer,
-                cx,
-            ));
-
-        // This is a regular dialog. Its body already has a scroll container.
         div()
+            .w_full()
             .flex()
-            .pr(crate::scrollbars::GUTTER)
-            .when(stacked, |d| d.flex_col())
-            .items_start()
-            .gap(colors.space(4))
-            .child(preview_box)
-            .child(body_col)
+            .flex_wrap()
+            .items_center()
+            .gap(colors.space(2))
+            .border_t_1()
+            .border_color(colors.border)
+            .pt(colors.space(3))
+            .child(uninstall_row)
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w(px(180.))
+                    .flex_wrap()
+                    .items_center()
+                    .justify_end()
+                    .gap(colors.space(1))
+                    .children(view_in_vault)
+                    .children(publish_row)
+                    .child(open_folder_row)
+                    .child(primary),
+            )
     }
 
     fn install_button(&self, row: &ModRow, short: bool, cx: &mut Context<Self>) -> Option<Button> {
@@ -2546,6 +2472,7 @@ impl ModsView {
                 body
             };
             dialog
+                .centered()
                 .title(t("mods.vault.confirmUninstall"))
                 .width(px(430.))
                 .child(

@@ -402,6 +402,7 @@ fn open_steam_confirm_dialog(core: Entity<Core>, window: &mut Window, cx: &mut A
         let colors = crate::theme::tokens(cx).clone();
         let confirm_core = core.clone();
         dialog
+            .centered()
             .title(t("settings.steam.confirmTitle"))
             .width(px(480.))
             .child(

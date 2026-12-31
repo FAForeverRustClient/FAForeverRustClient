@@ -1206,6 +1206,7 @@ impl HostEditor {
             let view = view.clone();
             let folder = map.folder.clone();
             dialog
+                .centered()
                 .title(t("maps.vault.uninstallTitle"))
                 .width(px(400.))
                 .child(

@@ -456,7 +456,7 @@ fn confirm_removal(
         } else {
             t("settings.storage.clearAll")
         };
-        dialog.title(title).width(px(490.)).child(
+        dialog.centered().title(title).width(px(490.)).child(
             div()
                 .flex()
                 .flex_col()

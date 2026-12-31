@@ -86,7 +86,7 @@ impl MatchmakerView {
             let cancel_parent = parent.clone();
             let close_parent = on_close_parent.clone();
             super::super::dialog::titled(
-                dialog,
+                dialog.centered(),
                 t("lobby.matchmaker.factions.confirmTitle"),
                 16.,
                 cx,

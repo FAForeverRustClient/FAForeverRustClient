@@ -7,7 +7,7 @@ pub(in crate::views) mod uploads;
 use std::ops::Range;
 
 use crate::controls::Button;
-use gpui_kit::component::button::ButtonVariants;
+use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{Disableable, Selectable, Sizable};
 use gpui_kit::prelude::*;
@@ -1454,7 +1454,6 @@ pub(in crate::views) fn square_icon_button(
 ) -> Button {
     let colors = tokens(cx);
     let btn = crate::controls::button(id)
-        .ghost()
         .w(size)
         .h(size)
         .px_0()
@@ -1462,16 +1461,24 @@ pub(in crate::views) fn square_icon_button(
         .border_1();
     if danger {
         let err_text = colors.color("error-text");
-        btn.border_color(colors.error.opacity(0.45))
-            .bg(colors.error.opacity(0.06))
-            .text_color(err_text)
-            .child(
-                crate::theme::icon(icon_name)
-                    .size(px(14.))
-                    .text_color(err_text),
-            )
+        // The ghost variant clears the border on hover. Keep the outline
+        // stable and vary only the tint as the pointer moves and presses.
+        btn.custom(
+            ButtonCustomVariant::new(cx)
+                .color(colors.error.opacity(0.45))
+                .foreground(err_text)
+                .hover(colors.error.opacity(0.14))
+                .active(colors.error.opacity(0.22)),
+        )
+        .bg(colors.error.opacity(0.06))
+        .child(
+            crate::theme::icon(icon_name)
+                .size(px(14.))
+                .text_color(err_text),
+        )
     } else {
-        btn.border_color(colors.border)
+        btn.ghost()
+            .border_color(colors.border)
             .text_color(colors.muted)
             .child(crate::theme::icon(icon_name).size(px(14.)))
     }

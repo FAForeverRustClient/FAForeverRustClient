@@ -28,6 +28,7 @@ pub fn ask_confirm(
         }
         let on_confirm = on_confirm.clone();
         dialog
+            .centered()
             .confirm()
             .child(crate::dialog_keys::confirms_on_enter(&enter))
             .title(t("tournaments.dialog.confirmTitle"))

@@ -132,7 +132,7 @@ impl VaultLocation {
         window.open_dialog(cx, move |dialog, _, cx| {
             let colors = tokens(cx).clone();
             let confirm = confirm.clone();
-            dialog.title(t("vaultLocation.title")).child(
+            dialog.centered().title(t("vaultLocation.title")).child(
                 div()
                     .flex()
                     .flex_col()
