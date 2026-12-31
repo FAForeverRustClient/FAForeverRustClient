@@ -351,6 +351,7 @@ impl Manager {
         window.open_dialog(cx, move |dialog, _, cx| {
             let colors = tokens(cx).clone();
             let manager = manager.clone();
+            let dialog = dialog.centered();
             dialog.title(t("units.stats.delete")).width(px(400.)).child(
                 div()
                     .flex()

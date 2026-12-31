@@ -1541,7 +1541,7 @@ impl MapsView {
             let core = core.clone();
             let command = command.clone();
             let colors = tokens(cx);
-            dialog.title(t(title)).child(
+            dialog.centered().title(t(title)).child(
                 div()
                     .flex()
                     .flex_col()

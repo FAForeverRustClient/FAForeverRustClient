@@ -60,6 +60,7 @@ pub(in crate::views) fn confirm_kick(
         }
         let (core, action) = (core.clone(), action.clone());
         dialog
+            .centered()
             .confirm()
             .child(crate::dialog_keys::confirms_on_enter(&enter))
             .title(t_args(title, &[("name", &name)]))

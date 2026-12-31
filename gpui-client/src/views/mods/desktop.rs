@@ -66,6 +66,7 @@ impl ModsView {
         });
         window.open_dialog(cx, move |dialog, window, _| {
             dialog
+                .centered()
                 .title(title.clone())
                 .width(px(f32::from(window.viewport_size().width).min(480.) - 24.))
                 .child(view.clone())
