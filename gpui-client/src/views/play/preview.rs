@@ -302,32 +302,21 @@ impl Render for Preview {
         } else {
             "lobby.details.joinGame"
         });
-        let over_picture = height >= 520.;
-        let seat = |action: AnyElement| {
-            if over_picture {
-                on_picture(action, &colors)
-            } else {
-                div().child(action)
-            }
-        };
         let map_actions = div()
             .flex()
             .flex_wrap()
             .gap(colors.space(2))
             .justify_end()
-            .children(
-                crate::views::map_3d::view_button(
-                    "preview-view-3d",
-                    &self.core,
-                    &folder,
-                    &vault_title,
-                    cx,
-                )
-                .map(|action| seat(action.into_any_element())),
-            )
+            .children(crate::views::map_3d::view_button(
+                "preview-view-3d",
+                &self.core,
+                &folder,
+                &vault_title,
+                cx,
+            ))
             .when(!generated, |row| {
                 let vault_name = vault_title.clone();
-                row.child(seat(
+                row.child(
                     button("preview-open-in-vault", "maps.preview.openInVault")
                         .icon(crate::theme::icon("maps").size(px(14.)))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -335,12 +324,11 @@ impl Render for Preview {
                                 window.close_dialog(cx);
                             }
                             crate::views::maps::show_in_vault(&this.core, vault_name.clone(), cx);
-                        }))
-                        .into_any_element(),
-                ))
+                        })),
+                )
             })
             .when(generated, |row| {
-                row.child(seat(
+                row.child(
                     button("preview-preset", "maps.generate.presetFromMap")
                         .ghost()
                         .icon(crate::theme::icon("settings").size(px(14.)))
@@ -357,11 +345,10 @@ impl Render for Preview {
                                 this.preset_name.focus_handle(cx).focus(window, cx);
                             }
                             cx.notify();
-                        }))
-                        .into_any_element(),
-                ))
+                        })),
+                )
             })
-            .child(seat(
+            .child(
                 crate::controls::button("preview-favorite")
                     .h(px(32.))
                     .w(px(32.))
@@ -387,9 +374,8 @@ impl Render for Preview {
                                 this.core.read(cx).dispatch(command);
                             }
                         }
-                    }))
-                    .into_any_element(),
-            ));
+                    })),
+            );
         let picture = div()
             .relative()
             .child(zoomable(&self.zoom, art, copy, px(height), cx))
@@ -450,7 +436,7 @@ impl Render for Preview {
                         )),
                 )
             });
-        let artwork = if over_picture {
+        let artwork = if height >= 520. {
             picture.child(map_actions.absolute().bottom(px(2.)).right(px(0.)))
         } else {
             div()
