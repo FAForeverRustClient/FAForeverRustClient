@@ -400,6 +400,7 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "chat.emoji.open": "Emoji einfügen",
   "chat.emoji.search": "Emoji suchen",
   "chat.emoji.noResults": "Keine Emoji passen zu dieser Suche.",
+  "chat.emoji.group.faf": "FAF",
   "chat.emoji.group.faces": "Gesichter",
   "chat.emoji.group.gestures": "Gesten",
   "chat.emoji.group.game": "Spiel",

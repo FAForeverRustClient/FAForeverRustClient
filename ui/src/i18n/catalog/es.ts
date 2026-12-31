@@ -997,6 +997,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   "chat.emoji.open": "Insertar emoji",
   "chat.emoji.search": "Buscar emoji",
   "chat.emoji.noResults": "Ningún emoji coincide con esa búsqueda.",
+  "chat.emoji.group.faf": "FAF",
   "chat.emoji.group.faces": "Caras",
   "chat.emoji.group.gestures": "Gestos",
   "chat.emoji.group.game": "Juego",

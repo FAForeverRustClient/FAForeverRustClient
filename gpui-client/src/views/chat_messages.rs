@@ -1,5 +1,5 @@
 use crate::menu::AccessibleMenu;
-use std::{cell::OnceCell, collections::HashMap, ops::Range, sync::LazyLock};
+use std::{cell::OnceCell, collections::HashMap, ops::Range, rc::Rc, sync::LazyLock};
 
 use faf_domain::protocol::{deep_link::parse_deep_link, markup};
 use faf_domain::state::{ChatCommand, ChatMessage, ChatMessageKind, NavCommand};
@@ -17,11 +17,15 @@ use crate::datetime;
 use crate::i18n::{t, t_args};
 use crate::theme::{icon, tokens, Tokens};
 
+use super::faf_emoji::{self, EmojiLine, EmojiText};
 use super::model::{now_seconds, ChatModel};
 use super::people::{configured_color, nickname_color, player_menu};
 use super::ChatView;
 
 const EMOTICONS: &str = include_str!("../../../ui/src/shared/chatEmoticons.ts");
+
+/// The height of a FAF emoji on a reaction, as the web client draws a faction.
+const REACTION: f32 = 18.0;
 
 /// Five minutes, matching `CONTINUATION_SECONDS` in `messageFilters.ts`.
 const CONTINUATION_SECONDS: i64 = 5 * 60;
@@ -104,6 +108,7 @@ pub(super) struct Line {
 struct Layout {
     links: Vec<(Range<usize>, Link)>,
     candidates: Vec<Range<usize>>,
+    emoji: Option<Rc<EmojiLine>>,
     row_group: SharedString,
     react: SharedString,
     reply: SharedString,
@@ -150,8 +155,10 @@ impl Line {
                     }
                 }
             }
+            let emoji = EmojiLine::new(text, actions.iter().map(|(range, _)| range)).map(Rc::new);
             Box::new(Layout {
                 links: actions,
+                emoji,
                 candidates: mention_candidates(text),
                 row_group: format!("chat-row-{}", message.id).into(),
                 react: format!("chat-react-{}", message.id).into(),
@@ -711,6 +718,7 @@ impl ChatView {
         let reply_id_rc = message.msgid.clone();
         let reply_sender_rc = message.sender.clone();
 
+        let selection = gpui_kit::base::Theme::global(cx).tokens.colors.selection;
         let body = div()
             .id(SharedString::from(format!("chat-body-{}", message.id)))
             .flex_1()
@@ -718,11 +726,22 @@ impl ChatView {
             .flex()
             .flex_col()
             .text_color(color)
-            .child(
-                SelectableText::new("chat-message-body", content)
+            .child(match &layout.emoji {
+                Some(line) => {
+                    let text = EmojiText::new(line.clone(), &styles, row as u64, selection);
+                    let size = f32::from(self.model.preferences.font_size);
+                    div()
+                        .when(line.alone, |line| {
+                            line.text_size(px(size * faf_emoji::ALONE_SCALE))
+                        })
+                        .child(text)
+                        .into_any_element()
+                }
+                None => SelectableText::new("chat-message-body", content)
                     .document_order(row as u64)
-                    .highlights(styles),
-            )
+                    .highlights(styles)
+                    .into_any_element(),
+            })
             .when(!link_actions.is_empty(), |body| {
                 body.child(
                     div().flex().flex_wrap().gap(theme.space(1)).children(
@@ -788,6 +807,10 @@ impl ChatView {
             .flex()
             .items_start()
             .gap(px(6.0))
+            // The whole row, so that the name stays level with the text.
+            .when(layout.emoji.is_some(), |row| {
+                row.line_height(relative(faf_emoji::LINE_HEIGHT))
+            })
             .child(avatar)
             .child(sender)
             .child(body)
@@ -894,18 +917,20 @@ impl ChatView {
                                     QUICK_REACTIONS.iter().fold(menu, |menu, &emoji| {
                                         let view = view.clone();
                                         let id = msgid_react.clone();
-                                        menu.item(PopupMenuItem::new(glyph(emoji)).on_click(
-                                            move |_, _, cx| {
-                                                let _ = view.update(cx, |chat, cx| {
-                                                    chat.react(
-                                                        id.clone(),
-                                                        emoji.to_owned(),
-                                                        false,
-                                                        cx,
-                                                    )
-                                                });
-                                            },
-                                        ))
+                                        let item = match faf_emoji::by_code(emoji) {
+                                            Some(faf) => PopupMenuItem::element(move |_, _| {
+                                                faf_emoji::picture(faf, REACTION)
+                                                    .id(faf.code)
+                                                    .role(Role::Image)
+                                                    .aria_label(faf.name)
+                                            }),
+                                            None => PopupMenuItem::new(glyph(emoji)),
+                                        };
+                                        menu.item(item.on_click(move |_, _, cx| {
+                                            let _ = view.update(cx, |chat, cx| {
+                                                chat.react(id.clone(), emoji.to_owned(), false, cx)
+                                            });
+                                        }))
                                     })
                                 }),
                         )
@@ -995,9 +1020,16 @@ impl ChatView {
                             &[("emoji", display), ("people", &reaction.senders.join(", "))],
                         )
                     };
-                    let button = crate::controls::button(("chat-reaction", ix))
-                        .small()
-                        .label(format!("{display} {}", reaction.senders.len()))
+                    let button = crate::controls::button(("chat-reaction", ix)).small();
+                    let count = reaction.senders.len();
+                    let button = match faf_emoji::by_code(&emoji) {
+                        Some(faf) => button
+                            .accessibility_label(format!("{} {count}", faf.name))
+                            .child(faf_emoji::picture(faf, REACTION))
+                            .child(count.to_string()),
+                        None => button.label(format!("{display} {count}")),
+                    };
+                    let button = button
                         .tooltip(label)
                         .disabled(!self.model.can_send())
                         .on_click(cx.listener(move |this, _, _, cx| {

@@ -14,6 +14,7 @@ use crate::i18n::{t, t_args, t_count};
 use crate::theme::{icon, tokens, Tokens};
 
 use super::emoji::{self, EmojiEntry, EMOJI_COLUMNS};
+use super::faf_emoji;
 use super::people::clamp_roster_width;
 use super::{now_seconds, ChatView};
 
@@ -597,48 +598,85 @@ impl ChatView {
             return None;
         }
         let theme = tokens(cx).clone();
-        let results = emoji::search_emoji(&self.emoji_query);
+        let results = emoji::shown_emoji(&self.emoji_query, &self.emoji_folded);
         let searching = !self.emoji_query.trim().is_empty();
         let selected = self.emoji_active.min(results.len().saturating_sub(1));
-        let offsets = emoji::group_offsets();
+        let offsets = emoji::group_offsets(&self.emoji_folded);
 
-        let body: AnyElement = if results.is_empty() {
-            div()
-                .py(theme.space(4))
-                .text_center()
-                .text_size(px(12.0))
-                .text_color(theme.muted)
-                .child(crate::i18n::label("chat.emoji.noResults"))
-                .into_any_element()
-        } else if searching {
-            self.render_emoji_grid(&results, selected, 0, &theme, cx)
-                .into_any_element()
-        } else {
-            div()
-                .flex()
-                .flex_col()
-                .gap(theme.space(2))
-                .children(emoji::emoji_groups().iter().enumerate().map(|(ix, group)| {
-                    let entries: Vec<&EmojiEntry> = group.emoji.iter().collect();
-                    let label = t(group.label);
-                    div()
-                        .id(("chat-emoji-group", ix))
-                        .role(Role::Group)
-                        .aria_label(label.clone())
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.0))
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.muted)
-                                .child(label),
-                        )
-                        .child(self.render_emoji_grid(&entries, selected, offsets[ix], &theme, cx))
-                }))
-                .into_any_element()
-        };
+        let body: AnyElement =
+            if searching && results.is_empty() {
+                div()
+                    .py(theme.space(4))
+                    .text_center()
+                    .text_size(px(12.0))
+                    .text_color(theme.muted)
+                    .child(crate::i18n::label("chat.emoji.noResults"))
+                    .into_any_element()
+            } else if searching {
+                self.render_emoji_grid(&results, selected, 0, &theme, cx)
+                    .into_any_element()
+            } else {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme.space(2))
+                    .children(emoji::emoji_groups().iter().enumerate().map(|(ix, group)| {
+                        let entries: Vec<&EmojiEntry> = group.emoji.iter().collect();
+                        let label = t(group.label);
+                        let id = group.id;
+                        let folded = self.emoji_folded.contains(&id);
+                        div()
+                            .id(("chat-emoji-group", ix))
+                            .role(Role::Group)
+                            .aria_label(label.clone())
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .child(
+                                div()
+                                    .id(("chat-emoji-group-fold", ix))
+                                    .role(Role::Button)
+                                    .aria_label(label.clone())
+                                    .aria_expanded(!folded)
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .py(px(3.0))
+                                    .rounded(theme.radius("sm"))
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.muted)
+                                    .cursor_pointer()
+                                    .hover(|heading| {
+                                        heading.text_color(theme.text).bg(theme.surface_hover)
+                                    })
+                                    .child(
+                                        icon(if folded {
+                                            "chevronRight"
+                                        } else {
+                                            "chevronDown"
+                                        })
+                                        .size(px(12.0))
+                                        .text_color(theme.subtle)
+                                        .flex_none(),
+                                    )
+                                    .child(label)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.fold_emoji_group(id, cx)
+                                    })),
+                            )
+                            .when(!folded, |group| {
+                                group.child(self.render_emoji_grid(
+                                    &entries,
+                                    selected,
+                                    offsets[ix],
+                                    &theme,
+                                    cx,
+                                ))
+                            })
+                    }))
+                    .into_any_element()
+            };
 
         let right_offset = if hide_roster || self.model.active.name.is_empty() {
             16.0
@@ -674,7 +712,7 @@ impl ChatView {
                         cx.stop_propagation();
                         return;
                     }
-                    let results = emoji::search_emoji(&this.emoji_query);
+                    let results = emoji::shown_emoji(&this.emoji_query, &this.emoji_folded);
                     if results.is_empty() {
                         return;
                     }
@@ -769,7 +807,10 @@ impl ChatView {
                                     this.emoji_active = flat;
                                     this.pick_emoji(glyph, window, cx);
                                 }))
-                                .child(glyph)
+                                .map(|tile| match faf_emoji::by_code(glyph) {
+                                    Some(faf) => tile.child(faf_emoji::picture(faf, 20.0)),
+                                    None => tile.child(glyph),
+                                })
                         }))
                 }),
         )

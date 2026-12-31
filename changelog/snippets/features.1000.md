@@ -1,0 +1,2 @@
+- Use the FAF Discord's emoji in the desktop chat. They are at the top of the emoji picker, or type a code such as `:uef:`.
+- Fold the groups of the emoji picker.
