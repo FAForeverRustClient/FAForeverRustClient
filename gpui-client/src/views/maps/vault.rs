@@ -323,6 +323,19 @@ pub(in crate::views) fn four_column_search(cx: &App) -> bool {
         .is_none_or(|width| width.0 > 900.)
 }
 
+/// Two text fields and two selects, plus room for a third select or search controls.
+pub(in crate::views) fn search_choices_fit(window: &Window, cx: &App, extra: f32) -> bool {
+    let available = f32::from(window.viewport_size().width)
+        - crate::shell::rail_width(window, cx)
+        - 2. * f32::from(crate::theme::page_padding(cx) + tokens(cx).space(3))
+        - 2.;
+    available >= 2. * 220. + 2. * 150. + extra + 5. * 8.
+}
+
+pub(in crate::views) fn search_choice(node: Div, cx: &App) -> AnyElement {
+    grow(node, cx).flex_basis(px(150.)).into_any_element()
+}
+
 /// The fields behind "More filters", in four equal columns, two on a narrow
 /// window (`.maps-advanced-grid`, `.mods-advanced-grid`).
 pub(in crate::views) fn advanced_grid(fields: Vec<AnyElement>, cx: &App) -> AnyElement {

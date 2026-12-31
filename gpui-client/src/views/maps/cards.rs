@@ -37,7 +37,7 @@ impl Render for MapsView {
         .aria_label(crate::i18n::label("maps.view.mapLibraryViews"));
         let upload = vault::upload_from_disk_button(&self.core, UploadKind::Map, cx);
         let source = source.child(div().flex_1()).child(upload);
-        let search = self.filter_panel(cx);
+        let search = self.filter_panel(window, cx);
         let body = self.results_area(window, cx);
         vault::page(
             source,

@@ -675,14 +675,14 @@ impl FilterForm {
         filters.install_filter = self.installation;
     }
 
-    fn hidden_count(&self, sizes_visible: bool, cx: &App) -> usize {
+    fn hidden_count(&self, choices_visible: bool, online: bool, cx: &App) -> usize {
         let filled = |input: &Entity<InputState>| !input.read(cx).value().trim().is_empty();
         [
-            self.ranked.is_some(),
-            !self.installation.is_any(),
+            !choices_visible && self.ranked.is_some(),
+            online && !choices_visible && !self.installation.is_any(),
             self.show_hidden,
-            !sizes_visible && self.width > 0,
-            !sizes_visible && self.height > 0,
+            (online || !choices_visible) && self.width > 0,
+            (online || !choices_visible) && self.height > 0,
             filled(&self.after) || filled(&self.before),
             filled(&self.min_players) || filled(&self.max_players),
             filled(&self.min_rating) || filled(&self.max_rating),
@@ -926,7 +926,7 @@ impl MapsView {
         }
     }
 
-    pub(super) fn filter_panel(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn filter_panel(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let index = self.section_index();
         let form = &self.forms[index];
         let online = self.online();
@@ -937,11 +937,13 @@ impl MapsView {
         // The installed list filters as it is typed into; only the vault
         // has a Search button, as in the web panel.
         let mut primary = primary;
-        let sizes_visible = !online && vault::four_column_search(cx);
-        if sizes_visible {
+        let choices_visible =
+            vault::search_choices_fit(window, cx, if online { 110. } else { 150. });
+        if choices_visible {
             primary.extend(
-                self.size_fields(cx)
-                    .map(|field| vault::grow(field, cx).into_any_element()),
+                self.search_choices(cx)
+                    .into_iter()
+                    .map(|field| vault::search_choice(field, cx)),
             );
         }
         if online {
@@ -994,8 +996,8 @@ impl MapsView {
                     .into_any_element()
             })
             .collect();
-        let count =
-            form.hidden_count(sizes_visible, cx) + if online { 0 } else { self.terrain.count() };
+        let count = form.hidden_count(choices_visible, online, cx)
+            + if online { 0 } else { self.terrain.count() };
         let label = if self.advanced {
             t("designSystem.searchPanel.fewer")
         } else if count == 0 {
@@ -1042,7 +1044,7 @@ impl MapsView {
         );
         let advanced = if self.advanced {
             vec![vault::advanced_grid(
-                self.advanced_fields(sizes_visible, cx),
+                self.advanced_fields(choices_visible, cx),
                 cx,
             )]
         } else {
@@ -1086,7 +1088,7 @@ impl MapsView {
         ]
     }
 
-    fn advanced_fields(&self, sizes_visible: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn search_choices(&self, cx: &mut Context<Self>) -> Vec<Div> {
         let form = &self.forms[self.section_index()];
         let ranking = choose(
             "maps-rank-filter",
@@ -1099,6 +1101,38 @@ impl MapsView {
             Self::change_draft(cx, |form, value| form.ranked = value),
             cx,
         );
+        let ranking = vault::field("maps.view.ranking", ranking, cx);
+        if !self.online() {
+            let [width, height] = self.size_fields(cx);
+            return vec![width, height, ranking];
+        }
+        let installation = choose(
+            "maps-install-filter",
+            form.installation,
+            vec![
+                (Installation::Any, t("maps.view.any")),
+                (Installation::Installed, t("maps.view.installed")),
+                (Installation::Available, t("maps.view.notInstalled")),
+            ],
+            Self::change_draft(cx, |form, value| form.installation = value),
+            cx,
+        );
+        vec![
+            ranking,
+            vault::field("maps.view.installation", installation, cx),
+        ]
+    }
+
+    fn advanced_fields(&self, choices_visible: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let form = &self.forms[self.section_index()];
+        let mut fields = Vec::new();
+        if !choices_visible {
+            fields.extend(
+                self.search_choices(cx)
+                    .into_iter()
+                    .map(|field| field.into_any_element()),
+            );
+        }
         let score = range(
             "maps-review-score",
             "maps.view.reviewScore",
@@ -1123,40 +1157,20 @@ impl MapsView {
             &form.max_players,
             |value| value.to_string(),
         );
-        let ranking = vault::field("maps.view.ranking", ranking, cx).into_any_element();
+        fields.extend([score, slots]);
         if !self.online() {
-            let mut fields = vec![ranking];
-            if !sizes_visible {
-                fields.extend(self.size_fields(cx).map(|field| field.into_any_element()));
-            }
-            fields.extend([score, slots]);
             fields.extend(self.terrain_fields(cx));
             return fields;
         }
         let [width, height] = self.size_fields(cx).map(|field| field.into_any_element());
-        let installation = choose(
-            "maps-install-filter",
-            form.installation,
-            vec![
-                (Installation::Any, t("maps.view.any")),
-                (Installation::Installed, t("maps.view.installed")),
-                (Installation::Available, t("maps.view.notInstalled")),
-            ],
-            Self::change_draft(cx, |form, value| form.installation = value),
-            cx,
-        );
-        let mut fields = vec![
-            ranking,
-            vault::field("maps.view.installation", installation, cx).into_any_element(),
-            score,
-            slots,
+        fields.extend([
             width,
             height,
             date_filter("maps-after", "maps.view.uploadedAfter", &form.after, cx)
                 .into_any_element(),
             date_filter("maps-before", "maps.view.uploadedBefore", &form.before, cx)
                 .into_any_element(),
-        ];
+        ]);
         if self.filters[0].preset != Preset::Mine {
             let hidden = choose(
                 "maps-hidden-filter",
