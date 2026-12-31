@@ -1,0 +1,1 @@
+- Generated maps show their real size after they are generated, and map sizes are no longer rounded to whole kilometres.
