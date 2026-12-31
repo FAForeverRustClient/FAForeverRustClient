@@ -6,6 +6,7 @@ use gpui_kit::prelude::*;
 
 use super::filters::{kilometres, known, rating_text};
 use super::*;
+use crate::views::play::maps::stated_cells;
 
 const SUMMARY_OFFSET: Pixels = px(40.);
 
@@ -2061,6 +2062,20 @@ impl<'a> MapInfo<'a> {
                 }
             })
             .filter(|text| !text.is_empty());
+        let (width, height) = local
+            .and_then(|map| stated_cells(&map.folder_name))
+            .unwrap_or_else(|| {
+                (
+                    known(
+                        local.map_or(0, |map| map.width),
+                        record.map(|map| map.width),
+                    ),
+                    known(
+                        local.map_or(0, |map| map.height),
+                        record.map(|map| map.height),
+                    ),
+                )
+            });
         Self {
             version,
             description,
@@ -2069,14 +2084,8 @@ impl<'a> MapInfo<'a> {
                 local.map_or(0, |map| map.max_players),
                 record.map(|map| map.max_players),
             ),
-            width: known(
-                local.map_or(0, |map| map.width),
-                record.map(|map| map.width),
-            ),
-            height: known(
-                local.map_or(0, |map| map.height),
-                record.map(|map| map.height),
-            ),
+            width,
+            height,
             ranked: record.map(|map| map.ranked).or_else(|| {
                 local
                     .filter(|map| official_map(&map.folder_name))

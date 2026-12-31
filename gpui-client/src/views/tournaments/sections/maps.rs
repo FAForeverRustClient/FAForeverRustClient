@@ -846,10 +846,7 @@ fn map_size(w: u32, h: u32) -> String {
         1024 => "20".to_owned(),
         2048 => "40".to_owned(),
         4096 => "81".to_owned(),
-        _ => format!("{:.1}", n as f64 / 51.2)
-            .trim_end_matches('0')
-            .trim_end_matches('.')
-            .to_owned(),
+        _ => crate::views::maps::kilometres(n as i32),
     };
     format!("{}x{}", km(w), km(h))
 }

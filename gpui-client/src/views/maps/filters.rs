@@ -765,7 +765,9 @@ pub(super) fn choose<T: Copy + Eq + 'static>(
     })
 }
 
-pub(super) fn kilometres(units: i32) -> String {
+/// A size in generator units as kilometres: `10`, `17.5`, `1.25`. Sizes step by
+/// 64 units, which is 1.25 km, so two decimals are always enough.
+pub(in crate::views) fn kilometres(units: i32) -> String {
     format!("{:.2}", f64::from(units) / 51.2)
         .trim_end_matches('0')
         .trim_end_matches('.')

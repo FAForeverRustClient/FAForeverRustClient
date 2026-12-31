@@ -7,6 +7,7 @@ use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 
 use super::*;
+use crate::views::maps::kilometres;
 use crate::views::player_menu::PlayerMenu;
 
 #[derive(Clone)]
@@ -308,23 +309,22 @@ fn map_size(map: &str, maps: &MapIndex) -> Option<String> {
     if let Some(decoded) = faf_domain::protocol::map_generator_name::decode(map) {
         return Some(t_args(
             "common.kilometres",
-            &[("size", &decoded.size_km().to_string())],
+            &[("size", &kilometres(decoded.map_size as i32))],
         ));
     }
     let map = maps.find(map)?;
     if map.width <= 0 || map.height <= 0 {
         return None;
     }
-    let km = |units: i32| {
-        let value = format!("{:.2}", f64::from(units) / 51.2);
-        value.trim_end_matches('0').trim_end_matches('.').to_owned()
-    };
     Some(if map.width == map.height {
-        t_args("common.kilometres", &[("size", &km(map.width))])
+        t_args("common.kilometres", &[("size", &kilometres(map.width))])
     } else {
         t_args(
             "common.kilometresArea",
-            &[("width", &km(map.width)), ("height", &km(map.height))],
+            &[
+                ("width", &kilometres(map.width)),
+                ("height", &kilometres(map.height)),
+            ],
         )
     })
 }

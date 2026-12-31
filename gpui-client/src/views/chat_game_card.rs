@@ -23,7 +23,7 @@ use crate::theme::{icon, tokens, Tokens};
 use crate::views::leaderboard::format::{leaderboard_label, number as format_number};
 use crate::views::leaderboard::player_card;
 use crate::views::map_zoom;
-use crate::views::play::maps::large_preview_copy;
+use crate::views::play::maps::{large_preview_copy, map_size};
 
 use super::model::now_seconds;
 use super::people::{player_menu_for_game, RosterTier};
@@ -1105,13 +1105,11 @@ impl ChatView {
             .image(&self.core, &self.maps, &map_folder, true, cx);
 
         let mut meta_parts = Vec::new();
-        if let Some(record) = record.as_ref() {
-            if record.width > 0 && record.height > 0 {
-                let w_km = (record.width as f32 / 51.2).round() as i32;
-                let h_km = (record.height as f32 / 51.2).round() as i32;
-                meta_parts.push(format!("{w_km}×{h_km} km"));
-            }
-        }
+        meta_parts.extend(
+            self.core
+                .read(cx)
+                .read(|state| map_size(&self.maps, &map_folder, state)),
+        );
         meta_parts.push(t_args(
             "chat.game.players",
             &[
