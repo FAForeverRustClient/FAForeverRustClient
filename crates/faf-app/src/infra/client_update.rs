@@ -33,16 +33,24 @@
 //!   code on every client that accepts the update, which is true of the Java
 //!   client too. docs/update-signing.md says how a key gets there.
 //!
+//! When the API does not answer, the list comes from the website's release feed
+//! instead ([`feed`]). It carries no checksums, so an installer found that way
+//! rests on the other three.
+//!
 //! The downloaded file's *name* is never taken from the API. It is built from
 //! the release version (already shape-checked by
 //! [`faf_domain::state::is_release_version`]) plus one of this module's own
 //! [`ASSET_SUFFIXES`], so a hostile asset name cannot influence where the client writes or what it runs.
 
+mod feed;
 mod installer;
 mod signature;
 
 use async_trait::async_trait;
-use faf_domain::protocol::changelog::{marks_required_update, parse_release_notes};
+use faf_domain::protocol::changelog::{
+    marks_required_update, parse_release_notes, parse_rendered_release_notes,
+    rendered_marks_required_update,
+};
 use faf_domain::state::{
     compare_versions, is_release_version, strip_version_prefix, ClientRelease, ClientReleaseNotes,
     ReleaseChannel,
@@ -172,6 +180,9 @@ const NOT_SIGNED: &str =
 pub struct ClientUpdateConfig {
     /// GitHub API root.
     pub api_base: String,
+    /// The repository's releases on the website, asked when the API does not
+    /// answer: see [`feed`].
+    pub releases_page: String,
     /// `owner/name` of the repository whose releases are offered.
     pub repo: String,
     /// A download URL must start with this, or it is refused. Derived from
@@ -205,6 +216,7 @@ impl ClientUpdateConfig {
                 "FAF_CLIENT_UPDATE_API_BASE",
                 "https://api.github.com".into(),
             ),
+            releases_page: format!("https://github.com/{repo}/releases"),
             repo,
             download_prefix,
             installers: INSTALLER_FLAVOR.get().copied().unwrap_or_default(),
@@ -355,6 +367,112 @@ impl GitHubUpdates {
             Ok(_) => Err("the release list was not a list".to_string()),
             Err(e) => Err(format!("the release list was not valid JSON: {e}")),
         }
+    }
+
+    /// The release list from the API or, when that does not answer, from the
+    /// website's feed. `true` for the feed, whose releases name no installer.
+    async fn read_releases(&self) -> Result<(Vec<Value>, bool), String> {
+        let reason = match self.fetch_releases().await {
+            Ok(releases) => return Ok((releases, false)),
+            Err(reason) => reason,
+        };
+        // A phone takes only a release with an APK, and the feed does not say
+        // which have one.
+        if cfg!(target_os = "android") {
+            return Err(reason);
+        }
+        match self.fetch_feed().await {
+            Ok(releases) => {
+                tracing::info!(%reason, "read the client's releases from the website instead of the API");
+                Ok((releases, true))
+            }
+            Err(feed) => {
+                tracing::warn!(reason = %feed, "could not read the client's releases from the website either");
+                Err(reason)
+            }
+        }
+    }
+
+    async fn fetch_feed(&self) -> Result<Vec<Value>, String> {
+        let page = &self.config.releases_page;
+        // Leads to the newest full release, which is what tells the
+        // prereleases in the feed apart.
+        let latest = self
+            .ask_website(reqwest::Method::HEAD, &format!("{page}/latest"))
+            .await?;
+        if !latest.status().is_success() {
+            return Err(format!("the latest release returned {}", latest.status()));
+        }
+        let response = self
+            .ask_website(reqwest::Method::GET, &format!("{page}.atom"))
+            .await?;
+        if !response.status().is_success() {
+            return Err(format!("the release feed returned {}", response.status()));
+        }
+        let body = crate::infra::vault_install::bounded_body(
+            response,
+            "the release feed",
+            MAX_RELEASE_LIST_BYTES,
+        )
+        .await?;
+        let releases = feed::release_list(
+            &String::from_utf8_lossy(&body),
+            feed::tag_in(latest.url().as_str()),
+        );
+        if releases.is_empty() {
+            return Err("the release feed lists no releases".into());
+        }
+        Ok(releases)
+    }
+
+    /// Find the installer of a release that came from the feed, by the name
+    /// the release workflow gives it. A release without one is left as it is.
+    async fn find_installer(&self, release: &mut ClientRelease) -> Result<(), String> {
+        for suffix in self.config.installers.suffixes() {
+            let Some(name) = feed::installer_name(suffix, &release.version) else {
+                continue;
+            };
+            let Some((_, tag)) = release.notes_url.rsplit_once('/') else {
+                continue;
+            };
+            let url = format!("{}{tag}/{name}", self.config.download_prefix);
+            let response = self.ask_website(reqwest::Method::HEAD, &url).await?;
+            match response.status() {
+                status if status.is_success() => {}
+                reqwest::StatusCode::NOT_FOUND => continue,
+                status => return Err(format!("the release's installer returned {status}")),
+            }
+            // From the header: the body of a HEAD is empty, and so is its
+            // `content_length`.
+            release.size_bytes = response
+                .headers()
+                .get(reqwest::header::CONTENT_LENGTH)
+                .and_then(|size| size.to_str().ok()?.parse::<u64>().ok())
+                .map_or(0, |size| u32::try_from(size).unwrap_or(u32::MAX));
+            release.download_url = url;
+            release.asset_name = name;
+            return Ok(());
+        }
+        Ok(())
+    }
+
+    async fn ask_website(
+        &self,
+        method: reqwest::Method,
+        url: &str,
+    ) -> Result<reqwest::Response, String> {
+        self.http
+            .request(method, url)
+            .timeout(super::http::REQUEST_DEADLINE)
+            .header(reqwest::header::USER_AGENT, USER_AGENT)
+            .send()
+            .await
+            .map_err(|e| {
+                format!(
+                    "could not reach the release page: {}",
+                    crate::infra::http::describe_transport_error(&e)
+                )
+            })
     }
 
     /// Parse the notes out of a release list just read, and keep them for the
@@ -755,15 +873,21 @@ impl ClientUpdatePort for GitHubUpdates {
         // Always read fresh: a check is the moment a new release is found.
         // The notes come along for free, which is the point of keeping them.
         let _reading = self.reading.lock().await;
-        let releases = self.fetch_releases().await?;
+        let (releases, from_feed) = self.read_releases().await?;
         self.remember_notes(&releases);
         self.remember_digests(&releases);
-        Ok(pick_release(
+        let mut release = pick_release(
             &releases,
             channel,
             self.config.installers,
             cfg!(target_os = "android"),
-        ))
+        );
+        if from_feed {
+            if let Some(release) = &mut release {
+                self.find_installer(release).await?;
+            }
+        }
+        Ok(release)
     }
 
     async fn release_notes(&self) -> Result<Vec<ClientReleaseNotes>, String> {
@@ -776,7 +900,7 @@ impl ClientUpdatePort for GitHubUpdates {
         if let Some(notes) = self.cached_release_notes() {
             return Ok(notes);
         }
-        let releases = self.fetch_releases().await?;
+        let (releases, _) = self.read_releases().await?;
         self.remember_digests(&releases);
         Ok(self.remember_notes(&releases))
     }
@@ -955,6 +1079,18 @@ fn release_notes_from(
                 return None;
             }
             let text = |key: &str| release.get(key).and_then(Value::as_str).unwrap_or_default();
+            // The feed has the notes only as HTML: see [`feed`].
+            let (blocks, required) = match release.get("body_html").and_then(Value::as_str) {
+                Some(html) => (
+                    parse_rendered_release_notes(html, issue_base),
+                    rendered_marks_required_update(html),
+                ),
+                // `null` for a release published with no text at all.
+                None => (
+                    parse_release_notes(text("body"), issue_base),
+                    marks_required_update(text("body")),
+                ),
+            };
             Some(ClientReleaseNotes {
                 version: strip_version_prefix(tag).to_string(),
                 published_at: Some(text("published_at"))
@@ -965,9 +1101,8 @@ fn release_notes_from(
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
                 notes_url: text("html_url").to_string(),
-                // `null` for a release published with no text at all.
-                blocks: parse_release_notes(text("body"), issue_base),
-                required: marks_required_update(text("body")),
+                blocks,
+                required,
             })
         })
         .collect();
@@ -1350,6 +1485,7 @@ mod tests {
     fn config() -> ClientUpdateConfig {
         ClientUpdateConfig {
             api_base: "https://api.github.invalid".into(),
+            releases_page: "https://github.invalid/Org/Repo/releases".into(),
             repo: "Org/Repo".into(),
             download_prefix: "https://github.com/Org/Repo/releases/download/".into(),
             installers: InstallerFlavor::Packaged,
@@ -1634,6 +1770,120 @@ mod tests {
         );
         assert!(rate_limited(1000, 380).ends_with("again in 11 minutes."));
         assert!(rate_limited(1000, 2000).ends_with("again in 1 minute."));
+    }
+
+    /// A GitHub whose API refuses everybody and whose website works. It has
+    /// the installers of 1.3.0 only when `published`.
+    async fn serve_website_only(published: bool) -> String {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind test server");
+        let base = format!("http://{}", listener.local_addr().expect("server address"));
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut head = Vec::new();
+                let mut buffer = [0_u8; 1024];
+                while !head.windows(4).any(|window| window == b"\r\n\r\n") {
+                    match socket.read(&mut buffer).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => head.extend_from_slice(&buffer[..read]),
+                    }
+                }
+                let head = String::from_utf8_lossy(&head).into_owned();
+                let mut request = head.split_whitespace();
+                let method = request.next().unwrap_or_default();
+                let path = request.next().unwrap_or_default();
+                let (status, length, body) = if path.starts_with("/repos/") {
+                    ("403 Forbidden", 0, "")
+                } else if path == "/releases.atom" {
+                    ("200 OK", feed::tests::FEED.len(), feed::tests::FEED)
+                } else if path == "/releases/latest" {
+                    ("200 OK", 0, "")
+                } else if published && method == "HEAD" && path.starts_with("/download/v1.3.0/") {
+                    ("200 OK", 4096, "")
+                } else {
+                    ("404 Not Found", 0, "")
+                };
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {length}\r\n\
+                     x-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1\r\n\
+                     Connection: close\r\n\r\n{body}"
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        base
+    }
+
+    fn website_only(base: &str) -> GitHubUpdates {
+        GitHubUpdates::new(ClientUpdateConfig {
+            api_base: base.into(),
+            releases_page: format!("{base}/releases"),
+            download_prefix: format!("{base}/download/"),
+            ..config()
+        })
+    }
+
+    #[tokio::test]
+    async fn a_client_the_api_refuses_still_learns_of_a_required_release() {
+        use faf_domain::state::client_update::behind_a_required_release;
+
+        let client = website_only(&serve_website_only(true).await);
+        // The local page leads to no full release, so all are prereleases.
+        let channel = ReleaseChannel::PreRelease;
+        let release = client
+            .latest(channel)
+            .await
+            .expect("the website answers")
+            .expect("a release");
+        assert_eq!(release.version, "1.3.0");
+        if let Some(name) = feed::installer_name(installer_suffix(), "1.3.0") {
+            assert_eq!(release.asset_name, name);
+            assert!(release
+                .download_url
+                .ends_with(&format!("/download/v1.3.0/{name}")));
+            assert_eq!(release.size_bytes, 4096);
+        }
+        let notes = client.cached_release_notes().expect("the feed's notes");
+        assert_eq!(notes.len(), 2);
+        assert!(!notes[0].blocks.is_empty());
+        assert!(
+            behind_a_required_release("1.2.0", &notes, channel),
+            "1.2.1 is marked in the feed"
+        );
+        assert!(!behind_a_required_release("1.2.1", &notes, channel));
+    }
+
+    #[tokio::test]
+    async fn a_release_in_the_feed_without_installers_is_offered_without_one() {
+        let client = website_only(&serve_website_only(false).await);
+        let release = client
+            .latest(ReleaseChannel::PreRelease)
+            .await
+            .expect("the website answers")
+            .expect("a release");
+        assert_eq!(release.version, "1.3.0");
+        assert!(!release.is_installable());
+    }
+
+    #[tokio::test]
+    async fn when_the_website_fails_too_the_api_s_reason_is_reported() {
+        let base = serve_website_only(true).await;
+        let client = GitHubUpdates::new(ClientUpdateConfig {
+            api_base: base.clone(),
+            releases_page: format!("{base}/gone"),
+            ..config()
+        });
+        let reason = client
+            .latest(ReleaseChannel::Stable)
+            .await
+            .expect_err("nobody answers");
+        assert!(
+            reason.starts_with("GitHub is taking no more requests"),
+            "{reason}"
+        );
     }
 
     /// A local release list that answers every request with `body` and counts
@@ -2108,6 +2358,7 @@ mod tests {
     fn encoded_dot_segments_and_release_api_override_are_rejected() {
         let client = GitHubUpdates::new(ClientUpdateConfig {
             api_base: "https://api.github.com".into(),
+            releases_page: format!("https://github.com/{DEFAULT_REPO}/releases"),
             repo: DEFAULT_REPO.into(),
             download_prefix: format!("https://github.com/{DEFAULT_REPO}/releases/download/"),
             installers: InstallerFlavor::Packaged,

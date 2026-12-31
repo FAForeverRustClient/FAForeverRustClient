@@ -402,6 +402,15 @@ pub fn marks_required_update(markdown: &str) -> bool {
         .any(|line| line.trim() == REQUIRED_UPDATE_LINE)
 }
 
+/// [`marks_required_update`] for a body GitHub has already turned into HTML,
+/// where the line is a paragraph of its own.
+pub fn rendered_marks_required_update(html: &str) -> bool {
+    let line = REQUIRED_UPDATE_LINE.replace("**", "");
+    parse_html_blocks(html).iter().any(
+        |block| matches!(block, ChangelogBlock::Paragraph { spans } if spans_text(spans) == line),
+    )
+}
+
 /// Parse the body of one of this client's own GitHub releases into blocks.
 ///
 /// The same parser as a patch note, because the body is a simpler cousin of
@@ -442,7 +451,17 @@ pub fn parse_release_notes(markdown: &str, issue_base: &str) -> Vec<ChangelogBlo
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let mut blocks = parse_blocks(&body);
+    as_release_notes(parse_blocks(&body), issue_base)
+}
+
+/// [`parse_release_notes`] for a body GitHub has already turned into HTML, as
+/// its release feed carries it.
+pub fn parse_rendered_release_notes(html: &str, issue_base: &str) -> Vec<ChangelogBlock> {
+    as_release_notes(parse_html_blocks(html), issue_base)
+}
+
+/// What sets a release's notes apart from a patch note, once in blocks.
+fn as_release_notes(mut blocks: Vec<ChangelogBlock>, issue_base: &str) -> Vec<ChangelogBlock> {
     blocks.retain(|block| !is_installer_trailer(block));
     for block in &mut blocks {
         match block {
@@ -473,7 +492,14 @@ fn is_installer_trailer(block: &ChangelogBlock) -> bool {
     let ChangelogBlock::Paragraph { spans } = block else {
         return false;
     };
-    let text: String = spans
+    spans_text(spans)
+        .trim_start()
+        .starts_with(INSTALLER_TRAILER)
+}
+
+/// The words of a line without their markup, issue references left out.
+fn spans_text(spans: &[ChangelogSpan]) -> String {
+    spans
         .iter()
         .map(|span| match span {
             ChangelogSpan::Text(text) | ChangelogSpan::Strong(text) | ChangelogSpan::Code(text) => {
@@ -482,8 +508,7 @@ fn is_installer_trailer(block: &ChangelogBlock) -> bool {
             ChangelogSpan::Link { text, .. } => text.as_str(),
             ChangelogSpan::Issue { .. } => "",
         })
-        .collect();
-    text.trim_start().starts_with(INSTALLER_TRAILER)
+        .collect()
 }
 
 fn relink_issues(spans: &mut [ChangelogSpan], issue_base: &str) {
@@ -2332,6 +2357,27 @@ mod tests {
         assert!(!marks_required_update(&format!(
             "- Explains {REQUIRED_UPDATE_LINE}"
         )));
+    }
+
+    #[test]
+    fn a_rendered_release_body_reads_like_its_markdown() {
+        let rendered = "<p><strong>Required update.</strong> Older versions of the client ask \
+                        to install it right away.</p>\n<h3>Bug fixes</h3>\n<ul>\n\
+                        <li>Chat: tabs -&gt; a sidebar</li>\n</ul>";
+        let markdown =
+            format!("{REQUIRED_UPDATE_LINE}\n\n### Bug fixes\n\n- Chat: tabs -> a sidebar\n");
+        assert!(rendered_marks_required_update(rendered));
+        assert_eq!(
+            parse_rendered_release_notes(rendered, "https://example.invalid/issues"),
+            parse_release_notes(&markdown, "https://example.invalid/issues")
+        );
+
+        // Mentioned in a list is not the mark, as in the Markdown.
+        assert!(!rendered_marks_required_update(
+            "<ul><li>Explains <strong>Required update.</strong> Older versions of the client \
+             ask to install it right away.</li></ul>"
+        ));
+        assert!(!rendered_marks_required_update(""));
     }
 
     const INDEX: &str = r#"

@@ -51,6 +51,7 @@ pub fn init(log_dir: &Path) -> Result<DiagnosticsGuard, String> {
     install_panic_hook();
 
     tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
         retained_files = MAX_LOG_FILES,
         max_file_bytes = MAX_LOG_FILE_BYTES,
         "client diagnostics initialized"
