@@ -5,9 +5,9 @@ was published, but whoever can publish a release sets the checksum too. A signat
 gap: it is made with a key that only an approved run of the Release workflow can read, and a client
 that trusts the key installs nothing else.
 
-**State:** the mechanism is in place. It starts working once a public key is in
-[`trusted-keys.txt`](../crates/faf-app/src/infra/client_update/signature/trusted-keys.txt). Until
-then releases go out unsigned and clients take them as before.
+**State:** switched on. [`trusted-keys.txt`](../crates/faf-app/src/infra/client_update/signature/trusted-keys.txt)
+lists the key in use and a spare. The first release built with them is signed, and clients check
+every update from that release on.
 
 ## How it works
 
@@ -57,13 +57,10 @@ on, every client does.
 
 ## Adding to a published release
 
-Once releases are signed, publish a new version rather than run the workflow with
-`allow_existing_tag`. That run replaces the installers of a release players already see, and their
-new signatures only follow when `sign` is approved. Until then clients refuse the update. If it has
-to be done, approve `sign` as soon as the builds are finished.
-
-A failed Android build does not need it: "Re-run failed jobs" adds the APK and leaves the
-installers and their signatures alone.
+Not possible. The repository publishes immutable releases: once a release is out, GitHub lets nobody
+add, replace or remove its files. A mistake in a published release needs a new version, and so does
+an APK that is missing because the Android build failed. `allow_existing_tag` only works for releases
+up to v1.2.1, which were published before that.
 
 ## Changing a key
 

@@ -3,3 +3,8 @@
 #
 # With no key here nothing is signed and nothing is checked. With one, every
 # release has to be signed, and a client built with this list installs no other.
+
+# In use: UPDATE_SIGNING_KEY of the `release` environment.
+6FL4CmrkHk79ASm/kj0F5pN8HbI5wi/otj01VB4VQAc=
+# Spare.
+6zC+/rZ+AXL7MppUQdD8SiqCfSBkMJMrzp+fiAXjnqE=
