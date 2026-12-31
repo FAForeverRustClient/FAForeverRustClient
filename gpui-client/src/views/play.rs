@@ -911,6 +911,15 @@ fn split_nudge(key: &str) -> Option<f32> {
     }
 }
 
+/// A ground for a button that lies on a picture. Buttons are see-through, and
+/// disabled ones faded, so that only their text would stand on the map.
+fn on_picture(action: impl IntoElement, colors: &Tokens) -> Div {
+    div()
+        .bg(colors.bg)
+        .rounded(colors.radius("md"))
+        .child(action)
+}
+
 fn button(id: impl Into<ElementId>, key: &'static str) -> Button {
     crate::controls::button(id)
         .h(px(32.))

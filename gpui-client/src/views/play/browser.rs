@@ -2026,12 +2026,11 @@ impl PlayView {
             .children(self.map_action(game, cx).map(|action| {
                 // Over the picture, whose click opens the preview: occluded, so
                 // neither the button nor its disabled state lets a click through.
-                div()
+                on_picture(action, &colors)
                     .occlude()
                     .absolute()
                     .right(colors.space(3))
                     .bottom(colors.space(3))
-                    .child(action)
             }));
         let contents = div()
             .flex()
