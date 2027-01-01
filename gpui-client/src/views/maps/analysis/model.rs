@@ -217,14 +217,24 @@ fn layer(
         )
     });
     let held = slots.iter().filter(|slots| !slots.is_empty()).count();
-    let named: Vec<usize> = order
+    let mut named: Vec<usize> = order
         .into_iter()
         .filter(|&index| {
             let region = &grid.regions[index];
             !slots[index].is_empty() || region.mass > 0 || share(region.size) >= LEAST_SHARE
         })
-        .take(held.clamp(NAMED_AREAS, MAX_NAMES))
         .collect();
+    let most = held.clamp(NAMED_AREAS, MAX_NAMES);
+    if let Some(&cut) = named.get(most) {
+        // Maps are symmetric: an island is not named where its twin is not.
+        let twin = grid.regions[cut].size;
+        named.truncate(most);
+        while named.last().is_some_and(|&index| {
+            slots[index].is_empty() && grid.regions[index].size <= twin + twin / 10
+        }) {
+            named.pop();
+        }
+    }
 
     let mut classes = vec![REST; grid.regions.len() + 1];
     classes[0] = 0;
@@ -571,6 +581,34 @@ mod tests {
         let together = view(&divided([0, 0]), &[(1, 50., 20.), (2, 50., 40.)]);
         assert_eq!(together.verdict(), Verdict::Connected);
         assert!(together.areas[1].starts.is_empty());
+    }
+
+    #[test]
+    fn of_two_islands_as_large_as_each_other_both_are_named_or_none() {
+        // Ten islands in columns of six ogrids, the last three of a size.
+        let mut grid = divided([0, 0]);
+        let size = |island: usize| if island < 7 { 60 - island * 4 } else { 20 };
+        grid.cells = (0..64 * 64)
+            .map(|cell| {
+                let (island, column) = (cell % 64 / 6, cell % 64 % 6);
+                let land = island < 10 && column > 0 && cell / 64 < size(island);
+                if land {
+                    island as u32 + 1
+                } else {
+                    0
+                }
+            })
+            .collect();
+        grid.regions = (0..10)
+            .map(|island| NavRegion {
+                id: island as u32 + 1,
+                size: size(island) * 5,
+                mass: 1,
+                hydrocarbons: 0,
+            })
+            .collect();
+        let view = view(&grid, &[]);
+        assert_eq!((view.areas.len(), view.rest), (7, 3));
     }
 
     #[test]
