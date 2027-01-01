@@ -860,12 +860,12 @@ impl LeaderboardView {
             .flex_wrap()
             .items_end()
             .gap(colors.space(3))
-            // The filters end where the table does, not above the details.
+            // Keep the filters within the table column when details are visible.
             .when(with_details, |filters| {
                 filters.mr(px(DETAIL_WIDTH) + colors.space(3))
             })
             .child(
-                div().flex_1().min_w(px(190.)).child(field(
+                div().flex_1().min_w(px(190.)).max_w(px(320.)).child(field(
                     t("leaderboard.leagues.findPlayer"),
                     Input::new(&self.league.search)
                         .small()

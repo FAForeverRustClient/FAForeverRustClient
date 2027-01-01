@@ -26,18 +26,25 @@ pub(in crate::views) const SEARCH_WIDTHS: [f32; 4] = [155., 130., 115., 130.];
 /// Text and select controls share spare width and wrap at their usable size.
 /// Keep buttons at their natural width, even when the captions are translated.
 pub(in crate::views) fn track(control: impl IntoElement, basis: f32) -> Div {
+    filter_track(px(basis)).child(control)
+}
+
+/// Each wrapped line distributes spare space independently. Bound the extra
+/// width, including for groups, so a sparse line keeps related controls close.
+pub(in crate::views) fn filter_track(basis: Pixels) -> Div {
     div()
         .flex_grow(1.)
         .flex_shrink(1.)
-        .flex_basis(px(basis))
+        .flex_basis(basis)
         .min_w_0()
-        .max_w_full()
-        .child(control)
+        .max_w(basis + px(192.))
 }
 
+pub(in crate::views) const SLIDER_WIDTH: f32 = 180.;
+
 /// Leave room for the range readout, then give spare width to the text fields.
-pub(in crate::views) fn rating_track(control: impl IntoElement) -> AnyElement {
-    track(control, 180.)
+pub(in crate::views) fn slider_track(control: impl IntoElement) -> AnyElement {
+    track(control, SLIDER_WIDTH)
         .flex_grow(0.6)
         .max_w(px(256.))
         .into_any_element()

@@ -1228,7 +1228,7 @@ impl MapsView {
             |value| format!("{value}★"),
         );
 
-        primary.push(vault::rating_track(score));
+        primary.push(vault::slider_track(score));
         actions.push(
             vault::button_text("maps-more-filters", label)
                 .icon(crate::theme::icon("filter").size(px(15.)))
