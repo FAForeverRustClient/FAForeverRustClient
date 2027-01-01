@@ -23,7 +23,7 @@ use crate::views::map_zoom;
 use crate::views::play::maps::png_data_bytes;
 
 use super::*;
-use model::{area_name, Analysis, Layer, Reclaim, Verdict, REST, SIDE};
+use model::{area_name, Analysis, Layer, Verdict, REST, SIDE};
 
 /// The legend's width beside the map, and the window width from which it
 /// stands there rather than under it.
@@ -88,6 +88,7 @@ impl MapsView {
                 result: None,
                 selected: 0,
                 pointed: None,
+                on_map: false,
                 drawn: None,
                 picture: Rc::default(),
                 zoom: cx.new(|cx| map_zoom::ZoomState::new(name, cx)),
@@ -140,6 +141,8 @@ struct AnalysisView {
     /// What the pointer is on, on the map or in the legend: a cell value of
     /// the layer, or the index of a reclaim spot.
     pointed: Option<u8>,
+    /// Whether the pointer is there on the map, rather than in the legend.
+    on_map: bool,
     /// The picture over the map and what it was drawn for.
     drawn: Option<(Drawn, Arc<RenderImage>)>,
     /// Where the map was last laid out, zoomed or not.
@@ -163,7 +166,8 @@ struct Drawn {
 }
 
 impl AnalysisView {
-    fn point_at(&mut self, pointed: Option<u8>, cx: &mut Context<Self>) {
+    fn point_at(&mut self, pointed: Option<u8>, on_map: bool, cx: &mut Context<Self>) {
+        self.on_map = on_map;
         if self.pointed != pointed {
             self.pointed = pointed;
             cx.notify();
@@ -244,7 +248,7 @@ impl AnalysisView {
                         .into_any_element()
                 })
                 .collect(),
-            None => spot_marks(&analysis.reclaim, self.pointed, &colors),
+            None => spot_marks(analysis, self.pointed, &colors),
         };
         div()
             .id("map-analysis-picture")
@@ -273,11 +277,13 @@ impl AnalysisView {
             }))
             .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
                 let under = view.under(event.position);
-                view.point_at(under, cx);
+                view.point_at(under, true, cx);
             }))
             .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
-                if !hovered {
-                    view.point_at(None, cx);
+                // The legend may have the pointer already: entering it is told
+                // before leaving the map is.
+                if !hovered && view.on_map {
+                    view.point_at(None, false, cx);
                 }
             }))
             .into_any_element()
@@ -306,9 +312,9 @@ impl AnalysisView {
             .when(self.pointed == Some(at), |row| row.bg(colors.surface_hover))
             .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
                 if *hovered {
-                    view.point_at(Some(at), cx);
-                } else if view.pointed == Some(at) {
-                    view.point_at(None, cx);
+                    view.point_at(Some(at), false, cx);
+                } else if !view.on_map && view.pointed == Some(at) {
+                    view.point_at(None, false, cx);
                 }
             }))
             .child(mark)
@@ -332,10 +338,12 @@ impl AnalysisView {
             } else if layer.layer != NavLayer::Naval && !analysis.starts.is_empty() {
                 facts.push(t("maps.analysis.noStart"));
             }
+            let mut size = whole(area.share);
             if area.mass > 0 {
-                facts.push(t_count("maps.analysis.massPoints", i64::from(area.mass)));
+                let mass = t_count("maps.analysis.massPoints", i64::from(area.mass));
+                size = format!("{mass} · {size}");
             }
-            facts.push(whole(area.share));
+            facts.push(size);
             rows.push(self.row(
                 index as u8 + 1,
                 letter(index, &colors),
@@ -347,7 +355,7 @@ impl AnalysisView {
         if layer.rest > 0 {
             rows.push(self.row(
                 REST,
-                chip(colors.color("on-picture"), &colors),
+                chip(colors.muted, &colors),
                 t_count("maps.analysis.smallAreas", layer.rest as i64),
                 vec![whole(layer.rest_share)],
                 cx,
@@ -364,7 +372,11 @@ impl AnalysisView {
             0,
             chip(colors.border_strong, &colors),
             t("maps.analysis.outOfReach"),
-            vec![t(beyond), whole(layer.unreachable_share)],
+            vec![format!(
+                "{} · {}",
+                t(beyond),
+                whole(layer.unreachable_share)
+            )],
             cx,
         ));
         legend(&colors)
@@ -517,14 +529,21 @@ fn start_mark(label: String, colors: &Tokens) -> Div {
 }
 
 /// A ring around each place worth the trip, with its mass on the rim.
-fn spot_marks(reclaim: &Reclaim, pointed: Option<u8>, colors: &Tokens) -> Vec<AnyElement> {
+fn spot_marks(analysis: &Analysis, pointed: Option<u8>, colors: &Tokens) -> Vec<AnyElement> {
     let light = colors.color("on-picture");
     let mut marks = Vec::new();
-    for (index, spot) in reclaim.spots.iter().enumerate() {
+    for (index, spot) in analysis.reclaim.spots.iter().enumerate() {
         let quiet = pointed.is_some_and(|at| usize::from(at) != index);
         let [x, y] = spot.at;
-        // Above the ring, or below it at the top of the map.
-        let rim = if y - spot.radius < 0.03 {
+        // Above the ring, unless a start stands there or the map ends.
+        let free = |at: f32| {
+            (0.03..0.97).contains(&at)
+                && analysis
+                    .starts
+                    .iter()
+                    .all(|start| (start.at[0] - x).abs() > 0.06 || (start.at[1] - at).abs() > 0.04)
+        };
+        let rim = if !free(y - spot.radius) && free(y + spot.radius) {
             y + spot.radius
         } else {
             y - spot.radius

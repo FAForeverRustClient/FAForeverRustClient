@@ -90,6 +90,8 @@ pub fn pathing(layer: &Layer, pointed: Option<u8>, colors: &Tokens) -> Option<Ar
                 match pointed {
                     _ if cell == 0 => pixel(shadow, if pointed == Some(0) { 0.78 } else { 0.62 }),
                     Some(at) if at != cell => pixel(shadow, 0.4),
+                    // The small areas are many and matter least.
+                    None if cell == REST => pixel(color, if distance <= LINE { 0.55 } else { 0. }),
                     _ if distance <= LINE => pixel(color, 1.),
                     Some(_) => pixel(color, 0.3 + 0.3 * beside),
                     None => pixel(color, 0.12 + 0.4 * beside * beside),
