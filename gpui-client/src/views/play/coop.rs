@@ -560,7 +560,8 @@ impl CoopView {
                         .flex_grow(1.)
                         .flex_shrink(1.)
                         .flex_basis(px(180.))
-                        .min_w(px(140.)),
+                        .min_w(px(140.))
+                        .max_w(px(480.)),
                 ),
                 None,
             )

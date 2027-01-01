@@ -606,7 +606,7 @@ impl Form {
             },
             cx,
         );
-        primary.push(vault::rating_track(rating));
+        primary.push(vault::slider_track(rating));
         let submit = vault::submit_text(
             if online {
                 "replays-submit"
@@ -730,7 +730,6 @@ impl Form {
         const DATE_WIDTH: f32 = 300.;
         const TITLE_WIDTH: f32 = 160.;
         const HOST_WIDTH: f32 = 120.;
-        const SLIDER_WIDTH: f32 = 180.;
         const COUNT_WIDTH: f32 = 160.;
         const SLOT_WIDTH: f32 = 125.;
         const FACTION_WIDTH: f32 = 140.;
@@ -760,10 +759,11 @@ impl Form {
                 text(self, Field::Host, HOST_WIDTH, cx),
                 cx,
             );
-            let duration = compact_field(
-                SLIDER_WIDTH,
-                self.slider_field(Field::DurationMin, Field::DurationMin.label(), cx),
-            );
+            let duration = vault::slider_track(self.slider_field(
+                Field::DurationMin,
+                Field::DurationMin.label(),
+                cx,
+            ));
             let date_recent = related_filter(date, self.recent_filter(cx), cx);
             let mut match_fields = vec![game_type, victory, date_recent];
             // Avoid leaving just one of these three on a second row.
@@ -772,7 +772,7 @@ impl Form {
                 + DATE_WIDTH
                 + TITLE_WIDTH
                 + HOST_WIDTH
-                + SLIDER_WIDTH
+                + vault::SLIDER_WIDTH
                 + 150.
                 + 6. * f32::from(tokens(cx).space(3))
                 + 2.;
@@ -792,17 +792,15 @@ impl Form {
                 filter_pair(SLOT_WIDTH + FACTION_WIDTH, slot, faction, cx),
             ];
             let map_fields = vec![
-                compact_field(
-                    SLIDER_WIDTH,
-                    self.slider_field(Field::SizeMin, Field::SizeMin.label(), cx),
-                ),
+                vault::slider_track(self.slider_field(Field::SizeMin, Field::SizeMin.label(), cx)),
                 text(self, Field::MapAuthor, AUTHOR_WIDTH, cx),
             ];
             let replay_fields = vec![
-                compact_field(
-                    SLIDER_WIDTH,
-                    self.slider_field(Field::ReviewMin, Field::ReviewMin.label(), cx),
-                ),
+                vault::slider_track(self.slider_field(
+                    Field::ReviewMin,
+                    Field::ReviewMin.label(),
+                    cx,
+                )),
                 tags,
             ];
             let ranked_maps = Checkbox::new("replays-ranked-map")
@@ -1939,11 +1937,7 @@ fn compact_field(width: f32, control: impl IntoElement) -> AnyElement {
 /// A modifier travels with the control it changes, even when the pair must
 /// wrap onto a separate line. At very small widths its two children can wrap.
 fn related_filter(control: AnyElement, action: AnyElement, cx: &App) -> AnyElement {
-    div()
-        .min_w_0()
-        .max_w_full()
-        .flex_grow(1.)
-        .flex_basis(px(435.))
+    vault::filter_track(px(435.))
         .flex()
         .flex_wrap()
         .items_end()
@@ -1981,11 +1975,7 @@ fn filter_rows(rows: Vec<Vec<AnyElement>>, cx: &App) -> Vec<AnyElement> {
 /// the entire available width is narrower than both columns.
 fn filter_pair(total_width: f32, left: AnyElement, right: AnyElement, cx: &App) -> AnyElement {
     let colors = tokens(cx);
-    div()
-        .flex_basis(px(total_width) + colors.space(3))
-        .max_w_full()
-        .min_w_0()
-        .flex_grow(1.)
+    vault::filter_track(px(total_width) + colors.space(3))
         .flex()
         .flex_wrap()
         .items_end()

@@ -190,7 +190,7 @@ impl ModsView {
                 rank_width,
             )
             .into_any_element(),
-            vault::rating_track(rating_fields(
+            vault::slider_track(rating_fields(
                 "mods-review-score",
                 &self.fields.rating_min,
                 &self.fields.rating_max,
@@ -461,7 +461,7 @@ impl ModsView {
                 130.,
             )
             .into_any_element(),
-            vault::rating_track(rating_fields(
+            vault::slider_track(rating_fields(
                 "installed-mods-review-score",
                 &self.library_rating_min,
                 &self.library_rating_max,
