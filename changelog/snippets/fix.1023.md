@@ -1,2 +1,2 @@
-- Joining a game on a generated map no longer fails when Neroxis changes its log format.
-- Random map generation now ignores surrounding punctuation in reported map names.
+- Joining or generating a map no longer fails when Neroxis repeats its name in progress messages.
+- Generating several maps at once now reports an error if Neroxis announces too few maps.
