@@ -5,6 +5,8 @@ use faf_domain::state::tourney::{
     QualifierKind, TourneyCategory, TourneyMatch, TourneyStatus,
 };
 
+use gpui_kit::component::button::ButtonVariants;
+
 use super::super::super::site::rich_document;
 use super::*;
 use crate::i18n::{t_args, t_count, t_plural};
@@ -21,10 +23,11 @@ pub(super) fn render(
     let mut main = stack(colors).gap(colors.space(4));
     if event.imported {
         main = main.child(
-            panel(colors)
-                .child(heading(
+            page_panel(colors)
+                .child(panel_label(
                     "tourney-imported",
                     t("tournaments.overview.importedHeading"),
+                    colors,
                 ))
                 .child(muted(t("tournaments.overview.importedBody"), colors))
                 .children(shared::https_url(&event.source_url).map(|url| {
@@ -37,6 +40,12 @@ pub(super) fn render(
                     )
                 })),
         );
+    }
+    // Streamer mode keeps results back, and this is the biggest of them.
+    if !d.display.streamer {
+        for (division, label, champion) in champions(event) {
+            main = main.child(champion_panel(division, label, champion, colors));
+        }
     }
     if let Some(post) = event
         .news
@@ -53,13 +62,11 @@ pub(super) fn render(
                         .child(
                             actions(colors)
                                 .flex_1()
-                                .child(
-                                    heading(
-                                        "tourney-overview-news",
-                                        t("tournaments.overview.latestNews"),
-                                    )
-                                    .font_weight(FontWeight::BOLD),
-                                )
+                                .child(panel_label(
+                                    "tourney-overview-news",
+                                    t("tournaments.overview.latestNews"),
+                                    colors,
+                                ))
                                 .children(post.at.map(|when| {
                                     muted(present::date(Some(when), true), colors)
                                         .text_size(px(12.))
@@ -72,6 +79,7 @@ pub(super) fn render(
                                 Section::News,
                                 cx,
                             )
+                            .ghost()
                             .icon(crate::theme::icon("arrowRight").size(px(14.))),
                         ),
                 )
@@ -86,6 +94,55 @@ pub(super) fn render(
                             base,
                         )),
                 ),
+        );
+    }
+    if matches!(
+        event.status,
+        TourneyStatus::Running | TourneyStatus::Finished
+    ) {
+        let live = live_matches(event);
+        if !live.is_empty() {
+            main = main.child(
+                page_panel(colors)
+                    .child(panel_label(
+                        "tourney-live-matches",
+                        t("tournaments.overview.nowPlaying"),
+                        colors,
+                    ))
+                    .child(result_rows(event, live, d)),
+            );
+        }
+        let recent = recent_results(event);
+        main = main.child(
+            page_panel(colors)
+                .child(
+                    actions(colors)
+                        .child(
+                            panel_label(
+                                "tourney-recent-results",
+                                t("tournaments.overview.recentResults"),
+                                colors,
+                            )
+                            .flex_1(),
+                        )
+                        .when(!recent.is_empty(), |row| {
+                            row.child(
+                                jump(
+                                    "tourney-overview-matches",
+                                    "tournaments.section.matches",
+                                    Section::Matches,
+                                    cx,
+                                )
+                                .ghost()
+                                .icon(crate::theme::icon("arrowRight").size(px(14.))),
+                            )
+                        }),
+                )
+                .child(if recent.is_empty() {
+                    muted(t("tournaments.overview.noResults"), colors)
+                } else {
+                    result_rows(event, recent, d)
+                }),
         );
     }
     main = main.child(format_panel(event, d.narrow_rules, colors));
@@ -140,7 +197,11 @@ pub(super) fn render(
                                     .rounded(colors.radius("sm"))
                                     .border_1()
                                     .border_color(colors.border)
-                                    .child(panel_label((id, 0usize), t(title), colors))
+                                    .child(
+                                        heading((id, 0usize), t(title))
+                                            .text_size(px(12.))
+                                            .text_color(colors.muted),
+                                    )
                                     .child(rich_document(id, source, base))
                             }),
                         ),
@@ -167,57 +228,14 @@ pub(super) fn render(
                 .bg(colors.surface_raised)
         })));
     }
-    if matches!(
-        event.status,
-        TourneyStatus::Running | TourneyStatus::Finished
-    ) {
-        let recent = recent_results(event);
-        main = main.child(
-            panel(colors)
-                .child(
-                    actions(colors)
-                        .child(
-                            heading(
-                                "tourney-recent-results",
-                                t("tournaments.overview.recentResults"),
-                            )
-                            .flex_1(),
-                        )
-                        .child(jump(
-                            "tourney-overview-matches",
-                            "tournaments.section.matches",
-                            Section::Matches,
-                            cx,
-                        )),
-                )
-                .when(recent.is_empty(), |p| {
-                    p.child(muted(t("tournaments.overview.noResults"), colors))
-                })
-                .children(
-                    recent
-                        .into_iter()
-                        .map(|entry| result_row(event, entry, d.display, colors)),
-                ),
-        );
-    }
-
     let mut aside = stack(colors).gap(colors.space(4));
-    for (division, label, champion) in champions(event) {
-        aside = aside.child(
-            panel(colors)
-                .child(heading(
-                    ("tourney-overview-champion", division as usize),
-                    label,
-                ))
-                .child(div().text_size(px(20.)).child(champion)),
-        );
-    }
     if event.feeds_into.is_some() || !event.qualifiers.is_empty() {
         aside = aside.child(
-            panel(colors)
-                .child(heading(
+            page_panel(colors)
+                .child(panel_label(
                     "tourney-qualification",
                     t("tournaments.overview.qualification"),
+                    colors,
                 ))
                 .children(event.feeds_into.as_ref().map(|feeds| {
                     div().child(t_args(
@@ -294,10 +312,11 @@ pub(super) fn render(
     }
     if !event.series_name.is_empty() {
         aside = aside.child(
-            panel(colors)
-                .child(heading(
+            page_panel(colors)
+                .child(panel_label(
                     "tourney-series-panel",
                     t("tournaments.overview.series"),
+                    colors,
                 ))
                 .child(
                     div()
@@ -423,8 +442,7 @@ fn reward_row(index: usize, reward: rewards::Reward, base: &str, colors: &Tokens
                 div()
                     .flex_none()
                     .text_size(px(16.))
-                    .text_color(colors.color("warn-text"))
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(reward.cash),
             )
         })
@@ -700,6 +718,22 @@ fn champions(event: &Tourney) -> Vec<(i32, String, String)> {
         .collect()
 }
 
+/// The matches under way, at most four: the overview says that something is on,
+/// the bracket says everything.
+fn live_matches(event: &Tourney) -> Vec<&TourneyMatch> {
+    if event.status != TourneyStatus::Running {
+        return Vec::new();
+    }
+    let mut rows = event
+        .matches
+        .iter()
+        .filter(|row| row.status == MatchStatus::Live)
+        .collect::<Vec<_>>();
+    rows.sort_by_key(|row| (std::cmp::Reverse(row.round), row.index));
+    rows.truncate(4);
+    rows
+}
+
 /// The eight latest results, newest round first. The web client's
 /// `recentResults`.
 fn recent_results(event: &Tourney) -> Vec<&TourneyMatch> {
@@ -713,10 +747,61 @@ fn recent_results(event: &Tourney) -> Vec<&TourneyMatch> {
     rows
 }
 
+/// Who won, as the first thing on the page once it is known.
+fn champion_panel(division: i32, label: String, champion: String, colors: &Tokens) -> Div {
+    let gold = colors.color("league-gold");
+    page_panel(colors)
+        .flex_row()
+        .items_center()
+        .gap(colors.space(4))
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(48.))
+                .rounded(colors.radius("lg"))
+                .bg(gold.opacity(0.14))
+                .child(icon("trophy").size(px(24.)).text_color(gold)),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .child(
+                    heading(("tourney-overview-champion", division as usize), label)
+                        .text_size(px(12.))
+                        .text_color(colors.muted),
+                )
+                .child(
+                    div()
+                        .text_size(px(20.))
+                        .line_height(px(28.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(champion),
+                ),
+        )
+}
+
+fn result_rows(event: &Tourney, entries: Vec<&TourneyMatch>, d: &DetailContext<'_>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .children(entries.into_iter().enumerate().map(|(index, entry)| {
+            result_row(event, entry, d.display, d.narrow_rules, d.colors).when(index > 0, |row| {
+                row.border_t_1().border_color(d.colors.border)
+            })
+        }))
+}
+
+/// One match on a line: its round, then the two sides around the score, the
+/// winner's in full ink. Maps and Swiss records go on a quiet line under it.
 fn result_row(
     event: &Tourney,
     entry: &TourneyMatch,
     display: &TourneyDisplay,
+    narrow: bool,
     colors: &Tokens,
 ) -> Div {
     let maps = round_map_names(event, entry);
@@ -747,46 +832,94 @@ fn result_row(
                 gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
             })
     };
+    let mut round = result_round_label(event, entry);
+    if event.divisions > 1 && entry.division > 0 {
+        round = present::join_facts([round, bracket::division_label(entry.division)]);
+    }
+    let mine = event.viewer.member_team_id.as_deref();
+    let sides = if entry.bracket == BracketSide::FreeForAll {
+        div()
+            .flex_1()
+            .min_w_0()
+            .child(matches::matchup(event, entry, display))
+    } else {
+        let side = |slot: i32, id: Option<&str>| {
+            let won = !display.masked(entry) && id.is_some() && entry.winner.as_deref() == id;
+            let lost = !display.masked(entry) && entry.winner.is_some() && !won;
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .when(won || (mine.is_some() && mine == id), |name| {
+                    name.font_weight(FontWeight::SEMIBOLD)
+                })
+                .text_color(if lost { colors.muted } else { colors.text })
+                .child(matches::match_slot(event, entry, display, slot, id))
+        };
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(colors.space(3))
+            .child(side(1, entry.team1.as_deref()).text_right())
+            .child(
+                div()
+                    .flex_none()
+                    .min_w(px(52.))
+                    .px(px(6.))
+                    .rounded(colors.radius("sm"))
+                    .bg(colors.bg)
+                    .text_center()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(
+                        matches::match_score(entry, display)
+                            .unwrap_or_else(|| t("tournaments.swiss.vs")),
+                    ),
+            )
+            .child(side(2, entry.team2.as_deref()))
+    };
     div()
         .flex()
         .flex_col()
-        .gap(colors.space(1))
-        .border_t_1()
-        .border_color(colors.border)
-        .pt(colors.space(2))
+        .gap(px(3.))
+        .py(px(9.))
+        .text_size(px(13.))
+        .line_height(px(20.))
         .child(
             div()
                 .flex()
-                .flex_wrap()
-                .gap(colors.space(2))
+                .when(narrow, |row| row.flex_col().gap(px(2.)))
+                .when(!narrow, |row| row.items_center().gap(colors.space(3)))
                 .child(
                     div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(result_round_label(event, entry)),
+                        .when(!narrow, |label| label.w(px(150.)).flex_none().truncate())
+                        .text_size(px(12.))
+                        .text_color(colors.muted)
+                        .child(round),
                 )
-                .when(event.divisions > 1 && entry.division > 0, |row| {
-                    row.child(muted(bracket::division_label(entry.division), colors))
-                }),
+                .child(sides),
         )
-        .child(div().child(matches::matchup(event, entry, display)))
         .when(maps_line.is_some() || record.is_some(), |row| {
             row.child(
                 div()
                     .flex()
                     .flex_wrap()
-                    .gap(colors.space(2))
-                    .children(maps_line.map(|line| {
-                        meta(
-                            format!("tourney-recent-maps-{}", entry.id),
-                            line,
-                            "tournaments.recent.maps",
-                        )
-                    }))
+                    .gap_x(colors.space(3))
+                    .text_size(px(12.))
+                    .line_height(px(17.))
                     .children(record.map(|record| {
                         meta(
                             format!("tourney-recent-record-{}", entry.id),
                             t_args("tournaments.swiss.group", &[("record", &record)]),
                             "tournaments.swiss.recordHint",
+                        )
+                    }))
+                    .children(maps_line.map(|line| {
+                        meta(
+                            format!("tourney-recent-maps-{}", entry.id),
+                            line,
+                            "tournaments.recent.maps",
                         )
                     })),
             )
@@ -814,7 +947,10 @@ fn swiss_record(event: &Tourney, entry: &TourneyMatch) -> Option<String> {
 /// A round's name the way the result list says it: "Round 2", "Semis",
 /// "Winners bracket Final", "Losers bracket R3". The web client's
 /// `resultRoundLabel`; the Matches tab keeps its own short names.
-fn result_round_label(event: &Tourney, entry: &TourneyMatch) -> String {
+pub(in crate::views::tournaments::event_frame) fn result_round_label(
+    event: &Tourney,
+    entry: &TourneyMatch,
+) -> String {
     let round = |n: i32| t_args("tournaments.recent.round", &[("round", &n.to_string())]);
     match entry.bracket {
         BracketSide::GrandFinal => t(if event.bracket_kind == BracketKind::Swiss {

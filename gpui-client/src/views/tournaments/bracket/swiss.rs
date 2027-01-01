@@ -277,7 +277,7 @@ fn round_block(
         .id((side.as_wire(), number as usize))
         .child(
             actions(colors)
-                .child(heading("swiss-round-title", title.to_uppercase()).text_size(px(12.)))
+                .child(heading("swiss-round-title", title.clone()).text_size(px(14.)))
                 .child(
                     muted(
                         numbered("tournaments.matches.bestOf", "count", best_of),

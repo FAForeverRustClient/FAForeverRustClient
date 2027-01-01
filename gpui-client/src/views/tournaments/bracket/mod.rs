@@ -96,7 +96,10 @@ pub(super) fn render(
         return picks::render(event, picks, state, d, organiser, cx);
     }
 
-    let mut body = stack(d.colors).children(stop_notice(event, d.colors));
+    let mut body = stack(d.colors)
+        .gap(d.colors.space(4))
+        .children(stop_notice(event, d.colors))
+        .children(own_match(event, state, d, cx));
     if event.competition == Competition::FreeForAll {
         return body.child(ffa::render(event, state, d));
     }
@@ -191,6 +194,46 @@ pub(super) fn render(
             ));
     }
     body.child(swiss::render(own, state, d, organiser, has_playoffs, cx))
+}
+
+/// The reader's own match above the tree: who it is against, and everything they
+/// can do in it by name. Nobody should have to search a bracket of 64 for it.
+fn own_match(
+    event: &Tourney,
+    state: &TourneyState,
+    d: &DetailContext<'_>,
+    cx: &App,
+) -> Option<Div> {
+    let colors = d.colors;
+    let entry = super::super::next_step::own_match(event)
+        .filter(|entry| event.status == TourneyStatus::Running && entry.entrants.is_empty())?;
+    let (card, tools) = elimination::Card::for_match(event, entry, state, d).split_actions();
+    let about = present::join_facts([
+        overview::result_round_label(event, entry),
+        numbered("tournaments.setup.bestOf", "count", entry.best_of),
+    ]);
+    Some(
+        page_panel(colors)
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(colors.space(4))
+            .border_color(colors.border_strong)
+            .child(
+                stack(colors)
+                    .gap(px(2.))
+                    .flex_1()
+                    .min_w(px(180.))
+                    .child(panel_label(
+                        "tourney-own-match",
+                        t("tournaments.bracket.yourMatch"),
+                        colors,
+                    ))
+                    .child(muted(about, colors).text_size(px(12.)))
+                    .children(tools.map(|tools| tools.mt(colors.space(2)))),
+            )
+            .child(card.render(300., colors, cx).flex_none().bg(colors.surface)),
+    )
 }
 
 pub(super) fn standings(event: &Tourney, state: &TourneyState, d: &DetailContext<'_>) -> Div {

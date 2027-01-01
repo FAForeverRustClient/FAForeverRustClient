@@ -4,6 +4,7 @@ mod chrome;
 mod event_frame;
 mod event_list;
 mod manage;
+mod membership;
 mod presentation;
 // The tournament sections share these components and display settings.
 pub(crate) mod shared;
@@ -56,6 +57,8 @@ pub struct TournamentsView {
     live_in_flight: bool,
     stacked: Option<bool>,
     list_visible: bool,
+    /// Whether an event has been opened unasked, which happens once.
+    suggested: bool,
     page_focus: [FocusHandle; 5],
     _ticker: Task<()>,
     _subscription: Subscription,
@@ -129,8 +132,9 @@ impl TournamentsView {
             last_pending: None,
             last_live: None,
             live_in_flight: false,
-            stacked: None,
+            stacked: Some(window.viewport_size().width <= SIDE_BY_SIDE_WIDTH),
             list_visible: true,
+            suggested: false,
             page_focus: std::array::from_fn(|_| cx.focus_handle()),
             _ticker: ticker,
             _subscription: subscription,
@@ -155,6 +159,7 @@ impl TournamentsView {
                 self.site = SiteView::new(self.core.clone());
                 self.page = SitePage::Events;
                 self.list_visible = true;
+                self.suggested = false;
                 self.last_pending = None;
                 self.last_live = None;
             }
@@ -174,8 +179,10 @@ impl TournamentsView {
 
     fn refresh(&mut self, cx: &App) {
         let core = self.core.read(cx);
-        self.selected = self.events.refresh(core);
+        self.selected = self.events.refresh(core, cx);
         self.frame.sync(self.selected.as_deref());
+        self.suggest(cx);
+        let core = self.core.read(cx);
         if let Some(id) = core.read(|state| {
             state
                 .tourney
@@ -184,6 +191,22 @@ impl TournamentsView {
                 .map(|event| event.id.clone())
         }) {
             self.display.auto_streamer(&id, cx);
+        }
+    }
+
+    /// Beside the catalogue, the first thing shown is the event that matters
+    /// most to this player rather than an empty pane. Once: what they open or
+    /// leave after that is theirs.
+    fn suggest(&mut self, cx: &App) {
+        if self.suggested || self.selected.is_some() || self.stacked != Some(false) {
+            return;
+        }
+        if self.page != SitePage::Events || !self.showing(cx) {
+            return;
+        }
+        if let Some(tournament_id) = self.events.suggestion(self.now) {
+            self.suggested = true;
+            self.dispatch(TourneyRead::Select { tournament_id }, cx);
         }
     }
 
@@ -673,7 +696,18 @@ impl TournamentsView {
         );
         if !self.events.has_events() && !first && self.selected.is_none() {
             return div().when(matches!(chrome.status, TourneyLoadStatus::Ready), |node| {
-                node.child(state_line(t("tournaments.none"), &colors))
+                node.flex_1().flex().child(empty_state(
+                    "trophy",
+                    t("tournaments.none"),
+                    Some(
+                        crate::controls::button("tourney-reload")
+                            .h(px(32.))
+                            .icon(icon("refresh").size(px(14.)))
+                            .label(t("tournaments.refresh"))
+                            .on_click(cx.listener(|this, _, _, cx| this.load(cx))),
+                    ),
+                    &colors,
+                ))
             });
         }
         let show_list = !stacked || self.list_visible || self.selected.is_none();
@@ -827,6 +861,31 @@ fn state_line(label: String, colors: &Tokens) -> Stateful<Div> {
         .bg(colors.surface)
         .text_color(colors.muted)
         .child(label)
+}
+
+/// A pane with nothing in it: one sentence in the middle, and what to do.
+fn empty_state(
+    picture: &'static str,
+    label: String,
+    action: Option<crate::controls::Button>,
+    colors: &Tokens,
+) -> Stateful<Div> {
+    div()
+        .id("tourney-empty")
+        .role(Role::Status)
+        .aria_label(label.clone())
+        .flex_1()
+        .min_h(px(240.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(colors.space(3))
+        .p(colors.space(4))
+        .text_color(colors.muted)
+        .child(icon(picture).size(px(28.)).text_color(colors.subtle))
+        .child(div().text_center().child(label))
+        .children(action)
 }
 
 fn banner(text: String, color: Hsla, colors: &Tokens) -> Stateful<Div> {

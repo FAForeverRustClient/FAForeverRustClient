@@ -124,14 +124,11 @@ pub(super) fn render(
                         stack(colors)
                             .flex_1()
                             .gap(colors.space(1))
-                            .child(
-                                heading(
-                                    "tourney-map-database",
-                                    t("tournaments.maps.database").to_uppercase(),
-                                )
-                                .text_size(px(12.))
-                                .font_weight(FontWeight(650.)),
-                            )
+                            .child(panel_label(
+                                "tourney-map-database",
+                                t("tournaments.maps.database"),
+                                colors,
+                            ))
                             .child(
                                 muted(
                                     t_args(
@@ -159,14 +156,11 @@ pub(super) fn render(
     if !pools.is_empty() || organiser {
         let mut group = stack(colors).child(
             actions(colors)
-                .child(
-                    heading(
-                        "tourney-map-pools",
-                        t("tournaments.maps.pools").to_uppercase(),
-                    )
-                    .text_size(px(12.))
-                    .font_weight(FontWeight(650.)),
-                )
+                .child(panel_label(
+                    "tourney-map-pools",
+                    t("tournaments.maps.pools"),
+                    colors,
+                ))
                 .child(
                     muted(
                         t(if organiser {
@@ -211,8 +205,8 @@ pub(super) fn render(
                     actions(colors)
                         .child(
                             heading("pool-title", pool.name.clone())
-                                .text_size(px(16.))
-                                .font_weight(FontWeight::BOLD),
+                                .text_size(px(14.))
+                                .font_weight(FontWeight::SEMIBOLD),
                         )
                         .child(
                             muted(
@@ -307,12 +301,7 @@ pub(super) fn render(
         page = page.child(
             stack(colors)
                 .id("tourney-all-maps")
-                .child(
-                    heading("all-maps", t("tournaments.maps.all").to_uppercase())
-                        .aria_label(t("tournaments.maps.all"))
-                        .text_size(px(12.))
-                        .font_weight(FontWeight(650.)),
-                )
+                .child(panel_label("all-maps", t("tournaments.maps.all"), colors))
                 .child(if visible.is_empty() {
                     muted(
                         t(if organiser {

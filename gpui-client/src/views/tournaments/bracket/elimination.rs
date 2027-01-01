@@ -23,6 +23,10 @@ const CARD_HEIGHT: f32 = 86.;
 const PITCH: f32 = 108.;
 const ROW_CENTERS: [f32; 2] = [15., 43.5];
 const PAIR_CENTER: f32 = 29.5;
+/// The most rows drawn at their full height: a field of 32. Taller boards
+/// scroll inside themselves, and only draw what shows.
+const FULL_ROWS: usize = 16;
+const BOARD_HEIGHT: f32 = 720.;
 
 /// Where a column's cards start: the first round has no lines coming in.
 fn inset(column: usize) -> f32 {
@@ -104,6 +108,8 @@ struct MatchTools {
     ui: Entity<DetailUi>,
     /// The strip's quiet icon colour (`.tournament-match-tools` uses muted).
     tone: Hsla,
+    /// Whether the buttons say what they do, where there is room for it.
+    labelled: bool,
 }
 
 impl Card {
@@ -350,11 +356,24 @@ impl Card {
                 core: d.core.clone(),
                 ui: d.ui.clone(),
                 tone: d.colors.muted,
+                labelled: false,
             }),
         }
     }
 
+    /// The match's actions as buttons with names, for the reader's own match
+    /// above the tree. The card itself then shows none.
+    pub(super) fn split_actions(mut self) -> (Self, Option<Div>) {
+        let Some(mut tools) = self.tools.take() else {
+            return (self, None);
+        };
+        tools.labelled = true;
+        let actions = tools.render().flex_wrap().gap(px(8.));
+        (self, Some(actions))
+    }
+
     pub(super) fn render(&self, width: f32, colors: &Tokens, cx: &App) -> Stateful<Div> {
+        let own = self.own_slot.is_some();
         let panel = div()
             .id((
                 ElementId::from("bracket-card"),
@@ -367,14 +386,20 @@ impl Card {
             .h(px(CARD_HEIGHT))
             .when(self.tools.is_some(), |card| card.bg(colors.surface_raised))
             .border_1()
-            .border_color(if self.live {
-                colors.warn
+            .border_color(if own {
+                // The reader's own matches stand out of the tree before
+                // anything else does.
+                colors.accent.opacity(0.7)
+            } else if self.live {
+                colors.ok.opacity(0.6)
             } else {
                 colors.border
             })
             .rounded(colors.radius("md"))
             .overflow_hidden()
-            .hover(|card| card.border_color(colors.border_strong))
+            .when(!own, |card| {
+                card.hover(|card| card.border_color(colors.border_strong))
+            })
             .when(self.subdued, |card| card.opacity(0.45))
             .children((0..2).map(|slot| {
                 let winning = self.winner_slot == Some(slot);
@@ -473,8 +498,8 @@ impl Card {
         let state = self.state.map(|state| {
             let (key, tone) = match state {
                 CardState::NotPlayed => ("tournaments.bracket.notPlayed", colors.muted),
-                CardState::Live => ("tournaments.matches.stateLive", colors.color("warn-text")),
-                CardState::Ready => ("tournaments.matches.stateReady", colors.color("ok-text")),
+                CardState::Live => ("tournaments.matches.stateLive", colors.color("ok-text")),
+                CardState::Ready => ("tournaments.matches.stateReady", colors.text),
             };
             div()
                 .flex()
@@ -555,6 +580,14 @@ impl MatchTools {
     /// next step.
     fn icon_button(&self, id: &'static str, icon: &str, label: String, primary: bool) -> Button {
         let glyph = crate::theme::icon(icon).size(px(13.));
+        if self.labelled {
+            return crate::controls::button(id)
+                .h(px(32.))
+                .icon(glyph)
+                .label(label.clone())
+                .tooltip(label)
+                .when(primary, |button| button.primary());
+        }
         crate::controls::button(id)
             .icon(if primary {
                 glyph
@@ -1009,16 +1042,24 @@ pub(super) fn render(
                     .iter()
                     .find(|entry| !phantom(entry) && event.may_set_match_best_of(entry));
                 let best_of = current.unwrap_or(&col.matches[0]).best_of;
+                let live = !d.display.streamer
+                    && col
+                        .matches
+                        .iter()
+                        .any(|entry| entry.status == MatchStatus::Live);
                 let mut header = actions(colors)
                     .w_full()
                     .flex_nowrap()
-                    .gap(colors.space(1))
+                    .gap(px(6.))
+                    .when(live, |header| {
+                        header.child(div().size(px(7.)).flex_none().rounded_full().bg(colors.ok))
+                    })
                     .child(
-                        heading("column-title", title.to_uppercase())
+                        heading("column-title", title.clone())
                             .min_w_0()
                             .flex_1()
                             .truncate()
-                            .text_size(px(11.)),
+                            .text_size(px(12.)),
                     );
                 if organiser
                     && current.is_some()
@@ -1070,7 +1111,7 @@ pub(super) fn render(
                     let title = t("tournaments.bracket.colThirdPlace");
                     stack(colors)
                         .gap(colors.space(1))
-                        .child(heading("third-place", title.clone()))
+                        .child(heading("third-place", title.clone()).text_size(px(12.)))
                         .child(pools::round_tools(
                             event,
                             (entry.bracket, entry.round),
@@ -1098,7 +1139,7 @@ pub(super) fn render(
             block = block
                 .child(
                     actions(colors)
-                        .children(side_heading.map(|key| heading(key, t(key)).text_size(px(15.))))
+                        .children(side_heading.map(|key| heading(key, t(key)).text_size(px(16.))))
                         .child(
                             muted(
                                 format!(
@@ -1186,6 +1227,8 @@ struct Segment {
     y: f32,
     width: f32,
     height: f32,
+    /// On the way the reader's own team has come.
+    own: bool,
 }
 
 struct Band {
@@ -1230,7 +1273,8 @@ pub(super) fn board(
                     + card
                         .winner_slot
                         .map_or(PAIR_CENTER, |slot| ROW_CENTERS[slot]);
-                edges.push((column, from, target));
+                let own = card.own_slot.is_some() && card.winner_slot == card.own_slot;
+                edges.push((column, from, target, own));
             }
             bands[band]
                 .cards
@@ -1248,7 +1292,9 @@ pub(super) fn board(
             bands.pop();
         }
     }
-    for (column, from, target) in edges {
+    // Drawn last, so no other line covers it where they meet.
+    edges.sort_by_key(|(.., own)| *own);
+    for (column, from, target, own) in edges {
         let Some(&(next, center)) = spots.get(&target) else {
             continue;
         };
@@ -1266,12 +1312,14 @@ pub(super) fn board(
             y: from % PITCH,
             width: middle - x,
             height: 1.,
+            own,
         });
         bands[to_band].lines.push(Segment {
             x: middle,
             y: to % PITCH,
             width: end - middle,
             height: 1.,
+            own,
         });
         for (index, band) in bands
             .iter_mut()
@@ -1288,6 +1336,7 @@ pub(super) fn board(
                     y: low - start,
                     width: 1.,
                     height: high - low,
+                    own,
                 });
             }
         }
@@ -1340,10 +1389,13 @@ pub(super) fn board(
                                 .child(header)
                         },
                     )))
-                    .child(
-                        list_element(list, bands, palette, column_width)
-                            .h(px((len as f32 * PITCH).min(640.))),
-                    )
+                    .child(list_element(list, bands, palette, column_width).h(px(
+                        if len <= FULL_ROWS {
+                            len as f32 * PITCH
+                        } else {
+                            BOARD_HEIGHT
+                        },
+                    )))
                     .children(extra.map(|extra| {
                         div()
                             .flex()
@@ -1365,7 +1417,7 @@ fn list_element(
     list(state, move |index, _, cx| {
         let band = &bands[index];
         let lines = band.lines.clone();
-        let color = colors.border_strong;
+        let (plain, own) = (colors.border_strong, colors.accent.opacity(0.7));
         div()
             .relative()
             .h(px(PITCH))
@@ -1381,7 +1433,7 @@ fn list_element(
                                     bounds.origin + point(px(line.x), px(line.y)),
                                     size(px(line.width), px(line.height)),
                                 ),
-                                color,
+                                if line.own { own } else { plain },
                             ));
                         }
                     },

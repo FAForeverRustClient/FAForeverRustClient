@@ -185,6 +185,11 @@ pub fn day_month_of(value: &str, fallback: &str) -> String {
     day_of(value).map_or_else(|| fallback.to_owned(), |at| day_month_in(&at, language()))
 }
 
+/// The day and short month of an instant: `Sep 16`, `16. Sept.`.
+pub fn day_month(seconds: i64) -> String {
+    day_month_in(&local(seconds), language())
+}
+
 /// The time of day on the player's clock: `18:05` or `6:05 PM`.
 pub fn time(seconds: i64) -> String {
     time_in(&local(seconds), language(), uses_24_hour())

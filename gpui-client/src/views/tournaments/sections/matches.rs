@@ -86,14 +86,14 @@ fn match_table(
 ) -> Div {
     let colors = d.colors;
     let len = matches.len();
-    let body = stack(colors).gap(colors.space(2)).child(
-        div()
-            .flex()
-            .gap(colors.space(1))
-            .text_size(px(13.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(t(key).to_uppercase())
-            .child(muted(format!("({len})"), colors)),
+    let body = page_panel(colors).child(
+        actions(colors)
+            .child(panel_label((key, 3usize), t(key), colors))
+            .child(super::super::super::chrome::count_chip(
+                len.to_string(),
+                false,
+                colors,
+            )),
     );
     if len == 0 {
         return body.children(empty.map(|key| muted(t(key), colors)));
@@ -119,8 +119,8 @@ fn match_table(
         .h(px(24.))
         .border_b_1()
         .border_color(colors.border_strong)
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
         .text_color(colors.muted)
         .children(
             [
@@ -132,7 +132,7 @@ fn match_table(
             ]
             .into_iter()
             .enumerate()
-            .map(|(index, key)| cell(index).truncate().child(t(key).to_uppercase())),
+            .map(|(index, key)| cell(index).truncate().child(t(key))),
         )
         .child(
             cell(5)
@@ -153,7 +153,7 @@ fn match_table(
                 match_slot(event, entry, d.display, 1, entry.team1.as_deref()),
                 match_slot(event, entry, d.display, 2, entry.team2.as_deref()),
                 state,
-                match_score(entry, d.display).unwrap_or_else(|| "N/A".into()),
+                match_score(entry, d.display).unwrap_or_else(|| "–".into()),
                 owed(event, entry),
                 mine,
             )
@@ -168,13 +168,14 @@ fn match_table(
             range
                 .map(|index| {
                     let (id, round, left, right, state, score, owed, mine) = &rows[index];
+                    // Green is the one thing going on; what can begin is in
+                    // full ink, and what is over or still waits is quiet.
+                    let live = *state == "tournaments.matches.stateLive";
                     let ink = match *state {
-                        "tournaments.matches.stateReady" => palette.color("friend"),
-                        "tournaments.matches.stateDone" => palette.color("ok-text"),
-                        "tournaments.matches.stateLive" | "tournaments.display.played" => {
-                            palette.color("error-text")
+                        _ if live => palette.color("ok-text"),
+                        "tournaments.matches.stateReady" | "tournaments.matches.stateVetoes" => {
+                            palette.text
                         }
-                        "tournaments.matches.stateVetoes" => palette.text,
                         _ => palette.muted,
                     };
                     let details = |button_id, label| {
@@ -205,7 +206,10 @@ fn match_table(
                         .when(index > 0, |row| {
                             row.border_t_1().border_color(palette.border)
                         })
-                        .when(*mine, |row| row.bg(palette.surface_raised))
+                        .when(*mine, |row| {
+                            row.bg(palette.surface_hover)
+                                .font_weight(FontWeight::SEMIBOLD)
+                        })
                         .text_size(px(13.))
                         .child(
                             cell(0)
@@ -216,23 +220,26 @@ fn match_table(
                         .child(cell(1).truncate().child(left.clone()))
                         .child(cell(2).truncate().child(right.clone()))
                         .child(
-                            cell(3).flex().child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .border_1()
-                                    .border_color(ink)
-                                    .rounded(palette.radius("sm"))
-                                    .px(palette.space(2))
-                                    .text_color(ink)
-                                    .text_size(px(11.))
-                                    .font_weight(FontWeight::BOLD)
-                                    .child(t(state).to_uppercase()),
-                            ),
+                            cell(3)
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .text_color(ink)
+                                .text_size(px(12.))
+                                .when(live, |cell| {
+                                    cell.child(
+                                        div()
+                                            .size(px(7.))
+                                            .flex_none()
+                                            .rounded_full()
+                                            .bg(palette.ok),
+                                    )
+                                })
+                                .child(div().min_w_0().truncate().child(t(state))),
                         )
                         .child(
                             cell(4)
-                                .text_color(palette.muted)
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .truncate()
                                 .child(score.clone()),
                         )
@@ -1324,7 +1331,7 @@ pub(super) fn matchup(event: &Tourney, m: &TourneyMatch, display: &TourneyDispla
     )
 }
 
-fn match_slot(
+pub(super) fn match_slot(
     event: &Tourney,
     entry: &TourneyMatch,
     display: &TourneyDisplay,
@@ -1372,7 +1379,7 @@ fn match_table_label(event: &Tourney, entry: &TourneyMatch) -> String {
     format!("{division}{side}{round_match}")
 }
 
-fn match_score(m: &TourneyMatch, display: &TourneyDisplay) -> Option<String> {
+pub(super) fn match_score(m: &TourneyMatch, display: &TourneyDisplay) -> Option<String> {
     let display_score = |value: Option<i32>| {
         value.map_or_else(
             || "0".into(),

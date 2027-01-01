@@ -59,10 +59,11 @@ pub(super) fn notices(event: &Tourney, state: &TourneyState, d: &DetailContext<'
             }))
             .when(invited, |p| {
                 p.child(
-                    panel(colors)
-                        .child(heading(
+                    page_panel(colors)
+                        .child(panel_label(
                             "tourney-entry-invite",
                             t("tournaments.entry.invited"),
+                            colors,
                         ))
                         .child(muted(t("tournaments.entry.invitedHint"), colors))
                         .child(actions(colors).child(confirm(
@@ -124,9 +125,9 @@ pub(super) fn render(
                     .gap(px(6.))
                     .child(
                         div()
-                            .text_size(px(30.))
-                            .line_height(px(30.))
-                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(20.))
+                            .line_height(px(24.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child(count.to_string()),
                     )
                     .when(event.max_teams > 0, |row| {
@@ -138,14 +139,10 @@ pub(super) fn render(
                                 "tournaments.section.players"
                             } else {
                                 "tournaments.section.teams"
-                            })
-                            .to_uppercase(),
+                            }),
                             colors,
                         )
-                        .text_size(px(11.))
-                        .font_weight(FontWeight(650.))
-                        .text_color(colors.subtle)
-                        .pl(px(4.)),
+                        .text_size(px(12.)),
                     ),
             )
             .when(event.max_teams > 0, |p| {
@@ -220,16 +217,11 @@ pub(super) fn render(
                                         .border_l_1()
                                         .border_color(colors.border)
                                 })
-                                .child(
-                                    muted(t(key).to_uppercase(), colors)
-                                        .text_size(px(11.))
-                                        .font_weight(FontWeight(650.))
-                                        .text_color(colors.subtle),
-                                )
+                                .child(muted(t(key), colors).text_size(px(12.)))
                                 .child(
                                     div()
-                                        .text_size(px(18.))
-                                        .font_weight(FontWeight::BOLD)
+                                        .text_size(px(16.))
+                                        .font_weight(FontWeight::SEMIBOLD)
                                         .child(value.to_string()),
                                 )
                         }),
@@ -279,10 +271,11 @@ fn requests(event: &Tourney, state: &TourneyState, d: &DetailContext<'_>) -> Opt
         return None;
     }
     Some(
-        panel(d.colors)
-            .child(heading(
+        page_panel(d.colors)
+            .child(panel_label(
                 "tourney-entry-requests",
                 t_count("tournaments.turn.signupRequests", pending.len() as i64),
+                d.colors,
             ))
             .children(pending.into_iter().map(|player| {
                 let response = |accept| TourneyWrite::RespondSignup {

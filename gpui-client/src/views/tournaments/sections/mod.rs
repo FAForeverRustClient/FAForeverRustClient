@@ -29,6 +29,7 @@ use shared::display::TourneyDisplay;
 
 pub(super) use bracket::shows_draft;
 pub(super) use maps::lookup as map_lookup;
+pub(super) use overview::result_round_label;
 
 pub(in crate::views::tournaments) struct DetailUi {
     owner: WeakEntity<TournamentsView>,
@@ -280,12 +281,12 @@ fn page_panel(colors: &Tokens) -> Div {
         .rounded(colors.radius("lg"))
 }
 
+/// The title of a `page_panel`.
 fn panel_label(id: impl Into<ElementId>, label: String, colors: &Tokens) -> Stateful<Div> {
-    heading(id, label.to_uppercase())
-        .aria_label(label)
-        .text_size(px(11.))
-        .font_weight(FontWeight(650.))
-        .text_color(colors.subtle)
+    heading(id, label)
+        .text_size(px(16.))
+        .line_height(px(22.))
+        .text_color(colors.text)
 }
 
 fn heading(id: impl Into<ElementId>, label: String) -> Stateful<Div> {

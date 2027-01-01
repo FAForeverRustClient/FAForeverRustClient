@@ -28,10 +28,11 @@ pub(super) fn render(
     }
     if event.may_create_team() {
         body = body.child(
-            panel(colors)
-                .child(heading(
+            page_panel(colors)
+                .child(panel_label(
                     "tourney-create-team",
                     t("tournaments.teams.createLabel"),
+                    colors,
                 ))
                 .child(muted(
                     t_args(
@@ -57,10 +58,11 @@ pub(super) fn render(
     let invited = event.my_invites();
     if !invited.is_empty() {
         body = body.child(
-            panel(colors)
-                .child(heading(
+            page_panel(colors)
+                .child(panel_label(
                     "tourney-my-team-invitations",
                     t("tournaments.teams.invitedYou"),
+                    colors,
                 ))
                 .children(invited.into_iter().map(|team| {
                     let response = |accept| TourneyWrite::RespondInvite {
@@ -212,9 +214,10 @@ pub(super) fn render(
                 body =
                     body.child(
                         stack(colors)
-                            .child(heading(
+                            .child(panel_label(
                                 ("teams-division", division.max(0) as usize),
                                 format!("{label} · {}", group.len()),
+                                colors,
                             ))
                             .child(
                                 div()
@@ -495,10 +498,11 @@ pub(super) fn render(
     }
     if let Some(at) = event.check_in_deadline {
         body = body.child(
-            panel(colors)
-                .child(heading(
+            page_panel(colors)
+                .child(panel_label(
                     "tourney-team-checkin-deadline",
                     t("tournaments.teams.checkInTitle"),
+                    colors,
                 ))
                 .child(muted(
                     t_args(
@@ -1202,10 +1206,11 @@ fn premade(event: &Tourney, d: &DetailContext<'_>, organiser: bool, busy: bool) 
             },
         )
     };
-    panel(colors)
-        .child(heading(
+    page_panel(colors)
+        .child(panel_label(
             "tourney-premade",
             t("tournaments.overview.formationPremade"),
+            colors,
         ))
         .children(own.map(|player| {
             let name = player.team_name.trim();

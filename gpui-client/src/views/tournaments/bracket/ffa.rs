@@ -66,11 +66,8 @@ pub(super) fn render(event: &Tourney, state: &TourneyState, d: &DetailContext<'_
                                     .border_b_1()
                                     .border_color(colors.border)
                                     .child(
-                                        heading(
-                                            ("ffa-round", round as usize),
-                                            title.to_uppercase(),
-                                        )
-                                        .text_size(px(11.)),
+                                        heading(("ffa-round", round as usize), title.clone())
+                                            .text_size(px(12.)),
                                     )
                                     .child(
                                         muted(

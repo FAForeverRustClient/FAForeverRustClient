@@ -343,11 +343,11 @@ pub(super) fn render(
                 .flex_nowrap()
                 .gap(colors.space(1))
                 .child(
-                    heading("preview-column", label.to_uppercase())
+                    heading("preview-column", label.clone())
                         .min_w_0()
                         .flex_1()
                         .truncate()
-                        .text_size(px(11.)),
+                        .text_size(px(12.)),
                 );
             if organiser && event.per_round_bo {
                 header = header.child(pools::best_of(
@@ -381,7 +381,7 @@ pub(super) fn render(
             cards.push(column.cards);
         }
         body = body
-            .children(double.then(|| heading(heading_key, t(heading_key))))
+            .children(double.then(|| heading(heading_key, t(heading_key)).text_size(px(16.))))
             .child(elimination::board(
                 format!("preview-{index}"),
                 elimination::column_width(organiser),
