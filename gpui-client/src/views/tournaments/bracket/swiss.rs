@@ -461,7 +461,7 @@ fn round_block(
                         .px(palette.space(2))
                         .border_t_1()
                         .border_color(palette.border)
-                        .when(*live, |row| row.bg(palette.warn.opacity(0.08)))
+                        .when(*live, |row| row.bg(palette.ok.opacity(0.08)))
                         .hover(|row| row.bg(palette.surface_hover))
                         .when(grouped, |row| {
                             row.child(div().w(px(record_width)).flex_none().children(
@@ -469,7 +469,7 @@ fn round_block(
                                     muted(record.clone(), &palette)
                                         .px(palette.space(1))
                                         .rounded(palette.radius("sm"))
-                                        .bg(palette.surface_raised)
+                                        .bg(palette.bg)
                                         .text_size(px(11.))
                                 }),
                             ))
@@ -511,7 +511,7 @@ fn round_block(
                                         .w(px(66.))
                                         .text_center()
                                         .text_size(px(12.))
-                                        .bg(palette.surface_raised)
+                                        .bg(palette.bg)
                                         .rounded(palette.radius("sm"))
                                         .truncate(),
                                 )

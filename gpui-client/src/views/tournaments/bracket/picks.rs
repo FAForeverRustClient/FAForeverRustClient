@@ -289,7 +289,7 @@ pub(super) fn render(
             .px(colors.space(2))
             .py(colors.space(1))
             .when(picks.turn.as_ref() == Some(picker), |row| {
-                row.bg(colors.surface_raised)
+                row.bg(colors.surface_hover)
                     .font_weight(FontWeight::SEMIBOLD)
             })
             .child(div().flex_1().child(name(picker)))
