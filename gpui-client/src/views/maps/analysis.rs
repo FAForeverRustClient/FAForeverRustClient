@@ -289,7 +289,7 @@ impl AnalysisView {
             .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
                 // The legend may have the pointer already: entering it is told
                 // before leaving the map is.
-                if !hovered && view.on_map && std::env::var("FAF_KEEP_POINT").is_err() {
+                if !hovered && view.on_map {
                     view.point_at(None, false, cx);
                 }
             }))
@@ -377,6 +377,7 @@ impl AnalysisView {
         };
         let passable = |ground, name: &str, share: f32| {
             div()
+                .id(ElementId::Name(name.to_owned().into()))
                 .role(Role::ListItem)
                 .flex()
                 .gap(colors.space(2))
