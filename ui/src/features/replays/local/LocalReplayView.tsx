@@ -17,6 +17,7 @@ import { usePlayerMenu } from "../../../shared/hooks/usePlayerMenu";
 import { LocalReplaySearch } from "./LocalReplaySearch";
 import { ReplayLibraryCard, type ReplayCardData } from "../ReplayCard";
 import { ReplayDetailPanel, localReplayToVaultReplay } from "../ReplayDetailPanel";
+import { ReplaySort, LOCAL_SORT_LABELS } from "../ReplaySort";
 import { ReplayViewSwitch, type ReplayViewMode } from "../ReplayViewSwitch";
 import {
   formatReplayListAge,
@@ -353,13 +354,7 @@ export function LocalReplayView({ busy }: { busy: boolean }) {
         initialQuery={query}
         self={self}
         featuredMods={featuredMods}
-        loading={localStatus.type === "loading"}
-        busy={busy}
         onSearch={setQuery}
-        // Reloads what is on screen, not the first page: somebody who has
-        // paged deep and presses Refresh is asking for the same view again.
-        onRefresh={() => loadLocal(detailLimit)}
-        onOpenFile={pickReplayFile}
       />
       <div className="online-replay-view-bar">
         <div className="online-replay-view-bar-left">
@@ -370,11 +365,21 @@ export function LocalReplayView({ busy }: { busy: boolean }) {
           })}</span>
           {note && <span className="online-replay-status-note muted">· {note}</span>}
         </div>
-        {/* Grouped, because the bar is `space-between` and three children in
-            it put the middle one in the middle of the window: a lone "Watched"
-            button floating over the list with nothing either side of it. Both
-            of these act on the view, so both sit at the end of the row. */}
         <div className="online-replay-view-bar-right">
+          <ReplaySort
+            query={query}
+            labels={LOCAL_SORT_LABELS}
+            onChange={(order) => setQuery({ ...query, ...order })}
+          />
+          <Button
+            disabled={localStatus.type === "loading"}
+            aria-label={t("replays.search.refresh")}
+            title={t("replays.search.refresh")}
+            onClick={() => loadLocal(detailLimit)}
+          >
+            <Icon name="refresh" size={15} />
+          </Button>
+          <Button disabled={busy} onClick={pickReplayFile}>{t("replays.search.openFile")}</Button>
           {offline && (
             <Button className="local-replay-sign-in" onClick={signIn}>
               <Icon name="users" size={14} /> {t("auth.signIn")}
@@ -430,6 +435,7 @@ export function LocalReplayView({ busy }: { busy: boolean }) {
               <Pagination
                 currentPage={currentPage}
                 totalPages={totalPages}
+                showNumberedLast
                 onPageChange={setPage}
                 ariaLabel={t("replays.local.pagesAria")}
               />
@@ -515,6 +521,7 @@ export function LocalReplayView({ busy }: { busy: boolean }) {
               <Pagination
                 currentPage={currentPage}
                 totalPages={totalPages}
+                showNumberedLast
                 onPageChange={setPage}
                 ariaLabel={t("replays.local.pagesAria")}
               />

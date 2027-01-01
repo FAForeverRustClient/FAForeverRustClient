@@ -236,7 +236,7 @@ impl Default for BrowsingPreferences {
             favorite_mods: Vec::new(),
             whitelisted_hosts: Vec::new(),
             map_vault_preset: "recommended".into(),
-            mod_vault_preset: "recommended".into(),
+            mod_vault_preset: "all".into(),
             map_vault_sort: String::new(),
             mod_vault_sort: String::new(),
             vault_page_size: 0,
@@ -518,8 +518,8 @@ impl BrowsingPreferences {
             "mine" => "mine".into(),
             "ui" => "ui".into(),
             "newest" => "newest".into(),
-            "all" => "all".into(),
-            _ => "recommended".into(),
+            "recommended" => "recommended".into(),
+            _ => "all".into(),
         };
         self.mod_presets = normalize_mod_presets(std::mem::take(&mut self.mod_presets));
         self.search_presets = normalize_search_presets(std::mem::take(&mut self.search_presets));
@@ -1105,6 +1105,7 @@ mod tests {
 
         assert_eq!(cleared.live_replay_filters, LiveReplayFilters::default());
         assert_eq!(cleared.map_vault_preset, "recommended");
+        assert_eq!(cleared.mod_vault_preset, "all");
         assert!(cleared.replay_vault_player.is_empty());
         // The play tab's game list is outside the setting (#648).
         assert!(cleared.custom_games_browser.hide_private);
@@ -1244,7 +1245,14 @@ mod tests {
         }
         .normalized();
         assert_eq!(junk.map_vault_preset, "recommended");
-        assert_eq!(junk.mod_vault_preset, "recommended");
+        assert_eq!(junk.mod_vault_preset, "all");
+        assert_eq!(BrowsingPreferences::default().mod_vault_preset, "all");
+        let recommended = BrowsingPreferences {
+            mod_vault_preset: " Recommended ".into(),
+            ..BrowsingPreferences::default()
+        }
+        .normalized();
+        assert_eq!(recommended.mod_vault_preset, "recommended");
 
         // The mod vault has the same preset, and had the same bug.
         let mods = BrowsingPreferences {

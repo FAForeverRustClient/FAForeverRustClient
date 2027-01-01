@@ -6,7 +6,10 @@ import { EMPTY_MAP_QUERY, sameVaultSearch } from "../../shared/vaultQuery";
 export type VaultSort = "rating" | "newest" | "played" | "name" | "size" | "downloaded";
 export type VaultPreset = "recommended" | "favorites" | "mine" | "rating" | "newest" | "played" | "all";
 
-
+/** Older preferences and saved searches used sort orders as categories. */
+export function mapScope(preset: VaultPreset) {
+  return preset === "rating" || preset === "newest" || preset === "played" ? "all" : preset;
+}
 
 export const VAULT_SORTS: readonly VaultSort[] = ["rating", "newest", "played", "name", "size", "downloaded"];
 

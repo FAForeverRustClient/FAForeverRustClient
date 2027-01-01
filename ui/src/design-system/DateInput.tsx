@@ -53,7 +53,7 @@ export function DateInput({ value, onChange, onBlur, className, readOnly, disabl
         onBlur={onBlur}
         type="date"
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => { if (!event.target.validity.badInput) onChange(event.target.value); }}
       />
     );
   }
@@ -94,6 +94,7 @@ export function DateInput({ value, onChange, onBlur, className, readOnly, disabl
         type="text"
         placeholder={placeholderFor(tokens)}
         value={draft ?? shownValue(tokens, value)}
+        data-search-draft-invalid={draft !== null && draft.trim() !== "" && parseWithTokens(tokens, draft) === null || undefined}
         onChange={change}
         onBlur={blur}
       />

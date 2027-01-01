@@ -268,6 +268,8 @@ describe("the slot a player sat in (#791)", () => {
 describe("localReplayAdvancedFilterCount", () => {
   it("counts the player's slot, which sits under More filters (#791)", () => {
     const base = localReplayAdvancedFilterCount(EMPTY_LOCAL_REPLAY_QUERY);
+    expect(base).toBe(0);
+    expect(localReplayAdvancedFilterCount({ ...EMPTY_LOCAL_REPLAY_QUERY, minRating: 800, maxRating: 1400, status: "complete" })).toBe(2);
     expect(localReplayAdvancedFilterCount({ ...EMPTY_LOCAL_REPLAY_QUERY, playerSlot: 8 })).toBe(base + 1);
   });
 });

@@ -1,12 +1,18 @@
+import { useId } from "react";
+import { Button } from "../../../design-system/Button";
 import type { ReplayQuery } from "../../../ipc/bindings";
 import { MultiSelect, type MultiSelectOption } from "../../../design-system/MultiSelect";
 import { ReplayTagFilter } from "../ReplayTagsDialog";
 import { RangeSlider } from "../../../design-system/RangeSlider";
+import { SearchInput } from "../../../design-system/SearchPanel";
 import { factionOptions } from "../../../shared/factions";
 import { kilometres } from "../../../shared/mapPresentation";
 import type { MessageKey } from "../../../i18n";
 import { useTranslation } from "../../../i18n/useTranslation";
 import { ReplaySlotField } from "../SlotPositionsInfo";
+import { NumberRangeFields, integerRangeError } from "../../../design-system/NumberRangeFields";
+import { ReplayFilterGroup, ReplayDateField } from "../ReplayFilterGroup";
+import { ALL_TIME_AFTER, COOP_FEATURED_MOD, isRecentBound, isoDaysAgo } from "../../../shared/replayQuery";
 
 /** The host dialog's game types, in its order. */
 const GAME_TYPES: { id: string; label: MessageKey }[] = [
@@ -16,9 +22,39 @@ const GAME_TYPES: { id: string; label: MessageKey }[] = [
   { id: "nomads", label: "lobby.host.mod.nomads" },
 ];
 
+import { SHORT_GAME_MINUTES } from "../replayPresets";
+
+export type ReplayFilterCategory = "match" | "players" | "map" | "replay";
+const CATEGORIES: readonly [ReplayFilterCategory, MessageKey][] = [
+  ["match", "replays.filters.group.match"], ["players", "replays.filters.group.players"],
+  ["map", "replays.filters.group.map"], ["replay", "replays.filters.group.replay"],
+];
+
+/** Explicit hidden filters only, counted once each in the owning category. */
+export function replayCategoryCounts(q: ReplayQuery): Record<ReplayFilterCategory, number> {
+  return {
+    match: [q.featuredMods.some((mod) => mod !== COOP_FEATURED_MOD), q.victoryConditions.length > 0,
+      (isRecentBound(q.after) && q.after !== isoDaysAgo(365)) || q.before !== "", q.title.trim() !== "", q.host !== "",
+      (q.minDurationMinutes !== null && q.minDurationMinutes !== SHORT_GAME_MINUTES) || q.maxDurationMinutes !== null].filter(Boolean).length,
+    players: [q.minRating !== null || q.maxRating !== null, q.minPlayers !== null || q.maxPlayers !== null,
+      q.mapMinPlayers !== null || q.mapMaxPlayers !== null, q.playerSlot != null, q.factions.length > 0].filter(Boolean).length,
+    map: [q.mapMinSizeKm !== null || q.mapMaxSizeKm !== null, q.mapAuthor !== "", q.rankedMapOnly].filter(Boolean).length,
+    replay: [q.minReviewScore !== null || q.maxReviewScore !== null, (q.replayIds ?? []).length > 0].filter(Boolean).length,
+  };
+}
+
+const MIN_RATING = -1000;
+const MAX_RATING = 4000;
 const MAX_DURATION_MINUTES = 60;
 const MAX_MAP_SIZE_KM = 40;
 const MAX_MAP_PLAYERS = 16;
+
+export function replayCountRangeErrors(form: ReplayQuery) {
+  return {
+    playerCount: integerRangeError(form.minPlayers, form.maxPlayers, 1, MAX_MAP_PLAYERS),
+    mapSlots: integerRangeError(form.mapMinPlayers, form.mapMaxPlayers, 2, MAX_MAP_PLAYERS),
+  };
+}
 
 const VICTORY_OPTION_KEYS: { value: string; label: MessageKey }[] = [
   { value: "DEMORALIZATION", label: "replays.filters.victory.assassination" },
@@ -42,72 +78,11 @@ interface Props {
   tagOptions: string[];
   selectedTags: string[];
   onTags: (tags: string[]) => void;
+  category: ReplayFilterCategory;
+  onCategory: (category: ReplayFilterCategory) => void;
+  invalidDraftCategory?: ReplayFilterCategory;
 }
 
-/**
- * The four ranges that sit in the search panel's always-visible second row,
- * beside the rating: how long the game ran, how many played it, how big the
- * map is, and what the community thought of it. They lived behind "More
- * filters", where a filter nobody could see was a filter nobody set.
- */
-export function ReplaySearchSliders({ form, setRange }: Pick<Props, "form" | "setRange">) {
-  const { t } = useTranslation();
-  return (
-    <>
-      <RangeSlider
-        label={t("replays.filters.duration")}
-        min={0}
-        max={MAX_DURATION_MINUTES}
-        step={1}
-        low={form.minDurationMinutes}
-        high={form.maxDurationMinutes}
-        format={(v) => `${v} min`}
-        onChange={(lo, hi) =>
-          setRange("minDurationMinutes", "maxDurationMinutes", lo, hi)
-        }
-      />
-      {/* Not the same filter as the map's slot count in "More filters", and
-          the difference is the request: a search for a map comes back full of
-          two-player test lobbies hosted on a sixteen-slot map, and the slot
-          count cannot tell those from the sixteen-player game somebody
-          wanted. */}
-      <RangeSlider
-        label={t("replays.filters.playerCount")}
-        min={1}
-        max={MAX_MAP_PLAYERS}
-        step={1}
-        low={form.minPlayers}
-        high={form.maxPlayers}
-        onChange={(lo, hi) => setRange("minPlayers", "maxPlayers", lo, hi)}
-      />
-      <RangeSlider
-        label={t("replays.filters.mapSize")}
-        min={0}
-        max={MAX_MAP_SIZE_KM}
-        step={1}
-        low={form.mapMinSizeKm}
-        high={form.mapMaxSizeKm}
-        format={kilometres}
-        onChange={(lo, hi) => setRange("mapMinSizeKm", "mapMaxSizeKm", lo, hi)}
-      />
-      <RangeSlider
-        label={t("replays.filters.reviewScore")}
-        min={0}
-        max={5}
-        step={0.5}
-        low={form.minReviewScore}
-        high={form.maxReviewScore}
-        format={(v) => `${v}★`}
-        onChange={(lo, hi) => setRange("minReviewScore", "maxReviewScore", lo, hi)}
-      />
-    </>
-  );
-}
-
-/**
- * Game type, for the search panel's first row: asked often enough that hiding
- * it behind "More filters" cost a click every time.
- */
 export function ReplayGameTypeField({ form, featuredMods, set }: Pick<Props, "form" | "featuredMods" | "set">) {
   const { t } = useTranslation();
   // The host dialog's four, in its order, less any the vault does not list:
@@ -155,9 +130,11 @@ export function ReplayPageSize({ value, onChange }: { value: number; onChange: (
   const { t } = useTranslation();
   return (
     <label className="online-replay-page-size">
-      <span className="muted">{t("replays.filters.resultsPerPage")}</span>
+      <span className="muted">{t("replays.filters.resultsShort")}</span>
       <select
         className="vault-input"
+        aria-label={t("replays.filters.resultsPerPage")}
+        title={t("replays.filters.resultsPerPage")}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
       >
@@ -176,139 +153,92 @@ export function ReplayPageSize({ value, onChange }: { value: number; onChange: (
   );
 }
 
-export function AdvancedReplayFilters({ form, set, setRange, tagOptions, selectedTags, onTags }: Omit<Props, "featuredMods">) {
+export function AdvancedReplayFilters({ form, featuredMods, set, setRange, tagOptions, selectedTags, onTags, category, onCategory, invalidDraftCategory }: Props) {
   const { t } = useTranslation();
-  // Built per render so the captions follow the selected language.
-  const VICTORY_OPTIONS: MultiSelectOption[] = VICTORY_OPTION_KEYS.map(
+  const prefix = useId();
+  const counts = replayCategoryCounts(form);
+  const victoryOptions: MultiSelectOption[] = VICTORY_OPTION_KEYS.map(
     (option) => ({ value: option.value, label: t(option.label) }),
   );
+  const boundsLabels = { lowLabel: t("maps.view.slots.min"), highLabel: t("maps.view.slots.max") };
+  const errors = replayCountRangeErrors(form);
+  const errorMessage = (error: "bounds" | "order" | null, min: number) => error === "bounds"
+    ? t("replays.filters.countBounds", { min, max: MAX_MAP_PLAYERS })
+    : error === "order" ? t("replays.filters.countOrder") : undefined;
   return (
-    <div className="vault-search-advanced search-panel-advanced">
-      {/* The rest of the ranges are in the always-visible row: see
-          `ReplaySearchSliders`. The map's slot count stays here, as the rarer
-          question. */}
-      <div className="vault-search-sliders">
-        <RangeSlider
-          label={t("replays.filters.mapSlots")}
-          min={2}
-          max={MAX_MAP_PLAYERS}
-          step={1}
-          low={form.mapMinPlayers}
-          high={form.mapMaxPlayers}
-          onChange={(lo, hi) => setRange("mapMinPlayers", "mapMaxPlayers", lo, hi)}
-        />
+    <div className="replay-filter-groups replay-filter-groups-online">
+      <div className="search-panel-secondary replay-filter-tabs" role="group" aria-label={t("replays.search.moreFilters")}>
+        {CATEGORIES.map(([key, label]) => (
+          <Button key={key} className={category === key ? "active" : ""} aria-pressed={category === key} aria-controls={`${prefix}-${key}`} onClick={() => onCategory(key)}>
+            {t(label)}{counts[key] > 0 && ` (${counts[key]})`}
+          </Button>
+        ))}
       </div>
+      <ReplayFilterGroup group="match" hideHeading hidden={category !== "match"} panelId={`${prefix}-match`}>
+        <ReplayGameTypeField form={form} featuredMods={featuredMods} set={set} />
+        <MultiSelect label={t("replays.filters.victoryCondition")} options={victoryOptions} selected={form.victoryConditions} onChange={(value) => set("victoryConditions", value)} />
+        <ReplayDateField from={form.after === ALL_TIME_AFTER ? "" : form.after} to={form.before} onFromChange={(value) => set("after", value)} onToChange={(value) => set("before", value)}>
+          <label className="search-panel-check" title={t("replays.search.recentOnlyHint")}>
+            <input type="checkbox" checked={form.after === isoDaysAgo(365)} onChange={(event) => set("after", event.target.checked ? isoDaysAgo(365) : ALL_TIME_AFTER)} />
+            {t("replays.search.recentOnly")}
+          </label>
+        </ReplayDateField>
 
-      <div className="vault-search-fields">
-        {/* The slot of the player named in the search bar (#791):
-            "Seraphim-Noob in slot 8" is one question, matched on the same
-            player row (`ReplayQuery::player_slot`). In here because it only
-            narrows a name, and it counts on the "More filters" button. */}
-        <ReplaySlotField value={form.playerSlot ?? null} onChange={(slot) => set("playerSlot", slot)} />
-
-        {/* The lobby title: what tells apart the many games two players have
-            played against each other ("... Cup Final", "Round 3"). Back in
-            here to keep the always-visible search short; a title typed here
-            counts on the "More filters" button, so it is never forgotten
-            while the panel is closed. A contains match, like the map. */}
-        <label className="vault-field">
-          <span className="vault-field-label">{t("replays.search.gameTitle")}</span>
-          <input
-            className="vault-input"
-            type="search"
-            value={form.title}
-            placeholder={t("replays.search.anyTitle")}
-            title={t("replays.search.titleTooltip")}
-            onChange={(e) => set("title", e.target.value)}
-          />
-        </label>
-
-        <label className="vault-field">
-          <span className="vault-field-label">{t("replays.filters.host")}</span>
-          <input
-            className="vault-input"
-            type="search"
-            value={form.host}
-            onChange={(e) => set("host", e.target.value)}
-          />
-        </label>
-
-        <label className="vault-field">
-          <span className="vault-field-label">{t("replays.filters.mapAuthor")}</span>
-          <input
-            className="vault-input"
-            type="search"
-            value={form.mapAuthor}
-            onChange={(e) => set("mapAuthor", e.target.value)}
-          />
-        </label>
-
-        {/* The reader's own tags (#324). The vault has never heard of them,
-            so the picked tags become the ids of the games carrying them, and
-            the search asks for exactly those. */}
-        <div className="vault-field">
-          <ReplayTagFilter options={tagOptions} selected={selectedTags} onChange={onTags} />
-        </div>
-
-        <div className="vault-field">
-          <MultiSelect
-            label={t("replays.filters.faction")}
-            options={factionOptions()}
-            selected={form.factions.map(String)}
-            onChange={(v) => set("factions", v.map(Number))}
+        <div className="replay-filter-match-tail">
+          <div className="replay-filter-pair replay-filter-game-meta">
+            <SearchInput label={t("replays.search.gameTitle")} value={form.title} title={t("replays.search.titleTooltip")} onChange={(event) => set("title", event.target.value)} />
+            <SearchInput label={t("replays.filters.host")} value={form.host} onChange={(event) => set("host", event.target.value)} />
+          </div>
+          <RangeSlider
+            label={t("replays.filters.duration")}
+            min={0}
+            max={MAX_DURATION_MINUTES}
+            step={1}
+            low={form.minDurationMinutes}
+            high={form.maxDurationMinutes}
+            format={(value) => `${value} min`}
+            onChange={(low, high) => setRange("minDurationMinutes", "maxDurationMinutes", low, high)}
           />
         </div>
+      </ReplayFilterGroup>
 
-        <div className="vault-field">
-          <MultiSelect
-            label={t("replays.filters.victoryCondition")}
-            options={VICTORY_OPTIONS}
-            selected={form.victoryConditions}
-            onChange={(v) => set("victoryConditions", v)}
-          />
+      <ReplayFilterGroup group="players" hideHeading hidden={category !== "players"} panelId={`${prefix}-players`}>
+        <RangeSlider label={t("replays.search.ratingPerPlayer")} min={MIN_RATING} max={MAX_RATING} step={50} low={form.minRating} high={form.maxRating} onChange={(low, high) => setRange("minRating", "maxRating", low, high)} />
+        <div className="replay-filter-pair replay-filter-counts">
+          <NumberRangeFields label={t("replays.filters.playerCount")} {...boundsLabels} min={1} max={MAX_MAP_PLAYERS} low={form.minPlayers} high={form.maxPlayers} onLow={(value) => set("minPlayers", value)} onHigh={(value) => set("maxPlayers", value)} constrainOrder errorMessage={errorMessage(errors.playerCount, 1)} />
+          <NumberRangeFields label={t("replays.filters.mapSlots")} {...boundsLabels} min={2} max={MAX_MAP_PLAYERS} low={form.mapMinPlayers} high={form.mapMaxPlayers} onLow={(value) => set("mapMinPlayers", value)} onHigh={(value) => set("mapMaxPlayers", value)} constrainOrder errorMessage={errorMessage(errors.mapSlots, 2)} />
         </div>
+        <div className="replay-filter-pair replay-filter-slot-faction">
+          <ReplaySlotField value={form.playerSlot ?? null} onChange={(slot) => set("playerSlot", slot)} />
+          <MultiSelect label={t("replays.filters.faction")} options={factionOptions()} selected={form.factions.map(String)} onChange={(value) => set("factions", value.map(Number))} />
+        </div>
+        {hasLocalFilter(form) && <p className="muted vault-search-note">{t("replays.filters.localFilterNote")}</p>}
+      </ReplayFilterGroup>
 
-      </div>
-
-      <div className="vault-search-checks">
-        <label className="option-check">
-          <input
-            type="checkbox"
-            checked={form.exactPlayer}
-            onChange={(e) => set("exactPlayer", e.target.checked)}
-          />
-          {t("replays.filters.exactPlayerName")}
-        </label>
-        <label className="option-check">
-          <input
-            type="checkbox"
-            checked={form.onlyRanked}
-            onChange={(e) => set("onlyRanked", e.target.checked)}
-          />
-          {t("replays.filters.rankedGamesOnly")}
-        </label>
-        <label className="option-check">
-          <input
-            type="checkbox"
-            checked={form.rankedMapOnly}
-            onChange={(e) => set("rankedMapOnly", e.target.checked)}
-          />
+      <ReplayFilterGroup group="map" hideHeading hidden={category !== "map"} panelId={`${prefix}-map`}>
+        <div className="replay-filter-pair replay-filter-map-meta">
+          <RangeSlider label={t("replays.filters.mapSize")} min={0} max={MAX_MAP_SIZE_KM} step={1} low={form.mapMinSizeKm} high={form.mapMaxSizeKm} format={kilometres} onChange={(low, high) => setRange("mapMinSizeKm", "mapMaxSizeKm", low, high)} />
+          <SearchInput label={t("replays.filters.mapAuthor")} value={form.mapAuthor} onChange={(event) => set("mapAuthor", event.target.value)} />
+        </div>
+        <label className="search-panel-check replay-filter-check">
+          <input type="checkbox" checked={form.rankedMapOnly} onChange={(event) => set("rankedMapOnly", event.target.checked)} />
           {t("replays.filters.rankedMapsOnly")}
         </label>
-      </div>
+      </ReplayFilterGroup>
 
-      {/* One filter the API cannot answer, so the client applies it to the
-          page it got back. That makes a page shorter than the page size, which
-          looks like a bug unless the form says otherwise. */}
-      {hasLocalFilter(form) && (
-        <p className="muted vault-search-note">{t("replays.filters.localFilterNote")}</p>
-      )}
+      <ReplayFilterGroup group="replay" hideHeading hidden={category !== "replay"} panelId={`${prefix}-replay`}>
+        <div className="replay-filter-pair replay-filter-replay-meta">
+          <RangeSlider label={t("replays.filters.reviewScore")} min={0} max={5} step={0.5} low={form.minReviewScore} high={form.maxReviewScore} format={(value) => `${value}?`} onChange={(low, high) => setRange("minReviewScore", "maxReviewScore", low, high)} />
+          <ReplayTagFilter options={tagOptions} selected={selectedTags} onChange={onTags} />
+        </div>
+      </ReplayFilterGroup>
+
+      {invalidDraftCategory === category && <span className="search-number-range-error" role="status">{t("replays.filters.invalidDraft")}</span>}
     </div>
   );
 }
 
-/** Mirrors `ReplayQuery::has_local_filter` in faf-domain. */
-/** Mirrors `ReplayQuery::has_local_filter`: the one filter the API cannot do. */
+/** Mirrors `ReplayQuery::has_local_filter`: the API cannot count players in a match. */
 function hasLocalFilter(q: ReplayQuery): boolean {
   return q.minPlayers !== null || q.maxPlayers !== null;
 }

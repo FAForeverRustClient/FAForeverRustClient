@@ -11,7 +11,7 @@ const WIDTH = 480;
 const MARGIN = 16;
 
 /**
- * A small info icon beside the slot field's label. Hovering or focusing it
+ * A small info icon inside the slot field. Hovering or focusing it
  * shows the slot positions in a panel drawn over the page, so the search
  * panel around it cannot clip it.
  */
@@ -46,10 +46,6 @@ export function SlotPositionsInfo() {
         onMouseLeave={hide}
         onFocus={show}
         onBlur={hide}
-        // Inside the field's label: a click would otherwise move focus into
-        // the slot input and close the panel it just opened.
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={(event) => event.preventDefault()}
       >
         <Icon name="info" size={13} />
       </span>
@@ -112,22 +108,20 @@ interface SlotFieldProps {
 export function ReplaySlotField({ value, onChange }: SlotFieldProps) {
   const { t } = useTranslation();
   return (
-    <label className="vault-field">
-      <span className="vault-field-label">
-        {t("replays.search.slot")}
-        <SlotPositionsInfo />
-      </span>
+    <div className="search-panel-input replay-slot-field">
       <input
-        className="vault-input"
+        className="search-panel-control"
         type="text"
         inputMode="numeric"
         pattern="[0-9]*"
         maxLength={2}
         value={value ?? ""}
-        placeholder={t("replays.search.anySlot")}
+        aria-label={t("replays.search.slot")}
+        placeholder={t("replays.search.slot")}
         title={t("replays.search.slotTooltip")}
         onChange={(event) => onChange(parseSlot(event.target.value))}
       />
-    </label>
+      <SlotPositionsInfo />
+    </div>
   );
 }

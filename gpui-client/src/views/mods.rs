@@ -36,6 +36,19 @@ struct VaultInputs {
     rating_max: Entity<InputState>,
 }
 
+impl VaultInputs {
+    fn inputs(&self) -> [&Entity<InputState>; 6] {
+        [
+            &self.search,
+            &self.creator,
+            &self.after,
+            &self.before,
+            &self.rating_min,
+            &self.rating_max,
+        ]
+    }
+}
+
 pub struct ModsView {
     core: Entity<Core>,
     section: ModsSection,
@@ -50,6 +63,7 @@ pub struct ModsView {
     query: ModVaultQuery,
     scope: Scope,
     kind: Option<ModType>,
+    applied_kind: Option<ModType>,
     ranked: Option<bool>,
     install_filter: Installation,
     applied_install_filter: Installation,
@@ -92,10 +106,73 @@ pub struct ModsView {
     checking_updates: Option<bool>,
     update_result: Option<(&'static str, usize)>,
     update_note_timer: Option<Task<()>>,
+    search_timer: Option<Task<()>>,
+    #[cfg(test)]
+    search_requests: std::cell::Cell<u64>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl ModsView {
+    #[cfg(all(test, windows))]
+    pub(crate) fn r14_test_edit(
+        &mut self,
+        field: &str,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let input = match field {
+            "name" => &self.fields.search,
+            "author" => &self.fields.creator,
+            "after" => &self.fields.after,
+            "before" => &self.fields.before,
+            "rating_min" => &self.fields.rating_min,
+            "rating_max" => &self.fields.rating_max,
+            _ => panic!("unknown mods test input"),
+        };
+        input.update(cx, |input, cx| {
+            input.set_value(value.to_owned(), window, cx);
+            cx.emit(InputEvent::Change);
+        });
+    }
+
+    #[cfg(all(test, windows))]
+    pub(crate) fn r14_test_enter(&mut self, cx: &mut Context<Self>) {
+        self.fields.search.update(cx, |_, cx| {
+            cx.emit(InputEvent::PressEnter {
+                secondary: false,
+                shift: false,
+            })
+        });
+    }
+
+    #[cfg(all(test, windows))]
+    pub(crate) fn r14_test_ranked(
+        &mut self,
+        ranked: Option<bool>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ranked = ranked;
+        self.schedule_search(window, cx);
+    }
+
+    #[cfg(all(test, windows))]
+    pub(crate) fn r14_test_page(&mut self, page: u32, cx: &mut Context<Self>) {
+        // Offline fixtures have no server-supplied page count.
+        self.total_pages = self.total_pages.max(page);
+        self.change_page(page, cx);
+    }
+
+    #[cfg(all(test, windows))]
+    pub(crate) fn r14_test_state(&self) -> (ModVaultQuery, bool, u64) {
+        (
+            self.query.clone(),
+            self.search_timer.is_some(),
+            self.search_requests.get(),
+        )
+    }
+
     pub fn new(core: Entity<Core>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (
             active,
@@ -127,7 +204,7 @@ impl ModsView {
         let category = if memory == FilterMemory::Never
             || (player.is_none() && saved_category == Category::Mine)
         {
-            Category::Featured
+            Category::default()
         } else {
             saved_category
         };
@@ -149,20 +226,16 @@ impl ModsView {
         query.page_size = page_size;
         query.recommended = category == Category::Featured;
         query.uploader_id = (category == Category::Mine).then_some(player).flatten();
-        let installed_kind = match query.mod_type.as_str() {
+        let vault_kind = match query.mod_type.as_str() {
             "ui" => Some(ModType::Ui),
             "sim" => Some(ModType::Sim),
             _ => None,
         };
-        let (category, installed_kind) = filters::fold_ui_preset(category, installed_kind);
+        let (category, vault_kind) = filters::fold_ui_preset(category, vault_kind);
+        query.mod_type = filters::kind_for_category(category, vault_kind).into();
         let fields = VaultInputs {
-            search: vault::input(window, cx, "mods.view.anyModName", query.search.clone()),
-            creator: vault::input(
-                window,
-                cx,
-                "mods.view.anyCreatorUploader",
-                query.author.clone(),
-            ),
+            search: vault::input(window, cx, "mods.view.mod", query.search.clone()),
+            creator: vault::input(window, cx, "mods.view.creator", query.author.clone()),
             after: crate::views::date_input::date_state(&query.after, window, cx),
             before: crate::views::date_input::date_state(&query.before, window, cx),
             rating_min: vault::input(
@@ -178,8 +251,8 @@ impl ModsView {
                 rating_text(query.max_rating_tenths),
             ),
         };
-        let library_search = vault::input(window, cx, "mods.installed.searchInstalledMods", "");
-        let library_creator = vault::input(window, cx, "mods.view.anyCreatorUploader", "");
+        let library_search = vault::input(window, cx, "mods.view.mod", "");
+        let library_creator = vault::input(window, cx, "mods.view.creator", "");
         let library_rating_min = vault::input(window, cx, "lobby.host.minRating", "");
         let library_rating_max = vault::input(window, cx, "lobby.host.maxRating", "");
         let pager_jump = vault::pager_input(window, cx);
@@ -212,13 +285,15 @@ impl ModsView {
                 window,
                 |this, source, event, window, cx| match event {
                     InputEvent::PressEnter { .. }
-                        if source.update(cx, |input, cx| {
-                            input.marked_text_range(window, cx).is_none()
-                        }) =>
+                        if this.active
+                            && this.section == ModsSection::Vault
+                            && source.update(cx, |input, cx| {
+                                input.marked_text_range(window, cx).is_none()
+                            }) =>
                     {
                         this.submit_search(cx)
                     }
-                    InputEvent::Change => cx.notify(),
+                    InputEvent::Change => this.schedule_search(window, cx),
                     _ => {}
                 },
             ));
@@ -248,7 +323,8 @@ impl ModsView {
             page_size,
             category,
             scope: Scope::from_query(&query),
-            kind: installed_kind,
+            kind: vault_kind,
+            applied_kind: vault_kind,
             ranked: query.ranked,
             install_filter,
             applied_install_filter: install_filter,
@@ -292,6 +368,9 @@ impl ModsView {
             checking_updates: None,
             update_result: None,
             update_note_timer: None,
+            search_timer: None,
+            #[cfg(test)]
+            search_requests: std::cell::Cell::new(0),
             _subscriptions: subscriptions,
         };
         view.refresh_status(cx);
@@ -345,11 +424,12 @@ impl ModsView {
             self.held.hold(event);
             if was_active {
                 self.active = false;
+                self.search_timer = None;
                 self.compact_detail = false;
                 if self.memory == FilterMemory::Never {
                     match self.section {
                         ModsSection::Vault => self.reset_vault(window, cx, false),
-                        ModsSection::Installed => self.reset_library(window, cx),
+                        ModsSection::Installed => self.reset_library(window, cx, false),
                     }
                     self.reset_on_leave = true;
                 }
@@ -365,11 +445,12 @@ impl ModsView {
             session |= held.touches(Slice::Session);
         }
         if section_changed {
+            self.search_timer = None;
             self.compact_detail = false;
             if self.memory == FilterMemory::Never {
                 match old_section {
                     ModsSection::Vault => self.reset_vault(window, cx, false),
-                    ModsSection::Installed => self.reset_library(window, cx),
+                    ModsSection::Installed => self.reset_library(window, cx, false),
                 }
             }
         }
@@ -387,6 +468,9 @@ impl ModsView {
         let page_size_changed = self.page_size != page_size;
         let player_changed = self.player != player;
         let mine_changed = player_changed && self.category == Category::Mine;
+        if player_changed {
+            self.search_timer = None;
+        }
         self.memory = memory;
         self.page_size = page_size;
         self.player = player;
@@ -399,8 +483,10 @@ impl ModsView {
         }
         if mine_changed {
             if player.is_none() {
-                self.category = Category::Featured;
-                self.query.recommended = true;
+                self.category = Category::default();
+                self.query.recommended = false;
+                self.query.mod_type =
+                    filters::kind_for_category(self.category, self.applied_kind).into();
             }
             self.query.uploader_id = player;
             self.query.page = 1;
@@ -673,6 +759,8 @@ impl ModsView {
 
     fn request_page(&self, cx: &App) {
         if self.category != Category::Favorites {
+            #[cfg(test)]
+            self.search_requests.set(self.search_requests.get() + 1);
             self.send(
                 ModsCommand::SearchVault {
                     query: self.query.clone(),
@@ -691,7 +779,65 @@ impl ModsView {
         cx.notify();
     }
 
+    /// Replace the previous task, so each edit starts a fresh quiet period.
+    fn schedule_search(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if !self.active || self.section != ModsSection::Vault {
+            return;
+        }
+        let timer = cx.background_executor().timer(Duration::from_secs(1));
+        self.search_timer = Some(cx.spawn_in(window, async move |view, cx| {
+            timer.await;
+            let _ = view.update_in(cx, |this, window, cx| {
+                this.search_timer = None;
+                if this.active
+                    && this.section == ModsSection::Vault
+                    && !this.fields.inputs().iter().any(|field| {
+                        field.update(cx, |input, cx| {
+                            input.marked_text_range(window, cx).is_some()
+                        })
+                    })
+                    && this.valid_draft(cx)
+                {
+                    this.submit_search_if_changed(cx);
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    fn valid_draft(&self, cx: &App) -> bool {
+        let after = self.fields.after.read(cx).value();
+        let before = self.fields.before.read(cx).value();
+        let low = self.fields.rating_min.read(cx).value();
+        let high = self.fields.rating_max.read(cx).value();
+        filters::valid_ranges(&after, &before, &low, &high)
+    }
+
+    fn draft_differs(&self, name: &str, creator: &str, cx: &App) -> bool {
+        let draft = self.draft_query(name.to_owned(), creator.to_owned(), cx);
+        let mut applied = self.query.clone();
+        applied.page = 1;
+        draft != applied || self.install_filter != self.applied_install_filter
+    }
+
+    fn submit_search_if_changed(&mut self, cx: &mut Context<Self>) {
+        let name = self.fields.search.read(cx).value().trim().to_owned();
+        let creator = self.fields.creator.read(cx).value().trim().to_owned();
+        if self.draft_differs(&name, &creator, cx) {
+            self.submit_search(cx);
+        } else if self.applied_kind != self.kind {
+            // Recommended ignores UI/SIM. Remember the choice for the other
+            // categories without fetching an identical recommended page.
+            self.applied_kind = self.kind;
+            self.remember_search(cx);
+        }
+    }
+
     fn submit_search(&mut self, cx: &mut Context<Self>) {
+        self.search_timer = None;
+        if !self.valid_draft(cx) {
+            return;
+        }
         let name = self.fields.search.read(cx).value().trim().to_owned();
         let creator = self.fields.creator.read(cx).value().trim().to_owned();
         if self.category == Category::Featured && (!name.is_empty() || !creator.is_empty()) {
@@ -701,9 +847,11 @@ impl ModsView {
     }
 
     fn apply_search(&mut self, name: String, creator: String, cx: &mut Context<Self>) {
+        self.search_timer = None;
         self.compact_detail = false;
         self.query = self.draft_query(name, creator, cx);
         self.applied_install_filter = self.install_filter;
+        self.applied_kind = self.kind;
         self.request_page(cx);
         self.refresh_rows(cx);
         self.remember_search(cx);
@@ -717,11 +865,6 @@ impl ModsView {
         } else {
             None
         };
-        let mod_type = match self.kind {
-            Some(ModType::Ui) => "ui".into(),
-            Some(ModType::Sim) => "sim".into(),
-            None => String::new(),
-        };
         ModVaultQuery {
             search: name,
             author: creator,
@@ -729,7 +872,7 @@ impl ModsView {
             search_descriptions: self.scope == Scope::Description,
             recommended: self.category == Category::Featured,
             uploader_id,
-            mod_type,
+            mod_type: filters::kind_for_category(self.category, self.kind).into(),
             ranked: self.ranked,
             min_rating_tenths: filters::rating_input(&self.fields.rating_min.read(cx).value()),
             max_rating_tenths: filters::rating_input(&self.fields.rating_max.read(cx).value()),
@@ -745,13 +888,11 @@ impl ModsView {
 
     fn set_category(&mut self, category: Category, cx: &App) {
         self.category = category;
-        self.query.sort_by = category.sort();
-        self.query.sort_descending = category.sort() != ModSortField::Name;
         if self.memory != FilterMemory::Never {
             self.patch_browsing(
                 BrowsingPreferencesPatch {
                     mod_vault_preset: Some(category.wire().into()),
-                    mod_vault_sort: Some(String::new()),
+                    mod_vault_sort: Some(filters::sort_wire(self.query.sort_by).into()),
                     ..Default::default()
                 },
                 cx,
@@ -761,9 +902,18 @@ impl ModsView {
 
     fn choose_category(&mut self, category: Category, cx: &mut Context<Self>) {
         self.set_category(category, cx);
-        let name = self.fields.search.read(cx).value().trim().to_owned();
-        let creator = self.fields.creator.read(cx).value().trim().to_owned();
-        self.apply_search(name, creator, cx);
+        self.query.recommended = category == Category::Featured;
+        self.query.mod_type = filters::kind_for_category(category, self.applied_kind).into();
+        self.query.uploader_id = (category == Category::Mine)
+            .then_some(self.player)
+            .flatten();
+        self.change_page(1, cx);
+        self.remember_search(cx);
+    }
+
+    fn toggle_mod_type(&mut self, kind: ModType, window: &Window, cx: &mut Context<Self>) {
+        self.kind = filters::toggle_kind(self.kind, kind);
+        self.schedule_search(window, cx);
     }
 
     fn sort_vault(&mut self, sort: ModSortField, cx: &mut Context<Self>) {
@@ -786,8 +936,10 @@ impl ModsView {
     }
 
     fn reset_vault(&mut self, window: &mut Window, cx: &mut Context<Self>, submit: bool) {
+        self.search_timer = None;
         self.scope = Scope::Name;
         self.kind = None;
+        self.applied_kind = None;
         self.ranked = None;
         self.install_filter = Installation::Any;
         self.applied_install_filter = Installation::Any;
@@ -804,12 +956,10 @@ impl ModsView {
             input.update(cx, |state, cx| state.set_value("", window, cx));
         }
         if submit {
-            self.set_category(Category::Featured, cx);
             self.apply_search(String::new(), String::new(), cx);
         } else {
-            self.category = Category::Featured;
+            self.category = Category::default();
             self.query = ModVaultQuery {
-                recommended: true,
                 sort_by: self.query.sort_by,
                 sort_descending: self.query.sort_descending,
                 page_size: self.page_size,
@@ -818,8 +968,16 @@ impl ModsView {
         }
     }
 
-    fn reset_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.library_filters = LibraryFilters::default();
+    fn reset_library(&mut self, window: &mut Window, cx: &mut Context<Self>, keep_scope: bool) {
+        self.library_filters = LibraryFilters {
+            category: if keep_scope {
+                self.library_filters.category
+            } else {
+                LibraryCategory::All
+            },
+            sort: self.library_filters.sort,
+            ..Default::default()
+        };
         self.library_advanced = false;
         for input in [
             &self.library_search,
@@ -847,7 +1005,8 @@ impl ModsView {
         if self.memory != FilterMemory::Restart {
             return;
         }
-        let encoded = filters::remembered(&self.query, self.kind, self.applied_install_filter);
+        let encoded =
+            filters::remembered(&self.query, self.applied_kind, self.applied_install_filter);
         self.send(SettingsCommand::remember_filter(SEARCH_KEY, encoded), cx);
     }
 
@@ -943,7 +1102,7 @@ impl ModsView {
         self.update_result = match &self.catalogue_status {
             ModListStatus::Failed { .. } => Some(("mods.installed.checkFailed", 0)),
             ModListStatus::Ready if self.update_count > 0 => {
-                self.library_filters.choose(LibraryCategory::Updates);
+                self.library_filters.category = LibraryCategory::Updates;
                 self.refresh_rows(cx);
                 Some(("mods.installed.checkFound", self.update_count))
             }

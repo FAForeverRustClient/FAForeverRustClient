@@ -177,6 +177,9 @@ pub struct ReplaysView {
     online_query: ReplayQuery,
     online_request: Option<ReplayQuery>,
     online_started: bool,
+    filter_search: Option<Task<()>>,
+    #[cfg(test)]
+    filter_dispatch_count: usize,
     local_form: search::Form,
     local_filters: search::LocalFilters,
     local_page: usize,
@@ -280,6 +283,9 @@ impl ReplaysView {
             online_query: ReplayQuery::default(),
             online_request: None,
             online_started: false,
+            filter_search: None,
+            #[cfg(test)]
+            filter_dispatch_count: 0,
             local_form,
             local_filters: search::LocalFilters::default(),
             local_page: 0,
@@ -364,6 +370,7 @@ impl ReplaysView {
             self.held.hold(event);
             if was_active {
                 self.active = false;
+                self.filter_search = None;
                 self.row_click = None;
                 cx.set_global(ReplayRequest(None));
                 self.local_game_running = false;
@@ -643,6 +650,7 @@ impl ReplaysView {
         // Never interpret Online or Live indices as Local indices while the
         // first background query is still running.
         if account_changed || previous != self.source {
+            self.filter_search = None;
             self.displayed.clear();
             self.local_matches.clear();
             self.local_watched.clear();
@@ -678,6 +686,7 @@ impl ReplaysView {
             prior_filters.page = query.page;
             prior_filters.page_size = query.page_size;
             if prior_filters != query && self.online_request.as_ref() != Some(&query) {
+                self.filter_search = None;
                 self.online_form.sync_online(&query, window, cx);
             }
             self.online_query = query;
@@ -885,8 +894,77 @@ impl ReplaysView {
         }
     }
 
+    /// Keep invalid bounds visible rather than silently dropping them in quick
+    /// actions, manual submission, or the debounced search.
+    fn select_advanced_tab(&mut self, tab: search::AdvancedTab, cx: &mut Context<Self>) {
+        // Presentation only: preserve the entire draft and pending debounce.
+        self.online_form.advanced_tab = tab;
+        cx.notify();
+    }
+
+    fn ensure_valid_online_search(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Some(tab) = self.online_form.invalid_tab(cx) {
+            self.online_form.advanced = true;
+            self.online_form.advanced_tab = tab;
+            cx.notify();
+            return false;
+        }
+        true
+    }
+
+    /// Replacing this task cancels the last timer. Hydration uses silent
+    /// InputState::set_value/SliderState::set_value; only user edit handlers
+    /// call this method.
+    fn queue_filter_search(&mut self, online: bool, cx: &mut Context<Self>) {
+        let source = if online {
+            ReplaysSection::Online
+        } else {
+            ReplaysSection::Local
+        };
+        if !self.active || self.source != source {
+            return;
+        }
+        self.filter_search = Some(cx.spawn(async move |owner, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(1))
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                view.filter_search = None;
+                if !view.active || view.source != source {
+                    return;
+                }
+                if online {
+                    if !view.ensure_valid_online_search(cx) {
+                        return;
+                    }
+                    let query = view.online_draft(cx);
+                    let mut current = view
+                        .online_request
+                        .clone()
+                        .unwrap_or_else(|| view.online_query.clone());
+                    current.page = query.page;
+                    if query != current {
+                        view.commit_online_search(query, cx);
+                    }
+                } else if view.local_form.draft_valid(cx)
+                    && view.local_form.local_filters(cx) != view.local_filters
+                {
+                    view.apply_local_search(cx);
+                }
+            });
+        }));
+    }
+
     fn run_search(&mut self, cx: &mut Context<Self>) {
+        self.filter_search = None;
+        if !self.ensure_valid_online_search(cx) {
+            return;
+        }
         let query = self.online_draft(cx);
+        self.commit_online_search(query, cx);
+    }
+
+    fn commit_online_search(&mut self, query: ReplayQuery, cx: &mut Context<Self>) {
         if query.player
             != self
                 .core
@@ -908,7 +986,10 @@ impl ReplaysView {
         let tags = self.online_form.tags(cx);
         ReplayQuery {
             replay_ids: self.ids_with_tags(&tags, cx),
-            ..self.online_form.query(&self.online_query, cx)
+            ..self.online_form.query(
+                self.online_request.as_ref().unwrap_or(&self.online_query),
+                cx,
+            )
         }
     }
 
@@ -940,6 +1021,17 @@ impl ReplaysView {
     }
 
     fn search_online(&mut self, query: ReplayQuery, cx: &App) {
+        self.filter_search = None;
+        self.dispatch_online(query, cx);
+    }
+
+    /// A page/sort action changes the already-applied result set. It must not
+    /// cancel a separately pending filter edit or submit that draft early.
+    fn dispatch_online(&mut self, query: ReplayQuery, cx: &App) {
+        #[cfg(test)]
+        {
+            self.filter_dispatch_count += 1;
+        }
         self.online_request = Some(query.clone());
         self.send(
             ReplayCommand::SearchVault {
@@ -968,10 +1060,10 @@ impl ReplaysView {
 
     fn clear_form(&mut self, online: bool, window: &mut Window, cx: &mut Context<Self>) {
         if online {
-            let query = ReplayQuery {
+            let query = self.online_form.ordered(&ReplayQuery {
                 page_size: self.online_query.page_size,
                 ..Default::default()
-            };
+            });
             self.online_form.sync_online(&query, window, cx);
             self.search_online(query, cx);
         } else {
@@ -980,8 +1072,31 @@ impl ReplaysView {
         }
     }
 
+    // Sort the current, already applied result set without submitting a
+    // partially edited search. Its independent debounce task stays alive.
+    fn apply_result_order(&mut self, online: bool, cx: &mut Context<Self>) {
+        if online {
+            let query = self
+                .online_form
+                .ordered(self.online_request.as_ref().unwrap_or(&self.online_query));
+            self.dispatch_online(query, cx);
+            cx.notify();
+        } else {
+            self.local_filters.set_order(&self.local_form);
+            self.refresh_local_results(cx);
+        }
+    }
+
     fn apply_local_search(&mut self, cx: &mut Context<Self>) {
+        self.filter_search = None;
+        if !self.local_form.draft_valid(cx) {
+            return;
+        }
         self.local_filters = self.local_form.local_filters(cx);
+        self.refresh_local_results(cx);
+    }
+
+    fn refresh_local_results(&mut self, cx: &mut Context<Self>) {
         self.local_page = 0;
         self.rebuild(cx);
         self.rewind();
@@ -1209,14 +1324,13 @@ impl Render for ReplaysView {
                 let current = saved_searches::any(&self.core, saved::ONLINE, cx)
                     .then(|| self.current_search(true, cx));
                 self.online_form
-                    .render(&self.core, true, false, current.as_deref(), cx)
+                    .render(&self.core, true, current.as_deref(), window, cx)
             }
             ReplaysSection::Local => {
                 let current = saved_searches::any(&self.core, saved::LOCAL, cx)
                     .then(|| self.current_search(false, cx));
-                let busy = self.playback_busy(cx);
                 self.local_form
-                    .render(&self.core, false, busy, current.as_deref(), cx)
+                    .render(&self.core, false, current.as_deref(), window, cx)
             }
             ReplaysSection::Live => self.live_panel(cx),
         };

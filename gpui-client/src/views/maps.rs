@@ -115,6 +115,9 @@ pub struct MapsView {
     page_scroll: ScrollHandle,
     pager_jump: Entity<InputState>,
     filter_save: Option<Task<()>>,
+    filter_search: Option<Task<()>>,
+    #[cfg(test)]
+    filter_search_requests: std::cell::Cell<usize>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -154,17 +157,9 @@ impl MapsView {
                 filter_memory,
             )
         });
-        let mut form_index = 0;
-        let forms = filters.each_ref().map(|value| {
-            // The vault searches by name; the installed list filters itself.
-            let hint = if form_index == 0 {
-                "maps.view.searchByName"
-            } else {
-                "maps.view.searchInstalledMaps"
-            };
-            form_index += 1;
-            FilterForm::new(value, hint, window, cx)
-        });
+        let forms = filters
+            .each_ref()
+            .map(|value| FilterForm::new(value, window, cx));
         let pager_jump = vault::pager_input(window, cx);
         let mut subscriptions = vec![
             cx.subscribe_in(
@@ -240,6 +235,9 @@ impl MapsView {
             page_scroll: ScrollHandle::new(),
             pager_jump,
             filter_save: None,
+            filter_search: None,
+            #[cfg(test)]
+            filter_search_requests: std::cell::Cell::new(0),
             _subscriptions: subscriptions,
         };
         view.send(MapsCommand::LoadVault, cx);
@@ -272,6 +270,9 @@ impl MapsView {
 
     fn search(&self, cx: &App) {
         if !self.local_results() {
+            #[cfg(test)]
+            self.filter_search_requests
+                .set(self.filter_search_requests.get() + 1);
             self.send(
                 MapsCommand::SearchVault {
                     query: self.query(),
@@ -344,6 +345,7 @@ impl MapsView {
             self.held.hold(event);
             if was_active {
                 self.active = false;
+                self.filter_search = None;
                 self.results_dirty |= self.preview.take().is_some();
                 if self.filter_memory == FilterMemory::Never {
                     self.reset_unremembered_filters(window, cx);
@@ -451,6 +453,7 @@ impl MapsView {
         });
         let was_reset = std::mem::take(&mut self.reset_on_leave);
         if section_changed {
+            self.filter_search = None;
             self.back_to_start();
         }
         // External changes to the game folders don't emit a state event.
@@ -459,6 +462,11 @@ impl MapsView {
         }
         let query_changed = old_page_size != self.page_size || old_player != self.player_id;
         if query_changed {
+            // Changing the account invalidates an unfinished edit. A page-size
+            // change operates on the applied query, keeping the draft deadline.
+            if old_player != self.player_id {
+                self.filter_search = None;
+            }
             self.page = 1;
         }
         if self.online() {
@@ -608,6 +616,8 @@ impl MapsView {
     }
 
     fn navigate_page(&mut self, page: u32, _window: &Window, cx: &mut Context<Self>) {
+        // Page, sort and preset actions use the currently applied filters.
+        // An edited draft keeps its original quiet-period deadline.
         self.page = page.clamp(1, self.total_pages);
         self.selected = None;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);

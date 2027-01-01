@@ -44,7 +44,7 @@ impl ReplaysView {
     ) {
         let current = self.current_search(online, cx);
         let owner = cx.weak_entity();
-        let spec = saved_searches::Spec::new(
+        let mut spec = saved_searches::Spec::new(
             if online { ONLINE } else { LOCAL },
             current.clone(),
             signature(&current),
@@ -61,6 +61,42 @@ impl ReplaysView {
                     .unwrap_or(false)
             },
         );
+        let owner = cx.weak_entity();
+        let shortcut = if online {
+            "replays.search.preset.bestReviewed"
+        } else {
+            "replays.search.preset.lastYear"
+        };
+        spec.shortcut = Some((
+            shortcut,
+            std::rc::Rc::new(move |window, cx| {
+                let _ = owner.update(cx, |view, cx| {
+                    if online {
+                        if !view.ensure_valid_online_search(cx) {
+                            return;
+                        }
+                        let mut query = view.online_draft(cx);
+                        query.player.clear();
+                        query.player_slot = None;
+                        query.exact_player = true;
+                        query.min_review_score = Some(4.);
+                        query.sort_by = ReplaySortField::ReviewScore;
+                        query.sort_descending = true;
+                        query.after = filters::near_date(1095);
+                        view.online_form.sync_online(&query, window, cx);
+                        view.run_search(cx);
+                    } else {
+                        let mut query = view.local_form.encode_local(cx);
+                        query["player"] = json!("");
+                        query["exactPlayer"] = json!(true);
+                        query["playerSlot"] = Value::Null;
+                        query["after"] = json!(filters::near_date(365));
+                        view.local_form.restore_local(&query, window, cx);
+                        view.apply_local_search(cx);
+                    }
+                });
+            }),
+        ));
         saved_searches::open(self.core.clone(), spec, window, cx);
     }
 
@@ -114,7 +150,9 @@ impl ReplaysView {
         };
         self.online_form.sync_online(&query, window, cx);
         self.online_form.set_tags(&tags, window, cx);
-        self.search_online(query, cx);
+        if self.ensure_valid_online_search(cx) {
+            self.search_online(query, cx);
+        }
         true
     }
 }

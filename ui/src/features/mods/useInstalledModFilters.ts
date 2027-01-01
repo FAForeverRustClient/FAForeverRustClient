@@ -1,7 +1,3 @@
-// The installed library's filters: the search fields and the sort, the preset
-// chips and the fields each one sets, and the mods all of it narrows the
-// library to.
-
 import { useMemo, useState } from "react";
 import type { InstalledMod, VaultMod } from "../../ipc/bindings";
 import { includesNormalized, isWithinNumberRange } from "../../shared/filterRanges";
@@ -12,7 +8,7 @@ import { modUpdateAvailable } from "./modVersions";
 export type ModTypeFilter = "all" | "ui" | "sim";
 export type EnabledFilter = "all" | "enabled" | "disabled";
 export type RankedFilter = "all" | "ranked" | "unranked";
-export type InstalledModPreset = "all" | "favorites" | "enabled" | "disabled" | "ui" | "sim" | "updates";
+export type InstalledModPreset = "all" | "favorites" | "updates";
 export type InstalledModSort = "state" | "name" | "rating" | "newest" | "updated" | "author";
 
 /** Where the library's filters are remembered (#447), and where they start. */
@@ -47,64 +43,24 @@ export function useInstalledModFilters({
   updatesCount?: number;
 }) {
   // The filters, remembered as the setting says (#447). The sort is not one.
-  const { filters, setFilter } = useRememberedFilters(INSTALLED_MOD_FILTERS, NO_INSTALLED_MOD_FILTERS);
-  const { search, creator, preset, modType, enabled, ranked, minimumRating, maximumRating } = filters;
+  const { filters, setFilter, setFilters } = useRememberedFilters(INSTALLED_MOD_FILTERS, NO_INSTALLED_MOD_FILTERS);
+  const { search, creator, modType, enabled, ranked, minimumRating, maximumRating } = filters;
+  // Older type and state buttons already stored their values in modType and enabled.
+  const preset = (filters.preset === "favorites" && favoriteCount > 0)
+    || (filters.preset === "updates" && updatesCount > 0) ? filters.preset : "all";
   const setSearch = (value: string) => setFilter("search", value);
   const setCreator = (value: string) => setFilter("creator", value);
-  const setPreset = (value: InstalledModPreset) => setFilter("preset", value);
-  const setModType = (value: ModTypeFilter) => {
-    setFilter("modType", value);
-    if ((preset === "ui" || preset === "sim") && value !== preset) setFilter("preset", "all");
-  };
-  const setEnabled = (value: EnabledFilter) => {
-    setFilter("enabled", value);
-    if ((preset === "enabled" || preset === "disabled") && value !== preset) setFilter("preset", "all");
-  };
+  const choosePreset = (value: InstalledModPreset) => setFilter("preset", value);
+  const setModType = (value: ModTypeFilter) => setFilter("modType", value);
+  const setEnabled = (value: EnabledFilter) => setFilter("enabled", value);
   const setRanked = (value: RankedFilter) => setFilter("ranked", value);
   const setMinimumRating = (value: number | null) => setFilter("minimumRating", value);
   const setMaximumRating = (value: number | null) => setFilter("maximumRating", value);
   const [sort, setSort] = useState<InstalledModSort>("state");
 
-  const choosePreset = (next: InstalledModPreset) => {
-    setPreset(next);
-    if (next === "enabled") {
-      setFilter("enabled", "enabled");
-      setFilter("modType", "all");
-    } else if (next === "disabled") {
-      setFilter("enabled", "disabled");
-      setFilter("modType", "all");
-    } else if (next === "ui") {
-      setFilter("modType", "ui");
-      setFilter("enabled", "all");
-    } else if (next === "sim") {
-      setFilter("modType", "sim");
-      setFilter("enabled", "all");
-    } else if (next === "all" || next === "favorites" || next === "updates") {
-      setFilter("enabled", "all");
-      setFilter("modType", "all");
-    }
-  };
-
-  const clearSearch = () => {
-    setSearch("");
-    setCreator("");
-    setPreset("all");
-    setSort("state");
-    setModType("all");
-    setEnabled("all");
-    setRanked("all");
-    setMinimumRating(null);
-    setMaximumRating(null);
-  };
-
-  // What "More filters" holds that is not at its default. The type and the
-  // state count only where they differ from what the chosen preset set them
-  // to: the UI preset is a type filter already, and saying so twice would
-  // send the reader looking for a filter they did not set.
-  const presetType: ModTypeFilter = preset === "ui" || preset === "sim" ? preset : "all";
-  const presetEnabled: EnabledFilter = preset === "enabled" || preset === "disabled" ? preset : "all";
-  const hiddenFilterCount = Number(modType !== presetType)
-    + Number(enabled !== presetEnabled)
+  const clearSearch = () => setFilters({ ...NO_INSTALLED_MOD_FILTERS, preset });
+  const hiddenFilterCount = Number(modType !== "all")
+    + Number(enabled !== "all")
     + Number(ranked !== "all")
     + Number(minimumRating !== null || maximumRating !== null);
 
@@ -124,10 +80,6 @@ export function useInstalledModFilters({
         if (preset === "favorites" && favoriteCount > 0 && !isFavoriteMod(favorites, mod.uid)) {
           return false;
         }
-        if (preset === "enabled" && !mod.enabled) return false;
-        if (preset === "disabled" && mod.enabled) return false;
-        if (preset === "ui" && mod.modType !== "ui") return false;
-        if (preset === "sim" && mod.modType !== "sim") return false;
         if (preset === "updates" && updatesCount > 0 && !hasUpdate) return false;
 
         if (modType !== "all" && mod.modType !== modType) return false;

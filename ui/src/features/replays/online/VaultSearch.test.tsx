@@ -4,7 +4,7 @@ import { EMPTY_REPLAY_QUERY } from "../../../shared/replayQuery";
 import { VaultSearch } from "./VaultSearch";
 
 describe("VaultSearch", () => {
-  it("keeps the established Online replay search structure", () => {
+  it("keeps the search compact until more filters are requested", () => {
     const markup = renderToStaticMarkup(
       <VaultSearch
         featuredMods={["faf"]}
@@ -16,15 +16,12 @@ describe("VaultSearch", () => {
       />,
     );
 
-    expect(markup).toContain(
-      'class="vault-search online-vault-search search-panel surface-panel"',
-    );
-    expect(markup).toContain('class="vault-input search-panel-control vault-sort-order"');
-    expect(markup).toContain('class="btn-primary vault-search-submit search-panel-submit"');
-    // The sort is in the fields row with Search, not in the sliders' row.
-    expect(markup.indexOf("vault-sort-order")).toBeLessThan(markup.indexOf("vault-search-submit"));
-    expect(markup.indexOf("vault-sort-order")).toBeLessThan(markup.indexOf("online-search-sliders"));
-    // The lobby title is under "More filters", not in the always-visible row.
-    expect(markup).not.toContain('placeholder="Any title"');
+    expect(markup).toContain('type="submit"');
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).not.toContain("Sort by");
+    expect(markup).toContain("Game mode");
+    // The hidden advanced form stays mounted so tab changes do not discard drafts.
+    expect(markup).toContain('hidden="" class="vault-search-advanced search-panel-advanced"');
+    expect(markup).toContain('placeholder="Game title"');
   });
 });

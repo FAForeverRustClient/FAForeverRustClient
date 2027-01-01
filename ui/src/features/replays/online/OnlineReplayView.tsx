@@ -11,6 +11,7 @@ import { usePlayerMenu } from "../../../shared/hooks/usePlayerMenu";
 import { OnlineReplayList } from "../OnlineReplayList";
 import { ReplayCard } from "../ReplayCard";
 import { ReplayDetailPanel } from "../ReplayDetailPanel";
+import { ReplaySort, ONLINE_SORT_LABELS } from "../ReplaySort";
 import { ReplayViewSwitch, type ReplayViewMode } from "../ReplayViewSwitch";
 import { subscribeReplaySearch, takeReplaySearch } from "../../../shared/replaySearchIntent";
 import { VaultSearch } from "./VaultSearch";
@@ -102,6 +103,9 @@ export function OnlineReplayView({ busy }: { busy: boolean }) {
   // default must not fire behind it: the store has not caught up yet, so
   // `vaultStatus` still reads `idle` for a beat. The ref is that beat.
   const handedOver = useRef(false);
+  const cancelPendingSearch = useRef<(() => void) | null>(null);
+  const orderRef = useRef({ sortBy: query.sortBy, sortDescending: query.sortDescending, pageSize: query.pageSize });
+  useEffect(() => { orderRef.current = { sortBy: query.sortBy, sortDescending: query.sortDescending, pageSize: query.pageSize }; }, [query.sortBy, query.sortDescending, query.pageSize]);
 
   // One re-run per visit to the tab (issue 363). The effect below also fires
   // when the remembered vault player changes, which is a thing `handleSearch`
@@ -113,6 +117,7 @@ export function OnlineReplayView({ busy }: { busy: boolean }) {
     const requested = takeReplaySearch();
     if (!requested) return false;
     handedOver.current = true;
+    cancelPendingSearch.current?.();
     searchVault(requested);
     return true;
   }, []);
@@ -200,7 +205,7 @@ export function OnlineReplayView({ busy }: { busy: boolean }) {
     // The page size is set on the results line, not in the form, so a search
     // from the form keeps the one in effect: clearing the filters is not a
     // request for a different page length.
-    searchVault({ ...newQuery, pageSize: query.pageSize });
+    searchVault({ ...newQuery, pageSize: orderRef.current.pageSize });
   };
 
   const openReplay = vault.find((r) => r.uid === openUid) ?? null;
@@ -231,7 +236,7 @@ export function OnlineReplayView({ busy }: { busy: boolean }) {
 
   // Paging reads the *executed* query, so it can't be thrown off by edits
   // sitting unsubmitted in the form.
-  const goToPage = (page: number) => searchVault({ ...query, page });
+  const goToPage = (page: number) => searchVault({ ...query, ...orderRef.current, page });
   // Passed straight through, `null` and all. The old fallback of
   // `Math.max(maxPage, query.page)` invented a page count from what had been
   // clicked so far, which is why the numbered buttons appeared one at a time as
@@ -255,31 +260,18 @@ export function OnlineReplayView({ busy }: { busy: boolean }) {
         friends={friends}
         initialQuery={formInitialQuery}
         onSearch={handleSearch}
+        latestOrder={() => orderRef.current}
+        cancelPendingRef={cancelPendingSearch}
       />
       <div className="online-replay-view-bar">
         <div className="online-replay-view-bar-left">
-          {/* The server's own totals, not a count of what is on screen. Both
-              reference clients show the size of the result set, and it is the
-              only way to tell a genuinely small match from a pager that is
-              misreading the page count. */}
-          {/* `null` is the backend saying it does not know the total, which
-              happens whenever a filter it cannot express made this a bounded
-              scan. Printing the length of the current page as the total, which
-              is what this used to do, turns that into a wrong number: "50
-              shown, 50 found, 3 pages" contradicts itself, and the care taken
-              on the other side to send no total at all was thrown away here. */}
-          <span className="muted">
-            {totalRecords === null
-              ? t("replays.vault.resultCountUnknown", {
-                  shown: vault.length,
-                  pages: totalPages ?? 1,
-                })
-              : t("replays.vault.resultCount", {
-                  shown: vault.length,
-                  total: totalRecords,
-                  pages: totalPages ?? 1,
-                })}
-          </span>
+          {/* Do not substitute the current page length for an unknown total. */}
+          <div className="online-replay-result-count">
+            <Icon name="replays" size={16} />
+            <strong>{totalRecords === null
+              ? t("replays.vault.totalUnknown")
+              : t("replays.vault.totalFound", { count: totalRecords })}</strong>
+          </div>
         </div>
         <div className="online-replay-view-bar-right">
           <Button
@@ -290,14 +282,22 @@ export function OnlineReplayView({ busy }: { busy: boolean }) {
             <Icon name="eye" size={13} />
             <span>{t(showResults ? "replays.detail.hideResults" : "replays.detail.gameResult")}</span>
           </Button>
+          <ReplaySort
+            query={query}
+            labels={ONLINE_SORT_LABELS}
+            onChange={(order) => { orderRef.current = { ...orderRef.current, ...order }; searchVault({ ...query, ...orderRef.current, page: 1 }); }}
+          />
           {/* Applies at once, to the search on screen, from its first page. */}
           <ReplayPageSize
             value={query.pageSize}
-            onChange={(pageSize) => searchVault({ ...query, pageSize, page: 1 })}
+            onChange={(pageSize) => { orderRef.current = { ...orderRef.current, pageSize }; searchVault({ ...query, ...orderRef.current, page: 1 }); }}
           />
           <ReplayViewSwitch value={viewMode} onChange={setViewMode} />
         </div>
       </div>
+      {query.sortBy === "averageRating" && (
+        <p className="muted vault-search-note">{t("replays.search.sort.averageRatingNote")}</p>
+      )}
       {/* A failed search as a line of its own with the way to run it again.
           It was a muted fragment after "0 shown · 1 pages", which read as an
           empty result rather than a failure. */}
@@ -365,6 +365,7 @@ export function OnlineReplayView({ busy }: { busy: boolean }) {
           currentPage={query.page}
           totalPages={totalPages}
           hasMore={hasMore}
+          showNumberedLast
           onPageChange={goToPage}
           ariaLabel={t("replays.vault.pagesAria")}
         />

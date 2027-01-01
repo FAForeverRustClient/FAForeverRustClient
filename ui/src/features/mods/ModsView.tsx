@@ -1,12 +1,14 @@
-import { type ModFilterState, type ModSort, type ModPreset, type RankedFilter, type InstallFilter, type DateField, type ModSearchScope, MOD_PRESETS, MOD_PRESET_BUTTONS, effectiveModType, shownModPreset, nextModType, presetSort, storedModSort, modVaultQuery, modFilterFromQuery } from "./modVaultFilters";
+import { type ModFilterState, type ModSort, type ModPreset, type RankedFilter, type InstallFilter, type DateField, type ModSearchScope, MOD_PRESETS, MOD_PRESET_BUTTONS, effectiveModType, shownModPreset, presetSort, storedModSort, modVaultQuery, modFilterFromQuery } from "./modVaultFilters";
+import { usePresetSearchAlignment } from "../../design-system/usePresetSearchAlignment";
 import { useVaultFilters, useVaultSearch } from "../../shared/hooks/useVaultFilters";
+import { dateRangeInvalid, hasIncompleteSearchDraft } from "../../shared/hooks/useDebouncedSearch";
 import { DEFAULT_MOD_FILTERS, MOD_FILTER_CHOICES } from "./modVaultFilters";
 import { VaultSavedSearches } from "../../shared/components/VaultSavedSearches";
 // Mods tab: vault discovery plus installed/active-mod management. Rust owns
 // the catalogue and filesystem/game.prefs state; this view derives only the
 // current search, filters, sorting and selection.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { revealDetails } from "../../design-system/useNarrowScreen";
 import { Button } from "../../design-system/Button";
 import { SectionTabs, sectionPanelProps } from "../../design-system/SectionTabs";
@@ -16,6 +18,7 @@ import { EmptyState } from "../../design-system/EmptyState";
 import { RangeSlider } from "../../design-system/RangeSlider";
 import {
   SearchField,
+  SearchInput,
   SearchPanel,
   SearchPanelSubmit,
   SearchPanelToggle,
@@ -48,7 +51,7 @@ import { favoriteModKeys, toggleFavoriteMod } from "./favoriteMods";
 import "./mods.css";
 import { useTranslation } from "../../i18n/useTranslation";
 import type { MessageKey } from "../../i18n";
-import { DateInput } from "../../design-system/DateInput";
+import { SearchDateRange } from "../../design-system/SearchDateRange";
 import {
   filterMemoryNow,
   isFilterRecord,
@@ -69,7 +72,9 @@ const toggleMod = (uid: string, enabled: boolean) => ipc.send({ kind: "Mods", co
 const MOD_VAULT_FILTERS = "mods.vault";
 
 function VaultView({ busy }: { busy: boolean }) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
+  const lastModPresetButton = useRef<HTMLButtonElement>(null);
+
   const vault = useAppStore((state) => state.state.mods.vault);
   const vaultStatus = useAppStore((state) => state.state.mods.vaultStatus);
   const browse = useAppStore((state) => state.state.mods.browse);
@@ -87,10 +92,12 @@ function VaultView({ busy }: { busy: boolean }) {
   // offered before then: without an id the query would silently widen to the
   // whole vault.
   const playerId = useAppStore((state) => state.state.auth.player?.id ?? null);
-  const storedPreset = (browsing.modVaultPreset as ModPreset) || "recommended";
-  const preset: ModPreset = storedPreset === "mine" && playerId === null ? "recommended" : storedPreset;
+
+  usePresetSearchAlignment(lastModPresetButton, locale, playerId, "mods");
+  const storedPreset = (browsing.modVaultPreset as ModPreset) || "all";
+  const initialPreset: ModPreset = storedPreset === "mine" && playerId === null ? "all" : storedPreset;
   // The sort survives leaving the tab. See the twin in MapsView for why.
-  const initialSort: ModSort = storedModSort(browsing.modVaultSort) ?? presetSort(preset);
+  const initialSort: ModSort = storedModSort(browsing.modVaultSort) ?? presetSort(initialPreset);
   const pageSize = browsing.vaultPageSize || DEFAULT_VAULT_PAGE_SIZE;
   // What was last searched, read once as the tab mounts: the form starts from
   // it, so coming back from another tab finds the search where it was left.
@@ -103,8 +110,9 @@ function VaultView({ busy }: { busy: boolean }) {
     hasModVaultFocus() || filterMemoryNow() === "never"
       ? null
       : rememberedFilter<ModFilterState | null>(MOD_VAULT_FILTERS, null, isFilterRecord)
-        ?? modFilterFromQuery(browseQuery, preset));
-  const { draft, setFilter, applied, setApplied, page, setPage, applySearch, applySort, reset, restore } = useVaultFilters<ModFilterState, ModPreset>({
+        ?? modFilterFromQuery(browseQuery, initialPreset));
+  const searchForm = useRef<HTMLFormElement>(null);
+  const { preset, selectPreset, draft, setFilter, applied, setApplied, page, setPage, applySearch, applySort, reset, restore } = useVaultFilters<ModFilterState, ModPreset>({
     initial: restored ?? {
       search: "",
       searchScope: "name",
@@ -120,13 +128,26 @@ function VaultView({ busy }: { busy: boolean }) {
       maximumRating: null,
     },
     initialPage: restored ? browseQuery.page : 1,
-    memoryKey: MOD_VAULT_FILTERS, preset, presetSort,
+    memoryKey: MOD_VAULT_FILTERS, preset: initialPreset,
+    canApply: (filters) => {
+      const invalid = dateRangeInvalid(filters.dateAfter, filters.dateBefore)
+        || hasIncompleteSearchDraft(searchForm.current);
+      if (invalid) setFiltersOpen(true);
+      return !invalid;
+    },
+    chooseApplyPreset: (filters, category) => {
+      if (category !== "recommended" || !(filters.search.trim() || filters.creator.trim())) return category;
+      ipc.send({ kind: "Settings", command: { type: "patchBrowsing", payload: { patch: {
+        modVaultPreset: "all", modVaultSort: filters.sort,
+      } } } });
+      return "all";
+    },
   });
   const { search, searchScope, creator, sort, ranked, installFilter, dateField, dateAfter, dateBefore, minimumRating, maximumRating } = draft;
   const setSearch = (value: ModFilterState["search"]) => setFilter("search", value);
   const setSearchScope = (value: ModFilterState["searchScope"]) => setFilter("searchScope", value);
   const setCreator = (value: ModFilterState["creator"]) => setFilter("creator", value);
-  const setModType = (value: ModFilterState["modType"]) => setFilter("modType", value);
+  const applyModType = (modType: ModFilterState["modType"]) => setFilter("modType", modType);
   const setRanked = (value: ModFilterState["ranked"]) => setFilter("ranked", value);
   const setInstallFilter = (value: ModFilterState["installFilter"]) => setFilter("installFilter", value);
   const setDateField = (value: ModFilterState["dateField"]) => setFilter("dateField", value);
@@ -142,10 +163,10 @@ function VaultView({ busy }: { busy: boolean }) {
   // With filters never remembered (#447), the next visit starts from the
   // default preset. The sort the preset brought is not a filter and stays.
   useForgetFiltersOnLeave(() => {
-    if (useAppStore.getState().state.settings.browsing.modVaultPreset === "recommended") return;
+    if (useAppStore.getState().state.settings.browsing.modVaultPreset === "all") return;
     ipc.send({
       kind: "Settings",
-      command: { type: "patchBrowsing", payload: { patch: { modVaultPreset: "recommended" } } },
+      command: { type: "patchBrowsing", payload: { patch: { modVaultPreset: "all" } } },
     });
   });
 
@@ -162,7 +183,7 @@ function VaultView({ busy }: { busy: boolean }) {
     // A preset that narrows the list (recommended, favourites, my uploads,
     // UI mods) would hide the very mod that was asked for, so it gives way to
     // the whole vault. The sorting presets keep their order.
-    if (preset !== "all" && preset !== "rating" && preset !== "newest") choosePreset("all");
+    if (preset !== "all" && preset !== "rating" && preset !== "newest") choosePreset("all", "name");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -197,30 +218,15 @@ function VaultView({ busy }: { busy: boolean }) {
     }
   };
 
-  const choosePreset = (next: ModPreset) => {
-    const nextSort = presetSort(next);
-    applySort(nextSort);
-    if (browsing.modVaultPreset !== next || browsing.modVaultSort !== "") {
+  const choosePreset = (next: ModPreset, nextSort = sort) => {
+    selectPreset(next);
+    if (nextSort !== sort) applySort(nextSort);
+    if (browsing.modVaultPreset !== next || browsing.modVaultSort !== nextSort) {
       ipc.send({
         kind: "Settings",
-        command: {
-          type: "patchBrowsing",
-          // A preset brings its own order, so choosing one clears the
-          // remembered sort rather than fighting it on the next load.
-          payload: { patch: { modVaultPreset: next, modVaultSort: "" } },
-        },
+        command: { type: "patchBrowsing", payload: { patch: { modVaultPreset: next, modVaultSort: nextSort } } },
       });
     }
-  };
-
-  // The type quick filters (#812) apply at once, as a preset does, and keep
-  // the preset: "Most recent" with "Simulation mods" ticked is one question.
-  const chooseType = (clicked: "ui" | "sim") => {
-    const next = nextModType(effectiveModType(preset, applied.modType), clicked);
-    setModType(next);
-    setApplied((previous) => ({ ...previous, modType: next }));
-    setPage(1);
-    if (preset === "ui") choosePreset("rating");
   };
 
   // The `ui` preset left the row (#812). A preference or a saved search that
@@ -228,29 +234,13 @@ function VaultView({ busy }: { busy: boolean }) {
   // ticked, so the next preset chosen keeps the type instead of dropping it.
   useEffect(() => {
     if (preset !== "ui") return;
-    setModType("ui");
+    setFilter("modType", "ui");
     setApplied((previous) => ({ ...previous, modType: "ui" }));
-    choosePreset("rating");
+    choosePreset("all");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset]);
 
-  const clearSearch = () => {
-    reset({
-      search: "",
-      searchScope: "name",
-      creator: "",
-      sort: "rating",
-      modType: "all",
-      ranked: "all",
-      installFilter: "all",
-      dateField: "updated",
-      dateAfter: "",
-      dateBefore: "",
-      minimumRating: null,
-      maximumRating: null,
-    });
-    choosePreset("recommended");
-  };
+  const clearSearch = () => reset({ ...DEFAULT_MOD_FILTERS, sort });
 
   // `favorites` is local state the server has never heard of. It filters the
   // index loaded in memory rather than asking the server.
@@ -286,46 +276,51 @@ function VaultView({ busy }: { busy: boolean }) {
   // back with, not the one whose results are still on their way. Favourites
   // count what is left after every filter, not the starred total.
   const favoritePage = localPage(results, page, pageSize);
+  const currentSearch = sameVaultSearch(browseQuery, query);
   const totalPages = localFavorites
     ? favoritePage.totalPages
-    : (sameVaultSearch(browseQuery, query) ? browseTotalPages ?? 1 : 1);
+    : (currentSearch ? browseTotalPages ?? 1 : 1);
   const currentPage = localFavorites ? favoritePage.currentPage : Math.min(page, totalPages);
   const pageMods = localFavorites ? favoritePage.items : results;
   // A page the install filter emptied is not a search that found nothing:
   // see `vaultPageOutcome`.
   const outcome = vaultPageOutcome({
-    settled: localFavorites ? vaultStatus.type === "ready" : browseStatus.type === "ready",
+    settled: localFavorites ? vaultStatus.type === "ready" : browseStatus.type === "ready" && currentSearch,
     received: localFavorites ? results.length : browse.length,
     shown: pageMods.length,
     currentPage,
     totalPages,
   });
   const selected = pageMods.find((mod) => mod.uid === selectedUid) ?? pageMods[0] ?? null;
-  // Everything behind "More filters" that is not at its default, so the
-  // button says how much it is hiding.
-  const hiddenFilterCount = Number(ranked !== "all")
-    + Number(minimumRating !== null || maximumRating !== null)
-    + Number(installFilter !== "all")
-    + Number(dateAfter !== "" || dateBefore !== "");
+  const shownModType = effectiveModType(preset, draft.modType);
+  const countFilters = (filters: ModFilterState) =>
+    Number(filters.searchScope !== "name")
+    + Number(filters.ranked !== "all")
+    + Number(filters.minimumRating !== null || filters.maximumRating !== null)
+    + Number(filters.installFilter !== "all")
+    + Number(filters.dateAfter !== "" || filters.dateBefore !== "" || filters.dateField !== "updated");
+  const hiddenFilterCount = countFilters(draft);
+  const canClear = search || creator || shownModType !== "all" || hiddenFilterCount > 0
+    || applied.search || applied.creator || effectiveModType(preset, applied.modType) !== "all" || countFilters(applied) > 0;
   // The whole result, not the page: the server's total for its own search,
   // and the favourites counted after every filter. With the install filter
   // on, the server's total counts mods this page then hid, so the summary
   // falls back to what is on the page.
-  const serverTotal = sameVaultSearch(browseQuery, query) ? browseTotalRecords : null;
+  const serverTotal = currentSearch ? browseTotalRecords : null;
   const totalLabel = localFavorites
     ? t("mods.view.resultCount", { count: results.length })
     : applied.installFilter === "all" && serverTotal !== null
       ? t("mods.view.resultCount", { count: serverTotal })
       : t("maps.view.resultCount", { count: pageMods.length });
-  const shownModType = effectiveModType(preset, applied.modType);
-  const presetLabel = MOD_PRESETS.find(([key]) => key === preset)?.[1];
   const refresh = () => ipc.send({ kind: "Mods", command: { type: "searchVault", payload: { query } } });
 
   return (
     <>
       <SearchPanel
-        className="mod-search-panel"
-        activeCount={hiddenFilterCount + (creator.trim() ? 1 : 0)}
+        className="mod-search-panel search-panel-short-query"
+        formRef={searchForm}
+        foldOnSubmit={!dateRangeInvalid(dateAfter, dateBefore)}
+        activeCount={hiddenFilterCount + Number(Boolean(creator.trim())) + Number(shownModType !== "all")}
         onSubmit={(event) => {
           event.preventDefault();
           applySearch();
@@ -335,7 +330,9 @@ function VaultView({ busy }: { busy: boolean }) {
             {MOD_PRESET_BUTTONS.filter(([key]) => key !== "mine" || playerId !== null).map(([key, label]) => (
               <Button
                 key={key}
+                ref={key === "favorites" ? lastModPresetButton : undefined}
                 className={shownModPreset(preset) === key ? "active" : ""}
+                aria-pressed={shownModPreset(preset) === key}
                 onClick={() => choosePreset(key)}
                 title={
                   key === "favorites"
@@ -349,96 +346,108 @@ function VaultView({ busy }: { busy: boolean }) {
                 {key === "mine" && <Icon name="user" size={14} />} {t(label)}
               </Button>
             ))}
-            {/* The type, out of "More filters" and beside the presets (#812):
-                it is the filter people set most, and it narrows whichever
-                preset is chosen rather than replacing it, so it sits right of
-                the divider as a tick, like the replay search's toggles. */}
-            <span className="search-panel-divider" aria-hidden="true" />
-            <label className="search-panel-check">
-              <input type="checkbox" checked={shownModType === "ui"} onChange={() => chooseType("ui")} />
-              {t("mods.view.uiMods")}
-            </label>
-            <label className="search-panel-check">
-              <input type="checkbox" checked={shownModType === "sim"} onChange={() => chooseType("sim")} />
-              {t("mods.view.simMods")}
-            </label>
+            {preset !== "recommended" && (
+              <div className="mod-type-filters" role="group" aria-label={t("mods.view.type")}>
+                <span className="search-panel-divider" />
+                {(["ui", "sim"] as const).map((kind) => (
+                  <label key={kind} className="search-panel-check">
+                    <input
+                      type="checkbox"
+                      checked={shownModType === "all" || shownModType === kind}
+                      disabled={shownModType === kind}
+                      onChange={(event) => applyModType(event.target.checked ? "all" : kind === "ui" ? "sim" : "ui")}
+                    />
+                    {t(kind === "ui" ? "mods.vault.typeBadge.ui" : "mods.vault.typeBadge.sim")}
+                  </label>
+                ))}
+              </div>
+            )}
             <span className="spacer" />
             <VaultSavedSearches list="mods.vault" presets={browsing.searchPresets} category={preset}
               filters={draft} defaults={DEFAULT_MOD_FILTERS} categories={MOD_PRESETS} choices={MOD_FILTER_CHOICES}
               signedIn={playerId !== null} onApply={({ category, filters }) => {
+                if (dateRangeInvalid(filters.dateAfter, filters.dateBefore)) { setFiltersOpen(true); return; }
                 restore(filters, category);
                 ipc.send({ kind: "Settings", command: { type: "patchBrowsing", payload: { patch: { modVaultPreset: category, modVaultSort: filters.sort } } } });
               }} />
+          </>
+        )}
+        actions={(
+          <>
             <SearchPanelToggle expanded={filtersOpen} count={hiddenFilterCount} onClick={() => setFiltersOpen((open) => !open)} />
-            <Button onClick={clearSearch}>{t("mods.view.clear")}</Button>
+            {canClear && (
+              <Button onClick={clearSearch}>{t("mods.view.clear")}</Button>
+            )}
           </>
         )}
         advanced={filtersOpen ? (
           <div className="search-panel-advanced">
             <div className="search-panel-advanced-grid mods-advanced-grid">
+              <SearchField label={t("mods.view.searchIn")}>
+                <select
+                  className="search-panel-control"
+                  title={t("mods.view.searchInHint")}
+                  value={searchScope}
+                  onChange={(event) => setSearchScope(event.target.value as ModSearchScope)}
+                >
+                  <option value="name">{t("mods.view.searchIn.name")}</option>
+                  <option value="description">{t("mods.view.searchIn.description")}</option>
+                  <option value="exact">{t("mods.view.searchIn.exact")}</option>
+                </select>
+              </SearchField>
               <SearchField label={t("mods.view.ranking")}><select className="search-panel-control" value={ranked} onChange={(event) => setRanked(event.target.value as RankedFilter)}><option value="all">{t("mods.view.any")}</option><option value="ranked">{t("mods.view.rankedSafe")}</option><option value="unranked">{t("mods.view.unranked")}</option></select></SearchField>
               <SearchField label={t("mods.view.installation")}><select className="search-panel-control" value={installFilter} onChange={(event) => setInstallFilter(event.target.value as InstallFilter)}><option value="all">{t("mods.view.any")}</option><option value="installed">{t("mods.view.installed")}</option><option value="available">{t("mods.view.notInstalled")}</option><option value="updates">{t("mods.view.updatesAvailable")}</option></select></SearchField>
-              <RangeSlider
-                label={t("mods.view.reviewScore")}
-                min={0}
-                max={5}
-                step={0.5}
-                low={minimumRating}
-                high={maximumRating}
-                format={(value) => `${value}★`}
-                onChange={(low, high) => { setMinimumRating(low); setMaximumRating(high); }}
-              />
-              <SearchField label={t("mods.view.dateField")}><select className="search-panel-control" value={dateField} onChange={(event) => setDateField(event.target.value as DateField)}><option value="updated">{t("mods.view.lastUpdated")}</option><option value="uploaded">{t("mods.view.uploaded")}</option></select></SearchField>
-              <SearchField label={t("mods.view.after")}><DateInput className="search-panel-control" value={dateAfter} onChange={setDateAfter} /></SearchField>
-              <SearchField label={t("mods.view.before")}><DateInput className="search-panel-control" value={dateBefore} onChange={setDateBefore} /></SearchField>
+              <div className="mods-rating-period">
+                <RangeSlider
+                  label={t("mods.view.reviewScore")}
+                  min={0}
+                  max={5}
+                  step={0.5}
+                  low={minimumRating}
+                  high={maximumRating}
+                  format={(value) => `${value}★`}
+                  onChange={(low, high) => { setMinimumRating(low); setMaximumRating(high); }}
+                />
+                <div className="mods-period" role="group" aria-labelledby="mods-period-title">
+                  <div className="mods-period-heading">
+                    <span id="mods-period-title" className="search-panel-label">{t("mods.view.period")}</span>
+                    <div className="settings-segmented mods-period-mode" role="group" aria-label={t("mods.view.dateField")}>
+                      {(["updated", "uploaded"] satisfies DateField[]).map((field) => (
+                        <button
+                          type="button"
+                          key={field}
+                          className={dateField === field ? "is-active" : undefined}
+                          aria-pressed={dateField === field}
+                          onClick={() => setDateField(field)}
+                        >
+                          {t(field === "updated" ? "mods.view.period.updated" : "mods.view.period.uploaded")}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <SearchDateRange from={dateAfter} to={dateBefore} onFromChange={setDateAfter} onToChange={setDateBefore} validateOrder />
+                </div>
+              </div>
             </div>
           </div>
         ) : undefined}
       >
-        {/* The search row is the name, what it is matched against, the
-            creator and the button. The rest of the filters are behind "More
-            filters", and the sort sits over the results it orders. */}
-        <SearchField label={t("mods.view.mod")} className="search-panel-field-grow">
-          <input
-            className="search-panel-control"
-            value={search}
-            onChange={(event) => {
-              const value = event.target.value;
-              setSearch(value);
-              if (value.trim() && preset === "recommended") choosePreset("all");
-            }}
-            placeholder={t(searchScope === "description"
-              ? "mods.view.nameDescriptionUid"
-              : "mods.view.anyModName")}
-          />
-        </SearchField>
-        {/* Next to the box it governs, and visible without opening the
-            advanced panel: what a search matches is not an advanced question,
-            it is the first thing a result set that looks wrong raises. */}
-        <SearchField label={t("mods.view.searchIn")} className="search-panel-field-compact">
-          <select
-            className="search-panel-control"
-            title={t("mods.view.searchInHint")}
-            value={searchScope}
-            onChange={(event) => setSearchScope(event.target.value as ModSearchScope)}
-          >
-            <option value="name">{t("mods.view.searchIn.name")}</option>
-            <option value="description">{t("mods.view.searchIn.description")}</option>
-            <option value="exact">{t("mods.view.searchIn.exact")}</option>
-          </select>
-        </SearchField>
-        <SearchField label={t("mods.view.creator")} className="search-panel-field-grow">
-          <input
-            className="search-panel-control"
-            value={creator}
-            onChange={(event) => {
-              const value = event.target.value;
-              setCreator(value);
-              if (value.trim() && preset === "recommended") choosePreset("all");
-            }}
-            placeholder={t("mods.view.anyCreatorUploader")}
-          />
-        </SearchField>
+        <SearchInput
+          label={t("mods.view.mod")}
+          icon="mods"
+          title={t("mods.view.searchInHint")}
+          className="search-panel-short-name"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        <SearchInput
+          label={t("mods.view.creator")}
+          icon="user"
+          className="search-panel-short-author"
+          title={t("mods.view.anyCreatorUploader")}
+          value={creator}
+          onChange={(event) => setCreator(event.target.value)}
+        />
         <SearchPanelSubmit />
       </SearchPanel>
 
@@ -470,15 +479,17 @@ function VaultView({ busy }: { busy: boolean }) {
             title={t("mods.view.emptyMine")}
             hint={t("mods.view.emptyMineHint")}
           />
+        ) : preset === "recommended" ? (
+          <EmptyState bordered icon="mods" title={t("mods.view.noRecommendedMatch")}>
+            <Button variant="primary" onClick={() => choosePreset("all")}>{t("mods.view.searchAll")}</Button>
+          </EmptyState>
         ) : (
           <EmptyState
             bordered
             icon={vault.length === 0 ? "mods" : "search"}
             title={t(vault.length === 0 ? "mods.view.emptyVault" : "mods.view.noMatch")}
             hint={t(vault.length === 0 ? "mods.view.emptyVaultHint" : "mods.view.noMatchHint")}
-          >
-            {vault.length > 0 && <Button onClick={clearSearch}>{t("maps.view.clear")}</Button>}
-          </EmptyState>
+          />
         )
       ) : outcome.kind !== "waiting" ? (
         <>
@@ -486,16 +497,12 @@ function VaultView({ busy }: { busy: boolean }) {
             className={!localFavorites && browseStatus.type === "loading" ? "mods-vault-layout is-stale-results" : "mods-vault-layout"}
             aria-busy={!localFavorites && browseStatus.type === "loading"}
           >
-            {/* Over the grid's column only, as the leaderboard has it over its
-                table: what the search found on the left, and at the grid's top
-                right the order it is in and the way to ask again. */}
+            {/* Keep result count, sorting and refresh together over the grid. */}
             <div className="mods-summary">
               <div className="mods-summary-count">
                 <Icon name="mods" size={16} />
                 <strong>{totalLabel}</strong>
-                {presetLabel && <span className="muted">{t(presetLabel)}</span>}
               </div>
-              <span className="spacer" />
               <label className="mods-summary-sort">
                 <span className="muted">{t("mods.view.sortBy")}</span>
                 <select className="search-panel-control" value={sort} onChange={(event) => chooseSort(event.target.value as ModSort)}>

@@ -1075,7 +1075,7 @@ export const INITIAL_STATE: AppState = {
       "favoriteMods": [],
       "whitelistedHosts": [],
       "mapVaultPreset": "recommended",
-      "modVaultPreset": "recommended",
+      "modVaultPreset": "all",
       "mapVaultSort": "",
       "modVaultSort": "",
       "vaultPageSize": 0,

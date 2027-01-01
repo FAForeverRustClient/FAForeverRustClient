@@ -178,8 +178,11 @@ export function filterLocalReplays(
 
 export function localReplayAdvancedFilterCount(query: LocalReplayQuery): number {
   return [
-    query.exactPlayer,
-    // The slot filter sits under More filters (#791).
+    query.exactPlayer !== EMPTY_LOCAL_REPLAY_QUERY.exactPlayer,
+    query.gameMode !== "",
+    query.status !== "all",
+    query.minRating !== null || query.maxRating !== null,
+    query.minDurationMinutes !== null,
     query.playerSlot != null,
     query.mod !== "",
     query.title !== "",

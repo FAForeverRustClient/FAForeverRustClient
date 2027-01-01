@@ -42,7 +42,7 @@ pub(super) fn choices(
     on_change: impl Fn(&mut ReplaysView, Option<&str>, &mut Window, &mut Context<ReplaysView>) + 'static,
     cx: &mut Context<ReplaysView>,
 ) -> AnyElement {
-    choices_with_action(id, label, any, options, selected, on_change, None, cx)
+    choices_with_action(id, label, any, options, selected, on_change, None, true, cx)
 }
 
 /// An entry above the choices that acts on the list itself, such as "Manage
@@ -58,6 +58,7 @@ pub(super) fn choices_with_action(
     selected: &[String],
     on_change: impl Fn(&mut ReplaysView, Option<&str>, &mut Window, &mut Context<ReplaysView>) + 'static,
     action: Option<ChoicesAction>,
+    show_label: bool,
     cx: &mut Context<ReplaysView>,
 ) -> AnyElement {
     for value in selected {
@@ -76,55 +77,50 @@ pub(super) fn choices_with_action(
     let on_change = std::rc::Rc::new(on_change);
     let weak = cx.weak_entity();
     let selected = selected.to_vec();
-    vault::field(
-        label,
-        vault::field_multi_select(id, summary.clone(), !selected.is_empty(), cx)
-            .accessibility_label(format!("{}: {summary}", t(label)))
-            .disabled(options.is_empty() && action.is_none())
-            .accessible_menu(move |mut menu, _, _| {
-                if let Some((key, act)) = action.clone() {
-                    menu = menu
-                        .item(
-                            PopupMenuItem::new(t(key))
-                                .on_click(move |_, window, cx| act(window, cx)),
-                        )
-                        .separator();
-                }
-                if !selected.is_empty() {
-                    let weak = weak.clone();
-                    let on_change = on_change.clone();
-                    menu = menu
-                        .item(
-                            PopupMenuItem::new(t("designSystem.multiSelect.clear")).on_click(
-                                move |_, window, cx| {
-                                    let _ = weak
-                                        .update(cx, |view, cx| on_change(view, None, window, cx));
-                                },
-                            ),
-                        )
-                        .separator();
-                }
-                for (id, title) in &options {
-                    let weak = weak.clone();
-                    let on_change = on_change.clone();
-                    let value = id.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(title.clone())
-                            .checked(selected.contains(id))
-                            .on_click(move |_, window, cx| {
-                                let _ = weak.update(cx, |view, cx| {
-                                    on_change(view, Some(&value), window, cx)
-                                });
-                            }),
-                    );
-                }
-                menu
-            }),
-        cx,
-    )
-    .min_w(px(132.))
-    .flex_1()
-    .into_any_element()
+    let control = vault::field_multi_select(id, summary.clone(), !selected.is_empty(), cx)
+        .accessibility_label(format!("{}: {summary}", t(label)))
+        .disabled(options.is_empty() && action.is_none())
+        .accessible_menu(move |mut menu, _, _| {
+            if let Some((key, act)) = action.clone() {
+                menu = menu
+                    .item(PopupMenuItem::new(t(key)).on_click(move |_, window, cx| act(window, cx)))
+                    .separator();
+            }
+            if !selected.is_empty() {
+                let weak = weak.clone();
+                let on_change = on_change.clone();
+                menu = menu
+                    .item(
+                        PopupMenuItem::new(t("designSystem.multiSelect.clear")).on_click(
+                            move |_, window, cx| {
+                                let _ =
+                                    weak.update(cx, |view, cx| on_change(view, None, window, cx));
+                            },
+                        ),
+                    )
+                    .separator();
+            }
+            for (id, title) in &options {
+                let weak = weak.clone();
+                let on_change = on_change.clone();
+                let value = id.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(title.clone())
+                        .checked(selected.contains(id))
+                        .on_click(move |_, window, cx| {
+                            let _ = weak
+                                .update(cx, |view, cx| on_change(view, Some(&value), window, cx));
+                        }),
+                );
+            }
+            menu
+        });
+    let field = if show_label {
+        vault::field(label, control, cx)
+    } else {
+        div().min_w_0().child(control)
+    };
+    field.min_w(px(132.)).flex_1().into_any_element()
 }
 
 pub(super) fn toggle(current: &mut Vec<String>, value: Option<&str>) {

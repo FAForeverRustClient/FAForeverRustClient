@@ -6,13 +6,12 @@ import { useVaultFilters, useVaultSearch } from "./useVaultFilters";
 vi.mock("../../ipc/client");
 afterEach(cleanup);
 type Filter = { search: string; sort: "rating" | "name" };
-const presetSort = (preset: "recommended" | "all") => preset === "all" ? "name" : "rating";
 
 describe("shared vault filter ownership", () => {
   it("keeps draft edits through paging and sort changes until explicitly applied", () => {
     const { result } = renderHook(() => useVaultFilters<Filter, "all" | "recommended">({
       initial: { search: "old", sort: "rating" }, initialPage: 3,
-      memoryKey: "test.vault", preset: "recommended", presetSort,
+      memoryKey: "test.vault", preset: "recommended",
     }));
     act(() => result.current.setFilter("search", "new"));
     expect(result.current.applied.search).toBe("old");
@@ -28,14 +27,17 @@ describe("shared vault filter ownership", () => {
   });
 
   it("preserves a restored sort on mount and resets every field together", () => {
-    const { result, rerender } = renderHook(({ preset }: { preset: "all" | "recommended" }) => useVaultFilters<Filter, "all" | "recommended">({
+    const { result } = renderHook(() => useVaultFilters<Filter, "all" | "recommended">({
       initial: { search: "saved", sort: "name" }, initialPage: 2,
-      memoryKey: "test.vault.reset", preset, presetSort,
-    }), { initialProps: { preset: "recommended" } });
+      memoryKey: "test.vault.reset", preset: "recommended",
+    }));
     expect(result.current.applied.sort).toBe("name");
-    rerender({ preset: "all" });
-    rerender({ preset: "recommended" });
-    expect(result.current.draft.sort).toBe("rating");
+    act(() => result.current.selectPreset("all"));
+    expect(result.current.preset).toBe("all");
+    expect(result.current.page).toBe(1);
+    act(() => result.current.selectPreset("recommended"));
+    expect(result.current.draft.sort).toBe("name");
+    expect(result.current.applied.sort).toBe("name");
     act(() => result.current.reset({ search: "", sort: "rating" }));
     expect(result.current.applied).toEqual(result.current.draft);
     expect(result.current.applied.search).toBe("");
@@ -74,11 +76,36 @@ describe("shared vault filter ownership", () => {
 
 it("restores a saved search and keeps its sort when the category preference arrives", () => {
   const { result, rerender } = renderHook(({ preset }: { preset: "all" | "recommended" }) => useVaultFilters<Filter, "all" | "recommended">({
-    initial: { search: "", sort: "rating" }, initialPage: 4, memoryKey: "test.saved.vault", preset, presetSort,
+    initial: { search: "", sort: "rating" }, initialPage: 4, memoryKey: "test.saved.vault", preset,
   }), { initialProps: { preset: "recommended" } });
   act(() => result.current.restore({ search: "Saved", sort: "rating" }, "all"));
   rerender({ preset: "all" });
   expect(result.current.draft).toEqual({ search: "Saved", sort: "rating" });
   expect(result.current.applied).toEqual(result.current.draft);
   expect(result.current.page).toBe(1);
+});
+
+it("keeps pending edits across page and sort, validates and cancels when unmounted", () => {
+  vi.useFakeTimers();
+  try {
+    const { result, unmount } = renderHook(() => useVaultFilters<Filter, "all">({
+      initial: { search: "old", sort: "rating" }, initialPage: 3,
+      memoryKey: "test.debounce", preset: "all", canApply: (f) => f.search !== "invalid",
+    }));
+    act(() => result.current.setFilter("search", "invalid"));
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(result.current.applied.search).toBe("old");
+    act(() => result.current.setFilter("search", "valid"));
+    act(() => { vi.advanceTimersByTime(500); });
+    act(() => result.current.applySort("name"));
+    act(() => result.current.setPage(2));
+    act(() => { vi.advanceTimersByTime(499); });
+    expect(result.current.applied.search).toBe("old");
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(result.current.applied).toEqual({ search: "valid", sort: "name" });
+    expect(result.current.page).toBe(1);
+    act(() => result.current.setFilter("search", "other"));
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { cleanup(); vi.useRealTimers(); }
 });

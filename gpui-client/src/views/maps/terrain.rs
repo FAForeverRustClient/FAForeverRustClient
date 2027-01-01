@@ -168,7 +168,7 @@ impl MapsView {
                 ));
             }
         }
-        field.flex_basis(px(200.)).max_w_full()
+        field.w(px(220.)).flex_none().max_w_full()
     }
 
     pub(super) fn terrain_fields(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -198,7 +198,13 @@ impl MapsView {
             },
             cx,
         );
-        fields.push(vault::field("maps.terrain.water", water, cx).into_any_element());
+        fields.push(
+            vault::field("maps.terrain.water", water, cx)
+                .w(px(150.))
+                .flex_none()
+                .max_w_full()
+                .into_any_element(),
+        );
         let mut choices = vec![(Biome::Any, t("maps.view.any"))];
         choices.extend(
             state
@@ -208,6 +214,12 @@ impl MapsView {
                 .map(|(i, name)| (Biome::Named(i), name.clone())),
         );
         choices.push((Biome::Unknown, t("maps.terrain.unknown")));
+        let biome_width = match state.biome {
+            Biome::Named(index) => state.biomes.get(index).map_or(160., |name| {
+                (40. + 8. * name.chars().count() as f32).clamp(160., 320.)
+            }),
+            _ => 160.,
+        };
         let owner = cx.weak_entity();
         let biome = choose(
             "maps-terrain-biome",
@@ -221,7 +233,13 @@ impl MapsView {
             },
             cx,
         );
-        fields.push(vault::field("maps.generate.biome", biome, cx).into_any_element());
+        fields.push(
+            vault::field("maps.generate.biome", biome, cx)
+                .w(px(biome_width))
+                .flex_none()
+                .max_w_full()
+                .into_any_element(),
+        );
         fields
     }
 }

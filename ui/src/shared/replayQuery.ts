@@ -69,25 +69,21 @@ export function personalReplayQuery(player: string, after: string): ReplayQuery 
     : { ...EMPTY_REPLAY_QUERY };
 }
 
-/**
- * The featured mod every co-op game runs.
- *
- * Here rather than beside the search form because the count below has to know
- * it: co-op is chosen from the *visible* game-mode control, and a filter the
- * reader can see is not one to warn them about.
- */
+/** Co-op is selected as a game mode, but stored as a featured mod. */
 export const COOP_FEATURED_MOD = "coop";
 
 /** Number of logical filters hidden by the replay search's compact view. */
 export function advancedReplayFilterCount(query: ReplayQuery): number {
   return [
-    // `exactPlayer` is not in here: it sits in the search bar next to "Recent
-    // only", so it is neither hidden nor a surprise. Nor are the game mode,
-    // the rating range or the date range, which are all in the row the reader
-    // is looking at. Nor are duration, players in the game, map size and
-    // review score, which moved up beside the rating into the search panel's
-    // always-visible row of sliders.
-    // The player's slot sits under More filters (#791).
+    query.exactPlayer !== EMPTY_REPLAY_QUERY.exactPlayer,
+    query.leaderboards.length > 0 || query.featuredMods.includes(COOP_FEATURED_MOD),
+    query.featuredMods.some((mod) => mod !== COOP_FEATURED_MOD),
+    isRecentBound(query.after) || query.before !== "",
+    query.minRating !== null || query.maxRating !== null,
+    query.minDurationMinutes !== null || query.maxDurationMinutes !== null,
+    query.minPlayers !== null || query.maxPlayers !== null,
+    query.mapMinSizeKm !== null || query.mapMaxSizeKm !== null,
+    query.minReviewScore !== null || query.maxReviewScore !== null,
     query.playerSlot != null,
     query.title.trim() !== "",
     query.host !== "",
@@ -98,8 +94,6 @@ export function advancedReplayFilterCount(query: ReplayQuery): number {
     query.rankedMapOnly,
     // The reader's tags, which arrive as the ids of the games carrying them.
     (query.replayIds ?? []).length > 0,
-    // Not the game type (the featured mod) or the page size: both moved up
-    // into the search panel's first row.
     query.onlyRanked,
   ].filter(Boolean).length;
 }

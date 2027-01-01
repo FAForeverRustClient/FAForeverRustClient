@@ -28,7 +28,6 @@
   padding: var(--space-2);
 }
 
-/* Toolbar actions after the spacer sit at the window's right edge. */
 .search-panel-secondary > .spacer + .replay-saved-searches > .replay-saved-searches-popover {
   right: 0;
   left: auto;

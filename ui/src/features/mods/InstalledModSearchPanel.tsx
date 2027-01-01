@@ -1,14 +1,9 @@
-// The installed library's search panel: the preset chips along the top, the
-// name and the creator under them, and the rest behind "More filters". The
-// filters are `useInstalledModFilters`'; this only draws them, and whether the
-// extra fields are unfolded. What is done to the library as a whole sits on
-// the summary row over the grid (`InstalledModSummary`).
-
 import { useState } from "react";
 import { Button } from "../../design-system/Button";
 import { RangeSlider } from "../../design-system/RangeSlider";
 import {
   SearchField,
+  SearchInput,
   SearchPanel,
   SearchPanelToggle,
 } from "../../design-system/SearchPanel";
@@ -44,17 +39,13 @@ export function InstalledModSearchPanel({
       className="installed-mod-search-panel"
       activeCount={hiddenFilterCount + (creator.trim() ? 1 : 0)}
       onSubmit={(event) => event.preventDefault()}
-      secondary={(
+      secondary={(favoriteCount > 0 || updatesCount > 0) && (
         <>
           {([
             ["all", t("mods.view.preset.all")],
             ...(favoriteCount > 0
               ? [["favorites", `${t("mods.view.preset.favorites")} (${favoriteCount})`]]
               : []),
-            ["enabled", t("mods.installed.enabled")],
-            ["disabled", t("mods.installed.disabled")],
-            ["ui", t("mods.installed.uiMods")],
-            ["sim", t("mods.installed.simMods")],
             ...(updatesCount > 0
               ? [["updates", `${t("mods.view.updatesAvailable")} (${updatesCount})`]]
               : []),
@@ -62,18 +53,24 @@ export function InstalledModSearchPanel({
             <Button
               key={key}
               className={`installed-mod-preset-${key}${preset === key ? " active" : ""}`}
+              aria-pressed={preset === key}
               onClick={() => choosePreset(key)}
             >
               {label}
             </Button>
           ))}
-          <span className="spacer" />
+        </>
+      )}
+      actions={(
+        <>
           <SearchPanelToggle
             expanded={filtersOpen}
             count={hiddenFilterCount}
             onClick={() => setFiltersOpen((open) => !open)}
           />
-          <Button onClick={clearSearch}>{t("mods.view.clear")}</Button>
+          {(search || creator || hiddenFilterCount > 0) && (
+            <Button onClick={clearSearch}>{t("mods.view.clear")}</Button>
+          )}
         </>
       )}
       advanced={filtersOpen ? (
@@ -131,22 +128,21 @@ export function InstalledModSearchPanel({
     >
       {/* The search row is the name and the creator; the list narrows as
           they are typed, so there is no button to press. */}
-      <SearchField label={t("mods.view.mod")} className="search-panel-field-grow">
-        <input
-          className="search-panel-control"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder={t("mods.installed.searchInstalledMods")}
-        />
-      </SearchField>
-      <SearchField label={t("mods.view.creator")} className="search-panel-field-grow">
-        <input
-          className="search-panel-control"
-          value={creator}
-          onChange={(event) => setCreator(event.target.value)}
-          placeholder={t("mods.view.anyCreatorUploader")}
-        />
-      </SearchField>
+      <SearchInput
+        label={t("mods.view.mod")}
+        icon="mods"
+        className="search-panel-field-grow"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+      />
+      <SearchInput
+        label={t("mods.view.creator")}
+        icon="user"
+        className="search-panel-field-grow"
+        title={t("mods.view.anyCreatorUploader")}
+        value={creator}
+        onChange={(event) => setCreator(event.target.value)}
+      />
     </SearchPanel>
   );
 }

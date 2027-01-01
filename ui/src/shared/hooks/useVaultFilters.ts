@@ -1,56 +1,84 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { useDebouncedSearch } from "./useDebouncedSearch";
 import { useRememberFilter } from "../filterMemory";
 
 /** Draft fields change freely; only an applied snapshot owns results and paging. */
 export function useVaultFilters<F extends { sort: string }, P extends string>({
-  initial, initialPage, memoryKey, preset, presetSort,
+  initial, initialPage, memoryKey, preset: initialPreset, canApply, chooseApplyPreset,
 }: {
   initial: F;
   initialPage: number;
   memoryKey: string;
   preset: P;
-  presetSort: (preset: P) => F["sort"];
+  canApply?: (filters: F) => boolean;
+  chooseApplyPreset?: (filters: F, preset: P) => P;
 }) {
+  const [preset, setPreset] = useState(initialPreset);
   const [draft, setDraft] = useState(initial);
-  const [applied, setApplied] = useState(initial);
-  const [page, setPage] = useState(initialPage);
+  const [applied, updateApplied] = useState(initial);
+  const [page, updatePage] = useState(initialPage);
   useRememberFilter(memoryKey, applied);
 
-  const setFilter = <K extends keyof F>(key: K, value: F[K]) =>
-    setDraft((previous) => ({ ...previous, [key]: value }));
-  const patchDraft = (patch: Partial<F>) => setDraft((previous) => ({ ...previous, ...patch }));
+  const apply = () => {
+    if (canApply && !canApply(draft)) return;
+    const nextPreset = chooseApplyPreset?.(draft, preset) ?? preset;
+    setPreset(nextPreset);
+    if (JSON.stringify(draft) !== JSON.stringify(applied)) updateApplied(draft);
+    updatePage(1);
+  };
 
-  const lastPreset = useRef(preset);
-  useEffect(() => {
-    // A restored sort belongs to the reader. Only a changed preset replaces it.
-    if (lastPreset.current === preset) return;
-    lastPreset.current = preset;
-    const sort = presetSort(preset);
-    setDraft((previous) => ({ ...previous, sort }));
-    setApplied((previous) => ({ ...previous, sort }));
-  }, [preset, presetSort]);
+  const debounce = useDebouncedSearch(() => {
+    if (JSON.stringify(draft) !== JSON.stringify(applied)) apply();
+  });
+
+  const setFilter = <K extends keyof F>(key: K, value: F[K]) => {
+    setDraft((previous) => ({ ...previous, [key]: value }));
+    debounce.schedule();
+  };
+  const patchDraft = (patch: Partial<F>) => {
+    setDraft((previous) => ({ ...previous, ...patch }));
+    debounce.schedule();
+  };
+
+  // Category, page and sort keep the unsaved draft and apply immediately
+  // to the last executed query; the pending edit retains its own deadline.
+  const selectPreset = (category: P) => {
+    setPreset(category);
+    updatePage(1);
+  };
+
+  const setPage: typeof updatePage = (page) => {
+    updatePage(page);
+  };
+  const setApplied: typeof updateApplied = (filters) => {
+    debounce.cancel();
+    updateApplied(filters);
+  };
 
   const applySearch = () => {
-    setApplied(draft);
-    setPage(1);
+    debounce.cancel();
+    apply();
   };
+
   const applySort = (sort: F["sort"]) => {
-    setFilter("sort", sort);
-    setApplied((previous) => ({ ...previous, sort }));
-    setPage(1);
+    setDraft((previous) => ({ ...previous, sort }));
+    updateApplied((previous) => ({ ...previous, sort }));
+    updatePage(1);
   };
+
   const reset = (filters: F) => {
+    debounce.cancel();
     setDraft(filters);
-    setApplied(filters);
-    setPage(1);
+    updateApplied(filters);
+    updatePage(1);
   };
 
   const restore = (filters: F, category: P) => {
-    lastPreset.current = category;
+    setPreset(category);
     reset(filters);
   };
 
-  return { draft, setFilter, patchDraft, applied, setApplied, page, setPage, applySearch, applySort, reset, restore };
+  return { preset, selectPreset, draft, setFilter, patchDraft, applied, setApplied, page, setPage, applySearch, applySort, reset, restore };
 }
 
 /**

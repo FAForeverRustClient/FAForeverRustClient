@@ -11,6 +11,7 @@ interface SearchPanelFold {
   toggle: ReactNode;
   /** Folds the panel again, once its search has been asked. */
   fold: () => void;
+  unfold: () => void;
   panelId: string;
 }
 
@@ -34,6 +35,7 @@ export function useSearchPanelFold(activeCount = 0): SearchPanelFold {
     className: narrow && !open ? " is-folded" : "",
     panelId,
     fold: () => setOpen(false),
+    unfold: () => setOpen(true),
     toggle: narrow ? (
       <Button
         className="search-panel-fold"

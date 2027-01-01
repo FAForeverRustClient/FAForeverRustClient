@@ -32,20 +32,17 @@ describe("advancedReplayFilterCount", () => {
       maxRating: 2000,
       mapMinPlayers: 4,
       mapMaxPlayers: 8,
-    })).toBe(2);
+    })).toBe(3);
   });
 
-  it("does not count what the visible row already shows", () => {
-    // The game mode, the rating range and, since the two swapped places, the
-    // date range: all of them are in the row above the button that carries
-    // this count.
+  it("counts game mode, rating and date once each", () => {
     expect(advancedReplayFilterCount({
       ...EMPTY_REPLAY_QUERY,
       leaderboards: ["1v1"],
       minRating: 1000,
       after: "2026-01-01",
       before: "2026-08-11",
-    })).toBe(0);
+    })).toBe(3);
   });
 
   it("counts the player's slot, which sits under More filters (#791)", () => {
@@ -58,27 +55,27 @@ describe("advancedReplayFilterCount", () => {
     expect(advancedReplayFilterCount({ ...EMPTY_REPLAY_QUERY, title: "  " })).toBe(0);
   });
 
-  it("does not count the sliders in the always-visible row", () => {
+  it("counts each hidden slider once", () => {
     expect(advancedReplayFilterCount({
       ...EMPTY_REPLAY_QUERY,
       minDurationMinutes: 5,
       minPlayers: 4,
       mapMaxSizeKm: 10,
       minReviewScore: 3,
-    })).toBe(0);
+    })).toBe(4);
   });
 
-  it("does not count the game type or the page size, which sit in the first row", () => {
+  it("counts game type and co-op mode separately and ignores pagination", () => {
     expect(advancedReplayFilterCount({
       ...EMPTY_REPLAY_QUERY,
       featuredMods: ["fafbeta"],
       pageSize: 100,
-    })).toBe(0);
-    // Co-op is chosen from the visible game-mode control, not from the panel.
+    })).toBe(1);
     expect(advancedReplayFilterCount({
       ...EMPTY_REPLAY_QUERY,
-      featuredMods: ["coop"],
-    })).toBe(0);
+      leaderboards: ["1v1"],
+      featuredMods: ["coop", "fafbeta"],
+    })).toBe(2);
   });
 });
 

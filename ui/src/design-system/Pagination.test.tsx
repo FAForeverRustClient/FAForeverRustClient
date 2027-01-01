@@ -137,3 +137,34 @@ describe("Pagination component", () => {
     expect(markup).not.toContain(String.raw`aria-label="Next page" disabled`);
   });
 });
+
+describe("replay numbered last page", () => {
+  const renderPager = (currentPage: number, totalPages: number | null, hasMore = false) =>
+    renderToStaticMarkup(<Pagination currentPage={currentPage} totalPages={totalPages} hasMore={hasMore} showNumberedLast onPageChange={() => {}} />);
+  it("adds a real final page with a gap at the beginning and the middle", () => {
+    for (const page of [1, 17]) {
+      const markup = renderPager(page, 34);
+      expect(markup).toContain('aria-label="Page 34"');
+      expect(markup.match(/aria-label="Page 34"/g)).toHaveLength(1);
+      expect(markup).toContain("pagination-ellipsis");
+      expect(markup).not.toContain('aria-label="Last page (34)"');
+    }
+  });
+  it("does not duplicate the last page already in the window or the current last", () => {
+    for (const page of [30, 34]) {
+      const markup = renderPager(page, 34);
+      expect(markup.match(/aria-label="Page 34"/g)).toHaveLength(1);
+      expect(markup).not.toContain("pagination-ellipsis");
+      if (page === 34) expect(markup).toContain('aria-label="Page 34" aria-current="page"');
+    }
+    expect(renderPager(1, 1)).toBe("");
+  });
+  it("adds no ellipsis for exactly one adjacent page and none when the total is unknown", () => {
+    const markup = renderPager(1, 10);
+    expect(markup).toContain('aria-label="Page 10"');
+    expect(markup).not.toContain("pagination-ellipsis");
+    expect(renderPager(1, null, true)).not.toContain("Last page");
+    expect(renderPager(34, 34, true)).not.toContain("Last page");
+    expect(renderPager(34, 34, true)).toContain('aria-label="Page 35"');
+  });
+});

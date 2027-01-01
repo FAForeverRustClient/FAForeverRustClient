@@ -8,6 +8,8 @@
 }
 
 .search-panel-primary,
+.search-panel-query,
+.search-panel-actions,
 .search-panel-secondary {
   display: flex;
   min-width: 0;
@@ -16,15 +18,80 @@
   gap: var(--space-2);
 }
 
+.search-panel-catalogue {
+  container-type: inline-size;
+  gap: var(--space-2);
+}
+
+.search-panel-query {
+  flex: 1 1 370px;
+}
+
+.search-panel-actions {
+  margin-inline-start: auto;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.search-panel-actions > .btn-ghost,
+.search-panel-actions > .multi-select > .btn-ghost,
+.search-panel-secondary > .btn-ghost[aria-pressed] {
+  padding-inline: var(--space-2);
+  gap: 5px;
+  font-size: 13px;
+}
+
+.search-panel-actions > .btn-ghost,
+.search-panel-actions > .multi-select > .btn-ghost {
+  min-height: 34px;
+}
+
+.search-panel-catalogue .search-panel-secondary {
+  gap: var(--space-1);
+}
+
+.search-panel-secondary > .btn-ghost[aria-pressed="false"]:not(:hover) {
+  color: var(--color-muted);
+  border-color: transparent;
+}
+
+.search-panel-query > .search-panel-field-grow {
+  flex-basis: 130px;
+}
+
+.search-panel-input {
+  position: relative;
+  min-width: 0;
+}
+
+.search-panel-input > svg {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: 10px;
+  transform: translateY(-50%);
+  color: var(--color-muted);
+  pointer-events: none;
+}
+
+.search-panel-input > svg + input {
+  padding-inline-start: 33px;
+}
+
+.search-panel-input input::placeholder {
+  color: var(--color-muted);
+  opacity: 1;
+}
+
+.search-panel-input input:focus-visible {
+  outline: 1px solid var(--color-accent);
+  outline-offset: -1px;
+}
+
 .search-panel-secondary > .spacer {
   flex: 1 1 auto;
 }
 
-/* What follows the spacer belongs on the right, wrapped or not. On a narrow
-   window those controls wrap onto a line of their own, and the spacer stays
-   behind at the end of the line above, so "More filters" and "Clear" landed
-   on the left under the presets. An automatic left margin pushes the first
-   of them right on whichever line it ends up on, and the rest follow it. */
+/* Keep saved searches at the trailing edge even after a line break. */
 .search-panel-secondary > .spacer + * {
   margin-left: auto;
 }
@@ -61,9 +128,9 @@
 }
 
 .search-panel-secondary > .btn-ghost.active {
-  color: var(--color-accent-contrast);
-  background: var(--color-accent);
-  border-color: var(--color-accent);
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--color-accent) 25%, var(--color-border));
   font-weight: 600;
 }
 
@@ -95,6 +162,12 @@
   font-weight: 600;
   letter-spacing: 0.03em;
   text-transform: uppercase;
+}
+
+.search-panel:has(.search-panel-input) .search-panel-label {
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .search-panel-control {
@@ -142,10 +215,7 @@ button.search-panel-control {
   gap: 6px;
 }
 
-/* A button like the ones beside it. It used to be a line of muted text, which
-   read as a caption rather than as the way to the rest of the filters. Open,
-   it stays pressed in, quieter than the accent the presets use for the one
-   chosen: it shows a panel, it does not choose anything. */
+/* Keep an expanded filter toggle distinct from the primary submit button. */
 .search-panel-toggle[aria-expanded="true"] {
   background: var(--color-surface-raised);
   border-color: var(--color-border-strong);
@@ -187,5 +257,111 @@ button.search-panel-control {
 
   .search-panel-submit {
     flex: 1 1 auto;
+  }
+}
+
+.search-panel-short-query .search-panel-query {
+  flex: 0 1 auto;
+}
+
+.search-panel-short-query .search-panel-short-name {
+  width: 150px;
+  max-width: 100%;
+}
+
+.search-panel-short-query .search-panel-short-author {
+  width: 112px;
+  max-width: 100%;
+}
+
+.search-number-range-fields,
+.search-number-bound {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.search-number-range-fields {
+  gap: var(--space-2);
+}
+
+.search-number-bound {
+  flex: 0 1 auto;
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+.search-number-bound input.search-panel-control {
+  width: 44px;
+  padding-inline: var(--space-1);
+  text-align: center;
+  appearance: textfield;
+}
+
+.search-number-bound input::-webkit-inner-spin-button,
+.search-number-bound input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.search-number-range-error {
+  color: var(--color-error-text);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.search-number-bound input[aria-invalid="true"] {
+  border-color: var(--color-error);
+}
+
+.search-date-range {
+  container: search-date-range / inline-size;
+}
+
+.search-date-range-fields {
+  display: flex;
+  flex-wrap: wrap;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.search-date-bound {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 0;
+  padding-inline-start: var(--space-2);
+}
+
+.search-date-bound + .search-date-bound {
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.search-date-bound label {
+  flex: none;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.search-date-bound input.search-panel-control {
+  height: 32px;
+  border: 0;
+  background: transparent;
+}
+
+.search-date-bound input.search-panel-control:focus-visible {
+  outline-offset: -2px;
+}
+
+@container search-date-range (width < 320px) {
+  .search-date-bound {
+    flex-basis: 100%;
+  }
+
+  .search-date-bound + .search-date-bound {
+    border-block-start: 1px solid var(--color-border);
+    border-inline-start: 0;
   }
 }

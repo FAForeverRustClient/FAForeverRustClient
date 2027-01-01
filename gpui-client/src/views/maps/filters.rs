@@ -4,15 +4,17 @@ use std::rc::Rc;
 
 use faf_domain::protocol::vault_query::MapSortField;
 use faf_domain::state::maps::base_folder_name;
+use gpui_kit::base::slider::SliderState;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::slider::{SliderEvent, SliderValue};
 use gpui_kit::component::Sizable;
 use gpui_kit::prelude::FluentBuilder;
 use serde_json::{json, Value};
 
 use super::*;
 use crate::views::date_input;
-use crate::views::replays::slider::{RangeField, Scale};
+use crate::views::replays::slider::{RangeField, ReplaySlider, Scale};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Preset {
@@ -81,6 +83,14 @@ impl Preset {
             Self::Ranked => "ranked",
             Self::Custom => "custom",
             Self::BuiltIn => "builtin",
+        }
+    }
+
+    // Older saved categories also encoded the initial sort order.
+    fn scope(self) -> Self {
+        match self {
+            Self::Rating | Self::Newest | Self::Played | Self::Ranked => Self::All,
+            _ => self,
         }
     }
 
@@ -243,6 +253,10 @@ impl Filters {
             &value["draft"]
         };
         self.restore_fields(fields, online);
+        if !online && self.preset == Preset::Ranked {
+            self.preset = Preset::All;
+            self.query.ranked = Some(true);
+        }
     }
 
     fn restore_fields(&mut self, fields: &Value, online: bool) {
@@ -552,30 +566,27 @@ pub(super) struct FilterForm {
 }
 
 impl FilterForm {
-    pub fn new(value: &Filters, name_hint: &str, window: &mut Window, cx: &mut App) -> Self {
+    pub fn new(value: &Filters, window: &mut Window, cx: &mut App) -> Self {
         let query = &value.query;
         let input = |window: &mut Window, cx: &mut App, key, value: String| {
             vault::input(window, cx, key, value)
         };
         let int = |value: Option<i32>| value.map(|value| value.to_string()).unwrap_or_default();
+        let slots = |window: &mut Window, cx: &mut App, value| {
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("-")
+                    .default_value(int(value))
+            })
+        };
         let rating = |value: Option<i32>| value.map(rating_text).unwrap_or_default();
         Self {
-            name: input(window, cx, name_hint, query.search.clone()),
-            author: input(window, cx, "maps.view.anyAuthor", query.author.clone()),
+            name: input(window, cx, "maps.view.map", query.search.clone()),
+            author: input(window, cx, "maps.view.author", query.author.clone()),
             after: date_input::date_state(&query.after, window, cx),
             before: date_input::date_state(&query.before, window, cx),
-            min_players: input(
-                window,
-                cx,
-                "lobby.host.minRatingPlaceholder",
-                int(query.min_players),
-            ),
-            max_players: input(
-                window,
-                cx,
-                "lobby.host.maxRatingPlaceholder",
-                int(query.max_players),
-            ),
+            min_players: slots(window, cx, query.min_players),
+            max_players: slots(window, cx, query.max_players),
             min_rating: input(
                 window,
                 cx,
@@ -644,6 +655,25 @@ impl FilterForm {
         }
     }
 
+    fn valid(&self, cx: &App) -> bool {
+        let read = |input: &Entity<InputState>| input.read(cx).value().trim().to_string();
+        let dates = |value: &str| {
+            let iso = crate::datetime::date_field_value(value);
+            (!iso.is_empty()).then_some(iso)
+        };
+        let slots = |value: &str| value.parse::<i32>().ok().filter(|n| (1..=16).contains(n));
+        let ratings = |value: &str| {
+            value
+                .replace(',', ".")
+                .parse::<f64>()
+                .ok()
+                .filter(|n| (0.0..=5.0).contains(n))
+        };
+        optional_range_valid(&read(&self.after), &read(&self.before), dates)
+            && optional_range_valid(&read(&self.min_players), &read(&self.max_players), slots)
+            && optional_range_valid(&read(&self.min_rating), &read(&self.max_rating), ratings)
+    }
+
     pub fn apply(&self, filters: &mut Filters, cx: &App) {
         let read = |input: &Entity<InputState>| input.read(cx).value().trim().to_string();
         let int = |input: &Entity<InputState>, range: std::ops::RangeInclusive<i32>| {
@@ -675,14 +705,12 @@ impl FilterForm {
         filters.install_filter = self.installation;
     }
 
-    fn hidden_count(&self, choices_visible: bool, online: bool, cx: &App) -> usize {
+    fn hidden_count(&self, online: bool, cx: &App) -> usize {
         let filled = |input: &Entity<InputState>| !input.read(cx).value().trim().is_empty();
         [
-            !choices_visible && self.ranked.is_some(),
-            online && !choices_visible && !self.installation.is_any(),
+            !online && self.ranked.is_some(),
             self.show_hidden,
-            (online || !choices_visible) && self.width > 0,
-            (online || !choices_visible) && self.height > 0,
+            self.width > 0 || self.height > 0,
             filled(&self.after) || filled(&self.before),
             filled(&self.min_players) || filled(&self.max_players),
             filled(&self.min_rating) || filled(&self.max_rating),
@@ -693,11 +721,125 @@ impl FilterForm {
     }
 }
 
+/// Both sides are optional, but a non-empty bound must parse and the range must be ordered.
+fn optional_range_valid<T: PartialOrd>(
+    low: &str,
+    high: &str,
+    parse: impl Fn(&str) -> Option<T>,
+) -> bool {
+    let parse_bound = |value: &str| {
+        if value.trim().is_empty() {
+            Some(None)
+        } else {
+            parse(value.trim()).map(Some)
+        }
+    };
+    match (parse_bound(low), parse_bound(high)) {
+        (Some(Some(low)), Some(Some(high))) => low <= high,
+        (Some(_), Some(_)) => true,
+        _ => false,
+    }
+}
+
 pub(super) fn rating_text(tenths: i32) -> String {
     format!("{:.1}", f64::from(tenths) / 10.)
 }
 
 const MAP_SIZES: [i32; 8] = [0, 64, 128, 256, 512, 1024, 2048, 4096];
+
+type DimensionChange = Box<dyn Fn(i32, &mut Window, &mut App)>;
+
+#[derive(IntoElement)]
+struct MapDimension {
+    id: &'static str,
+    label: &'static str,
+    value: i32,
+    on_change: DimensionChange,
+}
+
+struct DimensionSlider {
+    state: Entity<SliderState>,
+    _change: Subscription,
+}
+
+impl RenderOnce for MapDimension {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let mut sizes = MAP_SIZES.to_vec();
+        let extra_size = !sizes.contains(&self.value);
+        if extra_size {
+            sizes.push(self.value);
+            sizes.sort_unstable();
+        }
+        let index = sizes
+            .iter()
+            .position(|&size| size == self.value)
+            .unwrap_or_default();
+        let shown = if self.value == 0 {
+            t("maps.view.any")
+        } else {
+            t_args("common.kilometres", &[("size", &kilometres(self.value))])
+        };
+        let id = (self.id, if extra_size { self.value as usize } else { 0 });
+        let slider = window.use_keyed_state(id, cx, move |window, cx| {
+            let state = cx.new(|_| {
+                SliderState::new()
+                    .min(0.)
+                    .max((sizes.len() - 1) as f32)
+                    .step(1.)
+                    .default_value(SliderValue::Single(index as f32))
+            });
+            let _change = cx.subscribe_in(&state, window, move |_, _, event, window, cx| {
+                if let SliderEvent::Change(value) = event {
+                    if let Some(size) = sizes.get(value.end().round() as usize) {
+                        (self.on_change)(*size, window, cx);
+                    }
+                }
+            });
+            DimensionSlider { state, _change }
+        });
+        let state = slider.read(cx).state.clone();
+        let value = SliderValue::Single(index as f32);
+        if state.read(cx).value() != value {
+            state.update(cx, |state, cx| state.set_value(value, window, cx));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_between()
+                    .gap(px(4.))
+                    .child(vault::label(self.label, cx))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if self.value == 0 {
+                                tokens(cx).subtle
+                            } else {
+                                tokens(cx).text
+                            })
+                            .child(shown.clone()),
+                    ),
+            )
+            .child(
+                div()
+                    .h(px(34.))
+                    .mx(px(4.))
+                    .flex()
+                    .items_center()
+                    .child(ReplaySlider {
+                        state,
+                        label: format!("{}, {shown}", t(self.label)),
+                        unbounded: self.value == 0,
+                    }),
+            )
+    }
+}
 
 fn input_control(state: &Entity<InputState>, label: &str, cx: &App) -> Input {
     Input::new(state)
@@ -711,13 +853,7 @@ fn input_control(state: &Entity<InputState>, label: &str, cx: &App) -> Input {
 }
 
 fn filter_input(key: &str, state: &Entity<InputState>, cx: &App) -> Div {
-    vault::field(key, input_control(state, key, cx), cx)
-}
-
-/// A date filter in the regional format with its calendar button.
-fn date_filter(id: &'static str, key: &str, state: &Entity<InputState>, cx: &App) -> Div {
-    let control = date_input::date_input(id, state, input_control(state, key, cx), false, cx);
-    vault::field(key, control, cx)
+    div().min_w_0().child(input_control(state, key, cx))
 }
 
 fn range(
@@ -746,23 +882,40 @@ pub(super) fn choose<T: Copy + Eq + 'static>(
     action: impl Fn(T, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> impl IntoElement {
+    choose_named(id, None, current, choices, action, cx)
+}
+
+/// The same native select, with an explicit accessible name for an unlabeled
+/// control whose selected value already explains what it filters.
+fn choose_named<T: Copy + Eq + 'static>(
+    id: &'static str,
+    group: Option<&str>,
+    current: T,
+    choices: Vec<(T, String)>,
+    action: impl Fn(T, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> impl IntoElement {
     let action = Rc::new(action);
     let label = choices
         .iter()
         .find(|(value, _)| *value == current)
         .map(|(_, label)| label.clone())
         .unwrap_or_else(|| t("maps.view.any"));
-    vault::field_select(id, label, cx).accessible_menu(move |menu, _, _| {
-        choices.iter().fold(menu, |menu, (value, label)| {
-            let value = *value;
-            let action = action.clone();
-            menu.item(
-                PopupMenuItem::new(label.clone())
-                    .checked(value == current)
-                    .on_click(move |_, window, cx| action(value, window, cx)),
-            )
+    vault::field_select(id, label.clone(), cx)
+        .when_some(group, |trigger, group| {
+            trigger.accessibility_label(format!("{}: {}", t(group), label))
         })
-    })
+        .accessible_menu(move |menu, _, _| {
+            choices.iter().fold(menu, |menu, (value, label)| {
+                let value = *value;
+                let action = action.clone();
+                menu.item(
+                    PopupMenuItem::new(label.clone())
+                        .checked(value == current)
+                        .on_click(move |_, window, cx| action(value, window, cx)),
+                )
+            })
+        })
 }
 
 /// A size in generator units as kilometres: `10`, `17.5`, `1.25`. Sizes step by
@@ -776,6 +929,7 @@ pub(in crate::views) fn kilometres(units: i32) -> String {
 
 impl MapsView {
     pub(super) fn reset_unremembered_filters(&mut self, window: &mut Window, cx: &mut App) {
+        self.filter_search = None;
         self.terrain.clear();
         let sort = self.filters[0].sort;
         self.filters = [Filters::vault(Preset::Featured), Filters::installed()];
@@ -817,7 +971,9 @@ impl MapsView {
         if submit {
             self.submit_search(window, cx);
         } else if matches!(event, InputEvent::Change) {
-            if !self.online() {
+            if self.online() {
+                self.queue_filter_search(window, cx);
+            } else {
                 self.apply_filter(window, cx);
             }
             cx.notify();
@@ -837,7 +993,104 @@ impl MapsView {
         self.submit_search(window, cx);
     }
 
+    #[cfg(all(test, windows))]
+    pub(crate) fn r14_test_edit(
+        &mut self,
+        field: &str,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let input = match field {
+            "name" => &self.forms[0].name,
+            "author" => &self.forms[0].author,
+            "after" => &self.forms[0].after,
+            "before" => &self.forms[0].before,
+            "min_players" => &self.forms[0].min_players,
+            "max_players" => &self.forms[0].max_players,
+            _ => panic!("unknown test map field"),
+        };
+        input.update(cx, |input, cx| {
+            input.set_value(text, window, cx);
+            cx.emit(InputEvent::Change);
+        });
+    }
+
+    #[cfg(all(test, windows))]
+    pub(crate) fn r14_test_enter(&mut self, cx: &mut Context<Self>) {
+        self.forms[0].name.update(cx, |_, cx| {
+            cx.emit(InputEvent::PressEnter {
+                secondary: false,
+                shift: false,
+            })
+        });
+    }
+
+    #[cfg(all(test, windows))]
+    pub(crate) fn r14_test_state(&self) -> (MapVaultQuery, bool, usize) {
+        (
+            self.query(),
+            self.filter_search.is_some(),
+            self.filter_search_requests.get(),
+        )
+    }
+
+    #[cfg(all(test, windows))]
+    pub(crate) fn r14_test_ranked(
+        &mut self,
+        value: Option<bool>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.forms[0].ranked = value;
+        self.queue_filter_search(window, cx);
+    }
+
+    #[cfg(all(test, windows))]
+    pub(crate) fn r14_test_page(&mut self, page: u32, window: &Window, cx: &mut Context<Self>) {
+        self.navigate_page(page, window, cx);
+    }
+
+    /// One cancellable task, replaced on each edit. Programmatic restores
+    /// use silent InputState::set_value and never enqueue a request.
+    fn queue_filter_search(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if !self.active || !self.online() {
+            return;
+        }
+        let timer = cx.background_executor().timer(Duration::from_secs(1));
+        self.filter_search = Some(cx.spawn_in(window, async move |owner, cx| {
+            timer.await;
+            let _ = owner.update_in(cx, |view, window, cx| {
+                view.filter_search = None;
+                if !view.active || !view.online() {
+                    return;
+                }
+                // Do not search an IME composition or an incomplete, invalid range.
+                if view.forms[0].inputs().iter().any(|input| {
+                    input.update(cx, |state, cx| {
+                        state.marked_text_range(window, cx).is_some()
+                    })
+                }) || !view.forms[0].valid(cx)
+                {
+                    return;
+                }
+                let mut draft = view.filters[0].clone();
+                view.forms[0].apply(&mut draft, cx);
+                if draft.query != view.filters[0].query
+                    || draft.install_filter != view.filters[0].install_filter
+                {
+                    view.submit_search(window, cx);
+                }
+            });
+        }));
+    }
+
     fn submit_search(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.filter_search = None;
+        if self.online() && !self.forms[0].valid(cx) {
+            cx.notify();
+            return;
+        }
         let form = &self.forms[0];
         if self.online()
             && self.filters[0].preset == Preset::Featured
@@ -845,8 +1098,7 @@ impl MapsView {
                 || !form.author.read(cx).value().trim().is_empty())
         {
             self.filters[0].preset = Preset::All;
-            self.filters[0].sort = Preset::All.sort();
-            self.persist_preset_sort(Some(Preset::All), "", cx);
+            self.persist_preset_sort(Some(Preset::All), self.filters[0].sort.value(), cx);
         }
         self.apply_filter(window, cx);
     }
@@ -854,28 +1106,22 @@ impl MapsView {
     fn choose_preset(&mut self, preset: Preset, window: &Window, cx: &mut Context<Self>) {
         let index = self.section_index();
         self.filters[index].preset = preset;
-        if self.online() || preset == Preset::All {
-            self.filters[index].sort = preset.sort();
-        }
         if self.online() {
-            self.persist_preset_sort(Some(preset), "", cx);
+            self.persist_preset_sort(Some(preset), self.filters[index].sort.value(), cx);
         }
         self.navigate_page(1, window, cx);
         self.store_filters(cx);
     }
 
     fn reset_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.filter_search = None;
         if !self.online() {
             self.terrain.clear();
         }
         let index = self.section_index();
         self.forms[index].clear(window, cx);
-        self.filters[index] = if self.online() {
-            self.persist_preset_sort(Some(Preset::Featured), "", cx);
-            Filters::vault(Preset::Featured)
-        } else {
-            Filters::installed()
-        };
+        self.filters[index].query = MapVaultQuery::default();
+        self.filters[index].install_filter = Installation::Any;
         self.navigate_page(1, window, cx);
         self.store_filters(cx);
     }
@@ -920,7 +1166,9 @@ impl MapsView {
             let _ = owner.update(cx, |view, cx| {
                 let index = view.section_index();
                 change(&mut view.forms[index], value);
-                if !view.online() {
+                if view.online() {
+                    view.queue_filter_search(window, cx);
+                } else {
                     view.apply_filter(window, cx);
                 }
                 cx.notify();
@@ -932,30 +1180,73 @@ impl MapsView {
         let index = self.section_index();
         let form = &self.forms[index];
         let online = self.online();
-        let primary = vec![
-            vault::grow(filter_input("maps.view.map", &form.name, cx), cx).into_any_element(),
-            vault::grow(filter_input("maps.view.author", &form.author, cx), cx).into_any_element(),
+        // Keep the text-input sizing consistent with the Mods vault's
+        // translated category tabs. Installed maps filter as they are typed
+        // into and keep their original field sizes.
+        let extra = if online {
+            let measure = |label: String, weight| {
+                let mut font = font(tokens(cx).font_family.clone());
+                font.weight = weight;
+                let run = TextRun {
+                    len: label.len(),
+                    font,
+                    color: tokens(cx).text,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                f32::from(
+                    window
+                        .text_system()
+                        .shape_line(label.into(), tokens(cx).font_size, &[run], None)
+                        .width(),
+                )
+            };
+            let tab_width = VAULT_PRESETS
+                .iter()
+                .copied()
+                .filter(|preset| {
+                    preset.scope() == *preset
+                        && (*preset != Preset::Mine || self.player_id.is_some())
+                })
+                .map(|preset| {
+                    let selected = self.filters[index].preset.scope() == preset;
+                    measure(
+                        t(preset.label()),
+                        if selected {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        },
+                    ) + 18.
+                        + 7.5
+                        + if matches!(preset, Preset::Favorites | Preset::Mine) {
+                            21.
+                        } else {
+                            0.
+                        }
+                })
+                .sum::<f32>()
+                - 7.5;
+            let submit_width =
+                measure(t("designSystem.searchPanel.search"), FontWeight::MEDIUM) + 48.;
+            let base_width =
+                f32::from(vault::SHORT_SEARCH_NAME_WIDTH + vault::SHORT_SEARCH_AUTHOR_WIDTH);
+            (tab_width - 8. - submit_width - 15. - base_width).max(0.)
+        } else {
+            0.
+        };
+        let mut primary = vec![
+            filter_input("maps.view.map", &form.name, cx)
+                .w(vault::SHORT_SEARCH_NAME_WIDTH + px(extra * 0.6))
+                .max_w_full()
+                .into_any_element(),
+            filter_input("maps.view.author", &form.author, cx)
+                .w(vault::SHORT_SEARCH_AUTHOR_WIDTH + px(extra * 0.4))
+                .max_w_full()
+                .into_any_element(),
         ];
-        // The installed list filters as it is typed into; only the vault
-        // has a Search button, as in the web panel.
-        let mut primary = primary;
-        let choices_visible =
-            vault::search_choices_fit(window, cx, if online { 110. } else { 150. });
-        if choices_visible {
-            primary.extend(
-                self.search_choices(cx)
-                    .into_iter()
-                    .map(|field| vault::search_choice(field, cx)),
-            );
-        }
-        if online {
-            primary.push(
-                vault::submit("maps-submit")
-                    .when(vault::narrow_search(cx), |button| button.flex_grow(1.))
-                    .on_click(cx.listener(|view, _, window, cx| view.submit_search(window, cx)))
-                    .into_any_element(),
-            );
-        }
+
         let presets: &[Preset] = if online {
             &VAULT_PRESETS
         } else {
@@ -963,7 +1254,9 @@ impl MapsView {
         };
         let mut secondary: Vec<_> = presets
             .iter()
-            .filter(|preset| **preset != Preset::Mine || self.player_id.is_some())
+            .filter(|preset| {
+                preset.scope() == **preset && (**preset != Preset::Mine || self.player_id.is_some())
+            })
             .map(|&preset| {
                 let favorites = self.favorites.len() as i64;
                 let title = match preset {
@@ -980,7 +1273,7 @@ impl MapsView {
                 let button = vault::preset(
                     SharedString::from(format!("maps-preset-{}", preset.value())),
                     preset.label(),
-                    self.filters[index].preset == preset,
+                    self.filters[index].preset.scope() == preset,
                 );
                 let button = match preset {
                     Preset::Favorites => button.icon(crate::theme::star(true).size(px(14.))),
@@ -998,8 +1291,7 @@ impl MapsView {
                     .into_any_element()
             })
             .collect();
-        let count = form.hidden_count(choices_visible, online, cx)
-            + if online { 0 } else { self.terrain.count() };
+        let count = form.hidden_count(online, cx) + if online { 0 } else { self.terrain.count() };
         let label = if self.advanced {
             t("designSystem.searchPanel.fewer")
         } else if count == 0 {
@@ -1026,10 +1318,77 @@ impl MapsView {
                 .into_any_element(),
             );
         }
-        secondary.push(
+        if online {
+            let owner = cx.weak_entity();
+            primary.push(
+                div()
+                    .flex_none()
+                    .w(px(150.))
+                    .max_w_full()
+                    .child(choose_named(
+                        "maps-ranking-scope",
+                        Some("maps.view.scope.ranking"),
+                        form.ranked,
+                        vec![
+                            (None, t("maps.view.scope.rankingAny")),
+                            (Some(true), t("maps.view.scope.ranked")),
+                            (Some(false), t("maps.view.scope.unranked")),
+                        ],
+                        move |ranked, window, cx| {
+                            let _ = owner.update(cx, |view, cx| {
+                                if view.forms[0].ranked == ranked {
+                                    return;
+                                }
+                                view.forms[0].ranked = ranked;
+                                view.queue_filter_search(window, cx);
+                                cx.notify();
+                            });
+                        },
+                        cx,
+                    ))
+                    .into_any_element(),
+            );
+            let owner = cx.weak_entity();
+            primary.push(
+                div()
+                    .flex_none()
+                    .w(px(160.))
+                    .max_w_full()
+                    .child(choose_named(
+                        "maps-installation-scope",
+                        Some("maps.view.scope.installation"),
+                        form.installation,
+                        vec![
+                            (Installation::Any, t("maps.view.scope.installationAny")),
+                            (Installation::Installed, t("maps.view.scope.installed")),
+                            (Installation::Available, t("maps.view.scope.notInstalled")),
+                        ],
+                        move |installation, window, cx| {
+                            let _ = owner.update(cx, |view, cx| {
+                                if view.forms[0].installation == installation {
+                                    return;
+                                }
+                                view.forms[0].installation = installation;
+                                view.queue_filter_search(window, cx);
+                                cx.notify();
+                            });
+                        },
+                        cx,
+                    ))
+                    .into_any_element(),
+            );
+            primary.push(
+                vault::submit("maps-submit")
+                    .on_click(cx.listener(|view, _, window, cx| view.submit_search(window, cx)))
+                    .into_any_element(),
+            );
+        }
+        primary.push(div().flex_1().into_any_element());
+        primary.push(
             vault::button_text("maps-more-filters", label)
                 .icon(crate::theme::icon("filter").size(px(15.)))
                 .selected(self.advanced)
+                .aria_expanded(self.advanced)
                 .when(self.advanced, |button| {
                     button.border_color(tokens(cx).border_strong)
                 })
@@ -1039,101 +1398,120 @@ impl MapsView {
                 }))
                 .into_any_element(),
         );
-        secondary.push(
-            vault::button("maps-clear", "maps.view.clear")
-                .on_click(cx.listener(|view, _, window, cx| view.reset_search(window, cx)))
-                .into_any_element(),
-        );
+        if count > 0
+            || !form.name.read(cx).value().is_empty()
+            || !form.author.read(cx).value().is_empty()
+            || form.ranked.is_some()
+            || !form.installation.is_any()
+            || self.filters[index].query != MapVaultQuery::default()
+            || !self.filters[index].install_filter.is_any()
+        {
+            primary.push(
+                vault::button("maps-clear", "maps.view.clear")
+                    .on_click(cx.listener(|view, _, window, cx| view.reset_search(window, cx)))
+                    .into_any_element(),
+            );
+        }
         let advanced = if self.advanced {
-            let row = vault::advanced_row(self.advanced_fields(choices_visible, cx), cx)
-                .when(!online, |row| row.child(self.terrain_scan_field(cx)));
-            vec![row.into_any_element()]
+            self.advanced_filters(window, cx)
         } else {
             Vec::new()
         };
-        vault::search_panel(primary, secondary, advanced, cx)
+        vault::search_panel(secondary, primary, advanced, cx)
     }
 
-    fn size_fields(&self, cx: &mut Context<Self>) -> [Div; 2] {
+    fn dimension_filter(&self, cx: &Context<Self>) -> impl IntoElement {
         let form = &self.forms[self.section_index()];
-        let size_options = MAP_SIZES
-            .into_iter()
-            .map(|size| {
-                (
-                    size,
-                    if size == 0 {
-                        t("maps.view.any")
-                    } else {
-                        t_args("common.kilometres", &[("size", &kilometres(size))])
-                    },
-                )
-            })
-            .collect::<Vec<_>>();
-        let width = choose(
-            "maps-width-filter",
-            form.width,
-            size_options.clone(),
-            Self::change_draft(cx, |form, value| form.width = value),
-            cx,
-        );
-        let height = choose(
-            "maps-height-filter",
-            form.height,
-            size_options,
-            Self::change_draft(cx, |form, value| form.height = value),
-            cx,
-        );
-        [
-            vault::field("maps.view.width", width, cx),
-            vault::field("maps.view.height", height, cx),
-        ]
+        div()
+            .id("maps-dimensions")
+            .role(Role::Group)
+            .aria_label(t("maps.view.dimensions"))
+            .min_w_0()
+            .flex()
+            .gap(tokens(cx).space(3))
+            .child(div().flex_1().min_w_0().child(MapDimension {
+                id: "maps-width",
+                label: "maps.view.width",
+                value: form.width,
+                on_change: Box::new(Self::change_draft(cx, |form, width| form.width = width)),
+            }))
+            .child(div().flex_1().min_w_0().child(MapDimension {
+                id: "maps-height",
+                label: "maps.view.height",
+                value: form.height,
+                on_change: Box::new(Self::change_draft(cx, |form, height| form.height = height)),
+            }))
     }
 
-    fn search_choices(&self, cx: &mut Context<Self>) -> Vec<Div> {
+    fn advanced_filters(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let online = self.online();
         let form = &self.forms[self.section_index()];
-        let ranking = choose(
-            "maps-rank-filter",
-            form.ranked,
-            vec![
-                (None, t("maps.view.any")),
-                (Some(true), t("maps.view.ranked")),
-                (Some(false), t("maps.view.unranked")),
-            ],
-            Self::change_draft(cx, |form, value| form.ranked = value),
-            cx,
-        );
-        let ranking = vault::field("maps.view.ranking", ranking, cx);
-        if !self.online() {
-            let [width, height] = self.size_fields(cx);
-            return vec![width, height, ranking];
-        }
-        let installation = choose(
-            "maps-install-filter",
-            form.installation,
-            vec![
-                (Installation::Any, t("maps.view.any")),
-                (Installation::Installed, t("maps.view.installed")),
-                (Installation::Available, t("maps.view.notInstalled")),
-            ],
-            Self::change_draft(cx, |form, value| form.installation = value),
-            cx,
-        );
-        vec![
-            ranking,
-            vault::field("maps.view.installation", installation, cx),
-        ]
-    }
-
-    fn advanced_fields(&self, choices_visible: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let form = &self.forms[self.section_index()];
-        let mut fields = Vec::new();
-        if !choices_visible {
-            fields.extend(
-                self.search_choices(cx)
-                    .into_iter()
-                    .map(|field| field.into_any_element()),
+        let available = f32::from(window.viewport_size().width)
+            - crate::shell::rail_width(window, cx)
+            - 2. * f32::from(crate::theme::page_padding(cx) + tokens(cx).space(3));
+        let mut choices = Vec::new();
+        if online {
+            if self.filters[0].preset != Preset::Mine {
+                let hidden = choose(
+                    "maps-hidden-filter",
+                    form.show_hidden,
+                    vec![
+                        (false, t("maps.view.withdrawnExclude")),
+                        (true, t("maps.view.withdrawnInclude")),
+                    ],
+                    Self::change_draft(cx, |form, value| form.show_hidden = value),
+                    cx,
+                );
+                let hidden = div()
+                    .id("maps-hidden-filter-tip")
+                    .tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(t("maps.view.withdrawnTitle"))
+                            .build(window, cx)
+                    })
+                    .child(hidden);
+                choices.push(vault::field("maps.view.withdrawn", hidden, cx).into_any_element());
+            }
+        } else {
+            let ranking = choose(
+                "maps-rank-filter",
+                form.ranked,
+                vec![
+                    (None, t("maps.view.any")),
+                    (Some(true), t("maps.view.ranked")),
+                    (Some(false), t("maps.view.unranked")),
+                ],
+                Self::change_draft(cx, |form, value| form.ranked = value),
+                cx,
             );
+            choices.push(vault::field("maps.view.ranking", ranking, cx).into_any_element());
         }
+        let bounded = |width: f32, field: AnyElement| {
+            div()
+                .w(px(width))
+                .max_w_full()
+                .min_w_0()
+                .flex_none()
+                .child(field)
+        };
+        let slot = |label, state| {
+            div()
+                .flex()
+                .items_center()
+                .gap(tokens(cx).space(1))
+                .child(vault::label(label, cx))
+                .child(div().w(px(42.)).child(input_control(state, label, cx)))
+        };
+        let slots = vault::field(
+            "maps.view.playerSlots",
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(tokens(cx).space(2))
+                .child(slot("maps.view.slots.min", &form.min_players))
+                .child(slot("maps.view.slots.max", &form.max_players)),
+            cx,
+        );
         let score = range(
             "maps-review-score",
             "maps.view.reviewScore",
@@ -1146,53 +1524,44 @@ impl MapsView {
             &form.max_rating,
             |value| format!("{value}★"),
         );
-        let slots = range(
-            "maps-player-slots",
-            "maps.view.playerSlots",
-            Scale {
-                min: 1.,
-                max: 16.,
-                step: 1.,
-            },
-            &form.min_players,
-            &form.max_players,
-            |value| value.to_string(),
-        );
-        fields.extend([score, slots]);
-        if !self.online() {
-            fields.extend(self.terrain_fields(cx));
-            return fields;
+        let mut details = div()
+            .max_w(px(if online { 1460. } else { 960. }))
+            .min_w_0()
+            .flex()
+            .flex_wrap()
+            .items_end()
+            .gap(tokens(cx).space(3))
+            .child(bounded(330., self.dimension_filter(cx).into_any_element()))
+            .child(slots.flex_none().max_w_full())
+            .child(bounded(180., score));
+        if online {
+            details = details.child(bounded(
+                300.,
+                vault::field(
+                    "maps.view.uploadPeriod",
+                    date_input::search_range(
+                        ("maps-after", &form.after),
+                        ("maps-before", &form.before),
+                        available < 300.,
+                        window,
+                        cx,
+                    ),
+                    cx,
+                )
+                .into_any_element(),
+            ));
         }
-        let [width, height] = self.size_fields(cx).map(|field| field.into_any_element());
-        fields.extend([
-            width,
-            height,
-            date_filter("maps-after", "maps.view.uploadedAfter", &form.after, cx)
-                .into_any_element(),
-            date_filter("maps-before", "maps.view.uploadedBefore", &form.before, cx)
-                .into_any_element(),
-        ]);
-        if self.filters[0].preset != Preset::Mine {
-            let hidden = choose(
-                "maps-hidden-filter",
-                form.show_hidden,
-                vec![
-                    (false, t("maps.view.withdrawnExclude")),
-                    (true, t("maps.view.withdrawnInclude")),
-                ],
-                Self::change_draft(cx, |form, value| form.show_hidden = value),
-                cx,
+        let mut rows = vec![details
+            .children(choices.into_iter().map(|field| bounded(160., field)))
+            .into_any_element()];
+        if !online {
+            rows.push(
+                vault::advanced_row(self.terrain_fields(cx), cx)
+                    .child(self.terrain_scan_field(cx))
+                    .into_any_element(),
             );
-            let hidden = div()
-                .id("maps-hidden-filter-tip")
-                .tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(t("maps.view.withdrawnTitle"))
-                        .build(window, cx)
-                })
-                .child(hidden);
-            fields.push(vault::field("maps.view.withdrawn", hidden, cx).into_any_element());
         }
-        fields
+        rows
     }
 }
 
@@ -1206,10 +1575,40 @@ mod tests {
     use std::prelude::rust_2021::test;
 
     use super::{
-        between, date_matches, known, query_text, rating_lower_bound, Filters, Installation,
-        Preset, Sort,
+        between, date_matches, known, optional_range_valid, query_text, rating_lower_bound,
+        Filters, Installation, Preset, Sort,
     };
     use crate::views::play::maps::MapIndex;
+
+    #[test]
+    fn search_rejects_nonempty_invalid_and_inverted_draft_ranges() {
+        let count = |s: &str| s.parse::<i32>().ok().filter(|n| (1..=16).contains(n));
+        assert!(optional_range_valid("", "", count));
+        assert!(optional_range_valid("4", "", count));
+        assert!(optional_range_valid("", "16", count));
+        assert!(optional_range_valid("16", "16", count));
+        assert!(!optional_range_valid("17", "", count));
+        assert!(!optional_range_valid("6", "4", count));
+        assert!(!optional_range_valid("-", "4", count));
+        let date = |s: &str| {
+            let iso = crate::datetime::date_field_value(s);
+            (!iso.is_empty()).then_some(iso)
+        };
+        assert!(optional_range_valid("2026-02-28", "2026-03-01", date));
+        assert!(!optional_range_valid("2026-02-30", "", date));
+        assert!(!optional_range_valid("2026-03-01", "2026-02-28", date));
+        assert!(!optional_range_valid("2026-0", "", date));
+        let rating = |s: &str| {
+            s.replace(',', ".")
+                .parse::<f64>()
+                .ok()
+                .filter(|n| (0.0..=5.0).contains(n))
+        };
+        assert!(optional_range_valid("2,5", "4.5", rating));
+        assert!(!optional_range_valid("NaN", "", rating));
+        assert!(!optional_range_valid("5.1", "", rating));
+        assert!(!optional_range_valid("4.5", "2,5", rating));
+    }
 
     fn vault_map(id: i32, name: &str) -> VaultMap {
         VaultMap {
@@ -1372,6 +1771,18 @@ mod tests {
     }
 
     #[test]
+    fn older_ordering_and_ranked_shortcuts_use_the_all_maps_scope() {
+        for shortcut in [Preset::Newest, Preset::Rating, Preset::Played] {
+            assert!(shortcut.scope() == Preset::All);
+            assert!(Filters::vault(shortcut).sort == shortcut.sort());
+        }
+        let mut filters = Filters::installed();
+        filters.restore(r#"{"preset":"ranked","draft":{}}"#, false);
+        assert!(filters.preset == Preset::All);
+        assert_eq!(filters.query.ranked, Some(true));
+    }
+
+    #[test]
     fn the_vault_query_follows_the_preset() {
         let mine = Filters::vault(Preset::Mine).query(Some(7), 2, 30);
         assert_eq!(mine.author_id, Some(7));
@@ -1430,6 +1841,38 @@ mod tests {
         // Unreadable text changes nothing.
         vault_only.restore("{", false);
         assert!(vault_only.preset == Preset::All);
+    }
+
+    #[test]
+    fn vault_scopes_round_trip_all_nine_combinations() {
+        for (ranked, state) in [
+            ("all", None),
+            ("ranked", Some(true)),
+            ("unranked", Some(false)),
+        ] {
+            for (install, filter) in [
+                ("all", Installation::Any),
+                ("installed", Installation::Installed),
+                ("available", Installation::Available),
+            ] {
+                let saved = json!({
+                    "category": "all",
+                    "version": 1,
+                    "filters": {
+                        "ranked": ranked,
+                        "installFilter": install,
+                    },
+                });
+                let value = Filters::from_saved(&saved.to_string()).expect("saved map scope");
+                assert_eq!(value.query(None, 1, 36).ranked, state);
+                assert!(value.install_filter == filter);
+                assert_eq!(value.encode(true)["ranked"], ranked);
+                assert_eq!(value.encode(true)["installFilter"], install);
+            }
+        }
+        let default = Filters::vault(Preset::Featured);
+        assert!(default.query.ranked.is_none());
+        assert!(default.install_filter.is_any());
     }
 
     #[test]
