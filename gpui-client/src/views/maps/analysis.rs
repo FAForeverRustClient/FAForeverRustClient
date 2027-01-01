@@ -1,13 +1,40 @@
+//! An installed map's pathing and reclaim over its preview: where each kind
+//! of unit can go, which starts that joins or separates, and where the
+//! reclaim is worth the trip. The map stays visible under it, and what every
+//! mark on it means stands beside it ([`model`] works it out, [`draw`] draws
+//! it).
+
+mod draw;
+mod model;
+
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use faf_domain::native::MapAnalysis;
 use faf_domain::protocol::navigation::NavLayer;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
 
+use crate::i18n::t_plural;
+use crate::theme::Tokens;
+use crate::views::leaderboard::format::number;
+use crate::views::map_zoom;
 use crate::views::play::maps::png_data_bytes;
 
 use super::*;
+use model::{area_name, Analysis, Layer, Reclaim, Verdict, REST, SIDE};
+
+/// The legend's width beside the map, and the window width from which it
+/// stands there rather than under it.
+const LEGEND_WIDTH: f32 = 272.;
+const SIDE_BY_SIDE: f32 = 800.;
+/// What the dialog adds around its content (`map_zoom::preview_frame`).
+const FRAME_WIDTH: f32 = 50.;
+/// The zoom controls under the picture, which the legend ends level with.
+const CONTROLS_HEIGHT: f32 = 44.;
+/// A start, an area's letter, and their marks in the legend.
+const MARK: f32 = 20.;
 
 impl MapsView {
     pub(super) fn show_in_3d(&self, item: &MapItem, window: &mut Window, cx: &mut App) {
@@ -28,20 +55,24 @@ impl MapsView {
         let folder = item.folder().to_owned();
         let name = item.name().to_owned();
         let load = cx.background_executor().spawn(async move {
-            faf_app::infra::map_analysis::map_analysis(&folder, &game_path)
-                .map(AnalysisPictures::from)
+            faf_app::infra::map_analysis::map_areas(&folder, &game_path).map(|mut map| {
+                let base = png_data_bytes(&std::mem::take(&mut map.preview))
+                    .map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
+                Loaded {
+                    base,
+                    analysis: Analysis::from(map),
+                }
+            })
         });
         let analysis = cx.new(|cx| {
             cx.on_release(|this: &mut AnalysisView, cx| {
-                if let Some(Ok(pictures)) = this.result.take() {
-                    if let Some(base) = pictures.base {
+                if let Some(Ok(loaded)) = this.result.take() {
+                    if let Some(base) = loaded.base {
                         base.remove_asset(cx);
                     }
-                    for overlay in pictures.overlays {
-                        if let Some(image) = overlay.image {
-                            image.remove_asset(cx);
-                        }
-                    }
+                }
+                if let Some((_, old)) = this.drawn.take() {
+                    cx.drop_image(old, None);
                 }
             })
             .detach();
@@ -56,140 +87,615 @@ impl MapsView {
                 title: name.clone(),
                 result: None,
                 selected: 0,
-                zoom: cx.new(|cx| crate::views::map_zoom::ZoomState::new(name, cx)),
+                pointed: None,
+                drawn: None,
+                picture: Rc::default(),
+                zoom: cx.new(|cx| map_zoom::ZoomState::new(name, cx)),
                 _load,
             }
         });
-        // `.modal-panel.map-preview-modal`: the map preview's own frame, 20 px
-        // above and below and 24 px at the sides, as wide as its square picture.
         window.open_dialog(cx, move |dialog, window, cx| {
-            let side = crate::views::map_zoom::preview_side(window, true);
-            crate::views::map_zoom::preview_frame(dialog, side, cx).child(analysis.clone())
+            map_zoom::preview_frame(dialog, Shape::of(window).width(), cx).child(analysis.clone())
         });
+    }
+}
+
+/// How the dialog fits the window: the map's side, and whether the legend has
+/// room beside it.
+#[derive(Clone, Copy)]
+struct Shape {
+    side: f32,
+    beside: bool,
+}
+
+impl Shape {
+    fn of(window: &Window) -> Self {
+        let width = f32::from(window.viewport_size().width);
+        let side = map_zoom::preview_side(window, true);
+        let beside = width >= SIDE_BY_SIDE;
+        Self {
+            side: if beside {
+                side.min(width - 2. * FRAME_WIDTH - LEGEND_WIDTH)
+            } else {
+                side
+            },
+            beside,
+        }
+    }
+
+    fn width(self) -> f32 {
+        if self.beside {
+            self.side + 16. + LEGEND_WIDTH
+        } else {
+            self.side
+        }
     }
 }
 
 struct AnalysisView {
     title: String,
-    result: Option<Result<AnalysisPictures, String>>,
+    result: Option<Result<Loaded, String>>,
+    /// The layer shown, or the reclaim after the last of them.
     selected: usize,
+    /// What the pointer is on, on the map or in the legend: a cell value of
+    /// the layer, or the index of a reclaim spot.
+    pointed: Option<u8>,
+    /// The picture over the map and what it was drawn for.
+    drawn: Option<(Drawn, Arc<RenderImage>)>,
+    /// Where the map was last laid out, zoomed or not.
+    picture: Rc<Cell<Bounds<Pixels>>>,
     /// The pan and zoom of the picture.
-    zoom: Entity<crate::views::map_zoom::ZoomState>,
+    zoom: Entity<map_zoom::ZoomState>,
     _load: Task<()>,
 }
 
-struct AnalysisPictures {
+struct Loaded {
     base: Option<Arc<Image>>,
-    overlays: Vec<Overlay>,
+    analysis: Analysis,
 }
 
-struct Overlay {
-    label: &'static str,
-    image: Option<Arc<Image>>,
-    summary: String,
-    explanation: String,
-    reclaim: bool,
+#[derive(PartialEq)]
+struct Drawn {
+    selected: usize,
+    pointed: Option<u8>,
+    /// The theme's, which can change under an open dialog.
+    colors: [Hsla; 8],
 }
 
-fn picture(data: &str) -> Option<Arc<Image>> {
-    Some(Arc::new(Image::from_bytes(
-        ImageFormat::Png,
-        png_data_bytes(data)?,
-    )))
-}
+impl AnalysisView {
+    fn point_at(&mut self, pointed: Option<u8>, cx: &mut Context<Self>) {
+        if self.pointed != pointed {
+            self.pointed = pointed;
+            cx.notify();
+        }
+    }
 
-impl From<MapAnalysis> for AnalysisPictures {
-    fn from(analysis: MapAnalysis) -> Self {
-        let mut overlays: Vec<_> = analysis
-            .layers
-            .into_iter()
-            .map(|layer| {
-                let label = match layer.layer {
-                    NavLayer::Land => "maps.analysis.land",
-                    NavLayer::Hover => "maps.analysis.hover",
-                    NavLayer::Amphibious => "maps.analysis.amphibious",
-                    NavLayer::Naval => "maps.analysis.naval",
-                };
-                let count = layer.regions.to_string();
-                let share = (layer.reachable * 100.).round().to_string();
-                Overlay {
-                    label,
-                    image: picture(&layer.image),
-                    summary: t_args(
-                        "maps.analysis.regions",
-                        &[("count", &count), ("share", &share)],
-                    ),
-                    explanation: t(if analysis.has_water {
-                        "maps.analysis.explainer"
-                    } else {
-                        "maps.analysis.explainerDry"
-                    }),
-                    reclaim: false,
+    /// What lies under `position` on the map.
+    fn under(&self, position: Point<Pixels>) -> Option<u8> {
+        let Some(Ok(Loaded { analysis, .. })) = &self.result else {
+            return None;
+        };
+        let bounds = self.picture.get();
+        let x = (position.x - bounds.left()) / bounds.size.width.max(px(1.));
+        let y = (position.y - bounds.top()) / bounds.size.height.max(px(1.));
+        if !(0. ..1.).contains(&x) || !(0. ..1.).contains(&y) {
+            return None;
+        }
+        match analysis.layers.get(self.selected) {
+            Some(layer) => {
+                let (column, row) = ((x * SIDE as f32) as usize, (y * SIDE as f32) as usize);
+                layer.cells.get(row * SIDE + column).copied()
+            }
+            None => analysis
+                .reclaim
+                .spots
+                .iter()
+                .position(|spot| (spot.at[0] - x).hypot(spot.at[1] - y) <= spot.radius)
+                .map(|index| index as u8),
+        }
+    }
+
+    /// The picture over the map for what is selected and pointed at, drawn
+    /// again only when that changes.
+    fn drawing(&mut self, window: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {
+        let Some(Ok(Loaded { analysis, .. })) = &self.result else {
+            return None;
+        };
+        let colors = tokens(cx).clone();
+        let layer = analysis.layers.get(self.selected);
+        let wanted = Drawn {
+            selected: self.selected,
+            // The spots are drawn over the picture, not in it.
+            pointed: self.pointed.filter(|_| layer.is_some()),
+            colors: std::array::from_fn(|index| draw::area_color(index, &colors)),
+        };
+        if let Some((drawn, image)) = &self.drawn {
+            if *drawn == wanted {
+                return Some(image.clone());
+            }
+        }
+        let image = match layer {
+            Some(layer) => draw::pathing(layer, wanted.pointed, &colors),
+            None => draw::reclaim(&analysis.reclaim, &colors),
+        }?;
+        if let Some((_, old)) = self.drawn.replace((wanted, image.clone())) {
+            cx.drop_image(old, Some(window));
+        }
+        Some(image)
+    }
+
+    /// The map with everything on it, filling whatever it is put in.
+    fn map(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let drawing = self.drawing(window, cx);
+        let Some(Ok(Loaded { base, analysis })) = &self.result else {
+            return div().into_any_element();
+        };
+        let colors = tokens(cx).clone();
+        let measured = self.picture.clone();
+        let marks: Vec<AnyElement> = match analysis.layers.get(self.selected) {
+            Some(layer) => layer
+                .areas
+                .iter()
+                .enumerate()
+                .map(|(index, area)| {
+                    let quiet = self.pointed.is_some_and(|at| usize::from(at) != index + 1);
+                    mark_at(area.at, letter(index, &colors))
+                        .when(quiet, |mark| mark.opacity(0.45))
+                        .into_any_element()
+                })
+                .collect(),
+            None => spot_marks(&analysis.reclaim, self.pointed, &colors),
+        };
+        div()
+            .id("map-analysis-picture")
+            .relative()
+            .size_full()
+            .children(
+                base.as_ref()
+                    .map(|base| img(base.clone()).size_full().object_fit(ObjectFit::Contain)),
+            )
+            .children(drawing.map(|drawing| {
+                img(ImageSource::Render(drawing))
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Fill)
+            }))
+            .child(
+                canvas(move |bounds, _, _| measured.set(bounds), |_, _, _, _| {})
+                    .absolute()
+                    .inset_0()
+                    .size_full(),
+            )
+            .children(marks)
+            .children(analysis.starts.iter().map(|start| {
+                mark_at(start.at, start_mark(start.slot.to_string(), &colors)).into_any_element()
+            }))
+            .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
+                let under = view.under(event.position);
+                view.point_at(under, cx);
+            }))
+            .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
+                if !hovered {
+                    view.point_at(None, cx);
                 }
+            }))
+            .into_any_element()
+    }
+
+    /// A line of the legend, which brings out its part of the map while the
+    /// pointer is on it, and is brought out by it.
+    fn row(
+        &self,
+        at: u8,
+        mark: impl IntoElement,
+        title: String,
+        facts: Vec<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let colors = tokens(cx);
+        div()
+            .id(("map-analysis-row", usize::from(at)))
+            .role(Role::ListItem)
+            .aria_label(format!("{title}: {}", facts.join(", ")))
+            .flex()
+            .gap(colors.space(2))
+            .px(colors.space(2))
+            .py(colors.space(1))
+            .rounded(colors.radius("sm"))
+            .when(self.pointed == Some(at), |row| row.bg(colors.surface_hover))
+            .on_hover(cx.listener(move |view, hovered: &bool, _, cx| {
+                if *hovered {
+                    view.point_at(Some(at), cx);
+                } else if view.pointed == Some(at) {
+                    view.point_at(None, cx);
+                }
+            }))
+            .child(mark)
+            .child(described(title, facts, colors))
+            .into_any_element()
+    }
+
+    fn pathing_legend(&self, analysis: &Analysis, layer: &Layer, cx: &mut Context<Self>) -> Div {
+        let colors = tokens(cx).clone();
+        let whole = |share: f32| t_args("maps.analysis.share", &[("share", &percent(share))]);
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (index, area) in layer.areas.iter().enumerate() {
+            let mut facts = Vec::new();
+            if !area.starts.is_empty() {
+                let slots: Vec<String> = area.starts.iter().map(u32::to_string).collect();
+                facts.push(t_plural(
+                    "maps.analysis.starts",
+                    area.starts.len() as i64,
+                    &[("slots", &slots.join(", "))],
+                ));
+            } else if layer.layer != NavLayer::Naval && !analysis.starts.is_empty() {
+                facts.push(t("maps.analysis.noStart"));
+            }
+            if area.mass > 0 {
+                facts.push(t_count("maps.analysis.massPoints", i64::from(area.mass)));
+            }
+            facts.push(whole(area.share));
+            rows.push(self.row(
+                index as u8 + 1,
+                letter(index, &colors),
+                t_args("maps.analysis.area", &[("name", &area_name(index))]),
+                facts,
+                cx,
+            ));
+        }
+        if layer.rest > 0 {
+            rows.push(self.row(
+                REST,
+                chip(colors.color("on-picture"), &colors),
+                t_count("maps.analysis.smallAreas", layer.rest as i64),
+                vec![whole(layer.rest_share)],
+                cx,
+            ));
+        }
+        let beyond = match layer.layer {
+            NavLayer::Naval => "maps.analysis.beyond.naval",
+            _ if !analysis.has_water => "maps.analysis.beyond.cliffs",
+            NavLayer::Land => "maps.analysis.beyond.land",
+            NavLayer::Hover => "maps.analysis.beyond.cliffs",
+            NavLayer::Amphibious => "maps.analysis.beyond.amphibious",
+        };
+        rows.push(self.row(
+            0,
+            chip(colors.border_strong, &colors),
+            t("maps.analysis.outOfReach"),
+            vec![t(beyond), whole(layer.unreachable_share)],
+            cx,
+        ));
+        legend(&colors)
+            .child(headline(
+                verdict(layer.verdict(), analysis.starts.len()),
+                &colors,
+            ))
+            .child(list(rows))
+            .children((!analysis.starts.is_empty()).then(|| start_key(&colors)))
+            .child(note(
+                t(if analysis.has_water {
+                    "maps.analysis.pathingNote"
+                } else {
+                    "maps.analysis.pathingNoteDry"
+                }),
+                &colors,
+            ))
+    }
+
+    fn reclaim_legend(&self, analysis: &Analysis, cx: &mut Context<Self>) -> Div {
+        let colors = tokens(cx).clone();
+        let reclaim = &analysis.reclaim;
+        let whole = |amount: f64| number(amount.round() as i64);
+        let total = |label: &str, amount: f64| {
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(colors.muted)
+                        .child(t(label)),
+                )
+                .child(
+                    div()
+                        .text_size(px(18.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(whole(amount)),
+                )
+        };
+        let rows: Vec<AnyElement> = reclaim
+            .spots
+            .iter()
+            .enumerate()
+            .map(|(index, spot)| {
+                self.row(
+                    index as u8,
+                    chip(colors.color("on-picture"), &colors).rounded_full(),
+                    t_args("maps.analysis.spotMass", &[("mass", &whole(spot.mass))]),
+                    vec![t_args(
+                        "maps.analysis.spotShare",
+                        &[("share", &percent(spot.share))],
+                    )],
+                    cx,
+                )
             })
             .collect();
-        let reclaim = analysis.reclaim;
-        let format = |number: f64| {
-            if number.is_finite() {
-                number.round().to_string()
+        let unknown = reclaim.props.saturating_sub(reclaim.valued);
+        let mut source = t_args(
+            if unknown == 0 {
+                "maps.analysis.props"
             } else {
-                "0".into()
-            }
-        };
-        overlays.push(Overlay {
-            label: "maps.analysis.reclaim",
-            image: picture(&reclaim.image),
-            summary: t_args(
-                "maps.analysis.reclaimTotals",
-                &[
-                    ("mass", &format(reclaim.mass)),
-                    ("energy", &format(reclaim.energy)),
-                ],
-            ),
-            explanation: t_args(
-                if reclaim.valued == reclaim.props {
-                    "maps.analysis.reclaimProps"
-                } else {
-                    "maps.analysis.reclaimPropsUnknown"
-                },
-                &[
-                    ("count", &reclaim.props.to_string()),
-                    (
-                        "unknown",
-                        &reclaim.props.saturating_sub(reclaim.valued).to_string(),
-                    ),
-                ],
-            ),
-            reclaim: true,
-        });
-        Self {
-            base: picture(&analysis.preview),
-            overlays,
+                "maps.analysis.propsUnknown"
+            },
+            &[
+                ("count", &number(reclaim.props as i64)),
+                ("unknown", &number(unknown as i64)),
+            ],
+        );
+        if reclaim.wrecks {
+            source = format!("{source} {}", t("maps.analysis.wrecks"));
         }
+        legend(&colors)
+            .child(
+                div()
+                    .flex()
+                    .gap(colors.space(4))
+                    .px(colors.space(2))
+                    .child(total("units.cost.mass", reclaim.mass))
+                    .child(total("units.cost.energy", reclaim.energy)),
+            )
+            .map(|legend| {
+                if rows.is_empty() {
+                    return legend.child(headline(t("maps.analysis.noMass"), &colors));
+                }
+                legend
+                    .child(scale(&colors))
+                    .child(headline(t("maps.analysis.spots"), &colors))
+                    .child(list(rows))
+            })
+            .children((!analysis.starts.is_empty()).then(|| start_key(&colors)))
+            .child(note(source, &colors))
+    }
+}
+
+/// An element centred on a place of the map, as large at every zoom.
+fn mark_at(at: [f32; 2], mark: impl IntoElement) -> Div {
+    div()
+        .absolute()
+        .left(relative(at[0]))
+        .top(relative(at[1]))
+        .size_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(mark)
+}
+
+/// The square an area's letter stands in, on the map and in the legend.
+fn chip(edge: Hsla, colors: &Tokens) -> Div {
+    div()
+        .flex_none()
+        .size(px(MARK))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(colors.radius("sm"))
+        .border_2()
+        .border_color(edge)
+        .bg(colors.color("map-border"))
+        .text_color(colors.color("on-picture"))
+        .text_size(px(12.))
+        .line_height(px(14.))
+        .font_weight(FontWeight::BOLD)
+}
+
+fn letter(index: usize, colors: &Tokens) -> Div {
+    chip(draw::area_color(index, colors), colors).child(area_name(index))
+}
+
+/// A start position: round and light, where the areas are square and dark.
+fn start_mark(label: String, colors: &Tokens) -> Div {
+    div()
+        .flex_none()
+        .min_w(px(MARK))
+        .h(px(MARK))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .border_2()
+        .border_color(colors.color("map-border"))
+        .bg(colors.color("on-picture"))
+        .text_color(colors.color("map-border"))
+        .text_size(px(11.))
+        .line_height(px(14.))
+        .font_weight(FontWeight::BOLD)
+        .child(label)
+}
+
+/// A ring around each place worth the trip, with its mass on the rim.
+fn spot_marks(reclaim: &Reclaim, pointed: Option<u8>, colors: &Tokens) -> Vec<AnyElement> {
+    let light = colors.color("on-picture");
+    let mut marks = Vec::new();
+    for (index, spot) in reclaim.spots.iter().enumerate() {
+        let quiet = pointed.is_some_and(|at| usize::from(at) != index);
+        let [x, y] = spot.at;
+        // Above the ring, or below it at the top of the map.
+        let rim = if y - spot.radius < 0.03 {
+            y + spot.radius
+        } else {
+            y - spot.radius
+        };
+        marks.push(
+            div()
+                .absolute()
+                .left(relative(x - spot.radius))
+                .top(relative(y - spot.radius))
+                .size(relative(2. * spot.radius))
+                .rounded_full()
+                .border_2()
+                .border_color(light)
+                .when(quiet, |ring| ring.opacity(0.45))
+                .into_any_element(),
+        );
+        marks.push(
+            mark_at(
+                [x, rim],
+                div()
+                    .flex_none()
+                    .px(px(6.))
+                    .rounded_full()
+                    .bg(colors.color("map-border"))
+                    .text_color(light)
+                    .text_size(px(12.))
+                    .line_height(px(18.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(number(spot.mass.round() as i64)),
+            )
+            .when(quiet, |mark| mark.opacity(0.45))
+            .into_any_element(),
+        );
+    }
+    marks
+}
+
+fn legend(colors: &Tokens) -> Div {
+    div().flex().flex_col().gap(colors.space(3)).w_full()
+}
+
+fn headline(text: String, colors: &Tokens) -> Div {
+    div()
+        .px(colors.space(2))
+        .text_size(px(14.))
+        .line_height(px(19.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text)
+}
+
+fn note(text: String, colors: &Tokens) -> Div {
+    div()
+        .px(colors.space(2))
+        .text_size(px(12.))
+        .line_height(px(17.))
+        .text_color(colors.muted)
+        .child(text)
+}
+
+fn list(rows: Vec<AnyElement>) -> Stateful<Div> {
+    div()
+        .id("map-analysis-legend")
+        .role(Role::List)
+        .flex()
+        .flex_col()
+        .children(rows)
+}
+
+fn described(title: String, facts: Vec<String>, colors: &Tokens) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(div().text_size(px(13.)).line_height(px(MARK)).child(title))
+        .children(facts.into_iter().map(|fact| {
+            div()
+                .text_size(px(12.))
+                .line_height(px(17.))
+                .text_color(colors.muted)
+                .child(fact)
+        }))
+}
+
+fn start_key(colors: &Tokens) -> Div {
+    div()
+        .flex()
+        .gap(colors.space(2))
+        .px(colors.space(2))
+        .child(start_mark("1".into(), colors))
+        .child(described(t("maps.analysis.startKey"), Vec::new(), colors))
+}
+
+/// The shades of the reclaim from little mass to much.
+fn scale(colors: &Tokens) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(colors.space(2))
+        .px(colors.space(2))
+        .text_size(px(12.))
+        .text_color(colors.muted)
+        .child(t("maps.analysis.lessMass"))
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .gap(px(2.))
+                .children(draw::reclaim_colors(colors).map(|shade| {
+                    div()
+                        .flex_1()
+                        .h(px(12.))
+                        .rounded(colors.radius("sm"))
+                        .bg(shade)
+                })),
+        )
+        .child(t("maps.analysis.moreMass"))
+}
+
+/// A share as whole percent, without calling a little of something none.
+fn percent(share: f32) -> String {
+    let percent = (share * 100.).round();
+    if percent < 1. && share > 0. {
+        "<1".into()
+    } else {
+        format!("{percent:.0}")
+    }
+}
+
+fn verdict(verdict: Verdict, starts: usize) -> String {
+    match verdict {
+        Verdict::Connected => t_count("maps.analysis.verdict.connected", starts as i64),
+        Verdict::Split(areas) => t_count("maps.analysis.verdict.split", areas as i64),
+        Verdict::Stranded(starts) => t_count("maps.analysis.verdict.stranded", starts as i64),
+        Verdict::Areas(areas) => t_count("maps.analysis.verdict.areas", areas as i64),
+        Verdict::Nowhere => t("maps.analysis.verdict.nowhere"),
+    }
+}
+
+/// A layer's name, and the units that move that way.
+fn layer_texts(layer: NavLayer) -> (&'static str, &'static str) {
+    match layer {
+        NavLayer::Land => ("maps.analysis.land", "maps.analysis.units.land"),
+        NavLayer::Hover => ("maps.analysis.hover", "maps.analysis.units.hover"),
+        NavLayer::Amphibious => ("maps.analysis.amphibious", "maps.analysis.units.amphibious"),
+        NavLayer::Naval => ("maps.analysis.naval", "maps.analysis.units.naval"),
     }
 }
 
 impl Render for AnalysisView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let side = crate::views::map_zoom::preview_side(window, true);
+        let shape = Shape::of(window);
         // `.map-preview-dialog-header`: the map's name over the kicker.
-        let header = crate::views::map_zoom::preview_header(
+        let header = map_zoom::preview_header(
             self.title.clone(),
             None,
             Some(t("maps.analysis.kicker").into_any_element()),
             cx,
         );
-        let mut body = div()
+        let body = div()
+            .id("map-analysis")
             .flex()
             .flex_col()
-            .w(px(side))
+            .w(px(shape.width()))
             .max_w_full()
             .gap(colors.space(2))
             .child(header);
-        match &self.result {
+        let (views, picked) = match &self.result {
             None => {
-                body = body.child(
+                return body.child(
                     div()
                         .id("map-analysis-loading")
                         .role(Role::Status)
@@ -203,71 +709,94 @@ impl Render for AnalysisView {
                         .child(t("maps.analysis.reading")),
                 )
             }
-            Some(Err(reason)) => body = body.child(vault::notice(reason.clone(), true, None, cx)),
-            Some(Ok(pictures)) => {
-                let overlay = &pictures.overlays[self.selected];
-                let view = cx.entity().downgrade();
-                let choice = div().flex().mb(colors.space(2)).child(
-                    crate::views::settings::segmented_control(
-                        "map-analysis-layers",
-                        t("maps.analysis.viewsAria"),
-                        pictures
-                            .overlays
-                            .iter()
-                            .enumerate()
-                            .map(|(index, layer)| (index, t(layer.label)))
-                            .collect(),
-                        self.selected,
-                        move |index, _, cx| {
-                            let _ = view.update(cx, |view, cx| {
-                                view.selected = index;
-                                cx.notify();
-                            });
-                        },
-                        &colors,
-                    ),
-                );
-                let stack =
-                    div()
-                        .relative()
-                        .size_full()
-                        .children(pictures.base.as_ref().map(|base| {
-                            img(base.clone()).size_full().object_fit(ObjectFit::Contain)
-                        }))
-                        .children(overlay.image.as_ref().map(|art| {
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .opacity(if overlay.reclaim { 0.9 } else { 0.68 })
-                                .child(img(art.clone()).size_full().object_fit(ObjectFit::Contain))
-                        }));
-                self.zoom.update(cx, |zoom, _| {
-                    zoom.show(&format!("{}: {}", self.title, t(overlay.label)))
-                });
-                let art = crate::views::map_zoom::zoomable(
-                    &self.zoom,
-                    stack.into_any_element(),
-                    crate::views::map_zoom::CopySource::Nothing,
-                    px(side),
-                    cx,
-                );
-                body = body.child(choice).child(art).child(
-                    // `.map-analysis-facts`
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .pt(colors.space(2))
-                        .text_size(px(12.))
-                        .child(overlay.summary.clone())
-                        .child(
-                            div()
-                                .text_color(colors.muted)
-                                .child(overlay.explanation.clone()),
-                        ),
-                );
+            Some(Err(reason)) => return body.child(vault::notice(reason.clone(), true, None, cx)),
+            Some(Ok(Loaded { analysis, .. })) => {
+                let views: Vec<(&str, &str)> = analysis
+                    .layers
+                    .iter()
+                    .map(|layer| layer_texts(layer.layer))
+                    .chain([("maps.analysis.reclaim", "maps.analysis.units.reclaim")])
+                    .collect();
+                let picked = views[self.selected.min(views.len() - 1)];
+                (views, picked)
             }
+        };
+
+        let view = cx.entity().downgrade();
+        let choice = div()
+            .flex()
+            .child(crate::views::settings::segmented_control(
+                "map-analysis-layers",
+                t("maps.analysis.viewsAria"),
+                views
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (label, _))| (index, t(label)))
+                    .collect(),
+                self.selected,
+                move |index, _, cx| {
+                    let _ = view.update(cx, |view, cx| {
+                        view.selected = index;
+                        view.pointed = None;
+                        cx.notify();
+                    });
+                },
+                &colors,
+            ));
+        // One zoom for every view: the same corner compared between them.
+        self.zoom.update(cx, |zoom, _| zoom.show(&self.title));
+        let map = self.map(window, cx);
+        let art = map_zoom::zoomable(
+            &self.zoom,
+            map,
+            map_zoom::CopySource::Nothing,
+            px(shape.side),
+            cx,
+        );
+        let Some(Ok(Loaded { analysis, .. })) = &self.result else {
+            return body;
+        };
+        let legend = match analysis.layers.get(self.selected) {
+            Some(layer) => self.pathing_legend(analysis, layer, cx),
+            None => self.reclaim_legend(analysis, cx),
+        };
+        let body = body.child(choice).child(
+            div()
+                .pb(colors.space(1))
+                .text_size(px(12.))
+                .text_color(colors.muted)
+                .child(t(picked.1)),
+        );
+        if shape.beside {
+            body.child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(colors.space(4))
+                    .child(div().flex_none().w(px(shape.side)).child(art))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(LEGEND_WIDTH))
+                            .max_h(px(shape.side + CONTROLS_HEIGHT))
+                            .overflow_y_scrollbar()
+                            .child(legend),
+                    ),
+            )
+        } else {
+            body.child(
+                div()
+                    .max_h(window.viewport_size().height * 0.88 - px(150.))
+                    .overflow_y_scrollbar()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(colors.space(3))
+                            .child(art)
+                            .child(legend),
+                    ),
+            )
         }
-        body
     }
 }

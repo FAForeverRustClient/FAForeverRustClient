@@ -26,7 +26,15 @@ use super::map_files::installed_map;
 pub(super) struct Markers {
     pub(super) mass: Vec<[f32; 2]>,
     pub(super) hydro: Vec<[f32; 2]>,
-    pub(super) spawns: Vec<[f32; 2]>,
+    pub(super) spawns: Vec<Spawn>,
+}
+
+/// An army's marker: the lobby slot its name numbers (`ARMY_3`), if it is a
+/// number, and where it stands.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Spawn {
+    pub(super) slot: Option<u32>,
+    pub(super) at: [f32; 2],
 }
 
 /// The installed map `folder_name`'s picture and markers.
@@ -49,7 +57,7 @@ fn marked_map_preview_in(maps_dir: &Path, folder_name: &str) -> Result<MarkedMap
         let inside = |point: &[f32; 2]| bounds.contains(point[0], point[1]);
         markers.mass.retain(inside);
         markers.hydro.retain(inside);
-        markers.spawns.retain(inside);
+        markers.spawns.retain(|spawn| inside(&spawn.at));
     }
     let (width, height) = (scenario.width as f32, scenario.height as f32);
     let normalized = bounds.and_then(|b| b.normalized(width, height));
@@ -60,7 +68,7 @@ fn marked_map_preview_in(maps_dir: &Path, folder_name: &str) -> Result<MarkedMap
         height,
         mass: markers.mass,
         hydro: markers.hydro,
-        spawns: markers.spawns,
+        spawns: markers.spawns.into_iter().map(|spawn| spawn.at).collect(),
     })
 }
 
@@ -76,14 +84,17 @@ pub(super) fn parse_markers(save: &str) -> Markers {
         Hydro,
     }
     let mut markers = Markers::default();
-    let mut is_army = false;
+    // The slot of the army marker being read.
+    let mut army: Option<Option<u32>> = None;
     let mut kind: Option<Kind> = None;
     let mut position: Option<[f32; 2]> = None;
 
     for line in save.lines() {
         let line = line.trim();
         if line.starts_with("['") && line.ends_with('{') {
-            is_army = line[2..].starts_with("ARMY_");
+            army = line[2..]
+                .strip_prefix("ARMY_")
+                .map(|name| name.split('\'').next().and_then(|slot| slot.parse().ok()));
             kind = None;
             position = None;
         } else if line.starts_with("['type']") {
@@ -96,14 +107,14 @@ pub(super) fn parse_markers(save: &str) -> Markers {
             position = vector3_xz(line);
         } else if line == "}," || line == "}" {
             if let Some(at) = position {
-                match kind {
-                    Some(Kind::Mass) => markers.mass.push(at),
-                    Some(Kind::Hydro) => markers.hydro.push(at),
-                    None if is_army => markers.spawns.push(at),
-                    None => {}
+                match (kind, army) {
+                    (Some(Kind::Mass), _) => markers.mass.push(at),
+                    (Some(Kind::Hydro), _) => markers.hydro.push(at),
+                    (None, Some(slot)) => markers.spawns.push(Spawn { slot, at }),
+                    (None, None) => {}
                 }
             }
-            is_army = false;
+            army = None;
             kind = None;
             position = None;
         }
@@ -164,7 +175,13 @@ Scenario = {
     #[test]
     fn each_kind_of_marker_is_read_and_the_height_dropped() {
         let markers = parse_markers(SAVE);
-        assert_eq!(markers.spawns, vec![[373.5, 353.5]]);
+        assert_eq!(
+            markers.spawns,
+            vec![Spawn {
+                slot: Some(1),
+                at: [373.5, 353.5],
+            }]
+        );
         assert_eq!(markers.mass, vec![[360.5, 351.5]]);
         // Position before type is the same marker.
         assert_eq!(markers.hydro, vec![[269.5, 217.5]]);

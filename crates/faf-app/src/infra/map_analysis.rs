@@ -5,8 +5,10 @@
 //! and the playable area. `faf_domain::protocol::navigation` turns the first
 //! into the regions the game's AI pathing divides the map into, per layer;
 //! `map_reclaim` adds up what the props are worth, from their blueprints in
-//! the game's `env` archives. This reads the files and draws the results, one
-//! picture per layer and one for the reclaim, each the size of the map.
+//! the game's `env` archives. [`map_areas`] reads the files and answers with
+//! the regions and sums themselves, for a client that draws them its own way;
+//! [`map_analysis`] draws them, one picture per layer and one for the reclaim,
+//! each the size of the map.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -16,7 +18,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use faf_domain::native::{MapAnalysis, MapLayerPicture, ReclaimPicture};
 use faf_domain::protocol::blueprint::parse_blueprint;
 use faf_domain::protocol::map_bounds::PlayableBounds;
-use faf_domain::protocol::map_reclaim::{prop_key, prop_value, summarize_reclaim, PropValue};
+use faf_domain::protocol::map_reclaim::{
+    prop_key, prop_value, summarize_reclaim, PropValue, ReclaimSummary,
+};
 use faf_domain::protocol::navigation::{self, NavGrid, Resource};
 use faf_domain::protocol::scmap::{parse_scmap, ScmapTerrain};
 
@@ -29,9 +33,58 @@ const MAX_PROP_BYTES: u64 = 256 * 1024;
 /// 20 km map, and every second or fourth ogrid on larger ones.
 const MAX_PICTURE_SIDE: u32 = 1024;
 
-/// The installed map `folder_name`, for the game install at `game_path`
-/// (whose `env` archives hold the props' values).
+/// An installed map's pathing regions and reclaim, not yet drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MapAreas {
+    /// The `.scmap`'s preview as a `data:` URL: square, a map that is not
+    /// centred in it, black outside the playable area.
+    pub preview: String,
+    /// In ogrids.
+    pub width: u32,
+    pub height: u32,
+    /// What of the map is played on, where its script restricts it.
+    pub playable: Option<PlayableBounds>,
+    pub has_water: bool,
+    /// Land first; hover, amphibious and naval only on a map with water.
+    pub layers: Vec<NavGrid>,
+    /// By slot.
+    pub starts: Vec<StartPosition>,
+    pub reclaim: ReclaimSummary,
+    /// Whether the map places wrecks of units, which `reclaim` leaves out.
+    pub wrecks: bool,
+}
+
+/// Where the player in a lobby slot starts, in ogrids.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StartPosition {
+    pub slot: u32,
+    pub x: f32,
+    pub z: f32,
+}
+
+/// The installed map `folder_name` as pictures, for the game install at
+/// `game_path` (whose `env` archives hold the props' values).
 pub fn map_analysis(folder_name: &str, game_path: &str) -> Result<MapAnalysis, String> {
+    let areas = map_areas(folder_name, game_path)?;
+    let reclaim = &areas.reclaim;
+    Ok(MapAnalysis {
+        width: areas.width,
+        height: areas.height,
+        has_water: areas.has_water,
+        layers: areas.layers.iter().map(picture_of).collect(),
+        reclaim: ReclaimPicture {
+            mass: reclaim.mass,
+            energy: reclaim.energy,
+            props: reclaim.props,
+            valued: reclaim.valued,
+            image: heat_picture(reclaim.columns, reclaim.rows, &reclaim.mass_bins),
+        },
+        preview: areas.preview,
+    })
+}
+
+/// The regions, starts and reclaim of the installed map `folder_name`.
+pub fn map_areas(folder_name: &str, game_path: &str) -> Result<MapAreas, String> {
     let map = super::map_files::installed_map(&super::maps::maps_dir(), folder_name)?;
     let size = std::fs::metadata(&map.scmap)
         .map_err(|error| format!("could not read the map file: {error}"))?
@@ -49,24 +102,59 @@ pub fn map_analysis(folder_name: &str, game_path: &str) -> Result<MapAnalysis, S
     let bounds = map.playable_bounds;
     let (mesh, reclaim) = analyze_terrain(terrain, bounds, &map.save, &values);
 
-    let mut layers = vec![picture_of(&mesh.land)];
+    let mut layers = vec![mesh.land];
     if mesh.has_water {
-        layers.extend([
-            picture_of(&mesh.hover),
-            picture_of(&mesh.amphibious),
-            picture_of(&mesh.naval),
-        ]);
+        layers.extend([mesh.hover, mesh.amphibious, mesh.naval]);
     }
+    let mut starts: Vec<StartPosition> = super::map_markers::parse_markers(&map.save)
+        .spawns
+        .into_iter()
+        .filter(|spawn| bounds.is_none_or(|b| b.contains(spawn.at[0], spawn.at[1])))
+        .filter_map(|spawn| {
+            let [x, z] = spawn.at;
+            spawn.slot.map(|slot| StartPosition { slot, x, z })
+        })
+        .collect();
+    starts.sort_by_key(|start| start.slot);
 
     let preview_bounds = bounds.and_then(|b| b.normalized(width as f32, height as f32));
 
-    Ok(MapAnalysis {
+    Ok(MapAreas {
         preview: super::scmap::preview_data_url(&map.scmap, preview_bounds)?,
         width,
         height,
+        playable: bounds,
         has_water: mesh.has_water,
         layers,
+        starts,
         reclaim,
+        wrecks: has_wrecks(&map.save),
+    })
+}
+
+/// Whether an army in a `_save.lua` has units in its `WRECKAGE` group, which
+/// the game turns into wrecks as the map loads. Most maps carry the group
+/// empty.
+fn has_wrecks(save: &str) -> bool {
+    const GROUP: &str = "['WRECKAGE'] = GROUP {";
+    save.match_indices(GROUP).any(|(at, _)| {
+        let mut depth = 1_i32;
+        for line in save[at + GROUP.len()..].lines() {
+            if line.trim_start().starts_with("type = '") {
+                return true;
+            }
+            for byte in line.bytes() {
+                match byte {
+                    b'{' => depth += 1,
+                    b'}' => depth -= 1,
+                    _ => {}
+                }
+            }
+            if depth <= 0 {
+                return false;
+            }
+        }
+        false
     })
 }
 
@@ -77,7 +165,7 @@ fn analyze_terrain(
     bounds: Option<PlayableBounds>,
     save: &str,
     values: &HashMap<String, PropValue>,
-) -> (navigation::MapNavigation, ReclaimPicture) {
+) -> (navigation::MapNavigation, ReclaimSummary) {
     let markers = super::map_markers::parse_markers(save);
     let resources: Vec<Resource> = markers
         .mass
@@ -97,13 +185,6 @@ fn analyze_terrain(
     let reclaim = summarize_reclaim(&terrain.props, terrain.width, terrain.height, bin, |key| {
         values.get(key).copied()
     });
-    let reclaim = ReclaimPicture {
-        mass: reclaim.mass,
-        energy: reclaim.energy,
-        props: reclaim.props,
-        valued: reclaim.valued,
-        image: heat_picture(reclaim.columns, reclaim.rows, &reclaim.mass_bins),
-    };
     (mesh, reclaim)
 }
 
@@ -250,6 +331,21 @@ mod tests {
         assert_eq!(region_colour(1)[3], 120);
         assert_eq!(hsl_to_rgb(0.0, 1.0, 0.5), [255, 0, 0]);
         assert_eq!(hsl_to_rgb(120.0, 1.0, 0.5), [0, 255, 0]);
+    }
+
+    #[test]
+    fn only_a_wreckage_group_with_units_in_it_places_wrecks() {
+        let save = |units: &str| {
+            format!(
+                "['WRECKAGE'] = GROUP {{\n  Units = {{\n{units}  }},\n}},\n\
+                 ['INITIAL'] = GROUP {{\n  ['UNIT_1'] = {{\n  type = 'ual0001',\n  }},\n}},\n"
+            )
+        };
+        assert!(!has_wrecks(&save("")));
+        assert!(has_wrecks(&save(
+            "  ['UNIT_63'] = {\n  type = 'urs0201',\n  },\n"
+        )));
+        assert!(!has_wrecks(""));
     }
 
     #[test]
