@@ -8,7 +8,6 @@ use faf_domain::state::maps::base_folder_name;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 
-use gpui_kit::prelude::FluentBuilder;
 use serde_json::{json, Value};
 
 use super::*;
