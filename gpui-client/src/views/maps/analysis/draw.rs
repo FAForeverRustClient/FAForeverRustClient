@@ -28,7 +28,7 @@ pub fn ground_color(ground: Ground, colors: &Tokens) -> Hsla {
 
 /// The shades of the reclaim view from little mass to much. Each is lighter
 /// than the one before, so they keep their order without any colour.
-pub fn reclaim_colors(colors: &Tokens) -> [Hsla; LEVELS as usize] {
+pub fn reclaim_colors(colors: &Tokens) -> [Hsla; LEVELS] {
     let (dark, amber, light) = (
         colors.color("map-border"),
         colors.color("chart-4"),
@@ -97,12 +97,24 @@ pub fn pathing(layer: &Layer, pointed: Option<u8>, colors: &Tokens) -> Option<Ar
     }))
 }
 
-/// The reclaim over the dimmed map.
+/// The reclaim over the dimmed map: it glows up out of the ground without an
+/// edge, through the legend's shades.
 pub fn reclaim(reclaim: &Reclaim, colors: &Tokens) -> Option<Arc<RenderImage>> {
+    const DIMMED: f32 = 0.5;
     let shades = reclaim_colors(colors);
-    let table: [[u8; 4]; LEVELS as usize + 1] = std::array::from_fn(|level| match level {
-        0 => pixel(colors.color("map-border"), 0.5),
-        level => pixel(shades[level - 1], 0.6 + 0.08 * level as f32),
-    });
-    picture(reclaim.cells.iter().map(|level| table[usize::from(*level)]))
+    let dark = colors.color("map-border");
+    let table: Vec<[u8; 4]> = (0..=u8::MAX)
+        .map(|heat| {
+            let heat = f32::from(heat) / f32::from(u8::MAX);
+            let along = heat * (shades.len() - 1) as f32;
+            let below = (along as usize).min(shades.len() - 2);
+            let shade = mix(shades[below], shades[below + 1], along - below as f32);
+            let glow = (heat / 0.3).min(1.);
+            let glow = 0.88 * glow * glow * (3. - 2. * glow);
+            // The glow over the dimming, as one colour.
+            let opacity = glow + DIMMED * (1. - glow);
+            pixel(mix(dark, shade, glow / opacity), opacity)
+        })
+        .collect();
+    picture(reclaim.heat.iter().map(|heat| table[usize::from(*heat)]))
 }

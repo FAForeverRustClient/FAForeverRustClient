@@ -36,6 +36,10 @@ const CONTROLS_HEIGHT: f32 = 44.;
 const GROUNDS: [Ground; 3] = [Ground::Open, Ground::Steep, Ground::Blocked];
 /// A start, an area's letter, and their marks in the legend.
 const MARK: f32 = 20.;
+/// How near what the pointer was on still counts, in pixels of the pictures.
+/// Ground is full of specks a few pixels wide, and passing over one is not
+/// pointing at it.
+const STICKY: usize = 8;
 
 impl MapsView {
     pub(super) fn show_in_3d(&self, item: &MapItem, window: &mut Window, cx: &mut App) {
@@ -168,11 +172,18 @@ struct Drawn {
 
 impl AnalysisView {
     fn point_at(&mut self, pointed: Option<u8>, on_map: bool, cx: &mut Context<Self>) {
-        self.on_map = on_map;
-        if self.pointed != pointed {
+        if (self.pointed, self.on_map) != (pointed, on_map) {
             self.pointed = pointed;
+            self.on_map = on_map;
             cx.notify();
         }
+    }
+
+    /// What the map brings out by dimming the rest: only what the legend's
+    /// pointer is on. Under a pointer crossing the map that would flash the
+    /// whole picture at every border, so there only the legend answers.
+    fn brought_out(&self) -> Option<u8> {
+        self.pointed.filter(|_| !self.on_map)
     }
 
     /// What lies under `position` on the map.
@@ -189,12 +200,18 @@ impl AnalysisView {
         match analysis.layers.get(self.selected) {
             Some(layer) => {
                 let (column, row) = ((x * SIDE as f32) as usize, (y * SIDE as f32) as usize);
-                let at = row * SIDE + column;
-                // Passable ground too small to be an area is no part of one.
-                match (layer.cells.get(at)?, layer.ground.get(at)?) {
-                    (0, Some(Ground::Blocked)) => Some(0),
-                    (0, _) | (_, None) => None,
-                    (cell, _) => Some(*cell),
+                let near = |middle: usize| {
+                    (middle.saturating_sub(STICKY)..=(middle + STICKY).min(SIDE - 1)).step_by(2)
+                };
+                let stays = self.on_map
+                    && self.pointed.is_some()
+                    && near(row).any(|row| {
+                        near(column).any(|column| layer.at(column, row) == self.pointed)
+                    });
+                if stays {
+                    self.pointed
+                } else {
+                    layer.at(column, row)
                 }
             }
             None => analysis
@@ -217,7 +234,7 @@ impl AnalysisView {
         let wanted = Drawn {
             selected: self.selected,
             // The spots are drawn over the picture, not in it.
-            pointed: self.pointed.filter(|_| layer.is_some()),
+            pointed: self.brought_out().filter(|_| layer.is_some()),
             colors: GROUNDS.map(|ground| draw::ground_color(ground, &colors)),
         };
         if let Some((drawn, image)) = &self.drawn {
@@ -243,19 +260,20 @@ impl AnalysisView {
         };
         let colors = tokens(cx).clone();
         let measured = self.picture.clone();
+        let brought_out = self.brought_out();
         let marks: Vec<AnyElement> = match analysis.layers.get(self.selected) {
             Some(layer) => layer
                 .areas
                 .iter()
                 .enumerate()
                 .map(|(index, area)| {
-                    let quiet = self.pointed.is_some_and(|at| usize::from(at) != index + 1);
+                    let quiet = brought_out.is_some_and(|at| usize::from(at) != index + 1);
                     mark_at(area.at, letter(index, &colors))
                         .when(quiet, |mark| mark.opacity(0.45))
                         .into_any_element()
                 })
                 .collect(),
-            None => spot_marks(analysis, self.pointed, &colors),
+            None => spot_marks(analysis, brought_out, &colors),
         };
         div()
             .id("map-analysis-picture")

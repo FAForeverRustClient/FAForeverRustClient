@@ -26,8 +26,10 @@ const LEAST_OBSTACLE: usize = 400;
 const START_REACH: i32 = 8;
 /// The most places named on the reclaim view.
 const SPOTS: usize = 6;
-/// Shades of the reclaim view.
-pub const LEVELS: u8 = 5;
+/// Shades of the reclaim view's scale.
+pub const LEVELS: usize = 5;
+/// How far a bin's mass spreads in the reclaim picture, in bins.
+const SPREAD: f32 = 1.3;
 
 /// How a map lies in its square preview: along the long side, centred on the
 /// short one.
@@ -121,6 +123,17 @@ pub enum Verdict {
 }
 
 impl Layer {
+    /// What lies at a pixel: an area's cell value, or 0 for blocked ground.
+    /// Passable ground too small to be an area is no part of one.
+    pub fn at(&self, x: usize, y: usize) -> Option<u8> {
+        let at = y * SIDE + x;
+        match (self.cells.get(at)?, self.ground.get(at)?) {
+            (0, Some(Ground::Blocked)) => Some(0),
+            (0, _) | (_, None) => None,
+            (cell, _) => Some(*cell),
+        }
+    }
+
     pub fn verdict(&self) -> Verdict {
         let held = self.areas.iter().filter(|a| !a.starts.is_empty()).count();
         match (held, self.stranded) {
@@ -146,8 +159,8 @@ pub struct Reclaim {
     pub props: usize,
     pub valued: usize,
     pub wrecks: bool,
-    /// Per pixel: 0 without mass, else the shade from 1 to [`LEVELS`].
-    pub cells: Vec<u8>,
+    /// Per pixel, how thick the mass lies: 0 for none, 255 for the most.
+    pub heat: Vec<u8>,
     pub spots: Vec<Spot>,
 }
 
@@ -424,17 +437,6 @@ fn name_places(cells: &[u8], distances: &[u16], areas: usize, starts: &[Start]) 
 }
 
 fn reclaim(summary: &ReclaimSummary, wrecks: bool, frame: Frame) -> Reclaim {
-    let (columns, bin) = (summary.columns as usize, summary.bin.max(1) as usize);
-    let steps = shades(&summary.mass_bins);
-    let mut cells = vec![0_u8; SIDE * SIDE];
-    for y in 0..SIDE {
-        for x in 0..SIDE {
-            if let Some((column, row)) = frame.ogrid(x, y) {
-                let mass = summary.mass_bins[row / bin * columns + column / bin];
-                cells[y * SIDE + x] = shade(mass, &steps);
-            }
-        }
-    }
     let finite = |value: f64| if value.is_finite() { value } else { 0. };
     Reclaim {
         mass: finite(summary.mass),
@@ -442,29 +444,92 @@ fn reclaim(summary: &ReclaimSummary, wrecks: bool, frame: Frame) -> Reclaim {
         props: summary.props,
         valued: summary.valued,
         wrecks,
-        cells,
+        heat: heat(summary, frame),
         spots: spots(summary, frame),
     }
 }
 
-/// The mass from which each shade past the first applies. They share out the
-/// bins with mass evenly up to the densest twentieth, which has the last to
-/// itself, so one rich rock field does not leave the rest in one shade.
-fn shades(bins: &[f32]) -> [f32; LEVELS as usize - 1] {
-    let mut held: Vec<f32> = bins.iter().copied().filter(|mass| *mass > 0.).collect();
-    held.sort_by(f32::total_cmp);
-    [0.35, 0.6, 0.8, 0.95].map(|share: f32| {
-        held.get((held.len() as f32 * share) as usize)
-            .copied()
-            .unwrap_or(f32::INFINITY)
-    })
+/// The mass as a smooth field. Bin by bin it would be a mosaic of squares in
+/// which neither the map nor a rock field can be made out.
+fn heat(summary: &ReclaimSummary, frame: Frame) -> Vec<u8> {
+    let (columns, rows) = (summary.columns as usize, summary.rows as usize);
+    let field = spread(&summary.mass_bins, columns, rows);
+    let full = full_heat(&field);
+    let mut heat = vec![0_u8; SIDE * SIDE];
+    // Between the middles of the four bins around an ogrid.
+    let around = |ogrid: usize, bins: usize| {
+        let at = ((ogrid as f32 + 0.5) / summary.bin.max(1) as f32 - 0.5).max(0.);
+        let first = (at as usize).min(bins - 1);
+        (first, (first + 1).min(bins - 1), at.fract())
+    };
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            if let Some((column, row)) = frame.ogrid(x, y) {
+                let (left, right, across) = around(column, columns);
+                let (top, bottom, down) = around(row, rows);
+                let along = |row: usize| {
+                    let (from, to) = (field[row * columns + left], field[row * columns + right]);
+                    from + (to - from) * across
+                };
+                let (above, below) = (along(top), along(bottom));
+                heat[y * SIDE + x] = warmth(above + (below - above) * down, full);
+            }
+        }
+    }
+    heat
 }
 
-fn shade(mass: f32, steps: &[f32]) -> u8 {
-    if mass <= 0. {
+/// The bins' mass spread over their neighbours, a Gaussian along each side.
+fn spread(bins: &[f32], columns: usize, rows: usize) -> Vec<f32> {
+    let reach = (3. * SPREAD).ceil() as isize;
+    let weights: Vec<f32> = (-reach..=reach)
+        .map(|off| (-((off * off) as f32) / (2. * SPREAD * SPREAD)).exp())
+        .collect();
+    let sum: f32 = weights.iter().sum();
+    let pass = |from: &[f32], across: bool| -> Vec<f32> {
+        (0..columns * rows)
+            .map(|cell| {
+                let (column, row) = ((cell % columns) as isize, (cell / columns) as isize);
+                let mass: f32 = (-reach..=reach)
+                    .zip(&weights)
+                    .filter_map(|(off, weight)| {
+                        let (x, y) = if across {
+                            (column + off, row)
+                        } else {
+                            (column, row + off)
+                        };
+                        let inside =
+                            (0..columns as isize).contains(&x) && (0..rows as isize).contains(&y);
+                        inside.then(|| from[y as usize * columns + x as usize] * weight)
+                    })
+                    .sum();
+                mass / sum
+            })
+            .collect()
+    };
+    pass(&pass(bins, true), false)
+}
+
+/// The mass that is as hot as it gets: what all but the densest fiftieth of
+/// the ground with mass stays under, so one rich rock field does not leave the
+/// rest cold.
+fn full_heat(field: &[f32]) -> f32 {
+    let most = field.iter().copied().fold(0., f32::max);
+    let mut held: Vec<f32> = field
+        .iter()
+        .copied()
+        .filter(|mass| *mass > most / 200.)
+        .collect();
+    held.sort_by(f32::total_cmp);
+    held.get(held.len() * 49 / 50).copied().unwrap_or(0.)
+}
+
+/// How hot `mass` is. The root lifts the middle, which mass lies in most.
+fn warmth(mass: f32, full: f32) -> u8 {
+    if mass <= 0. || full <= 0. {
         return 0;
     }
-    1 + steps.iter().filter(|step| mass > **step).count() as u8
+    ((mass / full).min(1.).sqrt() * f32::from(u8::MAX)).round() as u8
 }
 
 /// The places with the most mass within a short walk, richest first and
@@ -723,14 +788,23 @@ mod tests {
     }
 
     #[test]
-    fn more_mass_is_never_a_darker_shade() {
-        let bins: Vec<f32> = (0..100).map(|mass| mass as f32).collect();
-        let steps = shades(&bins);
-        let shaded: Vec<u8> = bins.iter().map(|mass| shade(*mass, &steps)).collect();
-        assert!(shaded.is_sorted());
-        assert_eq!((shaded[0], shaded[1], shaded[99]), (0, 1, LEVELS));
-        // The same mass everywhere is one shade, and no mass is none.
-        assert_eq!(shade(5., &shades(&[5., 5., 5.])), 1);
-        assert_eq!(shade(0., &shades(&[])), 0);
+    fn more_mass_is_never_colder() {
+        let field: Vec<f32> = (0..100).map(|mass| mass as f32).collect();
+        let full = full_heat(&field);
+        let warm: Vec<u8> = field.iter().map(|mass| warmth(*mass, full)).collect();
+        assert!(warm.is_sorted());
+        assert_eq!((warm[0], warm[99]), (0, u8::MAX));
+        // No mass anywhere is cold everywhere.
+        assert_eq!(warmth(0., full_heat(&[0.; 4])), 0);
+    }
+
+    #[test]
+    fn mass_spreads_evenly_and_none_is_made() {
+        let mut bins = vec![0.; 32 * 32];
+        bins[16 * 32 + 16] = 100.;
+        let field = spread(&bins, 32, 32);
+        assert!((field.iter().sum::<f32>() - 100.).abs() < 0.1);
+        assert!(field[16 * 32 + 16] > field[16 * 32 + 17]);
+        assert!((field[16 * 32 + 15] - field[17 * 32 + 16]).abs() < 0.001);
     }
 }
