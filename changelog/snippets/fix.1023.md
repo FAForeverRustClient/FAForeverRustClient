@@ -1,0 +1,2 @@
+- Joining or generating a map no longer fails when Neroxis repeats its name in progress messages.
+- Generating several maps at once now reports an error if Neroxis announces too few maps.

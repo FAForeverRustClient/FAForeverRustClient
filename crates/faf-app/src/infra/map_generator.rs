@@ -19,10 +19,8 @@
 //! * `generate` builds a fresh map from options using the newest supported
 //!   release: the Java client's `GenerateMapController` flow.
 //!
-//! ## Why stdout scraping
-//! With `--num-to-generate` the client cannot predict the seeds, so it cannot
-//! predict the folder names. Both reference clients read the names back out of
-//! the generator's own output, and so does this.
+//! Neroxis prints the name on the first line of stdout. A batch repeats
+//! that announcement for each map, with progress and diagnostics in between.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -168,17 +166,10 @@ async fn cancelled(signal: Option<&CancelSignal>) {
 /// once; the bound is for one that is not, whose folders are then left alone.
 const STOP_GRACE: Duration = Duration::from_secs(5);
 
-/// How long the output still in the pipe is read after a stop, for map names
-/// the run loop had not reached yet. A killed generator's pipe closes with it,
-/// so this is only waited out when something else still holds the pipe.
-const DRAIN_GRACE: Duration = Duration::from_millis(500);
-
-/// One generation run in flight: its process, the output not read yet, the
-/// map names read so far.
+/// One generation run in flight and its output stream.
 struct GeneratorRun {
     child: tokio::process::Child,
     lines: tokio::io::Split<BufReader<tokio::process::ChildStdout>>,
-    names: Vec<String>,
     /// The last line the generator printed that was not blank: what a run
     /// that fails without a word on stderr said last (issue 842).
     last_output: Option<String>,
@@ -204,15 +195,6 @@ fn failure_detail(stderr: &str, last_output: Option<&str>, code: Option<i32>) ->
     match last_output {
         Some(line) => format!("{line} ({exit})"),
         None => format!("no output ({exit})"),
-    }
-}
-
-/// Add the map names in one line of generator output to `names`, once each.
-fn note_map_names(names: &mut Vec<String>, line: &str) {
-    for name in map_generator::scrape_map_names(line) {
-        if !names.contains(&name) {
-            names.push(name);
-        }
     }
 }
 
@@ -771,15 +753,6 @@ impl NeroxisMapGenerator {
             tokio::time::timeout(STOP_GRACE, run.child.wait()).await,
             Ok(Ok(_))
         );
-        // A name the generator printed just before it was stopped can still be
-        // in the pipe, unread: the run loop races each line against the stop.
-        // Drain bounded output still held by the stopped process.
-        let _ = tokio::time::timeout(DRAIN_GRACE, async {
-            while let Ok(Some(line)) = next_output_line(&mut run.lines).await {
-                note_map_names(&mut run.names, &line);
-            }
-        })
-        .await;
         if !exited {
             tracing::warn!("the map generator did not exit within the stop deadline");
         }
@@ -792,6 +765,7 @@ impl NeroxisMapGenerator {
         version: GeneratorVersion,
         program: &GeneratorProgram,
         args: Vec<String>,
+        requested_name: Option<&str>,
         progress: &mpsc::Sender<GeneratorUpdate>,
     ) -> RunOutcome {
         let args = program.run_args(version, args, &self.config.maps_dir());
@@ -843,9 +817,12 @@ impl NeroxisMapGenerator {
         let mut run = GeneratorRun {
             child,
             lines: BufReader::new(stdout).split(b'\n'),
-            names: Vec::new(),
             last_output: None,
         };
+
+        let count = map_generator::generation_count(&args);
+        let mut names = Vec::new();
+        let mut first_line = true;
 
         // Drain stderr concurrently. The generator prints usage help there on a
         // bad option combination, and a full pipe would deadlock the child.
@@ -908,7 +885,15 @@ impl NeroxisMapGenerator {
                         window.write_line(&line).await;
                     }
                     self.log_line(&line).await;
-                    note_map_names(&mut run.names, &line);
+                    // Only batches have further announcements after line one.
+                    if first_line || (count > 1 && !names.is_empty() && names.len() < count) {
+                        if let Some(name) = map_generator::announced_map_name(&line) {
+                            if !names.contains(&name) {
+                                names.push(name);
+                            }
+                        }
+                    }
+                    first_line = false;
                     let trimmed = line.trim();
                     if !trimmed.is_empty() {
                         run.last_output = Some(trimmed.chars().take(200).collect());
@@ -970,25 +955,31 @@ impl NeroxisMapGenerator {
             let detail = failure_detail(&errors, run.last_output.as_deref(), status.code());
             return RunOutcome::Failed(format!("the map generator failed: {detail}"));
         }
-        if run.names.is_empty() {
+        let Some(first) = names.first() else {
             return RunOutcome::Failed(
-                "the map generator produced no map: the option combination may be invalid".into(),
+                "the generator did not announce a map on the first line".into(),
             );
+        };
+        if let Some(requested) = requested_name {
+            if !first.eq_ignore_ascii_case(requested) {
+                return RunOutcome::Failed(format!(
+                    "the generator announced {first} instead of {requested}"
+                ));
+            }
         }
-
-        // Trust the folder, not the log: a name in the output that didn't
-        // result in a directory means the run half-failed.
-        let missing = run
-            .names
-            .iter()
-            .find(|name| !self.config.maps_dir().join(name).is_dir())
-            .cloned();
-        if let Some(name) = missing {
+        if names.len() != count {
+            return RunOutcome::Failed(format!(
+                "the generator announced {} of {count} maps",
+                names.len()
+            ));
+        }
+        let dir = self.config.maps_dir();
+        if let Some(name) = names.iter().find(|name| !holds_map(&dir, name)) {
             return RunOutcome::Failed(format!(
                 "the generator reported {name} but wrote no folder"
             ));
         }
-        RunOutcome::Generated(run.names)
+        RunOutcome::Generated(names)
     }
 
     /// Run the JAR for a short, non-generating query and return its stdout.
@@ -1446,7 +1437,9 @@ impl NeroxisMapGenerator {
         }
         if runs.len() == 1 {
             let args = runs.pop().unwrap_or_default();
-            return self.run_generator(version, &program, args, tx).await;
+            return self
+                .run_generator(version, &program, args, map_name.as_deref(), tx)
+                .await;
         }
 
         // Several at once, as many as the player allowed or the computer can
@@ -1466,7 +1459,7 @@ impl NeroxisMapGenerator {
         let mut runs = runs.into_iter();
         let mut running = FuturesUnordered::new();
         for args in runs.by_ref().take(limit) {
-            running.push(self.run_generator(version, &program, args, tx));
+            running.push(self.run_generator(version, &program, args, None, tx));
         }
         let mut maps = Vec::new();
         let mut failure = None;
@@ -1485,7 +1478,7 @@ impl NeroxisMapGenerator {
             // would still be writing into staging while it is removed.
             if failure.is_none() && !cancelled {
                 if let Some(args) = runs.next() {
-                    running.push(self.run_generator(version, &program, args, tx));
+                    running.push(self.run_generator(version, &program, args, None, tx));
                 }
             }
         }
@@ -2420,7 +2413,7 @@ mod tests {
             "caf\u{fffd}"
         );
         let name = next_output_line(&mut lines).await.unwrap().unwrap();
-        assert!(!map_generator::scrape_map_names(&name).is_empty());
+        assert!(map_generator::announced_map_name(&name).is_some());
         assert!(next_output_line(&mut lines).await.unwrap().is_none());
     }
 
@@ -2619,12 +2612,14 @@ mod tests {
 
     /// The map a fake run reproduces, and part-writes.
     const PARTIAL: &str = "neroxis_map_generator_1.22.1_partial";
+    const SECOND: &str = "neroxis_map_generator_1.22.1_second";
     /// A map the user already had, which the fake run names as well.
     const ALREADY_THERE: &str = "neroxis_map_generator_1.22.1_already";
 
     /// How a fake generator run ends.
     #[derive(Clone, Copy)]
     enum FakeEnding {
+        Succeeds,
         /// It exits with an error, as a generator that hit a bad option does.
         Fails,
         /// It waits until it is stopped.
@@ -2658,10 +2653,8 @@ mod tests {
         assert_eq!(failure_detail("", None, None), "no output (it was stopped)");
     }
 
-    /// A stand-in for `java`: a script that writes part of [`PARTIAL`],
-    /// announces it and [`ALREADY_THERE`] the way the generator announces a
-    /// map, and then ends as `ending` says. It ignores the arguments it is
-    /// started with (`-jar`, the JAR, the options).
+    /// A successful fake run emits two standalone names separated by diagnostics.
+    /// Single-map runs must ignore the second one.
     ///
     /// A waiting script waits from another folder, so the waiter the shell
     /// leaves behind when it is killed never holds the maps folder.
@@ -2670,6 +2663,7 @@ mod tests {
         {
             let script = dir.join("fake_java.cmd");
             let end = match ending {
+                FakeEnding::Succeeds => "exit /b 0",
                 FakeEnding::Fails => "exit /b 1",
                 FakeEnding::Waits => "cd /d \"%TEMP%\"\r\nping -n 20 127.0.0.1 > nul",
             };
@@ -2677,7 +2671,8 @@ mod tests {
                 &script,
                 format!(
                     "@echo off\r\nmkdir {PARTIAL}\r\necho partial> {PARTIAL}\\{PARTIAL}.scmap\r\n\
-                     echo Saving map {PARTIAL}\r\necho Saving map {ALREADY_THERE}\r\n{end}\r\n"
+                     echo {PARTIAL}\r\necho originalMapName={PARTIAL}]\r\necho Saving map {ALREADY_THERE}\r\n\
+                     echo {SECOND}\r\nmkdir {SECOND}\r\n{end}\r\n"
                 ),
             )
             .unwrap();
@@ -2688,6 +2683,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt as _;
             let script = dir.join("fake_java.sh");
             let end = match ending {
+                FakeEnding::Succeeds => "exit 0",
                 FakeEnding::Fails => "exit 1",
                 FakeEnding::Waits => "cd /tmp\nsleep 20",
             };
@@ -2695,7 +2691,8 @@ mod tests {
                 &script,
                 format!(
                     "#!/bin/sh\nmkdir {PARTIAL}\necho partial > {PARTIAL}/{PARTIAL}.scmap\n\
-                     echo \"Saving map {PARTIAL}\"\necho \"Saving map {ALREADY_THERE}\"\n{end}\n"
+                     echo {PARTIAL}\necho 'originalMapName={PARTIAL}]'\necho 'Saving map {ALREADY_THERE}'\n\
+                     echo {SECOND}\nmkdir {SECOND}\n{end}\n"
                 ),
             )
             .unwrap();
@@ -2738,6 +2735,67 @@ mod tests {
         })
         .await
         .expect("the run never got there")
+    }
+
+    #[tokio::test]
+    async fn first_line_must_match_the_requested_map() {
+        let temp = tempfile::tempdir().unwrap();
+        let generator = fake_generator(temp.path(), FakeEnding::Succeeds);
+        for requested in [SECOND, PARTIAL] {
+            let mut updates = generator.generate_named(requested.into()).await;
+            let end = next_status(&mut updates, |status| {
+                matches!(
+                    status,
+                    GeneratorStatus::Generated { .. } | GeneratorStatus::Failed { .. }
+                )
+            })
+            .await;
+            if requested == PARTIAL {
+                assert!(
+                    matches!(&end, GeneratorStatus::Generated { maps } if maps == &[PARTIAL]),
+                    "{end:?}"
+                );
+            } else {
+                assert!(matches!(end, GeneratorStatus::Failed { .. }), "{end:?}");
+            }
+            assert_eq!(generator.is_installed(PARTIAL), requested == PARTIAL);
+            assert!(!generator.is_installed(SECOND));
+        }
+    }
+
+    #[tokio::test]
+    async fn first_line_starts_single_and_batch_generation() {
+        for count in [1, 2, 3] {
+            let temp = tempfile::tempdir().unwrap();
+            let generator = fake_generator(temp.path(), FakeEnding::Succeeds);
+            let mut updates = generator
+                .generate(GeneratorOptions {
+                    version: Some("1.22.1".into()),
+                    num_to_generate: Some(count),
+                    ..Default::default()
+                })
+                .await;
+            let end = next_status(&mut updates, |status| {
+                matches!(
+                    status,
+                    GeneratorStatus::Generated { .. } | GeneratorStatus::Failed { .. }
+                )
+            })
+            .await;
+            match count {
+                1 => assert!(
+                    matches!(&end, GeneratorStatus::Generated { maps } if maps == &[PARTIAL]),
+                    "{end:?}"
+                ),
+                2 => assert!(
+                    matches!(&end, GeneratorStatus::Generated { maps } if maps == &[PARTIAL, SECOND]),
+                    "{end:?}"
+                ),
+                _ => assert!(matches!(end, GeneratorStatus::Failed { .. }), "{end:?}"),
+            }
+            assert_eq!(generator.is_installed(PARTIAL), count <= 2);
+            assert_eq!(generator.is_installed(SECOND), count == 2);
+        }
     }
 
     /// Cancel pressed while the generator is still writing the map. The

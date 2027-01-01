@@ -201,6 +201,24 @@ pub fn runs_without_timeout(args: &[String]) -> bool {
 /// fifty; this only bounds a hand-edited argument list.
 const MAX_TIMED_MAPS: u64 = 64;
 
+/// Number of maps announced by one generator process, including legacy flags.
+pub fn generation_count(args: &[String]) -> usize {
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let (flag, value) = arg
+            .split_once('=')
+            .map_or((arg.as_str(), None), |(k, v)| (k, Some(v)));
+        if matches!(flag, "--num-to-generate" | "--num-to-gen") {
+            return value
+                .or_else(|| args.next().map(String::as_str))
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(1)
+                .max(1);
+        }
+    }
+    1
+}
+
 /// How long a run may take before it is presumed hung, in seconds: three
 /// minutes for every map it was asked to generate.
 ///
@@ -209,12 +227,7 @@ const MAX_TIMED_MAPS: u64 = 64;
 /// (`--num-to-generate`), and one three-minute limit for the whole batch
 /// killed a run of ten or twenty maps partway through, every time.
 pub fn generation_timeout_seconds(args: &[String]) -> u64 {
-    let count = args
-        .windows(2)
-        .find(|pair| pair[0] == "--num-to-generate" || pair[0] == "--num-to-gen")
-        .and_then(|pair| pair[1].parse::<u64>().ok())
-        .unwrap_or(1)
-        .clamp(1, MAX_TIMED_MAPS);
+    let count = (generation_count(args) as u64).min(MAX_TIMED_MAPS);
     GENERATION_TIMEOUT_SECONDS * count
 }
 
@@ -1574,29 +1587,17 @@ impl GeneratorOptionQuery {
     ];
 }
 
-/// Pull generated map names out of a line of generator output.
-///
-/// The generator announces each map it writes; both reference clients scrape
-/// stdout for the same pattern rather than predicting the name, because with
-/// `--num-to-generate` the client cannot know the seeds in advance.
-pub fn scrape_map_names(line: &str) -> Vec<String> {
-    let lower = line.to_lowercase();
-    let mut found = Vec::new();
-    let mut from = 0;
-    while let Some(offset) = lower[from..].find(GENERATED_MAP_PREFIX) {
-        let start = from + offset;
-        // A map name runs until whitespace or a character no folder name uses.
-        let end = lower[start..]
-            .find(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == ',')
-            .map(|i| start + i)
-            .unwrap_or(lower.len());
-        let candidate = lower[start..end].trim_end_matches(['.', ':', ')']);
-        if is_generated_map(candidate) {
-            found.push(candidate.to_string());
-        }
-        from = end.max(start + 1);
+/// Neroxis prints the encoded name alone before generating each map.
+/// Paths and diagnostic fields can repeat the name later in the same run.
+pub fn announced_map_name(line: &str) -> Option<String> {
+    let name = line.trim();
+    if !name
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+    {
+        return None;
     }
-    found
+    is_generated_map(name).then(|| name.to_ascii_lowercase())
 }
 
 /// Filter the option list the generator prints.
@@ -2757,30 +2758,28 @@ mod tests {
     }
 
     #[test]
-    fn scrapes_map_names_from_generator_output() {
-        let line = "Saved map to neroxis_map_generator_1.7.7_abcdef";
+    fn only_standalone_map_names_are_announcements() {
+        let name = "neroxis_map_generator_1.23.1_f5f2fnlrotbku_aiga";
         assert_eq!(
-            scrape_map_names(line),
-            vec!["neroxis_map_generator_1.7.7_abcdef"]
+            announced_map_name(&name.to_uppercase()).as_deref(),
+            Some(name)
         );
+        for line in [
+            format!("Style: null, originalMapName={name}]"),
+            format!("Saving map to maps/{name}"),
+            format!("{name}]"),
+            format!("{name} {name}"),
+            "neroxis_map_generator_invalid".into(),
+        ] {
+            assert_eq!(announced_map_name(&line), None);
+        }
     }
 
     #[test]
-    fn scrapes_several_names_from_one_line_and_lowercases_them() {
-        let line = "Generated Neroxis_Map_Generator_1.7.7_aaa, neroxis_map_generator_1.7.7_bbb.";
-        assert_eq!(
-            scrape_map_names(line),
-            vec![
-                "neroxis_map_generator_1.7.7_aaa",
-                "neroxis_map_generator_1.7.7_bbb"
-            ]
-        );
-    }
-
-    #[test]
-    fn ignores_output_without_a_map_name() {
-        assert!(scrape_map_names("Generating terrain... 42%").is_empty());
-        assert!(scrape_map_names("neroxis_map_generator_ has no version").is_empty());
+    fn generation_count_accepts_both_batch_flags() {
+        assert_eq!(generation_count(&[]), 1);
+        assert_eq!(generation_count(&["--num-to-gen".into(), "2".into()]), 2);
+        assert_eq!(generation_count(&["--num-to-generate=3".into()]), 3);
     }
 
     #[test]
