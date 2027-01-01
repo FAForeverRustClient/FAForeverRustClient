@@ -2728,24 +2728,22 @@ fn preview(
         .size_full()
         .overflow_hidden()
         .child(match art {
-            // The logo whole, its darkened blurred copy at its sides.
+            // The logo whole and as large as the frame allows, its darkened
+            // blurred copy in whatever room its shape leaves.
             Some(url) => div()
                 .relative()
                 .size_full()
-                .flex()
-                .justify_center()
                 .child(crate::http::pictures::backdrop(url.clone()).opacity(0.25))
-                // As tall as the frame and square: a GPUI image follows its
+                // Pinned to the frame: in the flow a GPUI image follows its
                 // own proportions, which cut it off in a wider frame.
                 .child(
-                    div().h_full().max_w_full().aspect_square().child(
-                        crate::http::pictures::img_within(url, PREVIEW_BOUND)
-                            .size_full()
-                            .aspect_ratio(1.)
-                            .object_fit(ObjectFit::Contain)
-                            .with_loading(fallback)
-                            .with_fallback(fallback),
-                    ),
+                    crate::http::pictures::img_within(url, PREVIEW_BOUND)
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .object_fit(ObjectFit::Contain)
+                        .with_loading(fallback)
+                        .with_fallback(fallback),
                 )
                 .into_any_element(),
             None => fallback(),
