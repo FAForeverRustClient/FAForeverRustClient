@@ -1,0 +1,3 @@
+- Map, mod and replay filters no longer stretch across empty space in short rows.
+- Advanced replay sliders now use the same width limit as the main rating slider.
+- Player searches in Leagues and game searches in Custom Games and Co-op stay compact on wide screens.
