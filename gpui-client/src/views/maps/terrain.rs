@@ -168,7 +168,7 @@ impl MapsView {
                 ));
             }
         }
-        field.flex_basis(px(200.)).max_w_full()
+        vault::track(field, 175.)
     }
 
     pub(super) fn terrain_fields(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -198,7 +198,9 @@ impl MapsView {
             },
             cx,
         );
-        fields.push(vault::field("maps.terrain.water", water, cx).into_any_element());
+        fields.push(
+            vault::track(vault::field("maps.terrain.water", water, cx), 155.).into_any_element(),
+        );
         let mut choices = vec![(Biome::Any, t("maps.view.any"))];
         choices.extend(
             state
@@ -221,7 +223,9 @@ impl MapsView {
             },
             cx,
         );
-        fields.push(vault::field("maps.generate.biome", biome, cx).into_any_element());
+        fields.push(
+            vault::track(vault::field("maps.generate.biome", biome, cx), 155.).into_any_element(),
+        );
         fields
     }
 }

@@ -568,11 +568,11 @@ impl ReplaysView {
                         let order_by = move |view: &mut Self, cx: &mut Context<Self>| match sort {
                             Sort::Online(index) => {
                                 view.online_form.set_column_sort(index, default_down);
-                                view.run_search(cx);
+                                view.apply_result_order(true, cx);
                             }
                             Sort::Local(index) => {
                                 view.local_form.set_column_sort(index, default_down);
-                                view.apply_local_search(cx);
+                                view.apply_result_order(false, cx);
                             }
                             Sort::Live(sort) => view.live_sort(sort, cx),
                         };

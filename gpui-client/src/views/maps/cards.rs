@@ -319,8 +319,6 @@ impl MapsView {
                     &[("count", &self.results.len().to_string())],
                 )
             });
-        let preset = self.filters[self.section_index()].preset;
-        let show_preset = online || preset != Preset::All;
         let refresh = if online {
             (!self.local_results()).then(|| {
                 crate::controls::button("maps-refresh")
@@ -363,39 +361,12 @@ impl MapsView {
                 )
                 .on_click(cx.listener(|view, _, _, cx| view.send(MapGeneratorCommand::CleanUp, cx)))
         });
-        div()
-            .flex()
-            .items_center()
-            .flex_wrap()
-            .min_h(px(32.))
-            .px(px(2.))
-            .gap(colors.space(3))
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap(colors.space(2))
-                    .child(
-                        crate::theme::icon(if online { "maps" } else { "folder" })
-                            .size(px(16.))
-                            .text_color(colors.muted),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(15.))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(colors.text)
-                            .child(count_label),
-                    )
-                    .when(show_preset, |row| {
-                        row.child(
-                            div()
-                                .text_size(px(13.))
-                                .text_color(colors.muted)
-                                .child(t(preset.label())),
-                        )
-                    }),
-            )
+        vault::results_toolbar(cx)
+            .child(vault::result_count(
+                if online { "maps" } else { "folder" },
+                count_label,
+                cx,
+            ))
             .child(div().flex_1())
             .children(cleanup)
             .child(self.sort_control(cx).children(refresh))
@@ -472,6 +443,7 @@ impl MapsView {
                 current_page: self.page,
                 total_pages: Some(self.total_pages),
                 has_more: false,
+                show_last_page: false,
                 disabled: busy,
                 jump: &self.pager_jump,
                 aria_label: t("designSystem.pagination.aria"),

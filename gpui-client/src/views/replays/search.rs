@@ -72,44 +72,28 @@ impl Field {
         matches!(self, Self::After | Self::Before)
     }
 
-    /// Whether the field sits behind "More filters", under a plain label.
-    fn is_advanced(self) -> bool {
-        matches!(
-            self,
-            Self::Title
-                | Self::Host
-                | Self::MapAuthor
-                | Self::Note
-                | Self::Recorder
-                | Self::Mod
-                | Self::SimMod
-                | Self::After
-                | Self::Before
-        )
-    }
-
-    /// What an empty field says; nothing where its label already says it.
     fn placeholder(self) -> &'static str {
         match self {
             Self::Player => "replays.search.anyPlayer",
             Self::Map => "replays.search.anyMap",
             Self::Title => "replays.search.anyTitle",
-            Self::Mod => "replays.search.anyMod",
-            Self::Tags => "replays.notes.tagsPlaceholder",
             Self::Slot => "replays.search.anySlot",
-            Self::RatingMin
-            | Self::DurationMin
-            | Self::PlayersMin
-            | Self::SizeMin
-            | Self::ReviewMin
-            | Self::SlotsMin => "replays.range.min",
-            Self::RatingMax
-            | Self::DurationMax
-            | Self::PlayersMax
-            | Self::SizeMax
-            | Self::ReviewMax
-            | Self::SlotsMax => "replays.range.max",
-            _ => "",
+            Self::Id
+            | Self::Host
+            | Self::MapAuthor
+            | Self::Mod
+            | Self::Recorder
+            | Self::Note
+            | Self::SimMod => "",
+            Self::Tags => "replays.notes.tagsPlaceholder",
+            Self::PlayersMin | Self::PlayersMax | Self::SlotsMin | Self::SlotsMax => "",
+            Self::RatingMin | Self::DurationMin | Self::SizeMin | Self::ReviewMin => {
+                "replays.range.min"
+            }
+            Self::RatingMax | Self::DurationMax | Self::SizeMax | Self::ReviewMax => {
+                "replays.range.max"
+            }
+            _ => self.label(),
         }
     }
 }
@@ -180,15 +164,41 @@ pub(super) fn status_filter_label(status: LocalReplayStatus) -> &'static str {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum AdvancedTab {
+    #[default]
+    Match,
+    Players,
+    Map,
+    Replay,
+}
+
+impl AdvancedTab {
+    const ALL: [Self; 4] = [Self::Match, Self::Players, Self::Map, Self::Replay];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Match => "replays.filters.group.match",
+            Self::Players => "replays.filters.group.players",
+            Self::Map => "replays.filters.group.map",
+            Self::Replay => "replays.filters.group.replay",
+        }
+    }
+}
+
 pub(super) struct Form {
     inputs: Vec<(Field, Entity<InputState>)>,
     pub advanced: bool,
+    pub(super) advanced_tab: AdvancedTab,
     sort: usize,
     status: usize,
     descending: bool,
     exact: bool,
     only: bool,
     min_duration: Option<i32>,
+    // The API's all-time marker is not a date the user typed. Keep it
+    // separately so the empty From field can honestly mean no lower bound.
+    all_time_after: bool,
     game_mode: usize,
     pub(super) featured_mods: Vec<String>,
     pub(super) leaderboards: Vec<String>,
@@ -196,7 +206,6 @@ pub(super) struct Form {
     pub(super) victory: Vec<String>,
     pub(super) ranked_map_only: bool,
     sliders: Vec<(Field, Entity<SliderState>)>,
-    online: bool,
 }
 
 impl Form {
@@ -237,48 +246,55 @@ impl Form {
             ]),
             ReplaysSection::Live => unreachable!(),
         }
-        let inputs =
-            fields
-                .into_iter()
-                .map(|field| {
-                    let input = if field.is_date() {
-                        date_input::date_state("", window, cx)
-                    } else {
-                        vault::input(window, cx, field.placeholder(), "")
-                    };
-                    cx.subscribe_in(&input, window, move |this, input, event, window, cx| {
-                        match event {
-                            InputEvent::PressEnter { .. }
-                                if input.update(cx, |state, cx| {
-                                    state.marked_text_range(window, cx).is_none()
-                                }) =>
-                            {
-                                if source == ReplaysSection::Online {
-                                    this.run_search(cx);
-                                } else {
-                                    this.apply_local_search(cx);
-                                }
+        let inputs = fields
+            .into_iter()
+            .map(|field| {
+                let input = if field.is_date() {
+                    date_input::date_state("", window, cx)
+                } else {
+                    vault::input(window, cx, field.placeholder(), "")
+                };
+                cx.subscribe_in(&input, window, move |this, input, event, window, cx| {
+                    if !this.active || this.source != source {
+                        return;
+                    }
+                    match event {
+                        InputEvent::PressEnter { .. }
+                            if input.update(cx, |state, cx| {
+                                state.marked_text_range(window, cx).is_none()
+                            }) =>
+                        {
+                            if source == ReplaysSection::Online {
+                                this.run_search(cx);
+                            } else {
+                                this.apply_local_search(cx);
                             }
-                            InputEvent::Change => {
-                                let online = source == ReplaysSection::Online;
-                                this.form_mut(online).sync_sliders(Some(field), window, cx);
-                                cx.notify();
-                            }
-                            _ => {}
                         }
-                    })
-                    .detach();
-                    (field, input)
+                        InputEvent::Change => {
+                            let online = source == ReplaysSection::Online;
+                            this.form_mut(online).sync_sliders(Some(field), window, cx);
+                            if input.update(cx, |state, cx| {
+                                state.marked_text_range(window, cx).is_none()
+                            }) {
+                                this.queue_filter_search(online, cx);
+                            } else {
+                                this.filter_search = None;
+                            }
+                            cx.notify();
+                        }
+                        _ => {}
+                    }
                 })
-                .collect();
+                .detach();
+                (field, input)
+            })
+            .collect();
         let ranges: &[Field] = if source == ReplaysSection::Online {
             &[
                 Field::RatingMin,
                 Field::DurationMin,
-                Field::PlayersMin,
                 Field::SizeMin,
                 Field::ReviewMin,
-                Field::SlotsMin,
             ]
         } else {
             &[Field::RatingMin]
@@ -301,6 +317,9 @@ impl Form {
                         let SliderEvent::Change(value) = event else {
                             return;
                         };
+                        if !this.active || this.source != source {
+                            return;
+                        }
                         let online = source == ReplaysSection::Online;
                         let (from, to) = (value.start(), value.end());
                         let form = this.form_mut(online);
@@ -324,6 +343,7 @@ impl Form {
                             window,
                             cx,
                         );
+                        this.queue_filter_search(online, cx);
                         cx.notify();
                     },
                 )
@@ -334,14 +354,15 @@ impl Form {
         Self {
             inputs,
             sliders,
-            online: source == ReplaysSection::Online,
             advanced: false,
+            advanced_tab: AdvancedTab::default(),
             sort: 0,
             status: 0,
             descending: true,
             exact: true,
             only: false,
             min_duration: None,
+            all_time_after: false,
             game_mode: 0,
             featured_mods: Vec::new(),
             leaderboards: Vec::new(),
@@ -360,6 +381,7 @@ impl Form {
         self.factions = query.factions.iter().map(ToString::to_string).collect();
         self.victory.clone_from(&query.victory_conditions);
         self.ranked_map_only = query.ranked_map_only;
+        self.all_time_after = query.after == ALL_TIME_AFTER;
         for (field, input) in &self.inputs {
             let value = match field {
                 Field::Player => query.player.clone(),
@@ -379,6 +401,7 @@ impl Form {
                     .player_slot
                     .map(|value| value.to_string())
                     .unwrap_or_default(),
+                Field::After if self.all_time_after => String::new(),
                 Field::After => crate::datetime::date_field_text(&query.after),
                 Field::Before => crate::datetime::date_field_text(&query.before),
                 Field::Host => query.host.clone(),
@@ -414,9 +437,7 @@ impl Form {
         for (_, input) in &self.inputs {
             input.update(cx, |state, cx| state.set_value("", window, cx));
         }
-        self.sort = 0;
         self.status = 0;
-        self.descending = true;
         self.exact = true;
         self.only = false;
         self.min_duration = None;
@@ -501,7 +522,7 @@ impl Form {
             min_duration_minutes: self
                 .bound(Field::DurationMin, 0, 60, cx)
                 .or(self.min_duration),
-            after: self.value(Field::After, cx),
+            after: effective_after(self.value(Field::After, cx), self.all_time_after),
             before: self.value(Field::Before, cx),
             host: self.value(Field::Host, cx),
             sort_by: ONLINE_SORTS[self.sort].0,
@@ -543,65 +564,344 @@ impl Form {
         &self,
         core: &Entity<Core>,
         online: bool,
-        busy: bool,
         saved_as: Option<&str>,
+        window: &Window,
         cx: &mut Context<ReplaysView>,
     ) -> Div {
         let colors = tokens(cx).clone();
-        let mut primary = Vec::new();
-        let mut extra = Vec::new();
-        for field in [Field::Player, Field::Map, Field::Id] {
-            primary.push(self.input_field(field, cx));
-        }
-        let rating_label = if online {
-            "replays.search.ratingPerPlayer"
-        } else {
-            "replays.search.rating"
-        };
-        let mut sliders = Vec::new();
-        if online {
+        let [player_width, map_width, id_width, mode_width, rating_width] = vault::SEARCH_WIDTHS;
+        let mut primary = vec![
+            vault::track(self.input_field(Field::Player, cx), player_width).into_any_element(),
+            vault::track(self.input_field(Field::Map, cx), map_width).into_any_element(),
+            vault::track(self.input_field(Field::Id, cx), id_width).into_any_element(),
+        ];
+        // The game mode describes the matchmaking queue/custom/co-op choice,
+        // a common search criterion. The separate featured-mod type stays in
+        // the Match group of additional filters.
+        let game_type = if online {
             let mut choices = self.online_choices(core, false, cx).into_iter();
-            primary.extend(choices.next().map(|choice| {
-                div()
-                    .w(px(164.))
-                    .flex_none()
-                    .child(choice)
-                    .into_any_element()
-            }));
-            primary.push(self.date_pair(cx));
-            primary.extend(choices.map(|choice| {
-                div()
-                    .w(px(164.))
-                    .flex_none()
-                    .child(choice)
-                    .into_any_element()
-            }));
-            sliders.push(self.slider_field(Field::RatingMin, rating_label, cx));
-            for low in [
-                Field::DurationMin,
-                Field::PlayersMin,
-                Field::SizeMin,
-                Field::ReviewMin,
-            ] {
-                sliders.push(self.slider_field(low, low.label(), cx));
-            }
-            extra.extend(self.online_notes(cx));
+            primary.push(vault::search_field(
+                "replays.search.gameMode",
+                choices.next().expect("game mode"),
+                mode_width,
+                cx,
+            ));
+            choices.next()
         } else {
-            primary.push(
-                vault::field("replays.search.gameMode", self.mode_menu(cx), cx)
-                    .w(px(165.))
-                    .into_any_element(),
-            );
-            primary.push(self.slider_field(Field::RatingMin, rating_label, cx));
-            primary.push(
-                vault::field("replays.search.status", self.status_menu(cx), cx)
-                    .w(px(150.))
+            let mode = self.mode_menu(cx);
+            primary.push(vault::search_field(
+                "replays.search.gameMode",
+                mode,
+                mode_width,
+                cx,
+            ));
+            None
+        };
+        let rating = self.slider_field(
+            Field::RatingMin,
+            if online {
+                "replays.search.ratingPerPlayer"
+            } else {
+                "replays.search.rating"
+            },
+            cx,
+        );
+        primary.push(compact_field(rating_width, rating));
+        let submit = vault::submit_text(
+            if online {
+                "replays-submit"
+            } else {
+                "replays-local-submit"
+            },
+            crate::i18n::label("replays.search.submit"),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if online {
+                this.run_search(cx);
+            } else {
+                this.apply_local_search(cx);
+            }
+        }))
+        .into_any_element();
+        let extra = if self.advanced {
+            self.advanced_groups(core, online, game_type, window, cx)
+        } else {
+            Vec::new()
+        };
+
+        let mut presets = self.presets(core, online, cx);
+        if online {
+            presets.push(super::friend::trigger(cx));
+        }
+        let mut options = vec![self.exact_filter(online, cx)];
+        if online {
+            options.extend([self.short_filter(true, cx), self.only_filter(true, cx)]);
+        }
+        presets.push(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(colors.space(3))
+                .pl(colors.space(2))
+                .children(options)
+                .into_any_element(),
+        );
+        presets.push(div().flex_1().into_any_element());
+        presets.push(
+            crate::views::saved_searches::trigger(
+                "replays-saved-searches",
+                core,
+                if online {
+                    super::saved::ONLINE
+                } else {
+                    super::saved::LOCAL
+                },
+                saved_as,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if !online || this.ensure_valid_online_search(cx) {
+                    this.open_saved_searches(online, window, cx);
+                }
+            }))
+            .into_any_element(),
+        );
+
+        let more = vault::button_text("replays-advanced", self.advanced_label(online, cx))
+            .icon(crate::theme::icon("filter").size(px(15.)))
+            .selected(self.advanced)
+            .aria_expanded(self.advanced)
+            .when(self.advanced, |button| {
+                button.border_color(colors.border_strong)
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let form = this.form_mut(online);
+                form.advanced = !form.advanced;
+                cx.notify();
+            }))
+            .into_any_element();
+        if self.advanced_count(online, cx) > 0
+            || self.has_mode(online)
+            || !self.value(Field::RatingMin, cx).is_empty()
+            || !self.value(Field::RatingMax, cx).is_empty()
+            || !self.exact
+            || (online
+                && (self.only
+                    || self.all_time_after
+                    || self.recent_selected(cx)
+                    || self.short_selected(true, cx)))
+            || [Field::Player, Field::Map, Field::Id]
+                .iter()
+                .any(|&field| !self.value(field, cx).is_empty())
+        {
+            presets.push(
+                vault::button("replays-clear", "replays.search.clear")
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.clear_form(online, window, cx)),
+                    )
                     .into_any_element(),
             );
         }
-        let sort = vault::field("replays.search.sortBy", self.sort_menu(online, cx), cx)
-            .w(px(165.))
-            .into_any_element();
+
+        primary.push(vault::actions(vec![submit, more], cx));
+        vault::search_panel(presets, primary, extra, cx)
+    }
+
+    /// Keep a single disclosure, but group related filters by what they
+    /// describe rather than by their widget type. The group label stays with
+    /// its controls when the available width changes.
+    fn advanced_groups(
+        &self,
+        core: &Entity<Core>,
+        online: bool,
+        game_type: Option<AnyElement>,
+        window: &Window,
+        cx: &mut Context<ReplaysView>,
+    ) -> Vec<AnyElement> {
+        let available = f32::from(window.viewport_size().width)
+            - crate::shell::rail_width(window, cx)
+            - 2. * f32::from(crate::theme::page_padding(cx) + tokens(cx).space(3));
+        let wide = available >= 920.;
+        // Content-based widths: retain room for long selected labels and
+        // typed dates instead of using the same width for unrelated fields.
+        const TYPE_WIDTH: f32 = 150.;
+        const VICTORY_WIDTH: f32 = 190.;
+        const DATE_WIDTH: f32 = 300.;
+        const TITLE_WIDTH: f32 = 160.;
+        const HOST_WIDTH: f32 = 120.;
+        const SLIDER_WIDTH: f32 = 180.;
+        const COUNT_WIDTH: f32 = 160.;
+        const SLOT_WIDTH: f32 = 125.;
+        const FACTION_WIDTH: f32 = 140.;
+        const AUTHOR_WIDTH: f32 = 150.;
+        const TAG_WIDTH: f32 = 160.;
+        let text =
+            |this: &Self, field, width, cx: &App| compact_field(width, this.input_field(field, cx));
+        let date = self.date_pair(
+            if online { DATE_WIDTH } else { 320. },
+            available,
+            window,
+            cx,
+        );
+        let slot = text(self, Field::Slot, SLOT_WIDTH, cx);
+        let tags = compact_field(TAG_WIDTH, self.tag_choices(core, online, cx));
+
+        if online {
+            // Related fields remain together when the available width
+            // changes, without making short text and enum inputs too wide.
+            let game_type = compact_field(TYPE_WIDTH, game_type.expect("game type"));
+            let mut choices = self.online_choices(core, true, cx).into_iter();
+            let faction = compact_field(FACTION_WIDTH, choices.next().expect("faction"));
+            let victory = compact_field(VICTORY_WIDTH, choices.next().expect("victory condition"));
+            let title_host = filter_pair(
+                TITLE_WIDTH + HOST_WIDTH,
+                text(self, Field::Title, TITLE_WIDTH, cx),
+                text(self, Field::Host, HOST_WIDTH, cx),
+                cx,
+            );
+            let duration = compact_field(
+                SLIDER_WIDTH,
+                self.slider_field(Field::DurationMin, Field::DurationMin.label(), cx),
+            );
+            let date_recent = related_filter(date, self.recent_filter(cx), cx);
+            let mut match_fields = vec![game_type, victory, date_recent];
+            // Avoid leaving just one of these three on a second row.
+            let match_width = TYPE_WIDTH
+                + VICTORY_WIDTH
+                + DATE_WIDTH
+                + TITLE_WIDTH
+                + HOST_WIDTH
+                + SLIDER_WIDTH
+                + 150.
+                + 6. * f32::from(tokens(cx).space(3))
+                + 2.;
+            if available >= match_width {
+                match_fields.extend([title_host, duration]);
+            } else {
+                match_fields = filter_rows(vec![match_fields, vec![title_host, duration]], cx);
+            }
+            let count_slots = filter_pair(
+                2. * COUNT_WIDTH,
+                self.small_range(Field::PlayersMin, Field::PlayersMax, cx),
+                self.small_range(Field::SlotsMin, Field::SlotsMax, cx),
+                cx,
+            );
+            let players = vec![
+                count_slots,
+                filter_pair(SLOT_WIDTH + FACTION_WIDTH, slot, faction, cx),
+            ];
+            let map_fields = vec![
+                compact_field(
+                    SLIDER_WIDTH,
+                    self.slider_field(Field::SizeMin, Field::SizeMin.label(), cx),
+                ),
+                text(self, Field::MapAuthor, AUTHOR_WIDTH, cx),
+            ];
+            let replay_fields = vec![
+                compact_field(
+                    SLIDER_WIDTH,
+                    self.slider_field(Field::ReviewMin, Field::ReviewMin.label(), cx),
+                ),
+                tags,
+            ];
+            let ranked_maps = Checkbox::new("replays-ranked-map")
+                .search_panel_label(cx, t("replays.filters.rankedMapsOnly"))
+                .checked(self.ranked_map_only)
+                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                    this.online_form.ranked_map_only = *checked;
+                    this.queue_filter_search(true, cx);
+                    cx.notify();
+                }))
+                .into_any_element();
+            let selected = self.advanced_tab;
+            let fields = match selected {
+                AdvancedTab::Match => match_fields,
+                AdvancedTab::Players => players,
+                AdvancedTab::Map => {
+                    let mut fields = map_fields;
+                    fields.push(ranked_maps);
+                    fields
+                }
+                AdvancedTab::Replay => replay_fields,
+            };
+            let counts = self.advanced_tab_counts(cx);
+            let tabs = div()
+                .id("replays-advanced-tabs")
+                .role(Role::Group)
+                .aria_label(t("replays.search.moreFilters"))
+                .flex()
+                .flex_wrap()
+                .gap(tokens(cx).space(2))
+                .children(AdvancedTab::ALL.into_iter().zip(counts).enumerate().map(
+                    |(index, (tab, count))| {
+                        let title = if count > 0 {
+                            format!("{} ({count})", t(tab.key()))
+                        } else {
+                            t(tab.key())
+                        };
+                        vault::preset(("replays-advanced-tab", index), tab.key(), selected == tab)
+                            .label(title)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.select_advanced_tab(tab, cx);
+                            }))
+                    },
+                ));
+            vec![div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .gap(tokens(cx).space(2))
+                .child(tabs)
+                .child(filter_row(selected.key(), fields, cx))
+                .when(self.invalid_tab(cx) == Some(selected), |node| {
+                    node.child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(tokens(cx).error)
+                            .child(t("replays.filters.invalidDraft")),
+                    )
+                })
+                .into_any_element()]
+        } else {
+            let short = self.short_filter(false, cx);
+            let match_fields = vec![
+                date,
+                short,
+                text(self, Field::Title, 192., cx),
+                text(self, Field::Mod, 152., cx),
+                text(self, Field::SimMod, 176., cx),
+                slot,
+            ];
+            let status = compact_field(
+                176.,
+                vault::field("replays.search.status", self.status_menu(cx), cx),
+            );
+            let watchable = self.only_filter(false, cx);
+            let replay_fields = vec![
+                related_filter(status, watchable, cx),
+                text(self, Field::Recorder, 160., cx),
+                text(self, Field::Note, 192., cx),
+                tags,
+            ];
+            vec![
+                filter_group("replays.filters.group.match", match_fields, wide, cx),
+                filter_group("replays.filters.group.replay", replay_fields, wide, cx),
+            ]
+        }
+    }
+
+    pub(super) fn ordered(&self, query: &ReplayQuery) -> ReplayQuery {
+        ReplayQuery {
+            sort_by: ONLINE_SORTS[self.sort].0,
+            sort_descending: self.descending,
+            page: 1,
+            ..query.clone()
+        }
+    }
+
+    pub(super) fn result_order(&self, online: bool, cx: &mut Context<ReplaysView>) -> Div {
+        let colors = tokens(cx).clone();
         let direction = crate::controls::button("replays-direction")
             .size(px(34.))
             .px(px(0.))
@@ -625,278 +925,14 @@ impl Form {
             .on_click(cx.listener(move |this, _, _, cx| {
                 let form = this.form_mut(online);
                 form.descending = !form.descending;
-                if online {
-                    this.run_search(cx);
-                } else {
-                    this.apply_local_search(cx);
-                }
+                this.apply_result_order(online, cx);
             }))
             .into_any_element();
-        if online {
-            primary.push(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_end()
-                    .gap(colors.space(2))
-                    .child(sort)
-                    .child(direction)
-                    .into_any_element(),
-            );
-        } else {
-            primary.push(sort);
-            primary.push(direction);
-            primary.push(
-                vault::submit_text(
-                    "replays-local-submit",
-                    crate::i18n::label("replays.search.submit"),
-                )
-                .when(vault::narrow_search(cx), |button| button.flex_grow(1.))
-                .on_click(cx.listener(|this, _, _, cx| this.apply_local_search(cx)))
-                .into_any_element(),
-            );
-        }
-        if self.advanced {
-            let fields: &[_] = if online {
-                &[Field::Slot, Field::Title, Field::Host, Field::MapAuthor]
-            } else {
-                &[
-                    Field::Slot,
-                    Field::Title,
-                    Field::Note,
-                    Field::Recorder,
-                    Field::Mod,
-                    Field::SimMod,
-                    Field::After,
-                    Field::Before,
-                ]
-            };
-            if online {
-                extra.push(self.slider_field(Field::SlotsMin, Field::SlotsMin.label(), cx));
-            }
-            let mut grid: Vec<_> = fields
-                .iter()
-                .map(|&field| self.input_field(field, cx))
-                .collect();
-            // Where the web puts the tags: after the fields that ask about the
-            // game itself.
-            grid.insert(
-                if online { 4 } else { 3 },
-                self.tag_choices(core, online, cx),
-            );
-            if online {
-                grid.extend(self.online_choices(core, true, cx));
-            }
-            extra.push(field_grid(grid, cx));
-            let mut checks: Vec<AnyElement> = Vec::new();
-            checks.push(
-                div()
-                    .id("replays-exact-hint")
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(t(
-                            "replays.search.exactPlayerHint",
-                        ))
-                        .build(window, cx)
-                    })
-                    .child(
-                        Checkbox::new("replays-exact")
-                            .text_label(
-                                cx,
-                                t(if online {
-                                    "replays.filters.exactPlayerName"
-                                } else {
-                                    "replays.search.exactPlayer"
-                                }),
-                            )
-                            .checked(self.exact)
-                            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                                this.form_mut(online).exact = *checked;
-                                cx.notify();
-                            })),
-                    )
-                    .into_any_element(),
-            );
-            checks.push(
-                Checkbox::new("replays-only")
-                    .text_label(
-                        cx,
-                        t(if online {
-                            "replays.filters.rankedGamesOnly"
-                        } else {
-                            "replays.search.watchableOnly"
-                        }),
-                    )
-                    .checked(self.only)
-                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                        this.form_mut(online).only = *checked;
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            );
-            if online {
-                checks.push(
-                    Checkbox::new("replays-ranked-map")
-                        .text_label(cx, t("replays.filters.rankedMapsOnly"))
-                        .checked(self.ranked_map_only)
-                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                            this.online_form.ranked_map_only = *checked;
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                );
-            }
-            extra.push(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_end()
-                    .gap(colors.space(3))
-                    .children(checks)
-                    .into_any_element(),
-            );
-        }
-        // The presets, then the switches after a hairline, then the panel's
-        // own controls pushed to the end, as the web panel's secondary row.
-        let mut presets = self.presets(core, online, cx);
-        if online {
-            presets.push(super::friend::trigger(cx));
-        }
-        presets.push(
-            crate::views::saved_searches::trigger(
-                "replays-saved-searches",
-                core,
-                if online {
-                    super::saved::ONLINE
-                } else {
-                    super::saved::LOCAL
-                },
-                saved_as,
-                cx,
-            )
-            .on_click(
-                cx.listener(move |this, _, window, cx| {
-                    this.open_saved_searches(online, window, cx)
-                }),
-            )
-            .into_any_element(),
-        );
-        presets.push(vault::divider(cx).into_any_element());
-        if online {
-            presets.extend(self.quick_filters(cx));
-        } else {
-            presets.push(
-                Checkbox::new("replays-short")
-                    .search_panel_label(cx, t("replays.search.hideShort"))
-                    .checked(self.min_duration.is_some())
-                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                        this.local_form.min_duration = checked.then_some(SHORT_GAME_MINUTES);
-                        this.apply_local_search(cx);
-                    }))
-                    .into_any_element(),
-            );
-        }
-        let mut actions = vec![
-            vault::button_text("replays-advanced", self.advanced_label(online, cx))
-                .icon(crate::theme::icon("filter").size(px(15.)))
-                .selected(self.advanced)
-                .when(self.advanced, |button| {
-                    button.border_color(colors.border_strong)
-                })
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let form = this.form_mut(online);
-                    form.advanced = !form.advanced;
-                    cx.notify();
-                }))
-                .into_any_element(),
-            vault::button("replays-clear", "replays.search.clear")
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.clear_form(online, window, cx)),
-                )
-                .into_any_element(),
-        ];
-        if !online {
-            actions.push(
-                vault::button("replays-refresh", "replays.search.refresh")
-                    .icon(crate::theme::icon("refresh").size(px(15.)))
-                    .on_click(cx.listener(|this, _, _, cx| this.scan_local(cx)))
-                    .into_any_element(),
-            );
-            actions.push(
-                vault::button("replays-open-file", "replays.search.openFile")
-                    .primary()
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.pick_file(window, cx)))
-                    .into_any_element(),
-            );
-        }
-        let mut rows = Vec::new();
-        if online {
-            primary = vec![div()
-                .w_full()
-                .min_w_0()
-                .flex()
-                .items_start()
-                .gap(colors.space(3))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_wrap()
-                        .items_end()
-                        .gap(colors.space(2))
-                        .children(primary),
-                )
-                .child(
-                    div().pt(px(20.)).flex_none().child(
-                        vault::submit_text(
-                            "replays-submit",
-                            crate::i18n::label("replays.search.submit"),
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.run_search(cx))),
-                    ),
-                )
-                .into_any_element()];
-        }
-        if !sliders.is_empty() {
-            rows.push(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .gap_x(colors.space(4))
-                    .gap_y(colors.space(3))
-                    .children(sliders)
-                    .into_any_element(),
-            );
-        }
-        rows.push(
-            div()
-                .w_full()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(colors.space(2))
-                .children(presets)
-                .child(div().flex_1())
-                // On the right edge, on whichever line they wrap to: the web
-                // gives the first control after the spacer `margin-left: auto`.
-                .child(
-                    div()
-                        .ml_auto()
-                        .flex()
-                        .items_center()
-                        .gap(colors.space(2))
-                        .children(actions),
-                )
-                .into_any_element(),
-        );
-        vault::search_panel(primary, rows, extra, cx)
+
+        vault::summary_sort("replays.search.sortBy", self.sort_menu(online, cx), cx)
+            .child(direction)
     }
 
-    /// One slider for a pair of bounds, as the web `RangeSlider`: the label
-    /// and what is chosen ("Any", "From 1200", "1200 to 1800") over the track.
     fn slider_field(&self, low: Field, label: &str, cx: &App) -> AnyElement {
         let colors = tokens(cx);
         let Some((high, min, max, _, unit)) = range_spec(low) else {
@@ -920,13 +956,7 @@ impl Form {
         };
         let unbounded = readout.is_none();
         div()
-            .w(px(match low {
-                Field::SlotsMin => 240.,
-                _ if self.online => 260.,
-                _ => 220.,
-            }))
-            .max_w(relative(1.))
-            .flex_none()
+            .w_full()
             .min_w_0()
             .flex()
             .flex_col()
@@ -935,22 +965,25 @@ impl Form {
                 div()
                     .flex()
                     .items_baseline()
+                    .flex_wrap()
                     .justify_between()
-                    .gap(colors.space(2))
+                    .gap_x(colors.space(2))
+                    .gap_y(px(2.))
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(px(4.))
+                            .flex_none()
+                            .max_w_full()
                             .min_w_0()
-                            .child(vault::label(label, cx))
-                            .when(self.online && low == Field::PlayersMin, |row| {
-                                row.child(local_filter_hint(!unbounded, cx))
-                            }),
+                            .child(vault::label(label, cx)),
                     )
                     .child(
                         div()
                             .flex_none()
+                            .max_w_full()
+                            .min_w_0()
                             .text_size(px(12.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(if readout.is_some() {
@@ -971,29 +1004,169 @@ impl Form {
             .into_any_element()
     }
 
-    /// "Date played": both bounds in one field, as the web panel has them.
-    fn date_pair(&self, cx: &App) -> AnyElement {
-        vault::field(
-            "replays.search.datePlayed",
+    /// Match the date-range control in maps and mods. Both bounds keep their
+    /// original input state and validation; only their presentation changes.
+    fn date_pair(&self, width: f32, available: f32, window: &Window, cx: &App) -> AnyElement {
+        compact_field(
+            width,
+            vault::field(
+                "replays.search.datePlayed",
+                date_input::search_range(
+                    ("replays-after", self.input_state(Field::After)),
+                    ("replays-before", self.input_state(Field::Before)),
+                    available < width.min(340.),
+                    window,
+                    cx,
+                ),
+                cx,
+            ),
+        )
+    }
+
+    /// Integer counts use the same two short inputs as map slot filters.
+    /// No slider is subscribed here: typing an exact endpoint is lossless,
+    /// including a blank (unbounded) lower or upper limit.
+    fn small_range(&self, low: Field, high: Field, cx: &App) -> AnyElement {
+        let colors = tokens(cx);
+        let label = t(low.label());
+        let active = !self.value(low, cx).is_empty() || !self.value(high, cx).is_empty();
+        let min = if low == Field::PlayersMin { 1 } else { 2 };
+        let error = count_range_error(&self.value(low, cx), &self.value(high, cx), min);
+        let message = error.map(|error| match error {
+            CountRangeError::Bounds => t_args(
+                "replays.filters.countBounds",
+                &[("min", &min.to_string()), ("max", "16")],
+            ),
+            CountRangeError::Order => t("replays.filters.countOrder"),
+        });
+        let bound = |field, visible, aria| {
             div()
+                .flex_1()
                 .flex()
-                .gap(tokens(cx).space(1))
+                .items_center()
+                .gap(colors.space(1))
+                .child(vault::label(visible, cx))
                 .child(
-                    div().w(px(198.)).child(
-                        self.control(Field::After, cx)
-                            .aria_label(crate::i18n::label("replays.filters.playedAfter")),
+                    div().min_w(px(44.)).flex_1().child(
+                        self.control(field, cx)
+                            .aria_label(t_args(aria, &[("label", &label)])),
                     ),
                 )
+        };
+        compact_field(
+            160.,
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(3.))
                 .child(
-                    div().w(px(198.)).child(
-                        self.control(Field::Before, cx)
-                            .aria_label(crate::i18n::label("replays.filters.playedBefore")),
-                    ),
-                ),
-            cx,
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(colors.space(1))
+                        .child(vault::label(low.label(), cx))
+                        .when(low == Field::PlayersMin, |row| {
+                            row.child(local_filter_hint(active, cx))
+                        }),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(colors.space(2))
+                        .child(bound(low, "maps.view.slots.min", "replays.range.minAria"))
+                        .child(bound(high, "maps.view.slots.max", "replays.range.maxAria")),
+                )
+                .children(message.map(|message| {
+                    div()
+                        .text_size(px(11.))
+                        .text_color(colors.error)
+                        .child(message)
+                })),
         )
-        .flex_none()
-        .into_any_element()
+    }
+
+    pub(super) fn count_ranges_valid(&self, cx: &App) -> bool {
+        [
+            (Field::PlayersMin, Field::PlayersMax, 1),
+            (Field::SlotsMin, Field::SlotsMax, 2),
+        ]
+        .into_iter()
+        .all(|(low, high, min)| {
+            count_range_error(&self.value(low, cx), &self.value(high, cx), min).is_none()
+        })
+    }
+
+    /// Do not turn unfinished dates, invalid numbers or reversed ranges into
+    /// empty bounds while typing. The visible controls remain untouched.
+    pub(super) fn draft_valid(&self, cx: &App) -> bool {
+        self.invalid_tab(cx).is_none()
+    }
+
+    fn raw_value(&self, field: Field, cx: &App) -> String {
+        self.inputs
+            .iter()
+            .find(|(key, _)| *key == field)
+            .map(|(_, input)| input.read(cx).value().trim().to_owned())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn invalid_tab(&self, cx: &App) -> Option<AdvancedTab> {
+        let raw = |field| self.raw_value(field, cx);
+        let after = self.value(Field::After, cx);
+        let before = self.value(Field::Before, cx);
+        if (!raw(Field::After).is_empty() && after.is_empty())
+            || (!raw(Field::Before).is_empty() && before.is_empty())
+            || (!after.is_empty() && !before.is_empty() && after > before)
+        {
+            return Some(AdvancedTab::Match);
+        }
+        let slot = raw(Field::Slot);
+        if !self.count_ranges_valid(cx)
+            || (!slot.is_empty() && !slot.parse::<i32>().is_ok_and(|value| value > 0))
+        {
+            return Some(AdvancedTab::Players);
+        }
+        for (tab, lo, hi, min, max, integer) in [
+            (
+                AdvancedTab::Match,
+                Field::DurationMin,
+                Field::DurationMax,
+                0.,
+                60.,
+                true,
+            ),
+            (
+                AdvancedTab::Players,
+                Field::RatingMin,
+                Field::RatingMax,
+                -1000.,
+                4000.,
+                true,
+            ),
+            (
+                AdvancedTab::Map,
+                Field::SizeMin,
+                Field::SizeMax,
+                0.,
+                40.,
+                true,
+            ),
+            (
+                AdvancedTab::Replay,
+                Field::ReviewMin,
+                Field::ReviewMax,
+                0.,
+                5.,
+                false,
+            ),
+        ] {
+            if !valid_numeric_range(&raw(lo), &raw(hi), min, max, integer) {
+                return Some(tab);
+            }
+        }
+        None
     }
 
     fn number(&self, field: Field, cx: &App) -> Option<f32> {
@@ -1027,60 +1200,117 @@ impl Form {
         }
     }
 
-    fn quick_filters(&self, cx: &mut Context<ReplaysView>) -> Vec<AnyElement> {
-        let after = self.value(Field::After, cx);
-        let short = self.bound(Field::DurationMin, 0, 60, cx) == Some(SHORT_GAME_MINUTES);
-        vec![
-            Checkbox::new("replays-recent-only")
-                .search_panel_label(cx, t("replays.search.recentOnly"))
-                .tooltip(crate::i18n::label("replays.search.recentOnlyHint"))
-                .checked(!after.is_empty() && after != ALL_TIME_AFTER)
-                .on_click(cx.listener(|view, checked: &bool, window, cx| {
-                    let mut query = view.online_draft(cx);
-                    query.after = if *checked {
-                        filters::near_date(365)
-                    } else {
-                        ALL_TIME_AFTER.into()
-                    };
-                    view.online_form.sync_online(&query, window, cx);
-                    view.run_search(cx);
-                }))
-                .into_any_element(),
-            // Beside "Recent only", as `VaultSearch.tsx` has it: both narrow
-            // the search already on screen. More filters keeps its copy.
-            Checkbox::new("replays-online-exact-quick")
-                .search_panel_label(cx, t("replays.search.exactPlayer"))
-                .tooltip(crate::i18n::label("replays.search.exactPlayerHint"))
-                .checked(self.exact)
-                .on_click(cx.listener(|view, checked: &bool, _, cx| {
-                    view.online_form.exact = *checked;
-                    view.run_search(cx);
-                }))
-                .into_any_element(),
-            Checkbox::new("replays-online-hide-short")
-                .search_panel_label(cx, t("replays.search.hideShort"))
-                .tooltip(t_args(
-                    "replays.search.hideShortHint",
-                    &[("minutes", &SHORT_GAME_MINUTES.to_string())],
-                ))
-                .checked(short)
-                .on_click(cx.listener(|view, checked: &bool, window, cx| {
-                    let mut query = view.online_draft(cx);
-                    query.min_duration_minutes = checked.then_some(SHORT_GAME_MINUTES);
-                    view.online_form.sync_online(&query, window, cx);
-                    view.run_search(cx);
-                }))
-                .into_any_element(),
-        ]
+    fn recent_selected(&self, cx: &App) -> bool {
+        self.value(Field::After, cx) == filters::near_date(365)
     }
 
-    fn control(&self, field: Field, cx: &App) -> Input {
-        let input = &self
+    fn recent_filter(&self, cx: &mut Context<ReplaysView>) -> AnyElement {
+        Checkbox::new("replays-recent-only")
+            .search_panel_label(cx, t("replays.search.recentOnly"))
+            .tooltip(crate::i18n::label("replays.search.recentOnlyHint"))
+            .checked(self.recent_selected(cx))
+            .on_click(cx.listener(|view, checked: &bool, window, cx| {
+                let form = &mut view.online_form;
+                form.all_time_after = !*checked;
+                let date = if *checked {
+                    crate::datetime::date_field_text(&filters::near_date(365))
+                } else {
+                    String::new()
+                };
+                form.set_text(Field::After, date, window, cx);
+                view.queue_filter_search(true, cx);
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    fn short_selected(&self, online: bool, cx: &App) -> bool {
+        if online {
+            self.bound(Field::DurationMin, 0, 60, cx) == Some(SHORT_GAME_MINUTES)
+        } else {
+            self.min_duration.is_some()
+        }
+    }
+
+    fn short_filter(&self, online: bool, cx: &mut Context<ReplaysView>) -> AnyElement {
+        let short = self.short_selected(online, cx);
+        Checkbox::new(if online {
+            "replays-online-hide-short"
+        } else {
+            "replays-short"
+        })
+        .search_panel_label(cx, t("replays.search.hideShort"))
+        .tooltip(t_args(
+            "replays.search.hideShortHint",
+            &[("minutes", &SHORT_GAME_MINUTES.to_string())],
+        ))
+        .checked(short)
+        .on_click(cx.listener(move |view, checked: &bool, window, cx| {
+            if online {
+                let form = &view.online_form;
+                form.set_text(
+                    Field::DurationMin,
+                    if *checked {
+                        SHORT_GAME_MINUTES.to_string()
+                    } else {
+                        String::new()
+                    },
+                    window,
+                    cx,
+                );
+                form.sync_sliders(Some(Field::DurationMin), window, cx);
+            } else {
+                view.local_form.min_duration = checked.then_some(SHORT_GAME_MINUTES);
+            }
+            view.queue_filter_search(online, cx);
+            cx.notify();
+        }))
+        .into_any_element()
+    }
+
+    fn exact_filter(&self, online: bool, cx: &mut Context<ReplaysView>) -> AnyElement {
+        Checkbox::new("replays-exact")
+            .search_panel_label(cx, t("replays.search.exactPlayer"))
+            .tooltip(crate::i18n::label("replays.search.exactPlayerHint"))
+            .checked(self.exact)
+            .on_click(cx.listener(move |view, checked: &bool, _, cx| {
+                view.form_mut(online).exact = *checked;
+                view.queue_filter_search(online, cx);
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    fn only_filter(&self, online: bool, cx: &mut Context<ReplaysView>) -> AnyElement {
+        Checkbox::new("replays-only")
+            .search_panel_label(
+                cx,
+                t(if online {
+                    "replays.filters.rankedGamesOnly"
+                } else {
+                    "replays.search.watchableOnly"
+                }),
+            )
+            .checked(self.only)
+            .on_click(cx.listener(move |view, checked: &bool, _, cx| {
+                view.form_mut(online).only = *checked;
+                view.queue_filter_search(online, cx);
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    fn input_state(&self, field: Field) -> &Entity<InputState> {
+        &self
             .inputs
             .iter()
             .find(|(key, _)| *key == field)
             .expect("filter input")
-            .1;
+            .1
+    }
+
+    fn control(&self, field: Field, cx: &App) -> Input {
+        let input = self.input_state(field);
         let control = Input::new(input)
             .small()
             .min_h(px(34.))
@@ -1099,8 +1329,6 @@ impl Form {
     fn input_field(&self, field: Field, cx: &App) -> AnyElement {
         let labelled = if field == Field::Slot {
             super::slots::field(self.control(field, cx), cx)
-        } else if field.is_advanced() {
-            vault::plain_field(field.label(), self.control(field, cx), cx)
         } else {
             vault::field(field.label(), self.control(field, cx), cx)
         };
@@ -1119,17 +1347,7 @@ impl Form {
                     gpui_kit::component::tooltip::Tooltip::new(t(key)).build(window, cx)
                 })
             });
-        match field {
-            Field::Id => labelled.w(px(140.)).flex_none().into_any_element(),
-            Field::Player | Field::Map => labelled
-                .flex_grow(1.)
-                .flex_shrink(1.)
-                .flex_basis(px(180.))
-                .min_w(px(150.))
-                .max_w(px(420.))
-                .into_any_element(),
-            _ => labelled.min_w(px(128.)).flex_1().into_any_element(),
-        }
+        labelled.into_any_element()
     }
 
     fn online_choices(
@@ -1149,6 +1367,7 @@ impl Form {
                     &self.factions,
                     |view, value, _, cx| {
                         toggle(&mut view.online_form.factions, value);
+                        view.queue_filter_search(true, cx);
                         cx.notify();
                     },
                     cx,
@@ -1161,6 +1380,7 @@ impl Form {
                     &self.victory,
                     |view, value, _, cx| {
                         toggle(&mut view.online_form.victory, value);
+                        view.queue_filter_search(true, cx);
                         cx.notify();
                     },
                     cx,
@@ -1207,7 +1427,7 @@ impl Form {
             .cloned()
             .collect::<Vec<_>>();
         vec![
-            choices(
+            filters::choices_with_action(
                 "replays-game-mode",
                 "replays.search.gameMode",
                 "replays.search.mode.any",
@@ -1223,8 +1443,11 @@ impl Form {
                         Some(COOP) => toggle(&mut form.featured_mods, value),
                         _ => toggle(&mut form.leaderboards, value),
                     }
+                    view.queue_filter_search(true, cx);
                     cx.notify();
                 },
+                None,
+                false,
                 cx,
             ),
             choices(
@@ -1240,6 +1463,7 @@ impl Form {
                     } else {
                         toggle(mods, value);
                     }
+                    view.queue_filter_search(true, cx);
                     cx.notify();
                 },
                 cx,
@@ -1277,6 +1501,7 @@ impl Form {
                 let mut tags = form.tags(cx);
                 filters::toggle(&mut tags, value);
                 form.set_tags(&tags, window, cx);
+                view.queue_filter_search(online, cx);
                 cx.notify();
             },
             Some((
@@ -1285,67 +1510,97 @@ impl Form {
                     super::tags::open(manage_core.clone(), window, cx)
                 }),
             )),
+            true,
             cx,
         )
     }
 
-    fn online_notes(&self, cx: &App) -> Vec<AnyElement> {
-        let query = self.query(&ReplayQuery::default(), cx);
-        let mut notes = Vec::new();
-        if query.sort_by == ReplaySortField::AverageRating {
-            notes.push("replays.search.sort.averageRatingNote");
+    fn has_mode(&self, online: bool) -> bool {
+        if online {
+            !self.leaderboards.is_empty()
+                || self.featured_mods.iter().any(|name| name == filters::COOP)
+        } else {
+            self.game_mode != 0
         }
-        notes
+    }
+
+    fn advanced_tab_counts(&self, cx: &App) -> [usize; 4] {
+        let active = |field| !self.value(field, cx).is_empty();
+        let range = |low, high| active(low) || active(high);
+        let after = self.value(Field::After, cx);
+        let before = self.value(Field::Before, cx);
+        let date = (!after.is_empty() && after != ALL_TIME_AFTER && !self.recent_selected(cx))
+            || !before.is_empty()
+            || (!self.raw_value(Field::After, cx).is_empty() && after.is_empty())
+            || (!self.raw_value(Field::Before, cx).is_empty() && before.is_empty());
+        let count = |flags: &[bool]| flags.iter().filter(|&&active| active).count();
+        [
+            count(&[
+                self.featured_mods.iter().any(|name| name != filters::COOP),
+                !self.victory.is_empty(),
+                date,
+                active(Field::Title),
+                active(Field::Host),
+                hidden_duration_filter(
+                    &self.value(Field::DurationMin, cx),
+                    &self.value(Field::DurationMax, cx),
+                    self.short_selected(true, cx),
+                ),
+            ]),
+            count(&[
+                range(Field::PlayersMin, Field::PlayersMax),
+                range(Field::SlotsMin, Field::SlotsMax),
+                active(Field::Slot),
+                !self.factions.is_empty(),
+            ]),
+            count(&[
+                range(Field::SizeMin, Field::SizeMax),
+                active(Field::MapAuthor),
+                self.ranked_map_only,
+            ]),
+            count(&[
+                range(Field::ReviewMin, Field::ReviewMax),
+                !self.tags(cx).is_empty(),
+            ]),
+        ]
+    }
+
+    fn advanced_count(&self, online: bool, cx: &App) -> usize {
+        if online {
+            return self.advanced_tab_counts(cx).into_iter().sum();
+        }
+        let fields = [
+            Field::Slot,
+            Field::Title,
+            Field::Note,
+            Field::Recorder,
+            Field::Mod,
+            Field::SimMod,
+        ];
+        let count = fields
+            .iter()
+            .filter(|&&field| !self.value(field, cx).is_empty())
+            .count();
+        let after = self.value(Field::After, cx);
+        count
+            + [
+                self.only,
+                !self.tags(cx).is_empty(),
+                (!after.is_empty() && after != ALL_TIME_AFTER)
+                    || !self.value(Field::Before, cx).is_empty(),
+                self.status != 0,
+                self.min_duration.is_some(),
+            ]
             .into_iter()
-            .map(|key| {
-                div()
-                    .w_full()
-                    .text_size(px(12.))
-                    .text_color(tokens(cx).muted)
-                    .child(t(key))
-                    .into_any_element()
-            })
-            .collect()
+            .filter(|active| *active)
+            .count()
     }
 
     fn advanced_label(&self, online: bool, cx: &App) -> String {
         if self.advanced {
             return t("replays.search.fewerFilters");
         }
-        let fields: &[_] = if online {
-            &[Field::Slot, Field::Title, Field::Host, Field::MapAuthor]
-        } else {
-            &[
-                Field::Slot,
-                Field::Title,
-                Field::Note,
-                Field::Recorder,
-                Field::Mod,
-                Field::SimMod,
-                Field::After,
-                Field::Before,
-            ]
-        };
-        let mut count = fields
-            .iter()
-            .filter(|&&field| !self.value(field, cx).is_empty())
-            .count();
-        count += [!self.exact, self.only, !self.tags(cx).is_empty()]
-            .into_iter()
-            .filter(|active| *active)
-            .count();
-        if online {
-            count += [
-                !self.factions.is_empty(),
-                !self.victory.is_empty(),
-                self.ranked_map_only,
-                !self.value(Field::SlotsMin, cx).is_empty()
-                    || !self.value(Field::SlotsMax, cx).is_empty(),
-            ]
-            .into_iter()
-            .filter(|active| *active)
-            .count();
-        }
+        let count = self.advanced_count(online, cx);
         if count == 0 {
             t("replays.search.moreFilters")
         } else {
@@ -1365,93 +1620,52 @@ impl Form {
         let player = core
             .read(cx)
             .read(|state| state.auth.player.as_ref().map(|player| player.name.clone()));
-        let second = if online {
-            "replays.search.preset.bestReviewed"
-        } else {
-            "replays.search.preset.lastYear"
-        };
-        let query = self.query(&ReplayQuery::default(), cx);
-        let recent = filters::near_date(365);
-        let best_reviewed = filters::near_date(1095);
-        let current = if player
-            .as_ref()
-            .is_some_and(|name| query.player.eq_ignore_ascii_case(name))
-            && query.exact_player
-            && (!online || query.after == recent)
-        {
-            2
-        } else if (!online && query.player.is_empty() && query.after == recent)
-            || (online
-                && query.player.is_empty()
-                && query.after == best_reviewed
-                && query.min_review_score == Some(4.)
-                && query.sort_by == ReplaySortField::ReviewScore
-                && query.sort_descending)
-        {
-            1
-        } else if query.player.is_empty()
-            && query.after.is_empty()
-            && query.sort_by == ReplaySortField::StartTime
-            && query.sort_descending
-            && (!online || query.min_review_score.is_none())
-        {
-            0
-        } else {
-            usize::MAX
-        };
+        let own = self.exact
+            && player
+                .as_ref()
+                .is_some_and(|name| self.player(cx).eq_ignore_ascii_case(name));
         [
             "replays.search.preset.newest",
-            second,
             "replays.search.preset.myReplays",
         ]
         .into_iter()
         .enumerate()
         .map(|(index, key)| {
+            let mine = index == 1;
             let player = player.clone();
-            vault::button(("replays-preset", index), key)
-                .selected(current == index)
-                .when(current == index, |button| button.primary())
-                .disabled(index == 2 && player.is_none())
+            vault::preset(("replays-preset", index), key, own == mine)
+                .disabled(mine && player.is_none())
                 .on_click(cx.listener(move |view, _, window, cx| {
                     if online {
+                        if !view.ensure_valid_online_search(cx) {
+                            return;
+                        }
                         let mut query = view.online_draft(cx);
-                        query.player = if index == 2 {
+                        query.player = if mine {
                             player.clone().unwrap_or_default()
                         } else {
                             String::new()
                         };
                         query.player_slot = None;
                         query.exact_player = true;
-                        query.min_review_score = (index == 1).then_some(4.);
-                        query.sort_by = if index == 1 {
-                            ReplaySortField::ReviewScore
+                        query.min_review_score = None;
+                        query.after = if mine {
+                            filters::near_date(365)
                         } else {
-                            ReplaySortField::StartTime
-                        };
-                        query.sort_descending = true;
-                        query.after = match index {
-                            1 => filters::near_date(1095),
-                            2 => filters::near_date(365),
-                            _ => String::new(),
+                            String::new()
                         };
                         view.online_form.sync_online(&query, window, cx);
                         view.run_search(cx);
                     } else {
                         let mut query = view.local_form.encode_local(cx);
-                        query["player"] = json!(if index == 2 {
+                        query["player"] = json!(if mine {
                             player.as_deref().unwrap_or("")
                         } else {
                             ""
                         });
                         query["exactPlayer"] = json!(true);
                         query["playerSlot"] = Value::Null;
-                        query["after"] = json!(if index == 1 {
-                            filters::near_date(365)
-                        } else {
-                            String::new()
-                        });
-                        query["sortBy"] = json!("date");
-                        query["sortDescending"] = json!(true);
+                        query["after"] = json!("");
                         view.local_form.restore_local(&query, window, cx);
                         view.apply_local_search(cx);
                     }
@@ -1469,8 +1683,14 @@ impl Form {
         };
         let current = self.sort;
         let weak = cx.weak_entity();
-        vault::sized_field_select("replays-order", t(keys[current]), px(14.), cx).accessible_menu(
-            move |menu, _, _| {
+        vault::field_select("replays-order", t(keys[current]), cx)
+            .accessibility_label(format!(
+                "{}: {}",
+                t("replays.search.sortBy"),
+                t(keys[current])
+            ))
+            .tooltip(t("replays.search.sortBy"))
+            .accessible_menu(move |menu, _, _| {
                 keys.iter().enumerate().fold(menu, |menu, (index, key)| {
                     let weak = weak.clone();
                     menu.item(
@@ -1479,13 +1699,12 @@ impl Form {
                             .on_click(move |_, _, cx| {
                                 let _ = weak.update(cx, |this, cx| {
                                     this.form_mut(online).sort = index;
-                                    cx.notify();
+                                    this.apply_result_order(online, cx);
                                 });
                             }),
                     )
                 })
-            },
-        )
+            })
     }
 
     fn status_menu(&self, cx: &mut Context<ReplaysView>) -> impl IntoElement {
@@ -1494,36 +1713,37 @@ impl Form {
             status.map_or("replays.search.status.all", status_filter_label)
         };
         let weak = cx.weak_entity();
-        vault::sized_field_select(
-            "replays-file-status",
-            t(label(LOCAL_STATUSES[current])),
-            px(14.),
-            cx,
-        )
-        .accessible_menu(move |menu, _, _| {
-            LOCAL_STATUSES
-                .iter()
-                .enumerate()
-                .fold(menu, |menu, (index, status)| {
-                    let weak = weak.clone();
-                    menu.item(
-                        PopupMenuItem::new(t(label(*status)))
-                            .checked(index == current)
-                            .on_click(move |_, _, cx| {
-                                let _ = weak.update(cx, |this, cx| {
-                                    this.local_form.status = index;
-                                    cx.notify();
-                                });
-                            }),
-                    )
-                })
-        })
+        vault::field_select("replays-file-status", t(label(LOCAL_STATUSES[current])), cx)
+            .accessible_menu(move |menu, _, _| {
+                LOCAL_STATUSES
+                    .iter()
+                    .enumerate()
+                    .fold(menu, |menu, (index, status)| {
+                        let weak = weak.clone();
+                        menu.item(
+                            PopupMenuItem::new(t(label(*status)))
+                                .checked(index == current)
+                                .on_click(move |_, _, cx| {
+                                    let _ = weak.update(cx, |this, cx| {
+                                        this.local_form.status = index;
+                                        this.queue_filter_search(false, cx);
+                                        cx.notify();
+                                    });
+                                }),
+                        )
+                    })
+            })
     }
 
     fn mode_menu(&self, cx: &mut Context<ReplaysView>) -> impl IntoElement {
         let current = self.game_mode;
         let weak = cx.weak_entity();
-        vault::sized_field_select("replays-local-mode", t(LOCAL_MODES[current].1), px(14.), cx)
+        vault::field_select("replays-local-mode", t(LOCAL_MODES[current].1), cx)
+            .accessibility_label(format!(
+                "{}: {}",
+                t("replays.search.gameMode"),
+                t(LOCAL_MODES[current].1)
+            ))
             .accessible_menu(move |menu, _, _| {
                 LOCAL_MODES
                     .iter()
@@ -1536,6 +1756,7 @@ impl Form {
                                 .on_click(move |_, _, cx| {
                                     let _ = weak.update(cx, |view, cx| {
                                         view.local_form.game_mode = index;
+                                        view.queue_filter_search(false, cx);
                                         cx.notify();
                                     });
                                 }),
@@ -1638,6 +1859,69 @@ impl Form {
     }
 }
 
+/// Validate optional integer bounds without discarding partial text or
+/// silently submitting an inverted interval.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CountRangeError {
+    Bounds,
+    Order,
+}
+
+fn count_range_error(low: &str, high: &str, min: i32) -> Option<CountRangeError> {
+    let parse = |text: &str| {
+        if text.is_empty() {
+            Ok(None)
+        } else {
+            text.parse::<i32>()
+                .ok()
+                .filter(|value| (min..=16).contains(value))
+                .map(Some)
+                .ok_or(CountRangeError::Bounds)
+        }
+    };
+    match (parse(low), parse(high)) {
+        (Ok(Some(low)), Ok(Some(high))) if low > high => Some(CountRangeError::Order),
+        (Ok(_), Ok(_)) => None,
+        _ => Some(CountRangeError::Bounds),
+    }
+}
+
+fn valid_numeric_range(low: &str, high: &str, min: f64, max: f64, integer: bool) -> bool {
+    let parse = |text: &str| {
+        if text.is_empty() {
+            Ok(None)
+        } else {
+            (if integer {
+                text.parse::<i32>().ok().map(f64::from)
+            } else {
+                text.parse::<f64>().ok()
+            })
+            .filter(|value| *value >= min && *value <= max && (!integer || value.fract() == 0.))
+            .map(Some)
+            .ok_or(())
+        }
+    };
+    match (parse(low), parse(high)) {
+        (Ok(Some(low)), Ok(Some(high))) => low <= high,
+        (Ok(_), Ok(_)) => true,
+        _ => false,
+    }
+}
+
+// A five-minute minimum is already displayed by the main-row checkbox.
+// A different minimum, an invalid typed value, or a maximum remains hidden.
+fn hidden_duration_filter(min: &str, max: &str, short_selected: bool) -> bool {
+    (!min.is_empty() && !short_selected) || !max.is_empty()
+}
+
+fn effective_after(value: String, all_time: bool) -> String {
+    if value.is_empty() && all_time {
+        ALL_TIME_AFTER.into()
+    } else {
+        value
+    }
+}
+
 /// How a slider's values read.
 #[derive(Clone, Copy)]
 enum Unit {
@@ -1647,21 +1931,123 @@ enum Unit {
     Stars,
 }
 
-/// The fields behind "More filters", as many equal columns of 180 px or more
-/// as fit (`.vault-search-fields`).
-fn field_grid(fields: Vec<AnyElement>, cx: &App) -> AnyElement {
-    let window = cx
-        .try_global::<crate::theme::MainWindowWidth>()
-        .map_or(1180., |width| width.0);
-    // The rail, the page's padding and the panel's own.
-    let room = window - if window <= 900. { 110. } else { 302. };
-    let columns = ((room + 12.) / 192.).floor().clamp(1., 6.) as u16;
+/// A preferred width that can share spare space with the rest of the line.
+fn compact_field(width: f32, control: impl IntoElement) -> AnyElement {
+    vault::track(control, width).into_any_element()
+}
+
+/// A modifier travels with the control it changes, even when the pair must
+/// wrap onto a separate line. At very small widths its two children can wrap.
+fn related_filter(control: AnyElement, action: AnyElement, cx: &App) -> AnyElement {
     div()
-        .grid()
-        .grid_cols(columns)
-        .gap_x(px(12.))
-        .gap_y(px(8.))
+        .min_w_0()
+        .max_w_full()
+        .flex_grow(1.)
+        .flex_basis(px(435.))
+        .flex()
+        .flex_wrap()
+        .items_end()
+        .gap(tokens(cx).space(2))
+        .child(control)
+        .child(action)
+        .into_any_element()
+}
+
+/// Explicit rows share their column starts and keep their original field
+/// order as controls wrap on narrower windows.
+fn filter_rows(rows: Vec<Vec<AnyElement>>, cx: &App) -> Vec<AnyElement> {
+    let colors = tokens(cx);
+    vec![div()
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(colors.space(2))
+        .children(rows.into_iter().map(|row| {
+            div()
+                .w_full()
+                .min_w_0()
+                .flex()
+                .flex_wrap()
+                .items_end()
+                .gap_x(colors.space(3))
+                .gap_y(colors.space(2))
+                .children(row)
+        }))
+        .into_any_element()]
+}
+
+/// Keep the two matching columns together; only break the pair when
+/// the entire available width is narrower than both columns.
+fn filter_pair(total_width: f32, left: AnyElement, right: AnyElement, cx: &App) -> AnyElement {
+    let colors = tokens(cx);
+    div()
+        .flex_basis(px(total_width) + colors.space(3))
+        .max_w_full()
+        .min_w_0()
+        .flex_grow(1.)
+        .flex()
+        .flex_wrap()
+        .items_end()
+        .gap_x(colors.space(3))
+        .gap_y(colors.space(2))
+        .child(left)
+        .child(right)
+        .into_any_element()
+}
+
+/// An online logical row, named for accessibility without occupying visual
+/// space with a section heading. Preserve field order and wrapping.
+fn filter_row(label: &'static str, fields: Vec<AnyElement>, cx: &App) -> AnyElement {
+    let colors = tokens(cx);
+    div()
+        .id(label)
+        .role(Role::Group)
+        .aria_label(t(label))
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_wrap()
+        .items_end()
+        .gap_x(colors.space(3))
+        .gap_y(colors.space(2))
         .children(fields)
+        .into_any_element()
+}
+
+/// A quiet group heading, not a separate card or an additional disclosure.
+/// Put headings at the left when there is room, above the controls otherwise.
+fn filter_group(label: &'static str, fields: Vec<AnyElement>, wide: bool, cx: &App) -> AnyElement {
+    let colors = tokens(cx);
+    div()
+        .id(label)
+        .role(Role::Group)
+        .aria_label(t(label))
+        .min_w_0()
+        .flex()
+        .when(!wide, |group| group.flex_col())
+        .items_start()
+        .gap(colors.space(2))
+        .child(
+            div()
+                .when(wide, |heading| heading.w(px(100.)).flex_none().pt(px(6.)))
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(12.))
+                .text_color(colors.muted)
+                .child(t(label)),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .when(wide, |controls| controls.flex_1())
+                .when(!wide, |controls| controls.w_full())
+                .flex()
+                .flex_wrap()
+                .items_end()
+                .gap_x(colors.space(3))
+                .gap_y(colors.space(2))
+                .children(fields),
+        )
         .into_any_element()
 }
 
@@ -1672,15 +2058,13 @@ fn range_spec(low: Field) -> Option<(Field, f32, f32, f32, Unit)> {
     Some(match low {
         Field::RatingMin => (Field::RatingMax, -1000., 4000., 50., Unit::Plain),
         Field::DurationMin => (Field::DurationMax, 0., 60., 1., Unit::Minutes),
-        Field::PlayersMin => (Field::PlayersMax, 1., 16., 1., Unit::Plain),
         Field::SizeMin => (Field::SizeMax, 0., 40., 1., Unit::Kilometres),
         Field::ReviewMin => (Field::ReviewMax, 0., 5., 0.5, Unit::Stars),
-        Field::SlotsMin => (Field::SlotsMax, 2., 16., 1., Unit::Plain),
         _ => return None,
     })
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(super) struct LocalFilters {
     pub(super) query: ReplayQuery,
     recorder: String,
@@ -1701,6 +2085,11 @@ impl LocalFilters {
 
     pub fn uses_map_names(&self) -> bool {
         self.sort == 2 || !self.query.map.is_empty()
+    }
+
+    pub fn set_order(&mut self, form: &Form) {
+        self.sort = form.sort;
+        self.query.sort_descending = form.descending;
     }
 
     pub fn sort(&self) -> (usize, bool) {
@@ -1993,10 +2382,99 @@ pub(super) fn iso_date(timestamp: u64) -> String {
 #[path = "search_benchmark.rs"]
 mod search_benchmark;
 
+#[cfg(all(test, windows))]
+impl ReplaysView {
+    // Exercise the real input subscriptions, including keyboard submission.
+    pub(crate) fn r14_test_edit(
+        &mut self,
+        field: &str,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let field = match field {
+            "name" => Field::Player,
+            "author" => Field::Map,
+            "after" => Field::After,
+            "before" => Field::Before,
+            "min_players" => Field::PlayersMin,
+            "max_players" => Field::PlayersMax,
+            _ => panic!("unknown replay test field"),
+        };
+        let online = self.source == ReplaysSection::Online;
+        self.form_mut(online)
+            .input_state(field)
+            .update(cx, |input, cx| {
+                input.set_value(value, window, cx);
+                cx.emit(InputEvent::Change);
+            });
+    }
+
+    pub(crate) fn r14_test_enter(&mut self, cx: &mut Context<Self>) {
+        let online = self.source == ReplaysSection::Online;
+        self.form_mut(online)
+            .input_state(Field::Player)
+            .update(cx, |_, cx| {
+                cx.emit(InputEvent::PressEnter {
+                    secondary: false,
+                    shift: false,
+                });
+            });
+    }
+
+    pub(crate) fn r14_test_state(&self) -> (ReplayQuery, bool, usize) {
+        let query = if self.source == ReplaysSection::Local {
+            self.local_filters.query.clone()
+        } else {
+            self.online_request
+                .clone()
+                .unwrap_or_else(|| self.online_query.clone())
+        };
+        (
+            query,
+            self.filter_search.is_some(),
+            self.filter_dispatch_count,
+        )
+    }
+
+    pub(crate) fn r14_test_exact(&mut self, value: bool, cx: &mut Context<Self>) {
+        let online = self.source == ReplaysSection::Online;
+        self.form_mut(online).exact = value;
+        self.queue_filter_search(online, cx);
+    }
+
+    pub(crate) fn r14_test_page(&mut self, page: u32, cx: &mut Context<Self>) {
+        self.change_page(page, cx);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{matches_local_lineup, range_spec, unit_text, valid_date, Field, Unit};
     use faf_domain::state::replays::{LocalReplayPlayer, LocalReplayTeam};
+
+    #[test]
+    fn visible_short_games_toggle_does_not_count_as_hidden_duration() {
+        use super::hidden_duration_filter;
+        assert!(!hidden_duration_filter("", "", false));
+        assert!(!hidden_duration_filter("5", "", true));
+        assert!(hidden_duration_filter("5", "30", true));
+        assert!(hidden_duration_filter("10", "", false));
+        assert!(hidden_duration_filter("-", "", false));
+        assert!(hidden_duration_filter("", "30", false));
+    }
+
+    #[test]
+    fn replay_draft_bounds_never_silently_drop_invalid_input() {
+        use super::valid_numeric_range;
+        assert!(valid_numeric_range("", "", 0., 5., false));
+        assert!(valid_numeric_range("1.5", "4.5", 0., 5., false));
+        assert!(!valid_numeric_range("4.5", "1.5", 0., 5., false));
+        assert!(!valid_numeric_range("-", "4", -1000., 4000., true));
+        assert!(!valid_numeric_range("1.0", "4", -1000., 4000., true));
+        assert!(!valid_numeric_range("1e1", "40", 0., 60., true));
+        assert!(!valid_numeric_range("NaN", "", 0., 5., false));
+    }
 
     #[test]
     fn local_sort_keeps_ties_and_note_lookup_matches_the_domain() {
@@ -2100,6 +2578,37 @@ mod tests {
     }
 
     #[test]
+    fn exact_count_ranges_keep_blank_and_two_digit_bounds() {
+        use super::{count_range_error, CountRangeError};
+        assert_eq!(count_range_error("", "", 2), None);
+        assert_eq!(count_range_error("12", "16", 2), None);
+        assert_eq!(count_range_error("12", "", 2), None);
+        assert_eq!(count_range_error("", "16", 2), None);
+        assert_eq!(count_range_error("1", "12", 1), None);
+        assert_eq!(
+            count_range_error("1", "12", 2),
+            Some(CountRangeError::Bounds)
+        );
+        assert_eq!(
+            count_range_error("17", "", 2),
+            Some(CountRangeError::Bounds)
+        );
+        assert_eq!(count_range_error("a", "", 2), Some(CountRangeError::Bounds));
+        assert_eq!(
+            count_range_error("12", "4", 2),
+            Some(CountRangeError::Order)
+        );
+    }
+
+    #[test]
+    fn empty_date_presentation_preserves_all_time_query_marker() {
+        use super::{effective_after, ALL_TIME_AFTER};
+        assert_eq!(effective_after(String::new(), true), ALL_TIME_AFTER);
+        assert_eq!(effective_after(String::new(), false), "");
+        assert_eq!(effective_after("2020-05-01".into(), true), "2020-05-01");
+    }
+
+    #[test]
     fn replay_sliders_read_like_the_web_range_slider() {
         assert_eq!(unit_text(1250., Unit::Plain), "1250");
         assert_eq!(unit_text(-50., Unit::Plain), "-50");
@@ -2108,6 +2617,8 @@ mod tests {
         assert_eq!(unit_text(3.5, Unit::Stars), "3.5\u{2605}");
         let (high, min, max, step, _) = range_spec(Field::ReviewMin).expect("review range");
         assert!(high == Field::ReviewMax && min == 0. && max == 5. && step == 0.5);
+        assert!(range_spec(Field::SlotsMin).is_none());
+        assert!(range_spec(Field::PlayersMin).is_none());
         assert!(range_spec(Field::SlotsMax).is_none());
     }
 
