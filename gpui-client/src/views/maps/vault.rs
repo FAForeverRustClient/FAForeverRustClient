@@ -936,7 +936,9 @@ pub(in crate::views) fn pager<V: 'static>(
             .flex()
             .w_full()
             .justify_center()
-            .pt(px(10.))
+            .pt(px(6.))
+            // Use 4 px of the page's bottom padding only when the pager is present.
+            .mb(px(-4.))
             .child(nav)
             .into_any_element(),
     )
