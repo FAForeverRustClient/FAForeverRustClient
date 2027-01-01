@@ -419,14 +419,14 @@ impl PlayerTable<'_> {
                             .px(colors.space(2))
                             .min_w_0()
                             .truncate()
-                            .text_size(px(11.))
+                            .text_size(px(12.))
                             .text_color(colors.muted)
                             .font_weight(FontWeight::SEMIBOLD),
                     )
                     .id(("roster-column", index))
                     .role(Role::ColumnHeader)
                     .aria_label(label.clone())
-                    .child(label.to_uppercase())
+                    .child(label)
             }));
         let len = rows.len();
         let action = self.action;

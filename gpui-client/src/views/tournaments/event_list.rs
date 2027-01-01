@@ -254,23 +254,7 @@ impl EventList {
     pub(super) fn suggestion(&self, now: u32) -> Option<String> {
         self.events
             .iter()
-            .filter_map(|event| {
-                let running = event.status != TourneyStatus::Signup;
-                let rank = match event.group {
-                    Group::Mine if event.todo.is_some() => 0,
-                    Group::Mine if running => 1,
-                    Group::Mine => 2,
-                    Group::Ongoing => 3,
-                    Group::Upcoming => 4,
-                    _ => return None,
-                };
-                let next = event
-                    .signup_closes
-                    .filter(|closes| !running && *closes > now)
-                    .or(event.event_date)
-                    .unwrap_or(u32::MAX);
-                Some(((rank, next), event))
-            })
+            .filter_map(|event| Some((event.urgency(now)?, event)))
             .min_by_key(|(order, _)| *order)
             .map(|(_, event)| event.id.clone())
     }
@@ -382,6 +366,9 @@ impl EventList {
                     next.push(Row::Note(group, "tournaments.proposal.listNote"));
                 } else if group == Group::Drafts {
                     next.push(Row::Note(group, "tournaments.list.otherDraftsNote"));
+                } else if group == Group::Mine {
+                    let now = super::unix_now();
+                    indices.sort_by_key(|&i| self.events[i].urgency(now));
                 }
                 next.extend(indices.into_iter().map(Row::Event));
             }
@@ -638,6 +625,27 @@ pub(super) fn member_mark(label: String, colors: &Tokens) -> Div {
 }
 
 impl EventRow {
+    /// How soon an event matters to this account, soonest first: what waits on
+    /// it, what it plays in, what is being played, then open signups. `None`
+    /// for drafts and the archive.
+    fn urgency(&self, now: u32) -> Option<(u8, u32)> {
+        let running = self.status != TourneyStatus::Signup;
+        let rank = match self.group {
+            Group::Mine if self.todo.is_some() => 0,
+            Group::Mine if running => 1,
+            Group::Mine => 2,
+            Group::Ongoing => 3,
+            Group::Upcoming => 4,
+            _ => return None,
+        };
+        let next = self
+            .signup_closes
+            .filter(|closes| !running && *closes > now)
+            .or(self.event_date)
+            .unwrap_or(u32::MAX);
+        Some((rank, next))
+    }
+
     fn title(&self) -> String {
         if self.name.is_empty() {
             t("tournaments.untitled")

@@ -104,17 +104,18 @@ pub(super) fn render(
     };
     let toolbar = actions(colors)
         .gap(colors.space(3))
-        .child(heading(
+        .child(panel_label(
             "swiss-rounds-heading",
             t(if playoffs {
                 "tournaments.swiss.stage"
             } else {
                 "tournaments.bracket.swiss"
             }),
+            colors,
         ))
         .children(cut_label(event.swiss_cuts).map(|label| muted(label, colors).text_size(px(12.))))
         .child(div().flex_1());
-    let mut body = panel(colors);
+    let mut body = page_panel(colors);
     if played > 0 || final_exists || deciders_exist {
         body = body.child(
             toolbar.child(

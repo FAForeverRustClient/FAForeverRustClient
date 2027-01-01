@@ -89,6 +89,16 @@ pub(super) fn for_event(
     }
 }
 
+/// The line beside the entry button of an event that is not public yet.
+pub(super) fn draft(event: &Tourney, now: u32) -> NextStep {
+    let starts = starts_in(event, now);
+    if starts.is_empty() {
+        step(Tone::Info, "info", t("tournaments.list.draftBadge"))
+    } else {
+        step(Tone::Info, "clock", starts)
+    }
+}
+
 fn starts_in(event: &Tourney, now: u32) -> String {
     present::countdown_short(event.event_date, now).map_or_else(String::new, |time| {
         t_args("tournaments.list.startsIn", &[("time", &time)])

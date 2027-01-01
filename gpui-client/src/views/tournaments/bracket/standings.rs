@@ -89,7 +89,7 @@ pub(super) fn render(event: &Tourney, state: &TourneyState, d: &DetailContext<'_
 
     let rows = event.standings();
     if event.standings_kind() == StandingsKind::None || rows.is_empty() {
-        return panel(colors).child(muted(t("tournaments.standings.none"), colors));
+        return page_panel(colors).child(muted(t("tournaments.standings.none"), colors));
     }
     if event.standings_kind() != StandingsKind::Swiss {
         return from_standings(
@@ -394,7 +394,7 @@ fn table(
                 })
         }))
         .children(result_key.map(|key| cell(t(key), result_width)));
-    panel(colors).child(
+    page_panel(colors).child(
         div()
             .id(id)
             .role(Role::Table)
@@ -402,7 +402,7 @@ fn table(
             .flex()
             .flex_col()
             .gap(colors.space(2))
-            .child(heading("standings-heading", title))
+            .child(panel_label("standings-heading", title, colors))
             .child(
                 div()
                     .min_w_0()

@@ -36,8 +36,8 @@ pub(super) fn render(
     stack(colors)
         .child(content)
         .child(
-            panel(colors)
-                .child(heading("draft-rules", t("tournaments.teams.howPlaces")))
+            page_panel(colors)
+                .child(panel_label("draft-rules", t("tournaments.teams.howPlaces"), colors))
                 .child(t("tournaments.draft.captainsAreTeams"))
                 .child(t(match event.draft_order {
                     DraftOrder::Linear => "tournaments.draft.orderLinear",
@@ -177,8 +177,8 @@ fn setup(event: &Tourney, state: &TourneyState, d: &DetailContext<'_>, cx: &App)
         );
     }
     let needed = teams.saturating_mul(event.team_size.max(1) as usize);
-    let mut body = panel(colors)
-        .child(heading("draft-heading", t("tournaments.draft.heading")))
+    let mut body = page_panel(colors)
+        .child(panel_label("draft-heading", t("tournaments.draft.heading"), colors))
         .child(controls)
         .child(muted(
             t(if automatic {
@@ -388,9 +388,9 @@ fn live(
     let colors = d.colors;
     let may_pick = event.may_pick() && (organiser || !event.viewer.organiser);
     let busy = !ready_write(state);
-    let mut banner = panel(colors)
+    let mut banner = page_panel(colors)
         .when(may_pick, |card| card.border_color(colors.accent))
-        .child(heading("draft-heading", t("tournaments.draft.heading")));
+        .child(panel_label("draft-heading", t("tournaments.draft.heading"), colors));
     if draft.auction {
         // A bounty auction has no pick order to walk: the captains bid on the
         // website and the teams here fill as players are sold. It used to read
@@ -507,7 +507,7 @@ fn live(
                 ))
         }));
     let mut available =
-        panel(colors).child(heading("draft-available", t("tournaments.draft.pool")));
+        page_panel(colors).child(panel_label("draft-available", t("tournaments.draft.pool"), colors));
     available = if pool.is_empty() {
         available.child(muted(t("tournaments.draft.poolEmpty"), colors))
     } else {
@@ -526,8 +526,8 @@ fn live(
     let mut extra = stack(colors).child(banner).child(available);
     if !reserves.is_empty() {
         extra = extra.child(
-            panel(colors)
-                .child(heading("draft-reserves", t("tournaments.teams.reserves")))
+            page_panel(colors)
+                .child(panel_label("draft-reserves", t("tournaments.teams.reserves"), colors))
                 .child(muted(t("tournaments.teams.freeAgentsReserve"), colors))
                 .child(
                     shared::PlayerTable {

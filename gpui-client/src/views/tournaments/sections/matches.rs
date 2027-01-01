@@ -299,7 +299,7 @@ pub(super) fn vetoes(
         .filter(|m| has_veto(event, m))
         .collect::<Vec<_>>();
     if all.is_empty() {
-        return panel(colors).child(muted(t("tournaments.vetoes.empty"), colors));
+        return page_panel(colors).child(muted(t("tournaments.vetoes.empty"), colors));
     }
     let mine = event
         .viewer
@@ -345,7 +345,7 @@ pub(super) fn vetoes(
         .children(header)
         .when(open.is_empty() && settled.is_empty(), |p| {
             p.child(
-                panel(colors)
+                page_panel(colors)
                     .child(muted(t("tournaments.vetoes.emptyMine"), colors))
                     .when(!show_all && total > 0, |p| {
                         p.child(muted(
@@ -388,7 +388,11 @@ fn match_list(
 ) -> Div {
     let colors = d.colors;
     let len = matches.len();
-    let mut body = panel(colors).child(heading((key, 0usize), format!("{} · {len}", t(key))));
+    let mut body = page_panel(colors).child(panel_label(
+        (key, 0usize),
+        format!("{} · {len}", t(key)),
+        colors,
+    ));
     if len == 0 {
         return body.children(empty.map(|key| muted(t(key), colors)));
     }

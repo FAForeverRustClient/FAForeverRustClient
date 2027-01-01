@@ -266,7 +266,7 @@ pub(super) fn render(
 ) -> Div {
     let colors = d.colors;
     if event.imported {
-        return panel(colors).child(muted(t("tournaments.bracket.notDrawn"), colors));
+        return page_panel(colors).child(muted(t("tournaments.bracket.notDrawn"), colors));
     }
     let count = preview_count(event);
     let Projection {
@@ -280,8 +280,8 @@ pub(super) fn render(
         t("tournaments.preview.uncapped")
     };
     let mut body = stack(colors).child(
-        panel(colors)
-            .child(heading("bracket-preview", t("tournaments.preview.title")))
+        page_panel(colors)
+            .child(panel_label("bracket-preview", t("tournaments.preview.title"), colors))
             .child(muted(
                 t_args("tournaments.preview.note", &[("cap", &cap)]),
                 colors,

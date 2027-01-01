@@ -292,8 +292,12 @@ fn stop_notice(event: &Tourney, colors: &Tokens) -> Option<Div> {
             )
         };
         return Some(
-            panel(colors)
-                .child(heading("bracket-ended", t("tournaments.stop.ended")))
+            page_panel(colors)
+                .child(panel_label(
+                    "bracket-ended",
+                    t("tournaments.stop.ended"),
+                    colors,
+                ))
                 .child(message)
                 .when(finish.target > 0 && finish.alive < finish.target, |p| {
                     p.child(muted(
@@ -310,10 +314,11 @@ fn stop_notice(event: &Tourney, colors: &Tokens) -> Option<Div> {
             .as_ref()
             .filter(|_| event.status == TourneyStatus::Running)
             .map(|survivors| (survivors.alive() - event.stop_at_alive).max(0));
-        panel(colors)
-            .child(heading(
+        page_panel(colors)
+            .child(panel_label(
                 "bracket-ends-early",
                 t("tournaments.stop.endsEarly"),
+                colors,
             ))
             .child(t_count(
                 "tournaments.overview.stopAtLine",

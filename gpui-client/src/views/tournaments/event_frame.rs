@@ -420,7 +420,7 @@ impl Frame {
         .filter(|(_, _, value)| !value.is_empty())
         .collect();
 
-        let entry = [
+        let entry: Vec<Entry> = [
             event.may_sign_up().then_some(Entry::SignUp),
             event.may_check_in(now).then_some(Entry::CheckIn(true)),
             event.may_undo_check_in().then_some(Entry::CheckIn(false)),
@@ -429,6 +429,7 @@ impl Frame {
         .into_iter()
         .flatten()
         .collect();
+        let may_enter = !entry.is_empty();
         let proposal = event.proposal.as_ref();
         let proposal_holds_publish = proposal.is_some_and(|p| {
             matches!(
@@ -489,11 +490,13 @@ impl Frame {
             publish: (organiser && event.may_publish() && !proposal_holds_publish)
                 .then_some(event.publish_at),
             proposal,
-            // A draft nobody can enter yet has the publish notice instead.
-            next: event
-                .published
-                .then(|| next_step::for_event(event, organiser, display.streamer, now))
-                .flatten(),
+            // A draft has the publish notice below the tabs; its line only
+            // gives the entry button a date to stand next to.
+            next: if event.published {
+                next_step::for_event(event, organiser, display.streamer, now)
+            } else {
+                may_enter.then(|| next_step::draft(event, now))
+            },
         }
     }
 
