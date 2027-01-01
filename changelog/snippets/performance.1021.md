@@ -1,0 +1,4 @@
+- The client can show its first window while startup checks run.
+- Maps avoids unnecessary redraws when you return to the tab.
+- Browsing large installed map libraries requires less processing.
+- The client does less background work while idle.
