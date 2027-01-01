@@ -1,15 +1,18 @@
-import { type MapFilterState, type VaultSort, type VaultPreset, presetSort, storedVaultSort, mapVaultQuery, mapFilterFromQuery } from "./mapVaultFilters";
+import { type MapFilterState, type VaultSort, type VaultPreset, mapScope, presetSort, storedVaultSort, mapVaultQuery, mapFilterFromQuery } from "./mapVaultFilters";
+import { usePresetSearchAlignment } from "../../design-system/usePresetSearchAlignment";
 import { useVaultFilters, useVaultSearch } from "../../shared/hooks/useVaultFilters";
+import { dateRangeInvalid, hasIncompleteSearchDraft } from "../../shared/hooks/useDebouncedSearch";
+import { integerRangeError } from "../../design-system/NumberRangeFields";
 import { DEFAULT_MAP_FILTERS, MAP_FILTER_CHOICES } from "./mapVaultFilters";
 import { VaultSavedSearches } from "../../shared/components/VaultSavedSearches";
 // Maps tab: vault discovery and installed-map management. The backend owns
 // the map catalogue and installation state; this component only derives the
 // current search, filters, sorting and selection for presentation.
 
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { revealDetails } from "../../design-system/useNarrowScreen";
 import { type MapFilterDraft, type RankedFilter, useMapFilterDraft } from "./mapFilterDraft";
-import { type InstallFilter, mapsByDownload, mapsMatchingQuery, visibleVaultMaps } from "./mapVaultResults";
+import { mapsByDownload, mapsMatchingQuery, visibleVaultMaps } from "./mapVaultResults";
 import { StatusNotice } from "../../design-system/StatusNotice";
 import { localPage, vaultPageOutcome } from "../../shared/vaultResults";
 import { mapDownloadUrl } from "../../shared/mapCatalogue";
@@ -21,6 +24,7 @@ import { SectionTabs, sectionPanelProps } from "../../design-system/SectionTabs"
 import { RangeSlider } from "../../design-system/RangeSlider";
 import {
   SearchField,
+  SearchInput,
   SearchPanel,
   SearchPanelSubmit,
   SearchPanelToggle,
@@ -35,7 +39,7 @@ import { FailureNotice, LoadStatusNotice } from "../../shared/components/LoadNot
 import { plainError } from "../../shared/plainError";
 import { toggleFavoriteMap } from "../../shared/favoriteMaps";
 import { isWithinNumberRange } from "../../shared/filterRanges";
-import { installNote, kilometres, kilometresLabel } from "../../shared/mapPresentation";
+import { installNote } from "../../shared/mapPresentation";
 import { sameVaultSearch } from "../../shared/vaultQuery";
 import { useAppStore } from "../../store/store";
 import { MapPreview } from "../../shared/components/MapPreview";
@@ -59,7 +63,8 @@ import { GridPageFiller } from "../../shared/components/GridPageFiller";
 import "./maps.css";
 import type { MessageKey } from "../../i18n";
 import { useTranslation } from "../../i18n/useTranslation";
-import { DateInput } from "../../design-system/DateInput";
+import { SearchDateRange } from "../../design-system/SearchDateRange";
+import { MapDimensions, MapSlotBounds } from "./MapRangeFilters";
 import {
   filterMemoryNow,
   isFilterRecord,
@@ -71,7 +76,6 @@ import {
 const Map3dDialog = lazy(() => import("../../shared/map3d/Map3dDialog").then((module) => ({ default: module.Map3dDialog })));
 
 type SubView = MapsSection;
-const MAP_SIZES = [64, 128, 256, 512, 1024, 2048, 4096];
 const INSTALLED_MAP_CARD_PX = 76;
 
 const searchVault = (query: MapVaultQuery) => ipc.send({ kind: "Maps", command: { type: "searchVault", payload: { query } } });
@@ -97,7 +101,7 @@ const setMapVersionHidden = (versionId: number, hidden: boolean) =>
     command: { type: "setMapVersionHidden", payload: { versionId, hidden } },
   });
 
-/** The vault's presets, in the order the buttons are drawn. */
+/** All saved categories, including earlier shortcuts for sorting. */
 const VAULT_PRESETS: Array<[VaultPreset, MessageKey]> = [
   ["recommended", "maps.view.preset.recommended"],
   ["favorites", "maps.view.preset.favorites"],
@@ -114,7 +118,8 @@ const MAP_VAULT_FILTERS = "maps.vault";
 const INSTALLED_MAP_FILTERS = "maps.installed";
 
 function VaultView({ busy }: { busy: boolean }) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
+  const allMapsButton = useRef<HTMLButtonElement>(null);
   // `vault` is the catalogue index, still loaded once and still what the
   // favourites preset and every map-art lookup read. `browse` is one page of a
   // server-side search, and is what this tab shows.
@@ -135,13 +140,14 @@ function VaultView({ busy }: { busy: boolean }) {
   // why the preset is not offered before then: without an id the query would
   // silently widen to the whole vault.
   const playerId = useAppStore((state) => state.state.auth.player?.id ?? null);
+  usePresetSearchAlignment(allMapsButton, locale, playerId, "maps");
   const storedPreset = (browsing.mapVaultPreset as VaultPreset) || "recommended";
-  const preset: VaultPreset = storedPreset === "mine" && playerId === null ? "recommended" : storedPreset;
+  const initialPreset: VaultPreset = storedPreset === "mine" && playerId === null ? "recommended" : storedPreset;
   // A sort the user chose outlives the tab they chose it on. Without this,
   // picking "Most recent", leaving for the lobby and coming back put the list
   // back in the preset's own order, which reads as the client forgetting.
   const initialSort: VaultSort =
-    storedVaultSort(browsing.mapVaultSort) ?? presetSort(preset);
+    storedVaultSort(browsing.mapVaultSort) ?? presetSort(initialPreset);
   const pageSize = browsing.vaultPageSize || DEFAULT_VAULT_PAGE_SIZE;
   // What was last searched, read once as the tab mounts: the form starts from
   // it, so coming back from another tab finds the search where it was left.
@@ -153,8 +159,9 @@ function VaultView({ busy }: { busy: boolean }) {
     hasMapVaultFocus() || filterMemoryNow() === "never"
       ? null
       : rememberedFilter<MapFilterState | null>(MAP_VAULT_FILTERS, null, isFilterRecord)
-        ?? mapFilterFromQuery(browseQuery, preset));
-  const { draft, patchDraft: setFilter, setFilter: setField, applied, setApplied, page, setPage, applySearch, applySort, reset, restore } = useVaultFilters<MapFilterState, VaultPreset>({
+        ?? mapFilterFromQuery(browseQuery, initialPreset));
+  const searchForm = useRef<HTMLFormElement>(null);
+  const { preset, selectPreset, draft, patchDraft: setFilter, setFilter: setField, applied, setApplied, page, setPage, applySearch, applySort, reset, restore } = useVaultFilters<MapFilterState, VaultPreset>({
     initial: restored ?? {
       search: "",
       author: "",
@@ -172,14 +179,30 @@ function VaultView({ busy }: { busy: boolean }) {
       height: 0,
     },
     initialPage: restored ? browseQuery.page : 1,
-    memoryKey: MAP_VAULT_FILTERS, preset, presetSort,
+    memoryKey: MAP_VAULT_FILTERS, preset: initialPreset,
+    canApply: (filters) => {
+      const invalid = dateRangeInvalid(filters.createdAfter, filters.createdBefore)
+        || integerRangeError(filters.minimumPlayers, filters.maximumPlayers, 1, 16)
+        || hasIncompleteSearchDraft(searchForm.current);
+      if (invalid) setFiltersOpen(true);
+      return !invalid;
+    },
+    chooseApplyPreset: (filters, category) => {
+      if (category !== "recommended" || !(filters.search.trim() || filters.author.trim())) return category;
+      ipc.send({ kind: "Settings", command: { type: "patchBrowsing", payload: { patch: {
+        mapVaultPreset: "all", mapVaultSort: filters.sort,
+      } } } });
+      return "all";
+    },
   });
-  const { search, author, sort, ranked, installFilter, createdAfter, createdBefore, showHidden, minimumRating, maximumRating, minimumPlayers, maximumPlayers, width, height } = draft;
-  const setInstallFilter = (value: MapFilterState["installFilter"]) => setField("installFilter", value);
+  const { search, author, sort, createdAfter, createdBefore, showHidden, minimumRating, maximumRating, minimumPlayers, maximumPlayers, width, height } = draft;
   const setCreatedAfter = (value: MapFilterState["createdAfter"]) => setField("createdAfter", value);
   const setCreatedBefore = (value: MapFilterState["createdBefore"]) => setField("createdBefore", value);
   const setShowHidden = (value: MapFilterState["showHidden"]) => setField("showHidden", value);
+  const applyQuickFilter = (filter: Pick<Partial<MapFilterState>, "ranked" | "installFilter">) => setFilter(filter);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const slotsError = integerRangeError(minimumPlayers, maximumPlayers, 1, 16);
+  const invalidRange = Boolean(slotsError || dateRangeInvalid(createdAfter, createdBefore));
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [pendingUninstall, setPendingUninstall] = useState<MapSummary | null>(null);
   const [pendingHide, setPendingHide] = useState<MapSummary | null>(null);
@@ -237,18 +260,13 @@ function VaultView({ busy }: { busy: boolean }) {
     }
   };
 
-  const choosePreset = (next: VaultPreset) => {
-    const nextSort = presetSort(next);
-    applySort(nextSort);
-    if (browsing.mapVaultPreset !== next || browsing.mapVaultSort !== "") {
+  const choosePreset = (next: VaultPreset, nextSort = sort) => {
+    selectPreset(next);
+    if (nextSort !== sort) applySort(nextSort);
+    if (browsing.mapVaultPreset !== next || browsing.mapVaultSort !== nextSort) {
       ipc.send({
         kind: "Settings",
-        command: {
-          type: "patchBrowsing",
-          // The preset brings its own order, so choosing one clears the
-          // remembered sort rather than fighting it on the next load.
-          payload: { patch: { mapVaultPreset: next, mapVaultSort: "" } },
-        },
+        command: { type: "patchBrowsing", payload: { patch: { mapVaultPreset: next, mapVaultSort: nextSort } } },
       });
     }
   };
@@ -265,35 +283,16 @@ function VaultView({ busy }: { busy: boolean }) {
     setApplied((previous) => ({ ...previous, search: focused.name }));
     setPage(1);
     setSelectedFolder(focused.folderName || null);
-    // A preset that narrows the list (recommended, favourites, my uploads,
-    // played) could hide the very map that was asked for, so it gives way to
+    // A preset that narrows the list could hide the requested map. Switch to
     // the whole vault. Ordinary sorting presets keep their order; "Recently
     // downloaded" also narrows to local maps, so it has to give way too.
-    if ((preset !== "all" && preset !== "rating" && preset !== "newest") || sort === "downloaded") {
-      choosePreset("all");
+    if (mapScope(preset) !== "all" || sort === "downloaded") {
+      choosePreset("all", "name");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const clearSearch = () => {
-    reset({
-      search: "",
-      author: "",
-      sort: "rating",
-      ranked: "all",
-      installFilter: "all",
-      createdAfter: "",
-      createdBefore: "",
-      showHidden: false,
-      minimumRating: null,
-      maximumRating: null,
-      minimumPlayers: null,
-      maximumPlayers: null,
-      width: 0,
-      height: 0,
-    });
-    choosePreset("recommended");
-  };
+  const clearSearch = () => reset({ ...DEFAULT_MAP_FILTERS, sort });
 
   // The search runs on the server, as it does in both reference clients. What
   // the user typed goes out as a query; the results come back as one page.
@@ -361,16 +360,21 @@ function VaultView({ busy }: { busy: boolean }) {
     totalPages,
   });
   const selected = pageMaps.find((map) => map.folderName === selectedFolder) ?? pageMaps[0] ?? null;
-  // Everything behind "More filters" that is not at its default, so the
-  // button says how much it is hiding.
-  const hiddenFilterCount = Number(ranked !== "all")
-    + Number(minimumRating !== null || maximumRating !== null)
-    + Number(minimumPlayers !== null || maximumPlayers !== null)
-    + Number(installFilter !== "all")
-    + Number(createdAfter !== "" || createdBefore !== "")
-    + Number(width > 0)
-    + Number(height > 0)
-    + Number(showHidden);
+  const countFilters = (filters: MapFilterState) =>
+    Number(filters.ranked !== "all")
+    + Number(filters.minimumRating !== null || filters.maximumRating !== null)
+    + Number(filters.minimumPlayers !== null || filters.maximumPlayers !== null)
+    + Number(filters.installFilter !== "all")
+    + Number(filters.createdAfter !== "" || filters.createdBefore !== "")
+    + Number(filters.width > 0 || filters.height > 0)
+    + Number(preset !== "mine" && filters.showHidden);
+  const filterCount = countFilters(draft);
+  // Both exclusive quick filters stay visible for every value, including
+  // the negative choices. Only criteria inside the expanded panel count.
+  const hiddenFilterCount = filterCount
+    - Number(draft.ranked !== "all")
+    - Number(draft.installFilter !== "all");
+  const canClear = search || author || filterCount > 0 || applied.search || applied.author || countFilters(applied) > 0;
   // The whole result, not the page: the server's total for its own search,
   // and the local lists counted after every filter. With the install filter
   // on, the server's total counts maps this page then hid, so the summary
@@ -381,14 +385,28 @@ function VaultView({ busy }: { busy: boolean }) {
     : applied.installFilter === "all" && serverTotal !== null
       ? t("lobby.host.mapCount", { count: serverTotal })
       : t("maps.view.resultCount", { count: pageMaps.length });
-  const presetLabel = VAULT_PRESETS.find(([key]) => key === preset)?.[1];
+  const sortControl = (
+    <label className="maps-summary-sort">
+      <span className="muted">{t("maps.view.sortBy")}</span>
+      <select className="search-panel-control" value={sort} onChange={(event) => chooseSort(event.target.value as VaultSort)}>
+        <option value="rating">{t("maps.view.preset.rating")}</option>
+        <option value="newest">{t("maps.view.preset.newest")}</option>
+        <option value="played">{t("maps.view.preset.played")}</option>
+        <option value="name">{t("maps.view.sort.name")}</option>
+        <option value="size">{t("maps.view.sort.size")}</option>
+        <option value="downloaded">{t("maps.view.sort.downloaded")}</option>
+      </select>
+    </label>
+  );
   const refresh = () => ipc.send({ kind: "Maps", command: { type: "searchVault", payload: { query } } });
 
   return (
     <>
       <SearchPanel
-        className="map-search-panel"
-        activeCount={hiddenFilterCount + (author.trim() ? 1 : 0)}
+        className="map-search-panel search-panel-short-query"
+        formRef={searchForm}
+        foldOnSubmit={!invalidRange}
+        activeCount={filterCount + (author.trim() ? 1 : 0)}
         onSubmit={(event) => {
           event.preventDefault();
           applySearch();
@@ -397,30 +415,44 @@ function VaultView({ busy }: { busy: boolean }) {
           <>
             {/* "My maps" only once there is an id to filter on: see
                 `mapVaultQuery`. */}
-            {VAULT_PRESETS.filter(([key]) => key !== "mine" || playerId !== null).map(([key, label]) => (
-            <Button key={key} className={preset === key ? "active" : ""} onClick={() => choosePreset(key)} title={key === "favorites" ? t("maps.view.preset.favoritesTitle", { count: favoriteFolders.size }) : key === "mine" ? t("maps.view.preset.mineTitle") : undefined}>
-              {key === "favorites" && <Icon name="star" size={14} fill="currentColor" />}
-              {key === "mine" && <Icon name="user" size={14} />} {t(label)}
-            </Button>
+            {VAULT_PRESETS.filter(([key]) => mapScope(key) === key && (key !== "mine" || playerId !== null)).map(([key, label]) => (
+              <Button
+                key={key}
+                ref={key === "all" ? allMapsButton : undefined}
+                className={mapScope(preset) === key ? "active" : ""}
+                aria-pressed={mapScope(preset) === key}
+                onClick={() => choosePreset(key)}
+                title={key === "favorites"
+                  ? t("maps.view.preset.favoritesTitle", { count: favoriteFolders.size })
+                  : key === "mine" ? t("maps.view.preset.mineTitle") : undefined}
+              >
+                {key === "favorites" && <Icon name="star" size={14} fill="currentColor" />}
+                {key === "mine" && <Icon name="user" size={14} />} {t(label)}
+              </Button>
             ))}
             <span className="spacer" />
             <VaultSavedSearches list="maps.vault" presets={browsing.searchPresets} category={preset}
               filters={draft} defaults={DEFAULT_MAP_FILTERS} categories={VAULT_PRESETS} choices={MAP_FILTER_CHOICES}
               signedIn={playerId !== null} onApply={({ category, filters }) => {
+                if (dateRangeInvalid(filters.createdAfter, filters.createdBefore) || integerRangeError(filters.minimumPlayers, filters.maximumPlayers, 1, 16)) { setFiltersOpen(true); return; }
                 restore(filters, category);
                 ipc.send({ kind: "Settings", command: { type: "patchBrowsing", payload: { patch: { mapVaultPreset: category, mapVaultSort: filters.sort } } } });
               }} />
+          </>
+        )}
+        actions={(
+          <>
             <SearchPanelToggle expanded={filtersOpen} count={hiddenFilterCount} onClick={() => setFiltersOpen((open) => !open)} />
-            <Button onClick={clearSearch}>{t("maps.view.clear")}</Button>
+            {canClear && (
+              <Button onClick={clearSearch}>{t("maps.view.clear")}</Button>
+            )}
           </>
         )}
         advanced={filtersOpen ? (
           <div className="search-panel-advanced">
-            <div className="search-panel-advanced-grid maps-advanced-grid">
-              <SearchField label={t("maps.view.ranking")}>
-                <select className="search-panel-control" value={ranked} onChange={(event) => setFilter({ ranked: event.target.value as RankedFilter })}><option value="all">{t("maps.view.any")}</option><option value="ranked">{t("maps.view.ranked")}</option><option value="unranked">{t("maps.view.unranked")}</option></select>
-              </SearchField>
-              <SearchField label={t("maps.view.installation")}><select className="search-panel-control" value={installFilter} onChange={(event) => setInstallFilter(event.target.value as InstallFilter)}><option value="all">{t("maps.view.any")}</option><option value="installed">{t("maps.view.installed")}</option><option value="available">{t("maps.view.notInstalled")}</option></select></SearchField>
+            <div className="search-panel-advanced-grid maps-filter-details">
+              <MapDimensions width={width} height={height} onWidth={(value) => setFilter({ width: value })} onHeight={(value) => setFilter({ height: value })} />
+              <MapSlotBounds low={minimumPlayers} high={maximumPlayers} onLow={(value) => setFilter({ minimumPlayers: value })} onHigh={(value) => setFilter({ maximumPlayers: value })} validateOrder errorMessage={slotsError === "bounds" ? t("replays.filters.countBounds", { min: 1, max: 16 }) : slotsError ? t("replays.filters.countOrder") : undefined} />
               <RangeSlider
                 label={t("maps.view.reviewScore")}
                 min={0}
@@ -431,18 +463,16 @@ function VaultView({ busy }: { busy: boolean }) {
                 format={(value) => `${value}★`}
                 onChange={(low, high) => { setFilter({ minimumRating: low, maximumRating: high }); }}
               />
-              <RangeSlider
-                label={t("maps.view.playerSlots")}
-                min={1}
-                max={16}
-                low={minimumPlayers}
-                high={maximumPlayers}
-                onChange={(low, high) => { setFilter({ minimumPlayers: low, maximumPlayers: high }); }}
-              />
-              <SearchField label={t("maps.view.width")}><select className="search-panel-control" value={width} onChange={(event) => setFilter({ width: Number(event.target.value) })}><option value={0}>{t("maps.view.any")}</option>{MAP_SIZES.map((value) => <option key={value} value={value}>{kilometres(kilometresLabel(value))}</option>)}</select></SearchField>
-              <SearchField label={t("maps.view.height")}><select className="search-panel-control" value={height} onChange={(event) => setFilter({ height: Number(event.target.value) })}><option value={0}>{t("maps.view.any")}</option>{MAP_SIZES.map((value) => <option key={value} value={value}>{kilometres(kilometresLabel(value))}</option>)}</select></SearchField>
-              <SearchField label={t("maps.view.uploadedAfter")}><DateInput className="search-panel-control" value={createdAfter} onChange={setCreatedAfter} /></SearchField>
-              <SearchField label={t("maps.view.uploadedBefore")}><DateInput className="search-panel-control" value={createdBefore} onChange={setCreatedBefore} /></SearchField>
+              <div className="maps-upload-period search-panel-field" role="group" aria-labelledby="maps-upload-period-label">
+                <span className="search-panel-label" id="maps-upload-period-label">{t("maps.view.uploadPeriod")}</span>
+                <SearchDateRange
+                  from={createdAfter}
+                  to={createdBefore}
+                  onFromChange={setCreatedAfter}
+                  onToChange={setCreatedBefore}
+                  validateOrder
+                />
+              </div>
               {/* "My maps" shows them regardless, so the control would be a
                   lie there: an author is meant to see what they withdrew. */}
               {preset !== "mine" && (
@@ -462,37 +492,49 @@ function VaultView({ busy }: { busy: boolean }) {
           </div>
         ) : undefined}
       >
-        <SearchField label={t("maps.view.map")} className="search-panel-field-grow map-search-query">
-          <input
-            className="search-panel-control"
-            value={search}
-            onChange={(event) => {
-              const value = event.target.value;
-              setFilter({ search: value });
-              if (value.trim() && preset === "recommended") choosePreset("all");
-            }}
-            // The name and nothing else, because that is all the vault's map
-            // search looks at (`displayName` in `vault_query.rs`); it used to
-            // promise the description and the folder as well.
-            placeholder={t("maps.view.searchByName")}
-          />
-        </SearchField>
-        <SearchField label={t("maps.view.author")} className="search-panel-field-grow map-search-author">
-          <input
-            className="search-panel-control"
-            value={author}
-            onChange={(event) => {
-              const value = event.target.value;
-              setFilter({ author: value });
-              if (value.trim() && preset === "recommended") choosePreset("all");
-            }}
-            placeholder={t("maps.view.anyAuthor")}
-          />
-        </SearchField>
-        {/* The search row is the name, the author and the button. The rest
-            of the filters are behind "More filters", and the sort sits over
-            the results it orders. */}
+        <SearchInput
+          label={t("maps.view.map")}
+          icon="maps"
+          className="search-panel-short-name"
+          value={search}
+          onChange={(event) => setFilter({ search: event.target.value })}
+        />
+        <SearchInput
+          label={t("maps.view.author")}
+          icon="user"
+          className="search-panel-short-author"
+          value={author}
+          onChange={(event) => setFilter({ author: event.target.value })}
+        />
         <SearchPanelSubmit />
+        <div className="maps-query-filters">
+          <select
+            className="search-panel-control"
+            aria-label={t("maps.view.scope.ranking")}
+            value={draft.ranked}
+            onChange={(event) => {
+              const ranked = event.target.value as MapFilterState["ranked"];
+              if (draft.ranked !== ranked) applyQuickFilter({ ranked });
+            }}
+          >
+            <option value="all">{t("maps.view.scope.rankingAny")}</option>
+            <option value="ranked">{t("maps.view.scope.ranked")}</option>
+            <option value="unranked">{t("maps.view.scope.unranked")}</option>
+          </select>
+          <select
+            className="search-panel-control"
+            aria-label={t("maps.view.scope.installation")}
+            value={draft.installFilter}
+            onChange={(event) => {
+              const installFilter = event.target.value as MapFilterState["installFilter"];
+              if (draft.installFilter !== installFilter) applyQuickFilter({ installFilter });
+            }}
+          >
+            <option value="all">{t("maps.view.scope.installationAny")}</option>
+            <option value="installed">{t("maps.view.scope.installed")}</option>
+            <option value="available">{t("maps.view.scope.notInstalled")}</option>
+          </select>
+        </div>
       </SearchPanel>
 
       <LoadStatusNotice
@@ -524,6 +566,11 @@ function VaultView({ busy }: { busy: boolean }) {
         status={visibilityStatus}
         message={visibilityStatus.type === "failed" ? plainError(visibilityStatus.payload.reason) : null}
       />
+      {outcome.kind === "noMatch" && localDownloaded && (
+        <div className="maps-summary">
+          {sortControl}
+        </div>
+      )}
       {outcome.kind === "noMatch" ? (
         // An empty "my maps" is the ordinary state for most players rather
         // than a failed search, so it says so instead of suggesting the
@@ -541,9 +588,7 @@ function VaultView({ busy }: { busy: boolean }) {
             icon={vault.length === 0 ? "maps" : "search"}
             title={t(vault.length === 0 ? "maps.view.emptyVault" : "maps.view.noMatch")}
             hint={t(vault.length === 0 ? "maps.view.emptyVaultHint" : "maps.view.noMatchHint")}
-          >
-            {vault.length > 0 && <Button onClick={clearSearch}>{t("maps.view.clear")}</Button>}
-          </EmptyState>
+          />
         )
       ) : outcome.kind !== "waiting" && (
         <>
@@ -551,27 +596,13 @@ function VaultView({ busy }: { busy: boolean }) {
             className={!localList && browseStatus.type === "loading" ? "maps-vault-layout is-stale-results" : "maps-vault-layout"}
             aria-busy={!localList && browseStatus.type === "loading"}
           >
-            {/* Over the grid's column only, as the mods tab has it: what the
-                search found on the left, and at the grid's top right the order
-                it is in and the way to ask again. */}
+            {/* Keep result count, sorting and refresh together over the grid. */}
             <div className="maps-summary">
               <div className="maps-summary-count">
                 <Icon name="maps" size={16} />
                 <strong>{totalLabel}</strong>
-                {presetLabel && <span className="muted">{t(presetLabel)}</span>}
               </div>
-              <span className="spacer" />
-              <label className="maps-summary-sort">
-                <span className="muted">{t("maps.view.sortBy")}</span>
-                <select className="search-panel-control" value={sort} onChange={(event) => chooseSort(event.target.value as VaultSort)}>
-                  <option value="rating">{t("maps.view.preset.rating")}</option>
-                  <option value="newest">{t("maps.view.preset.newest")}</option>
-                  <option value="played">{t("maps.view.preset.played")}</option>
-                  <option value="name">{t("maps.view.sort.name")}</option>
-                  <option value="size">{t("maps.view.sort.size")}</option>
-                  <option value="downloaded">{t("maps.view.sort.downloaded")}</option>
-                </select>
-              </label>
+              {sortControl}
               {/* Re-runs the current search. It used to re-crawl the
                   catalogue, which the service now refuses once that has
                   succeeded. Nothing to ask again for a local list. */}
@@ -717,22 +748,12 @@ function AnalyseMapButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-type InstalledPreset = "all" | "favorites" | "ranked" | "custom" | "builtin";
-
-const INSTALLED_PRESET_LABELS: Record<InstalledPreset, MessageKey> = {
-  all: "maps.view.preset.all",
-  favorites: "maps.view.preset.favorites",
-  ranked: "maps.view.ranked",
-  custom: "maps.view.preset.custom",
-  builtin: "maps.view.preset.builtin",
-};
-
-const presetLabelOf = (preset: InstalledPreset): MessageKey => INSTALLED_PRESET_LABELS[preset];
+type InstalledPreset = "all" | "favorites" | "custom" | "builtin";
 type InstalledSort = "name" | "size" | "players" | "newest" | "rating" | "downloaded";
 
 interface InstalledMapFilters {
   draft: MapFilterDraft;
-  preset: InstalledPreset;
+  preset: InstalledPreset | "ranked";
 }
 
 function InstalledView({ busy }: { busy: boolean }) {
@@ -756,9 +777,12 @@ function InstalledView({ busy }: { busy: boolean }) {
   // The filters as the setting keeps them (#447). The sort is not one.
   const [remembered] = useState(() =>
     rememberedFilter<InstalledMapFilters | null>(INSTALLED_MAP_FILTERS, null, isFilterRecord));
-  const { draft, setFilter, resetFilters } = useMapFilterDraft(remembered?.draft);
+  // Migrate the old ranked shortcut to the same filter the picker edits.
+  const { draft, setFilter, resetFilters } = useMapFilterDraft(
+    remembered?.preset === "ranked" ? { ...remembered.draft, ranked: "ranked" } : remembered?.draft,
+  );
   const { search, author, ranked, minimumRating, maximumRating, minimumPlayers, maximumPlayers, width, height } = draft;
-  const [preset, setPreset] = useState<InstalledPreset>(remembered?.preset ?? "all");
+  const [preset, setPreset] = useState<InstalledPreset>(remembered?.preset === "ranked" ? "all" : remembered?.preset ?? "all");
   useRememberFilter(INSTALLED_MAP_FILTERS, useMemo(() => ({ draft, preset }), [draft, preset]));
   const [sort, setSort] = useState<InstalledSort>("name");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -789,7 +813,7 @@ function InstalledView({ busy }: { busy: boolean }) {
 
   const choosePreset = (next: InstalledPreset) => {
     setPreset(next);
-    if (next === "all") setSort("name");
+    setPage(1);
   };
 
   // Only what the toggle actually hides, as on the vault: everything but the
@@ -797,13 +821,10 @@ function InstalledView({ busy }: { busy: boolean }) {
   const hiddenFilterCount = Number(ranked !== "all")
     + Number(minimumRating !== null || maximumRating !== null)
     + Number(minimumPlayers !== null || maximumPlayers !== null)
-    + Number(width > 0)
-    + Number(height > 0);
+    + Number(width > 0 || height > 0);
 
   const clearSearch = () => {
     resetFilters();
-    setPreset("all");
-    setSort("name");
     setPage(1);
   };
 
@@ -820,7 +841,6 @@ function InstalledView({ busy }: { busy: boolean }) {
         const isRankedMap = meta ? meta.ranked : isOfficial;
 
         if (preset === "favorites" && !isFav) return false;
-        if (preset === "ranked" && !isRankedMap) return false;
         if (preset === "custom" && isOfficial) return false;
         if (preset === "builtin" && !isOfficial) return false;
 
@@ -898,7 +918,7 @@ function InstalledView({ busy }: { busy: boolean }) {
   return (
     <>
       <SearchPanel
-        className="installed-map-search-panel"
+        className="installed-map-search-panel search-panel-short-query"
         activeCount={hiddenFilterCount + (author.trim() ? 1 : 0)}
         onSubmit={(event) => { event.preventDefault(); setPage(1); }}
         secondary={(
@@ -906,13 +926,13 @@ function InstalledView({ busy }: { busy: boolean }) {
             {([
               ["all", t("maps.view.preset.all")],
               ["favorites", t("maps.view.preset.favorites")],
-              ["ranked", t("maps.view.ranked")],
               ["custom", t("maps.view.preset.custom")],
               ["builtin", t("maps.view.preset.builtin")],
             ] as Array<[InstalledPreset, string]>).map(([key, label]) => (
               <Button
                 key={key}
                 className={preset === key ? "active" : ""}
+                aria-pressed={preset === key}
                 onClick={() => choosePreset(key)}
                 title={
                   key === "favorites"
@@ -923,14 +943,19 @@ function InstalledView({ busy }: { busy: boolean }) {
                 {key === "favorites" && <Icon name="star" size={14} fill="currentColor" />} {label}
               </Button>
             ))}
-            <span className="spacer" />
+          </>
+        )}
+        actions={(
+          <>
             <SearchPanelToggle expanded={filtersOpen} count={hiddenFilterCount} onClick={() => setFiltersOpen((open) => !open)} />
-            <Button onClick={clearSearch}>{t("maps.view.clear")}</Button>
+            {(search || author || hiddenFilterCount > 0) && (
+              <Button onClick={clearSearch}>{t("maps.view.clear")}</Button>
+            )}
           </>
         )}
         advanced={filtersOpen ? (
           <div className="search-panel-advanced">
-            <div className="search-panel-advanced-grid maps-advanced-grid">
+            <div className="search-panel-advanced-grid maps-filter-choices">
               <SearchField label={t("maps.view.ranking")}>
                 <select className="search-panel-control" value={ranked} onChange={(event) => { setFilter({ ranked: event.target.value as RankedFilter }); setPage(1); }}>
                   <option value="all">{t("maps.view.any")}</option>
@@ -938,18 +963,10 @@ function InstalledView({ busy }: { busy: boolean }) {
                   <option value="unranked">{t("maps.view.unranked")}</option>
                 </select>
               </SearchField>
-              <SearchField label={t("maps.view.width")}>
-                <select className="search-panel-control" value={width} onChange={(event) => setFilter({ width: Number(event.target.value) })}>
-                  <option value={0}>{t("maps.view.any")}</option>
-                  {MAP_SIZES.map((value) => <option key={value} value={value}>{kilometres(kilometresLabel(value))}</option>)}
-                </select>
-              </SearchField>
-              <SearchField label={t("maps.view.height")}>
-                <select className="search-panel-control" value={height} onChange={(event) => setFilter({ height: Number(event.target.value) })}>
-                  <option value={0}>{t("maps.view.any")}</option>
-                  {MAP_SIZES.map((value) => <option key={value} value={value}>{kilometres(kilometresLabel(value))}</option>)}
-                </select>
-              </SearchField>
+            </div>
+            <div className="search-panel-advanced-grid maps-filter-details">
+              <MapDimensions width={width} height={height} onWidth={(value) => { setFilter({ width: value }); setPage(1); }} onHeight={(value) => { setFilter({ height: value }); setPage(1); }} />
+              <MapSlotBounds low={minimumPlayers} high={maximumPlayers} onLow={(value) => { setFilter({ minimumPlayers: value }); setPage(1); }} onHigh={(value) => { setFilter({ maximumPlayers: value }); setPage(1); }} />
               <RangeSlider
                 label={t("maps.view.reviewScore")}
                 min={0}
@@ -960,42 +977,30 @@ function InstalledView({ busy }: { busy: boolean }) {
                 format={(value) => `${value}★`}
                 onChange={(low, high) => { setFilter({ minimumRating: low, maximumRating: high }); setPage(1); }}
               />
-              <RangeSlider
-                label={t("maps.view.playerSlots")}
-                min={1}
-                max={16}
-                step={1}
-                low={minimumPlayers}
-                high={maximumPlayers}
-                format={(value) => `${value}`}
-                onChange={(low, high) => { setFilter({ minimumPlayers: low, maximumPlayers: high }); setPage(1); }}
-              />
             </div>
           </div>
         ) : undefined}
       >
-        <SearchField label={t("maps.view.map")} className="search-panel-field-grow map-search-query">
-          <input
-            className="search-panel-control"
-            value={search}
-            onChange={(event) => {
-              setFilter({ search: event.target.value });
-              setPage(1);
-            }}
-            placeholder={t("maps.view.searchInstalledMaps")}
-          />
-        </SearchField>
-        <SearchField label={t("maps.view.author")} className="search-panel-field-grow map-search-author">
-          <input
-            className="search-panel-control"
-            value={author}
-            onChange={(event) => {
-              setFilter({ author: event.target.value });
-              setPage(1);
-            }}
-            placeholder={t("maps.view.anyAuthor")}
-          />
-        </SearchField>
+        <SearchInput
+          label={t("maps.view.map")}
+          icon="maps"
+          className="search-panel-short-name"
+          value={search}
+          onChange={(event) => {
+            setFilter({ search: event.target.value });
+            setPage(1);
+          }}
+        />
+        <SearchInput
+          label={t("maps.view.author")}
+          icon="user"
+          className="search-panel-short-author"
+          value={author}
+          onChange={(event) => {
+            setFilter({ author: event.target.value });
+            setPage(1);
+          }}
+        />
       </SearchPanel>
 
       <LoadStatusNotice
@@ -1010,12 +1015,7 @@ function InstalledView({ busy }: { busy: boolean }) {
           icon={installed.length === 0 ? "maps" : "search"}
           title={t(installed.length === 0 ? "maps.view.noneInstalled" : "maps.view.noInstalledMatch")}
           hint={t(installed.length === 0 ? "maps.view.noneInstalledHint" : "maps.view.noInstalledMatchHint")}
-        >
-          {/* The way out of "nothing matches", where the reason is a filter. */}
-          {installed.length > 0 && (
-            <Button onClick={clearSearch}>{t("maps.view.clear")}</Button>
-          )}
-        </EmptyState>
+        />
       ) : filtered.length > 0 && (
         <section className="installed-map-library">
           {/* The vault's summary line: how many, then the order and the
@@ -1024,7 +1024,6 @@ function InstalledView({ busy }: { busy: boolean }) {
             <div className="maps-summary-count">
               <Icon name="folder" size={16} />
               <strong>{t("lobby.host.mapCount", { count: filtered.length })}</strong>
-              {preset !== "all" && <span className="muted">{t(presetLabelOf(preset))}</span>}
             </div>
             <span className="spacer" />
             <label className="maps-summary-sort">

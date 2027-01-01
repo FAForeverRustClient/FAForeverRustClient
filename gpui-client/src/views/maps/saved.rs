@@ -55,6 +55,7 @@ impl MapsView {
                         if filters.preset == Preset::Mine && view.player_id.is_none() {
                             return false;
                         }
+                        view.filter_search = None;
                         view.forms[0].restore(&filters, window, cx);
                         view.persist_preset_sort(Some(filters.preset), filters.sort.value(), cx);
                         view.filters[0] = filters;

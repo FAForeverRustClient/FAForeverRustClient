@@ -27,6 +27,8 @@ export interface PaginationProps {
    */
   hasMore?: boolean;
   maxVisiblePages?: number;
+  /** Replay vault: show the known final page as a number, not a second arrow. */
+  showNumberedLast?: boolean;
   className?: string;
   ariaLabel?: string;
 }
@@ -102,6 +104,7 @@ export function Pagination({
   onPageChange,
   hasMore = false,
   maxVisiblePages = MAX_PAGE_INDICATORS,
+  showNumberedLast = false,
   className = "",
   ariaLabel,
 }: PaginationProps) {
@@ -140,6 +143,11 @@ export function Pagination({
   // highest page the server has actually claimed, and disables itself once the
   // user is past it, rather than disappearing exactly where it is most useful.
   const showEnds = !unknownTotal && effectiveTotal > maxVisiblePages;
+  // A full page can prove the reported total was too small. In that case the
+  // final page is not known, so only show the existing evidenced window.
+  const knownLast = showNumberedLast && !unknownTotal && reach <= totalPages
+    && !items.some((item) => item.page === totalPages) ? totalPages : null;
+  const lastVisible = items[items.length - 1]?.page ?? currentPage;
 
   return (
     <nav ref={navRef} className={`pagination ${className}`.trim()} aria-label={ariaLabel ?? t("designSystem.pagination.aria")}>
@@ -178,7 +186,20 @@ export function Pagination({
         </button>
       ))}
 
-      {showEnds && (
+      {knownLast !== null && (
+        <>
+          {knownLast > lastVisible + 1 && <span className="pagination-ellipsis" aria-hidden="true">…</span>}
+          <button
+            type="button"
+            className="pagination-btn"
+            aria-label={t("designSystem.pagination.page", { page: knownLast })}
+            title={t("designSystem.pagination.lastPage", { page: knownLast })}
+            onClick={() => changePage(knownLast)}
+          >{knownLast}</button>
+        </>
+      )}
+
+      {showEnds && !showNumberedLast && (
         <button
           type="button"
           className="pagination-btn pagination-end"

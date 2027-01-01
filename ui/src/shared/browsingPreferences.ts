@@ -178,7 +178,7 @@ export const DEFAULT_BROWSING_PREFERENCES: BrowsingPreferences = {
   favoriteMods: [],
   whitelistedHosts: [],
   mapVaultPreset: "recommended",
-  modVaultPreset: "recommended",
+  modVaultPreset: "all",
   mapVaultSort: "",
   modVaultSort: "",
   vaultPageSize: 0,
@@ -353,7 +353,7 @@ function normalizeModVaultPreset(preset: string | undefined): string {
   const normalized = asciiLower((preset ?? "").trim());
   return (VALID_MOD_VAULT_PRESETS as readonly string[]).includes(normalized)
     ? normalized
-    : "recommended";
+    : "all";
 }
 
 /** Twin of `normalize_rules` in `game_browser.rs`. */

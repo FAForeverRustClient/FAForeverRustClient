@@ -31,21 +31,157 @@
   color: var(--color-text);
 }
 
-/* The filters behind "More filters" in four even columns, as the mods tab
-   lays them out: the choices first, then the sliders, then the dates. */
-.maps-advanced-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.maps-workspace .search-panel-advanced {
+  container: maps-advanced / inline-size;
 }
 
-@media (max-width: 900px) {
-  .maps-advanced-grid {
+.maps-filter-choices {
+  grid-template-columns: minmax(0, 160px);
+  max-width: 160px;
+  margin-bottom: var(--space-3);
+}
+
+.maps-filter-details {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 1160px;
+}
+
+@container maps-advanced (min-width: 370px) {
+  .maps-filter-details {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .maps-dimensions,
+  .maps-upload-period {
+    grid-column: span 2;
   }
 }
 
-/* The grid and the detail column, with the summary over the grid's column
-   only, so the order and refresh end at the grid's right edge and the details
-   start level with the first row of cards. */
+@container maps-advanced (min-width: 540px) {
+  .maps-filter-details {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container maps-advanced (min-width: 980px) {
+  .map-search-panel .maps-filter-details {
+    grid-template-columns: minmax(210px, 330px) max-content minmax(140px, 180px) minmax(300px, 300px) minmax(130px, 160px);
+    max-width: 1178px;
+  }
+
+  .map-search-panel .maps-dimensions,
+  .map-search-panel .maps-upload-period {
+    grid-column: span 1;
+  }
+
+  .installed-map-search-panel .maps-filter-details {
+    grid-template-columns: minmax(0, 330px) max-content minmax(0, 180px);
+    max-width: 694px;
+  }
+
+  .installed-map-search-panel .maps-dimensions {
+    grid-column: span 1;
+  }
+}
+
+
+/* Date and other short filters use the same content-sized caps as replay
+   filters. Keep narrow grid reflow and the dimension pair intact. */
+.maps-filter-details > .maps-upload-period {
+  max-width: 300px;
+}
+
+.maps-filter-details > .maps-dimensions {
+  max-width: 330px;
+}
+
+/* Let the slots pair size its own track to the actual bound labels and
+   inputs, so the adjacent score starts after the ordinary grid gap. */
+.maps-filter-details > .search-number-range {
+  width: max-content;
+  max-width: 100%;
+}
+
+.maps-filter-details > .range-slider {
+  max-width: 180px;
+}
+
+.maps-filter-details > .search-panel-field:has(> select) {
+  max-width: 160px;
+}
+
+@container search-date-range (min-width: 300px) {
+  .maps-upload-period .search-date-bound {
+    flex-basis: 0;
+  }
+  .maps-upload-period .search-date-bound + .search-date-bound {
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--color-border);
+  }
+  .maps-upload-period .search-date-bound input.search-panel-control {
+    padding-inline: 4px;
+  }
+}
+
+.maps-dimension-sliders {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.maps-dimension-caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-1);
+  font-size: 12px;
+  color: var(--color-muted);
+}
+
+/* Single-handle sliders share the range slider's rail and thumb styling.
+   With only one handle there is no ambiguity when clicking the track. */
+.maps-dimension .range-slider-input {
+  pointer-events: auto;
+}
+
+.map-search-panel .search-panel-query {
+  flex: 1 1 540px;
+}
+
+.map-search-panel.search-panel-short-query .search-panel-short-name {
+  width: var(--maps-query-name-width, 150px);
+}
+
+.map-search-panel.search-panel-short-query .search-panel-short-author {
+  width: var(--maps-query-author-width, 112px);
+}
+
+.maps-query-filters {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline-start: var(--space-2);
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.maps-query-filters select {
+  width: auto;
+  max-width: 100%;
+}
+
+@container (max-width: 650px) {
+  .maps-query-filters {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+}
+
+/* The summary occupies the grid column only; the details start level with
+   the first row of cards. */
 .maps-vault-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--maps-detail-width);
@@ -70,8 +206,7 @@
   grid-row: 2;
 }
 
-/* What the search found, then at the right what shapes the list. The same
-   line the mods tab and the leaderboard draw over their results. */
+/* What the search found, and the controls that shape the list. */
 .maps-summary {
   display: flex;
   flex-wrap: wrap;

@@ -31,9 +31,8 @@
   color: var(--color-text);
 }
 
-/* The grid and the detail column, with the summary over the grid's column
-   only, so the order and refresh end at the grid's right edge and the details
-   start level with the first row of cards. */
+/* The summary occupies the grid column only; the details start level with
+   the first row of cards. */
 .mods-vault-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--mods-detail-width);
@@ -58,8 +57,7 @@
   grid-row: 2;
 }
 
-/* What the search found, then at the right what shapes the list. The same
-   line the leaderboard draws over its table. */
+/* What the search found, and the controls that shape the list. */
 .mods-summary {
   display: flex;
   flex-wrap: wrap;
@@ -1012,15 +1010,198 @@
   font-size: 12px;
 }
 
-/* Four to a row, so the vault's seven filters fall into what the mod is
-   (type, ranking, installed, score) and when it was published, rather than
-   six and one left over on a line of its own. */
 .mods-advanced-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 160px));
+  max-width: 676px;
 }
 
-@media (max-width: 900px) {
-  .mods-advanced-grid {
+.installed-mod-search-panel .mods-advanced-grid {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 666px;
+}
+
+.installed-mod-search-panel .mods-advanced-grid > .search-panel-field {
+  flex: 0 1 140px;
+}
+
+.installed-mod-search-panel .mods-advanced-grid > .search-panel-field:nth-child(3) {
+  flex-basis: 170px;
+}
+
+.installed-mod-search-panel .mods-advanced-grid > .range-slider {
+  flex: 0 1 180px;
+  max-width: 180px;
+}
+
+.installed-mod-search-panel .search-panel-input {
+  flex: 0 1 150px;
+  max-width: 150px;
+}
+
+.installed-mod-search-panel .search-panel-input + .search-panel-input {
+  flex-basis: 112px;
+  max-width: 112px;
+}
+
+.mod-type-filters {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mod-type-filters label:has(:disabled) {
+  cursor: default;
+}
+
+.mod-search-panel.search-panel-short-query .search-panel-short-name {
+  width: var(--mods-query-name-width, 150px);
+}
+
+.mod-search-panel.search-panel-short-query .search-panel-short-author {
+  width: var(--mods-query-author-width, 112px);
+}
+
+.mod-search-panel .search-panel-advanced {
+  container: mod-advanced / inline-size;
+}
+
+/* Full selected choice labels must fit at their natural width. On a
+   narrower window the rating and date pair move down as a unit, rather than
+   shrinking the dropdowns until a selected Russian label is cut off. */
+.mod-search-panel .mods-advanced-grid {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 1060px;
+}
+
+.mod-search-panel .mods-advanced-grid > .search-panel-field:nth-child(1) {
+  flex: 0 1 210px;
+  max-width: 100%;
+}
+.mod-search-panel .mods-advanced-grid > .search-panel-field:nth-child(2) {
+  flex: 0 1 170px;
+  max-width: 100%;
+}
+.mod-search-panel .mods-advanced-grid > .search-panel-field:nth-child(3) {
+  flex: 0 1 150px;
+  max-width: 100%;
+}
+
+.mods-rating-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+  flex: 0 1 492px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mods-rating-period > .range-slider {
+  flex: 0 1 180px;
+  max-width: 100%;
+}
+
+.mods-rating-period > .mods-period {
+  flex: 0 1 300px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* The narrower date field still fits the calendar and both date values. */
+@container search-date-range (min-width: 300px) {
+  .mods-period .search-date-bound {
+    flex-basis: 0;
+  }
+  .mods-period .search-date-bound + .search-date-bound {
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--color-border);
+  }
+  .mods-period .search-date-bound input.search-panel-control {
+    padding-inline: 4px;
+  }
+}
+
+.mods-period {
+  grid-column: span var(--period-span);
+}
+
+@container mod-advanced (min-width: 370px) {
+  .mod-search-panel .mods-advanced-grid {
+    --period-span: 2;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+@container mod-advanced (min-width: 540px) {
+  .mod-search-panel .mods-advanced-grid {
+    --filter-span: 2;
+    --period-span: 4;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.mod-search-panel .mods-advanced-grid > .search-panel-field:nth-child(1) {
+  max-width: 210px;
+}
+.mod-search-panel .mods-advanced-grid > .search-panel-field:nth-child(2) {
+  max-width: 170px;
+}
+.mod-search-panel .mods-advanced-grid > .search-panel-field:nth-child(3) {
+  max-width: 150px;
+}
+.mod-search-panel .mods-advanced-grid > .range-slider {
+  max-width: 180px;
+}
+.mod-search-panel .mods-advanced-grid > .mods-period {
+  max-width: 300px;
+}
+
+/* The narrower date field still fits the calendar and both date values. */
+@container search-date-range (min-width: 300px) {
+  .mods-period .search-date-bound {
+    flex-basis: 0;
+  }
+  .mods-period .search-date-bound + .search-date-bound {
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--color-border);
+  }
+  .mods-period .search-date-bound input.search-panel-control {
+    padding-inline: 4px;
+  }
+}
+
+@container mod-advanced (min-width: 980px) {
+  .mod-search-panel .mods-advanced-grid {
+    --filter-span: 1;
+    --period-span: 1;
+    grid-template-columns: minmax(150px, 210px) minmax(140px, 170px) minmax(130px, 150px) minmax(140px, 180px) 300px;
+  }
+}
+
+.mods-period {
+  display: grid;
+  gap: 3px;
+}
+
+.mods-period-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px var(--space-2);
+}
+
+.mods-period-mode {
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 0;
+  background: transparent;
+}
+
+.mods-period-mode button {
+  min-height: 22px;
+  padding-inline: 6px;
+  font-size: 12px;
 }

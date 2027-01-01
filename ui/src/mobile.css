@@ -72,9 +72,21 @@
 
   :root .search-panel.is-folded > :not(.search-panel-primary, .search-panel-fold),
   :root .search-panel.is-folded > .search-panel-primary > :not(:first-child, .search-panel-submit),
+  :root .search-panel.is-folded .search-panel-query > :not(:first-child, .search-panel-submit),
+  :root .search-panel.is-folded .vault-search-query > :not(:first-child, .search-panel-submit),
   :root .search-panel.is-folded .online-search-fields > :not(:first-child),
   :root .search-panel.is-folded .search-panel-label {
     display: none;
+  }
+
+  :root .search-panel.is-folded .search-panel-query,
+  :root .search-panel.is-folded .vault-search-query {
+    display: contents;
+  }
+
+  :root .search-panel.is-folded .search-panel-input {
+    flex: 1 1 0;
+    min-width: 0;
   }
 
   :root .search-panel.is-folded .online-search-fields,

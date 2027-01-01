@@ -1,17 +1,18 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useDebouncedSearch, dateRangeInvalid, hasIncompleteSearchDraft } from "../../../shared/hooks/useDebouncedSearch";
 import { Button } from "../../../design-system/Button";
+import { ReplaySearchBar } from "../ReplaySearchBar";
+import { SearchInput } from "../../../design-system/SearchPanel";
 import { ReplayTagFilter } from "../ReplayTagsDialog";
 import { allReplayTags } from "../../../shared/rules/replayNotes";
+import { isoDaysAgo } from "../../../shared/replayQuery";
 import { useAppStore } from "../../../store/store";
-import { Icon } from "../../../design-system/Icon";
 import { RangeSlider } from "../../../design-system/RangeSlider";
-import { useSearchPanelFold } from "../../../design-system/useSearchPanelFold";
 import { localGameModes, type LocalGameMode } from "./localGameModes";
 import {
   EMPTY_LOCAL_REPLAY_QUERY,
   localReplayAdvancedFilterCount,
   type LocalReplayQuery,
-  type LocalReplaySortField,
 } from "./localReplayQuery";
 import { activeLocalReplayPreset, SHORT_GAME_MINUTES } from "../replayPresets";
 import { ReplaySavedSearches, type SavedSearchEntry } from "../ReplaySavedSearches";
@@ -25,16 +26,8 @@ import {
 } from "../savedReplaySearches";
 import type { MessageKey } from "../../../i18n";
 import { useTranslation } from "../../../i18n/useTranslation";
-import { DateInput } from "../../../design-system/DateInput";
+import { ReplayFilterGroup, ReplayDateField } from "../ReplayFilterGroup";
 import { ReplaySlotField } from "../SlotPositionsInfo";
-
-const SORT_LABELS: Record<LocalReplaySortField, MessageKey> = {
-  date: "replays.search.sort.datePlayed",
-  title: "replays.search.sort.gameTitle",
-  map: "replays.search.sort.mapName",
-  players: "replays.search.sort.playerCount",
-  size: "replays.search.sort.fileSize",
-};
 
 const STATUS_OPTIONS: Array<{ value: LocalReplayQuery["status"]; label: MessageKey }> = [
   { value: "all", label: "replays.search.status.all" },
@@ -47,46 +40,45 @@ const STATUS_OPTIONS: Array<{ value: LocalReplayQuery["status"]; label: MessageK
 const MIN_RATING = -1000;
 const MAX_RATING = 4000;
 
-const isoDaysAgo = (days: number) =>
-  new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
-
 interface Props {
   initialQuery: LocalReplayQuery;
   self: string;
   featuredMods: string[];
-  loading: boolean;
-  busy: boolean;
   onSearch: (query: LocalReplayQuery) => void;
-  onRefresh: () => void;
-  onOpenFile: () => void;
 }
 
 export function LocalReplaySearch({
   initialQuery,
   self,
   featuredMods,
-  loading,
-  busy,
   onSearch,
-  onRefresh,
-  onOpenFile,
 }: Props) {
   const { t } = useTranslation();
-  const [form, setForm] = useState(initialQuery);
+  const [draft, setForm] = useState(initialQuery);
+  const form = { ...draft, sortBy: initialQuery.sortBy, sortDescending: initialQuery.sortDescending };
   const [advanced, setAdvanced] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const debounce = useDebouncedSearch(() => {
+    if (JSON.stringify(form) !== JSON.stringify(initialQuery)) runSearch(form);
+  });
 
   const replayNotes = useAppStore((state) => state.state.settings.social.replayNotes);
   const searchPresets = useAppStore((state) => state.state.settings.browsing.searchPresets);
   const tagOptions = useMemo(() => allReplayTags(replayNotes), [replayNotes]);
   const set = <K extends keyof LocalReplayQuery>(key: K, value: LocalReplayQuery[K]) =>
-    setForm((current) => ({ ...current, [key]: value }));
+    { setForm((current) => ({ ...current, [key]: value })); debounce.schedule(); };
 
   const setRange = (low: number | null, high: number | null) =>
-    setForm((current) => ({ ...current, minRating: low, maxRating: high }));
+    { setForm((current) => ({ ...current, minRating: low, maxRating: high })); debounce.schedule(); };
 
+  const runSearch = (query: LocalReplayQuery, checkDraft = true) => {
+    debounce.cancel();
+    if (dateRangeInvalid(query.after, query.before) || (checkDraft && hasIncompleteSearchDraft(formRef.current))) { setAdvanced(true); return; }
+    onSearch(query);
+  };
   const apply = (query: LocalReplayQuery) => {
     setForm(query);
-    onSearch(query);
+    runSearch(query, false);
   };
 
   /**
@@ -110,18 +102,12 @@ export function LocalReplaySearch({
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    onSearch(form);
+    runSearch(form);
   };
 
-  const toggleSortDirection = () => {
-    const query = { ...form, sortDescending: !form.sortDescending };
-    apply(query);
-  };
-
-  const hiddenFilterCount = localReplayAdvancedFilterCount(form);
-  const fold = useSearchPanelFold(hiddenFilterCount);
-  // See `activeLocalReplayPreset`: which of the three scopes the archive is
-  // currently under, so the button says so.
+  const allFilterCount = localReplayAdvancedFilterCount(form);
+  const hiddenFilterCount = allFilterCount - Number(form.gameMode !== "") - Number(form.exactPlayer !== EMPTY_LOCAL_REPLAY_QUERY.exactPlayer);
+  const mobileFilterCount = allFilterCount + Number(Boolean(form.map.trim())) + Number(Boolean(form.replayId.trim()));
   const preset = activeLocalReplayPreset(form, self);
   const savedEntries: SavedSearchEntry<LocalReplayQuery>[] = [];
   for (const saved of presetsForList(searchPresets, LOCAL_REPLAY_PRESET_LIST)) {
@@ -136,254 +122,101 @@ export function LocalReplaySearch({
     });
   }
 
+  const canClear = Boolean(form.player || form.map || form.replayId || allFilterCount
+    || initialQuery.player || initialQuery.map || initialQuery.replayId || localReplayAdvancedFilterCount(initialQuery));
+  const reset = () => apply({ ...EMPTY_LOCAL_REPLAY_QUERY, sortBy: form.sortBy, sortDescending: form.sortDescending });
+
   return (
-    <form
-      id={fold.toggle ? fold.panelId : undefined}
-      className={`vault-search local-vault-search search-panel surface-panel${fold.className}`}
-      onSubmit={(event) => {
-        fold.fold();
-        submit(event);
-      }}
+    <ReplaySearchBar
+      formRef={formRef}
+      form={form}
+      invalid={dateRangeInvalid(form.after, form.before)}
+      set={set}
+      onSubmit={submit}
+      expanded={advanced}
+      onToggle={() => setAdvanced((current) => !current)}
+      count={hiddenFilterCount}
+      mobileCount={mobileFilterCount}
+      onExactPlayerChange={(value) => set("exactPlayer", value)}
+      gameMode={(
+        <label className="replay-query-mode-select">
+          <span className="search-panel-label">{t("replays.search.gameMode")}</span>
+          <select className="search-panel-control" aria-label={t("replays.search.gameMode")} value={form.gameMode} onChange={(event) => set("gameMode", event.target.value as LocalGameMode)}>
+            {localGameModes().map((mode) => <option value={mode.id} key={mode.id}>{mode.label}</option>)}
+          </select>
+        </label>
+      )}
+      onClear={canClear ? reset : undefined}
+      scopes={(
+        <>
+          <Button
+            type="button"
+            className={preset !== "own" ? "active" : ""}
+            aria-pressed={preset !== "own"}
+            onClick={() => applyPreset({})}
+          >
+            {t("replays.search.preset.newest")}
+          </Button>
+          <Button
+            type="button"
+            className={preset === "own" ? "active" : ""}
+            aria-pressed={preset === "own"}
+            disabled={!self}
+            onClick={() => applyPreset({ player: self, exactPlayer: true })}
+          >
+            {t("replays.search.preset.myReplays")}
+          </Button>
+          <span className="spacer" />
+          <ReplaySavedSearches
+            shortcut={{ label: t("replays.search.preset.lastYear"), run: () => applyPreset({ after: isoDaysAgo(365) }) }}
+            list={LOCAL_REPLAY_PRESET_LIST}
+            entries={savedEntries}
+            currentSignature={localPresetSignature(form)}
+            encodeCurrent={() => encodeLocalReplayPreset(form)}
+            saveBlockedReason={dateRangeInvalid(form.after, form.before) ? t("designSystem.dateRange.order") : undefined}
+            onApply={apply}
+          />
+        </>
+      )}
     >
-      {fold.toggle}
-      <div className="vault-search-primary search-panel-primary">
-        <label className="vault-field vault-field-grow search-panel-field search-panel-field-grow">
-          <span className="vault-field-label search-panel-label">{t("replays.search.player")}</span>
-          <input
-            className="vault-input search-panel-control"
-            type="search"
-            value={form.player}
-            placeholder={t("replays.search.anyPlayer")}
-            title={t("replays.search.playerTooltip")}
-            onChange={(event) => set("player", event.target.value)}
-          />
-        </label>
+      <div className="replay-filter-groups">
+        <ReplayFilterGroup group="match">
+          <ReplayDateField from={form.after} to={form.before} onFromChange={(value) => set("after", value)} onToChange={(value) => set("before", value)} />
+          <SearchInput label={t("replays.search.gameTitle")} value={form.title} onChange={(event) => set("title", event.target.value)} />
+          <SearchInput label={t("replays.search.mod")} list="local-replay-mod-options" value={form.mod} onChange={(event) => set("mod", event.target.value)} />
+          <datalist id="local-replay-mod-options">
+            {featuredMods.map((mod) => <option value={mod} key={mod} />)}
+          </datalist>
+          <SearchInput label={t("replays.search.simMod")} value={form.simMod} onChange={(event) => set("simMod", event.target.value)} />
+          <label className="search-panel-check replay-filter-check" title={t("replays.search.hideShortHint", { minutes: SHORT_GAME_MINUTES })}>
+            <input type="checkbox" checked={form.minDurationMinutes === SHORT_GAME_MINUTES} onChange={(event) => set("minDurationMinutes", event.target.checked ? SHORT_GAME_MINUTES : null)} />
+            {t("replays.search.hideShort")}
+          </label>
+        </ReplayFilterGroup>
 
+        <ReplayFilterGroup group="players">
+          <RangeSlider label={t("replays.search.rating")} min={MIN_RATING} max={MAX_RATING} step={50} low={form.minRating} high={form.maxRating} onChange={setRange} />
+          <ReplaySlotField value={form.playerSlot} onChange={(slot) => set("playerSlot", slot)} />
+        </ReplayFilterGroup>
 
-        <label className="vault-field vault-field-grow search-panel-field search-panel-field-grow">
-          <span className="vault-field-label search-panel-label">{t("replays.search.map")}</span>
-          <input
-            className="vault-input search-panel-control"
-            type="search"
-            value={form.map}
-            placeholder={t("replays.search.anyMap")}
-            onChange={(event) => set("map", event.target.value)}
-          />
-        </label>
-
-        <label className="vault-field vault-search-replay-id search-panel-field">
-          <span className="vault-field-label search-panel-label">{t("replays.search.replayId")}</span>
-          <input
-            className="vault-input search-panel-control"
-            type="search"
-            inputMode="numeric"
-            value={form.replayId}
-            onChange={(event) => set("replayId", event.target.value)}
-          />
-        </label>
-
-        {/* The same move the online tab made: the mode leads the row and the
-            featured mod goes down into the panel. They are different
-            questions -- `fafbeta` is a custom game on another build, not a
-            mode -- and `localGameModes` has the rest of why. */}
-        <label className="vault-field local-vault-mod search-panel-field">
-          <span className="vault-field-label search-panel-label">{t("replays.search.gameMode")}</span>
-          <select
-            className="vault-input search-panel-control"
-            value={form.gameMode}
-            onChange={(event) => set("gameMode", event.target.value as LocalGameMode)}
-          >
-            {localGameModes().map((mode) => (
-              <option value={mode.id} key={mode.id}>{mode.label}</option>
-            ))}
-          </select>
-        </label>
-
-        <div className="vault-search-rating search-panel-field">
-          <RangeSlider
-            label={t("replays.search.rating")}
-            min={MIN_RATING}
-            max={MAX_RATING}
-            step={50}
-            low={form.minRating}
-            high={form.maxRating}
-            onChange={setRange}
-          />
-        </div>
-
-        <label className="vault-field local-vault-status search-panel-field">
-          <span className="vault-field-label search-panel-label">{t("replays.search.status")}</span>
-          <select
-            className="vault-input search-panel-control"
-            value={form.status}
-            onChange={(event) => set("status", event.target.value as LocalReplayQuery["status"])}
-          >
-            {STATUS_OPTIONS.map((option) => (
-              <option value={option.value} key={option.value}>{t(option.label)}</option>
-            ))}
-          </select>
-        </label>
-
-        <label className="vault-field vault-search-sort search-panel-field">
-          <span className="vault-field-label search-panel-label">{t("replays.search.sortBy")}</span>
-          <select
-            className="vault-input search-panel-control"
-            value={form.sortBy}
-            onChange={(event) => set("sortBy", event.target.value as LocalReplaySortField)}
-          >
-            {(Object.keys(SORT_LABELS) as LocalReplaySortField[]).map((field) => (
-              <option value={field} key={field}>{t(SORT_LABELS[field])}</option>
-            ))}
-          </select>
-        </label>
-
-        <button
-          type="button"
-          className="vault-input search-panel-control vault-sort-order"
-          aria-label={t(form.sortDescending ? "replays.search.descendingAria" : "replays.search.ascendingAria")}
-          title={t(form.sortDescending ? "replays.search.descending" : "replays.search.ascending")}
-          onClick={toggleSortDirection}
-        >
-          {form.sortDescending ? "↓" : "↑"}
-        </button>
-
-        <Button type="submit" variant="primary" className="vault-search-submit search-panel-submit">
-          <Icon name="search" size={15} /> {t("replays.search.submit")}
-        </Button>
-      </div>
-
-      <div className="vault-search-presets search-panel-secondary">
-        {/* Active states, as in the online vault: the three of them replace the
-            scope of the list and nothing said which one was in force. */}
-        <Button
-          type="button"
-          className={preset === "newest" ? "active" : ""}
-          aria-pressed={preset === "newest"}
-          onClick={() => applyPreset({})}
-        >
-          {t("replays.search.preset.newest")}
-        </Button>
-        <Button
-          type="button"
-          className={preset === "lastYear" ? "active" : ""}
-          aria-pressed={preset === "lastYear"}
-          onClick={() => applyPreset({ after: isoDaysAgo(365) })}
-        >
-          {t("replays.search.preset.lastYear")}
-        </Button>
-        <Button
-          type="button"
-          className={preset === "own" ? "active" : ""}
-          aria-pressed={preset === "own"}
-          disabled={!self}
-          onClick={() => applyPreset({ player: self, exactPlayer: true })}
-        >
-          {t("replays.search.preset.myReplays")}
-        </Button>
-        <ReplaySavedSearches
-          list={LOCAL_REPLAY_PRESET_LIST}
-          entries={savedEntries}
-          currentSignature={localPresetSignature(form)}
-          encodeCurrent={() => encodeLocalReplayPreset(form)}
-          onApply={apply}
-        />
-        <span className="search-panel-divider" aria-hidden="true" />
-        {/* The online vault's button, answered from the files: each one says
-            when its game started and ended. Applied at once, like the presets
-            beside it. */}
-        <label
-          className="search-panel-check"
-          title={t("replays.search.hideShortHint", { minutes: SHORT_GAME_MINUTES })}
-        >
-          <input
-            type="checkbox"
-            checked={form.minDurationMinutes === SHORT_GAME_MINUTES}
-            onChange={(event) =>
-              apply({
-                ...form,
-                minDurationMinutes: event.target.checked ? SHORT_GAME_MINUTES : null,
-              })}
-          />
-          {t("replays.search.hideShort")}
-        </label>
-        <span className="spacer" />
-        <Button
-          className="search-panel-toggle"
-          aria-expanded={advanced}
-          onClick={() => setAdvanced((current) => !current)}
-        >
-          <Icon name="filter" size={15} />
-          {advanced
-            ? t("replays.search.fewerFilters")
-            : hiddenFilterCount
-              ? t("replays.search.moreFiltersCount", { count: hiddenFilterCount })
-              : t("replays.search.moreFilters")}
-        </Button>
-        <Button type="button" onClick={() => apply(EMPTY_LOCAL_REPLAY_QUERY)}>{t("replays.search.clear")}</Button>
-        <Button type="button" disabled={loading} onClick={onRefresh}><Icon name="refresh" size={15} /> {t("replays.search.refresh")}</Button>
-        <Button type="button" variant="primary" disabled={busy} onClick={onOpenFile}>{t("replays.search.openFile")}</Button>
-      </div>
-
-      {advanced && (
-        <div className="vault-search-advanced search-panel-advanced">
-          <div className="vault-search-fields local-vault-search-fields">
-            {/* The slot of the player named above (#791): "Seraphim-Noob in
-                slot 8" is one question, matched on the same player. */}
-            <ReplaySlotField value={form.playerSlot} onChange={(slot) => set("playerSlot", slot)} />
-            <label className="vault-field">
-              <span className="vault-field-label">{t("replays.search.gameTitle")}</span>
-              <input className="vault-input" type="search" value={form.title} onChange={(event) => set("title", event.target.value)} />
+        <ReplayFilterGroup group="replay">
+          <div className="replay-filter-related">
+            <label className="search-panel-field">
+              <span className="search-panel-label">{t("replays.search.status")}</span>
+              <select className="search-panel-control" value={form.status} onChange={(event) => set("status", event.target.value as LocalReplayQuery["status"])}>
+                {STATUS_OPTIONS.map((option) => <option value={option.value} key={option.value}>{t(option.label)}</option>)}
+              </select>
             </label>
-            <label className="vault-field">
-              <span className="vault-field-label">{t("replays.search.noteOrTag")}</span>
-              <input className="vault-input" type="search" value={form.note} onChange={(event) => set("note", event.target.value)} />
-            </label>
-            <div className="vault-field">
-              <ReplayTagFilter options={tagOptions} selected={form.tags} onChange={(tags) => set("tags", tags)} />
-            </div>
-            <label className="vault-field">
-              <span className="vault-field-label">{t("replays.search.recorder")}</span>
-              <input className="vault-input" type="search" value={form.recorder} onChange={(event) => set("recorder", event.target.value)} />
-            </label>
-            <label className="vault-field">
-              <span className="vault-field-label">{t("replays.search.mod")}</span>
-              <input
-                className="vault-input"
-                type="search"
-                list="local-replay-mod-options"
-                value={form.mod}
-                placeholder={t("replays.search.anyMod")}
-                onChange={(event) => set("mod", event.target.value)}
-              />
-              <datalist id="local-replay-mod-options">
-                {featuredMods.map((mod) => <option value={mod} key={mod} />)}
-              </datalist>
-            </label>
-            <label className="vault-field">
-              <span className="vault-field-label">{t("replays.search.simMod")}</span>
-              <input className="vault-input" type="search" value={form.simMod} onChange={(event) => set("simMod", event.target.value)} />
-            </label>
-            <label className="vault-field">
-              <span className="vault-field-label">{t("replays.search.playedAfter")}</span>
-              <DateInput className="vault-input" value={form.after} onChange={(value) => set("after", value)} />
-            </label>
-            <label className="vault-field">
-              <span className="vault-field-label">{t("replays.search.playedBefore")}</span>
-              <DateInput className="vault-input" value={form.before} onChange={(value) => set("before", value)} />
-            </label>
-          </div>
-          <div className="vault-search-checks">
-            <label className="option-check">
-              <input type="checkbox" checked={form.exactPlayer} onChange={(event) => set("exactPlayer", event.target.checked)} />
-              {t("replays.search.exactPlayer")}
-            </label>
-            <label className="option-check">
+            <label className="search-panel-check">
               <input type="checkbox" checked={form.onlyWatchable} onChange={(event) => set("onlyWatchable", event.target.checked)} />
               {t("replays.search.watchableOnly")}
             </label>
           </div>
-        </div>
-      )}
-    </form>
+          <SearchInput label={t("replays.search.recorder")} value={form.recorder} onChange={(event) => set("recorder", event.target.value)} />
+          <SearchInput label={t("replays.search.noteOrTag")} value={form.note} onChange={(event) => set("note", event.target.value)} />
+          <ReplayTagFilter options={tagOptions} selected={form.tags} onChange={(tags) => set("tags", tags)} />
+        </ReplayFilterGroup>
+      </div>
+    </ReplaySearchBar>
   );
 }

@@ -58,6 +58,60 @@ pub fn date_input(
     input.suffix(calendar_button(id.into(), state, disabled, false, cx))
 }
 
+/// Two optional date bounds, with the same regional format and calendar as a
+/// single date field, inside one border.
+pub fn search_range(
+    from: (&'static str, &Entity<InputState>),
+    to: (&'static str, &Entity<InputState>),
+    stacked: bool,
+    window: &Window,
+    cx: &App,
+) -> Div {
+    let colors = tokens(cx);
+    let bound = |(id, state): (&'static str, &Entity<InputState>), key| {
+        let focused = state.read(cx).focus_handle(cx).is_focused(window);
+        let label = t(key);
+        let input = Input::new(state)
+            .small()
+            .appearance(false)
+            .h(px(30.))
+            .min_h(px(30.))
+            .text_size(px(13.))
+            .aria_label(label.clone())
+            .prefix(
+                div()
+                    .text_size(px(12.))
+                    .text_color(colors.muted)
+                    .child(label),
+            )
+            .border_1()
+            .border_color(if focused { colors.accent } else { colors.bg })
+            .rounded(colors.radius("sm"));
+        div()
+            .flex_1()
+            .min_w_0()
+            .child(date_input(id, state, input, false, cx))
+    };
+    div()
+        .flex()
+        .when(stacked, |row| row.flex_col())
+        .when(!stacked, |row| row.items_center())
+        .bg(colors.bg)
+        .border_1()
+        .border_color(colors.border)
+        .rounded(colors.radius("md"))
+        .p(px(1.))
+        .child(bound(from, "designSystem.dateRange.from"))
+        .child(
+            div()
+                .flex_none()
+                .when(stacked, |line| line.w_full().h(px(1.)))
+                .when(!stacked, |line| line.w(px(1.)).h(px(22.)))
+                .bg(colors.border),
+        )
+        .child(bound(to, "designSystem.dateRange.to"))
+}
+
 /// A calendar for a local date and time field. Picking a day keeps the
 /// entered wall-clock time, so changing the date never resets the deadline.
 pub fn date_time_input(

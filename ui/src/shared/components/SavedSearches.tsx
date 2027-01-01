@@ -24,17 +24,21 @@ export interface SavedSearchEntry<T> {
 
 interface Props<T> {
   list: string;
+  shortcut?: { label: string; run: () => void };
   entries: SavedSearchEntry<T>[];
   currentSignature: string;
   encodeCurrent: () => string;
+  saveBlockedReason?: string;
   onApply: (value: T) => void;
 }
 
 export function SavedSearches<T>({
   list,
+  shortcut,
   entries,
   currentSignature,
   encodeCurrent,
+  saveBlockedReason,
   onApply,
 }: Props<T>) {
   const { t } = useTranslation();
@@ -77,7 +81,7 @@ export function SavedSearches<T>({
   }, [entries, trimmedDraft]);
 
   const canSave =
-    trimmedDraft.length > 0
+    !saveBlockedReason && trimmedDraft.length > 0
     && (overwriteTarget !== null || entries.length < MAX_SEARCH_PRESETS_PER_LIST);
 
   const shown = useMemo(() => {
@@ -152,6 +156,11 @@ export function SavedSearches<T>({
           role="dialog"
           aria-label={t("replays.search.presets")}
         >
+          {shortcut && (
+            <Button onClick={() => { setOpen(false); shortcut.run(); }}>
+              {shortcut.label}
+            </Button>
+          )}
           <div className="replay-preset-save-section">
             <div className="replay-preset-save-row">
               <input
@@ -183,6 +192,7 @@ export function SavedSearches<T>({
                   : t("replays.search.presetsSave")}
               </Button>
             </div>
+            {saveBlockedReason && <p className="muted replay-preset-overwrite-note" role="status">{saveBlockedReason}</p>}
             {overwriteTarget && (
               <p className="muted replay-preset-overwrite-note">
                 {t("replays.search.presetsWillOverwrite", { name: overwriteTarget.name })}

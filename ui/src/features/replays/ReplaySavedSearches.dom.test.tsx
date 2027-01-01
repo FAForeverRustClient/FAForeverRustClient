@@ -4,7 +4,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AppCommand, ReplayQuery } from "../../ipc/bindings";
-import { EMPTY_REPLAY_QUERY } from "../../shared/replayQuery";
+import { EMPTY_REPLAY_QUERY, isoDaysAgo } from "../../shared/replayQuery";
 import { DEFAULT_BROWSING_PREFERENCES } from "../../shared/browsingPreferences";
 import { failOnConsoleError } from "../../testing/consoleGuard";
 import { applyEvent, clearSentCommands, seedStore, sentCommands } from "../../testing/mounted";
@@ -143,7 +143,7 @@ describe("ReplaySavedSearches", () => {
       pageSize: EMPTY_REPLAY_QUERY.pageSize,
     });
     expect(screen.getByLabelText<HTMLInputElement>("Player").value).toBe("Tagada");
-    expect(screen.getByLabelText<HTMLInputElement>("Map").value).toBe("Dual Gap");
+    expect(screen.getByRole<HTMLInputElement>("searchbox", { name: "Map" }).value).toBe("Dual Gap");
     expect(screen.getByRole("button", { name: "Saved searches (1)" }).className).toContain(
       "has-active-preset",
     );
@@ -228,13 +228,14 @@ describe("ReplaySavedSearches", () => {
         initialQuery={EMPTY_LOCAL_REPLAY_QUERY}
         self="TestPlayer"
         featuredMods={["faf"]}
-        loading={false}
-        busy={false}
         onSearch={onSearch}
-        onRefresh={() => undefined}
-        onOpenFile={() => undefined}
       />,
     );
+
+    expect(screen.queryByRole("button", { name: "Last year" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Saved searches (1)" }));
+    await user.click(screen.getByRole("button", { name: "Last year" }));
+    expect(onSearch.mock.calls[0]?.[0].after).toBe(isoDaysAgo(365));
 
     await user.click(screen.getByRole("button", { name: "Saved searches (1)" }));
     await user.click(screen.getByRole("button", { name: /^Watchable Ladder/ }));

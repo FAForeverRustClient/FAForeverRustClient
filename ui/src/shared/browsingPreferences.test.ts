@@ -224,7 +224,9 @@ describe("browsing preferences", () => {
       normalizeBrowsingPreferences({ ...DEFAULT_BROWSING_PREFERENCES, modVaultPreset })
         .modVaultPreset;
     expect(withModPreset("Mine")).toBe("mine");
-    expect(withModPreset("not-a-preset")).toBe("recommended");
+    expect(withModPreset("not-a-preset")).toBe("all");
+    expect(withModPreset("Recommended")).toBe("recommended");
+    expect(DEFAULT_BROWSING_PREFERENCES.modVaultPreset).toBe("all");
   });
 
   it("merges all four legacy keys and rejects malformed values", () => {

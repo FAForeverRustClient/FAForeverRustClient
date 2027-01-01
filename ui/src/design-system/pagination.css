@@ -93,3 +93,14 @@
   outline: 2px solid var(--color-accent);
   outline-offset: -1px;
 }
+
+/* A skipped range in the replay pager is a quiet separator, not an action. */
+.pagination-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  flex: 0 0 20px;
+  color: var(--color-muted);
+  font-size: 13px;
+}

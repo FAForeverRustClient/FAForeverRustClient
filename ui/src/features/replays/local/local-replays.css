@@ -1,12 +1,14 @@
 /* Local replay archive: online-vault search and full-width library views. */
 .local-vault-mod {
-  flex: 0 1 164px;
+  flex: 1 1 150px;
   min-width: 148px;
+  max-width: 220px;
 }
 
 .local-vault-status {
-  flex: 0 1 150px;
+  flex: 1 1 150px;
   min-width: 138px;
+  max-width: 220px;
 }
 
 .local-delete-confirm {

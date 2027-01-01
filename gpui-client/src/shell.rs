@@ -2864,6 +2864,185 @@ mod tests {
             });
     }
 
+    /// Native desktop integration test: real view subscriptions/tasks, fake
+    /// backend ports, and per-view actual SearchVault dispatch counts.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires a Windows GPUI desktop; run explicitly"]
+    fn native_search_debounce_r14() {
+        use crate::views::{maps::MapsView, mods::ModsView, replays::ReplaysView};
+        use faf_domain::state::{AuthCommand, AuthStatus, NavCommand, ReplaysSection};
+        use gpui_kit::*;
+        use std::time::Duration;
+
+        std::env::set_var("FAF_FAKE_AUTH", "1");
+        gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+            gpui_kit::init(cx);
+            crate::i18n::set_language("ru");
+            crate::text_scale::install(cx);
+            crate::theme::Tokens::load("forgeDark").install(cx);
+            let (core, runtime) = crate::core::start_with_ports(faf_app::infra::fake_ports, cx);
+            let bounds = Bounds::centered(None, size(px(1280.), px(720.)), cx);
+            let (window_handle, shell) = gpui_kit::open_window(WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            }, cx, |window,cx| cx.new(|cx| Shell::new(core.clone(), window, cx))).expect("open fixture");
+            cx.spawn(async move |cx| {
+                let _keep_runtime = runtime;
+                async fn wait_for(cx: &mut AsyncApp, mut predicate: impl FnMut(&mut App) -> bool) -> bool {
+                    for _ in 0..250 {
+                        if cx.update(&mut predicate) { return true; }
+                        cx.background_executor().timer(Duration::from_millis(20)).await;
+                    }
+                    cx.update(&mut predicate)
+                }
+                macro_rules! pause {($ms:expr) => {cx.background_executor().timer(Duration::from_millis($ms)).await}}
+                macro_rules! edit {($tab:expr,$field:expr,$value:expr) => {{
+                    cx.update(|cx| {
+                        let any = shell.read(cx).views[super::tab_key($tab)].read(cx).view.clone();
+                        window_handle.update(cx, |_, window, cx| match $tab {
+                            Tab::Replays => any.downcast::<ReplaysView>().unwrap().update(cx, |view,cx| view.r14_test_edit($field,$value,window,cx)),
+                            Tab::Maps => any.downcast::<MapsView>().unwrap().update(cx, |view,cx| view.r14_test_edit($field,$value,window,cx)),
+                            Tab::Mods => any.downcast::<ModsView>().unwrap().update(cx, |view,cx| view.r14_test_edit($field,$value,window,cx)),
+                            _ => unreachable!(),
+                        }).unwrap();
+                    });
+                }}}
+                macro_rules! enter {($tab:expr) => {{
+                    cx.update(|cx| {
+                        let any = shell.read(cx).views[super::tab_key($tab)].read(cx).view.clone();
+                        match $tab {
+                            Tab::Replays => any.downcast::<ReplaysView>().unwrap().update(cx, |view,cx| view.r14_test_enter(cx)),
+                            Tab::Maps => any.downcast::<MapsView>().unwrap().update(cx, |view,cx| view.r14_test_enter(cx)),
+                            Tab::Mods => any.downcast::<ModsView>().unwrap().update(cx, |view,cx| view.r14_test_enter(cx)),
+                            _ => unreachable!(),
+                        }
+                    });
+                }}}
+                macro_rules! toggle {($tab:expr) => {{
+                    cx.update(|cx| {
+                        let any = shell.read(cx).views[super::tab_key($tab)].read(cx).view.clone();
+                        window_handle.update(cx, |_, window, cx| match $tab {
+                            Tab::Replays => any.downcast::<ReplaysView>().unwrap().update(cx, |view,cx| view.r14_test_exact(false,cx)),
+                            Tab::Maps => any.downcast::<MapsView>().unwrap().update(cx, |view,cx| view.r14_test_ranked(Some(true),window,cx)),
+                            Tab::Mods => any.downcast::<ModsView>().unwrap().update(cx, |view,cx| view.r14_test_ranked(Some(true),window,cx)),
+                            _ => unreachable!(),
+                        }).unwrap();
+                    });
+                }}}
+                macro_rules! page {($tab:expr) => {{
+                    cx.update(|cx| {
+                        let any = shell.read(cx).views[super::tab_key($tab)].read(cx).view.clone();
+                        window_handle.update(cx, |_, window, cx| match $tab {
+                            Tab::Replays => any.downcast::<ReplaysView>().unwrap().update(cx, |view,cx| view.r14_test_page(2,cx)),
+                            Tab::Maps => any.downcast::<MapsView>().unwrap().update(cx, |view,cx| view.r14_test_page(2,window,cx)),
+                            Tab::Mods => any.downcast::<ModsView>().unwrap().update(cx, |view,cx| view.r14_test_page(2,cx)),
+                            _ => unreachable!(),
+                        }).unwrap();
+                    });
+                }}}
+                macro_rules! state {($tab:expr) => {{
+                    cx.update(|cx| {
+                        let any = shell.read(cx).views[super::tab_key($tab)].read(cx).view.clone();
+                        match $tab {
+                            Tab::Replays => {
+                                let (q,p,n) = any.downcast::<ReplaysView>().unwrap().read(cx).r14_test_state();
+                                (q.player,p,n as u64,q.page)
+                            },
+                            Tab::Maps => {
+                                let (q,p,n) = any.downcast::<MapsView>().unwrap().read(cx).r14_test_state();
+                                (q.search,p,n as u64,q.page)
+                            },
+                            Tab::Mods => {
+                                let (q,p,n) = any.downcast::<ModsView>().unwrap().read(cx).r14_test_state();
+                                (q.search,p,n as u64,q.page)
+                            },
+                            _ => unreachable!(),
+                        }
+                    })
+                }}}
+                assert!(wait_for(cx, |cx| core.read(cx).read(|state| state.session.status == faf_domain::state::ConnectionStatus::Connected)).await);
+                cx.update(|cx| core.read(cx).dispatch(AuthCommand::Login { remember: true }));
+                assert!(wait_for(cx, |cx| core.read(cx).read(|state| state.auth.status == AuthStatus::LoggedIn)).await);
+                for tab in [Tab::Replays, Tab::Maps, Tab::Mods] {
+                    cx.update(|cx| core.read(cx).dispatch(NavCommand::Select { tab }));
+                    assert!(wait_for(cx, |cx| shell.read(cx).active == tab && shell.read(cx).views.contains_key(super::tab_key(tab))).await);
+                    pause!(350);
+                    let initial = state!(tab);
+                    pause!(1100);
+                    assert_eq!(state!(tab).2, initial.2, "hydration dispatched an extra search");
+                    assert!(!state!(tab).1, "hydration left a pending search");
+                    edit!(tab, "name", "r14-first");
+                    pause!(550);
+                    assert_eq!(state!(tab).2, initial.2, "early first dispatch");
+                    edit!(tab, "name", "r14-latest");
+                    pause!(560); // past first edit's deadline, before latest's
+                    assert_eq!(state!(tab).2, initial.2, "not trailing debounce");
+                    pause!(620);
+                    let applied = state!(tab);
+                    assert_eq!((applied.0.as_str(), applied.1, applied.2, applied.3), ("r14-latest", false, initial.2+1, 1), "latest only");
+                    edit!(tab, "name", "r14-manual");
+                    pause!(150);
+                    enter!(tab);
+                    pause!(250);
+                    assert_eq!((state!(tab).0.as_str(), state!(tab).2), ("r14-manual", initial.2+2), "Enter did not immediately submit");
+                    pause!(1000);
+                    assert_eq!(state!(tab).2, initial.2+2, "manual search repeated");
+                    edit!(tab, "after", "01.");
+                    pause!(1150);
+                    assert_eq!(state!(tab).2, initial.2+2, "partial date submitted");
+                    edit!(tab, "after", "");
+                    edit!(tab, "name", "r14-invalid-fixed");
+                    pause!(1150);
+                    assert_eq!((state!(tab).0.as_str(), state!(tab).2), ("r14-invalid-fixed", initial.2+3), "valid recovery failed");
+                    // Page retains the applied query, then original deadline
+                    // applies the pending search and resets pagination.
+                    edit!(tab, "name", "r14-after-page");
+                    pause!(100);
+                    page!(tab);
+                    pause!(350);
+                    assert_eq!((state!(tab).0.as_str(), state!(tab).2, state!(tab).1), ("r14-invalid-fixed", initial.2+4, true), "page applied draft too early");
+                    pause!(750);
+                    assert_eq!((state!(tab).0.as_str(), state!(tab).2, state!(tab).3), ("r14-after-page", initial.2+5, 1));
+                    // A reverted draft must not fetch the same result twice.
+                    edit!(tab, "name", "r14-revert");
+                    pause!(100);
+                    edit!(tab, "name", "r14-after-page");
+                    pause!(1150);
+                    assert_eq!(state!(tab).2, initial.2+5, "unchanged draft fetched again");
+                    toggle!(tab);
+                    pause!(450);
+                    assert_eq!(state!(tab).2, initial.2+5, "toggle applied too early");
+                    pause!(700);
+                    assert_eq!(state!(tab).2, initial.2+6, "toggle did not debounce");
+                    edit!(tab, "name", "r14-leaving");
+                    pause!(100);
+                    cx.update(|cx| core.read(cx).dispatch(NavCommand::Select { tab: Tab::News }));
+                    assert!(wait_for(cx, |cx| shell.read(cx).active == Tab::News).await);
+                    pause!(1150);
+                    assert_eq!(state!(tab).2, initial.2+6, "hidden tab dispatched pending filter");
+                    assert!(!state!(tab).1, "hidden tab kept timer");
+                    println!("{tab:?}: trailing, manual cancellation, invalid date, page reset, no-op, toggle, tab cancellation passed");
+                }
+                cx.update(|cx| {
+                    core.read(cx).dispatch(NavCommand::SelectReplaysSection { section: ReplaysSection::Local });
+                    core.read(cx).dispatch(NavCommand::Select { tab: Tab::Replays });
+                });
+                assert!(wait_for(cx, |cx| shell.read(cx).active == Tab::Replays).await);
+                pause!(450);
+                let local = state!(Tab::Replays);
+                edit!(Tab::Replays, "name", "r14-local");
+                pause!(550);
+                assert_ne!(state!(Tab::Replays).0, "r14-local");
+                pause!(620);
+                assert_eq!(state!(Tab::Replays).0, "r14-local");
+                assert_eq!(state!(Tab::Replays).2, local.2, "local replay sent remote query");
+                println!("Local replay: delayed local filtering without remote search passed");
+                cx.update(|cx| cx.quit());
+            }).detach();
+        });
+    }
+
     #[cfg(windows)]
     fn capture_window_bmp(
         window_handle: &gpui_kit::AnyWindowHandle,

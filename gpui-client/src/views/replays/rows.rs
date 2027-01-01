@@ -1695,38 +1695,80 @@ impl ReplaysView {
             }
             ReplaysSection::Live => ("replays.live.noneMatch", Some("replays.live.noneMatchHint")),
         };
-        let summary = self.summary(pages, online_total);
-        let toolbar = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap(colors.space(2))
-            .child(div().text_color(colors.muted).child(summary))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(colors.space(2))
-                    .when(self.offline, |node| {
-                        node.child(vault::button("replays-sign-in", "auth.signIn").on_click(
-                            cx.listener(|this, _, _, cx| this.send(AuthCommand::LogoutTest, cx)),
-                        ))
-                    })
-                    .when(self.source == ReplaysSection::Online, |node| {
-                        node.child(self.results_toggle(cx))
-                            .child(
-                                div()
-                                    .text_color(colors.muted)
-                                    .child(crate::i18n::label("replays.filters.resultsPerPage")),
-                            )
-                            .child(self.page_size(cx))
-                    })
-                    .children(
-                        (self.source == ReplaysSection::Local).then(|| self.watched_filter(cx)),
-                    )
-                    .child(self.layout_button(cx)),
-            );
+        let summary_label = self.summary(online_total);
+        let summary = if self.source == ReplaysSection::Online {
+            div()
+                .flex()
+                .items_baseline()
+                .gap(colors.space(2))
+                .child(
+                    crate::theme::icon("replays")
+                        .size(px(16.))
+                        .text_color(colors.muted),
+                )
+                .child(
+                    div()
+                        .when(online_total.is_some_and(|total| total >= 0), |node| {
+                            node.text_size(px(15.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(colors.text)
+                        })
+                        .when(online_total.is_none_or(|total| total < 0), |node| {
+                            node.text_color(colors.muted)
+                        })
+                        .child(summary_label),
+                )
+        } else {
+            div().text_color(colors.muted).child(summary_label)
+        };
+        let toolbar =
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(colors.space(2))
+                .child(summary)
+                .when(self.source == ReplaysSection::Online, |node| {
+                    node.child(self.results_toggle(cx))
+                        .child(self.online_form.result_order(true, cx))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .gap(colors.space(2))
+                                .child(
+                                    div()
+                                        .text_color(colors.muted)
+                                        .child(crate::i18n::label("replays.filters.resultsShort")),
+                                )
+                                .child(self.page_size(cx)),
+                        )
+                })
+                .when(self.source == ReplaysSection::Local, |node| {
+                    node.child(self.local_form.result_order(false, cx))
+                        .child(
+                            crate::controls::button("replays-refresh")
+                                .icon(crate::theme::icon("refresh").size(px(15.)))
+                                .accessibility_label(t("replays.search.refresh"))
+                                .tooltip(t("replays.search.refresh"))
+                                .on_click(cx.listener(|this, _, _, cx| this.scan_local(cx))),
+                        )
+                        .child(
+                            vault::button("replays-open-file", "replays.search.openFile")
+                                .disabled(self.playback_busy(cx))
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.pick_file(window, cx)),
+                                ),
+                        )
+                })
+                .when(self.offline, |node| {
+                    node.child(vault::button("replays-sign-in", "auth.signIn").on_click(
+                        cx.listener(|this, _, _, cx| this.send(AuthCommand::LogoutTest, cx)),
+                    ))
+                })
+                .children((self.source == ReplaysSection::Local).then(|| self.watched_filter(cx)))
+                .child(self.layout_button(cx));
         div()
             .flex()
             .flex_col()
@@ -1737,6 +1779,18 @@ impl ReplaysView {
             .when(self.source != ReplaysSection::Live, |node| {
                 node.child(toolbar)
             })
+            .when(
+                self.source == ReplaysSection::Online
+                    && self.online_query.sort_by == ReplaySortField::AverageRating,
+                |node| {
+                    node.child(
+                        div()
+                            .text_color(colors.muted)
+                            .text_size(px(12.))
+                            .child(t("replays.search.sort.averageRatingNote")),
+                    )
+                },
+            )
             .child(
                 if self.displayed.is_empty()
                     || (self.source == ReplaysSection::Live && lobby != LobbyStatus::Connected)
@@ -1850,29 +1904,15 @@ impl ReplaysView {
             .children(self.paging(&status, more, pages, cx))
     }
 
-    fn summary(&self, pages: Option<i32>, online_total: Option<i32>) -> String {
+    fn summary(&self, online_total: Option<i32>) -> String {
         let shown = self.displayed.len().to_string();
         let total = self.total.to_string();
         match self.source {
             ReplaysSection::Online => {
-                // The unknown-total text includes the page, not a guessed count.
-                if let (Some(total), Some(pages)) = (online_total, pages) {
-                    t_args(
-                        "replays.vault.resultCount",
-                        &[
-                            ("shown", &shown),
-                            ("total", &total.to_string()),
-                            ("pages", &pages.to_string()),
-                        ],
-                    )
+                if let Some(total) = online_total.filter(|&total| total >= 0) {
+                    crate::i18n::t_count("replays.vault.totalFound", total as i64)
                 } else {
-                    t_args(
-                        "replays.vault.resultCountUnknown",
-                        &[
-                            ("shown", &shown),
-                            ("pages", &self.online_query.page.to_string()),
-                        ],
-                    )
+                    t("replays.vault.totalUnknown")
                 }
             }
             ReplaysSection::Local => crate::i18n::t_plural(
@@ -1912,7 +1952,7 @@ impl ReplaysView {
                 "replays.list.openHint",
             ),
             ReplaysSection::Live => (
-                self.summary(None, None),
+                self.summary(None),
                 if self.snapshot.maps_vault_status == MapListStatus::Loading {
                     "replays.live.loadingPreviews"
                 } else {
@@ -2007,14 +2047,18 @@ impl ReplaysView {
                                 .checked(size == page_size)
                                 .on_click(move |_, _, cx| {
                                     let _ = weak.update(cx, |this, cx| {
-                                        this.search_online(
+                                        this.dispatch_online(
                                             ReplayQuery {
                                                 page_size,
                                                 page: 1,
-                                                ..this.online_query.clone()
+                                                ..this
+                                                    .online_request
+                                                    .as_ref()
+                                                    .unwrap_or(&this.online_query)
+                                                    .clone()
                                             },
                                             cx,
-                                        )
+                                        );
                                     });
                                 }),
                         )
@@ -2059,6 +2103,7 @@ impl ReplaysView {
                 current_page,
                 total_pages,
                 has_more,
+                show_last_page: true,
                 disabled,
                 jump: &self.pager_jump,
                 aria_label: t(aria_key),
@@ -2073,10 +2118,14 @@ impl ReplaysView {
         if self.source == ReplaysSection::Local {
             self.local_page(page.saturating_sub(1) as usize, cx);
         } else {
-            self.search_online(
+            self.dispatch_online(
                 ReplayQuery {
                     page,
-                    ..self.online_query.clone()
+                    ..self
+                        .online_request
+                        .as_ref()
+                        .unwrap_or(&self.online_query)
+                        .clone()
                 },
                 cx,
             );

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button } from "../../design-system/Button";
 import { EmptyState } from "../../design-system/EmptyState";
 import { InstalledModSearchPanel } from "./InstalledModSearchPanel";
 import { InstalledModSummary } from "./InstalledModSummary";
@@ -88,7 +87,7 @@ export function InstalledModsView({
   );
   const updatesCount = updatableFolders.size;
   const filters = useInstalledModFilters({ installed, vaultFor, favorites, favoriteCount, updatesCount });
-  const { choosePreset, clearSearch, filtered } = filters;
+  const { choosePreset, filtered } = filters;
 
   /**
    * Turn on every starred mod, without turning anything else off.
@@ -154,9 +153,7 @@ export function InstalledModsView({
           icon={installed.length === 0 ? "mods" : "search"}
           title={t(installed.length === 0 ? "mods.installed.none" : "mods.installed.noMatch")}
           hint={t(installed.length === 0 ? "mods.installed.noneHint" : "mods.installed.noMatchHint")}
-        >
-          {installed.length > 0 && <Button onClick={clearSearch}>{t("maps.view.clear")}</Button>}
-        </EmptyState>
+        />
       ) : filtered.length > 0 ? (
         <section className="installed-mod-library">
           <div className="installed-mod-grid">
