@@ -1180,9 +1180,9 @@ impl MapsView {
         let index = self.section_index();
         let form = &self.forms[index];
         let online = self.online();
-        // Like the Mods vault, match the natural translated category tabs'
-        // width by extending only the two text inputs. Installed maps do not
-        // have a Search button and keep their original field sizes.
+        // Keep the text-input sizing consistent with the Mods vault's
+        // translated category tabs. Installed maps filter as they are typed
+        // into and keep their original field sizes.
         let extra = if online {
             let measure = |label: String, weight| {
                 let mut font = font(tokens(cx).font_family.clone());
@@ -1246,15 +1246,7 @@ impl MapsView {
                 .max_w_full()
                 .into_any_element(),
         ];
-        // The installed list filters as it is typed into; only the vault
-        // has a Search button, as in the web panel.
-        if online {
-            primary.push(
-                vault::submit("maps-submit")
-                    .on_click(cx.listener(|view, _, window, cx| view.submit_search(window, cx)))
-                    .into_any_element(),
-            );
-        }
+
         let presets: &[Preset] = if online {
             &VAULT_PRESETS
         } else {
@@ -1383,6 +1375,11 @@ impl MapsView {
                         },
                         cx,
                     ))
+                    .into_any_element(),
+            );
+            primary.push(
+                vault::submit("maps-submit")
+                    .on_click(cx.listener(|view, _, window, cx| view.submit_search(window, cx)))
                     .into_any_element(),
             );
         }

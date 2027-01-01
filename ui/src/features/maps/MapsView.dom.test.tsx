@@ -98,6 +98,9 @@ describe("Map vault, mounted", () => {
       const name = screen.getByRole("searchbox", { name: "Map" });
       const ranking = screen.getByRole("combobox", { name: "Ranking" });
       const installation = screen.getByRole("combobox", { name: "Installation" });
+      const quickFilters = ranking.closest(".maps-query-filters");
+      expect(quickFilters?.contains(installation)).toBe(true);
+      expect(quickFilters?.nextElementSibling).toBe(screen.getByRole("button", { name: "Search" }));
       fireEvent.change(name, { target: { value: "draft" } });
       act(() => { vi.advanceTimersByTime(900); });
       fireEvent.change(ranking, { target: { value: "ranked" } });

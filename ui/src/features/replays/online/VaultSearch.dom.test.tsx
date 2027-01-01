@@ -132,7 +132,7 @@ describe("Online replay search filter checkboxes", () => {
     const ranked = screen.getByRole("checkbox", { name: "Ranked games only" });
     const quick = short.closest(".replay-query-quick");
     expect(quick?.contains(ranked)).toBe(true);
-    expect(quick?.previousElementSibling).toBe(screen.getByRole("button", { name: "Search" }));
+    expect(quick?.nextElementSibling).toBe(screen.getByRole("button", { name: "Search" }));
     expect(screen.queryByRole("checkbox", { name: "Ranked maps only" })).toBeNull();
     await user.click(exact);
     await user.click(short);

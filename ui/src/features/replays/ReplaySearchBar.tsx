@@ -79,8 +79,8 @@ export function ReplaySearchBar({
           onChange={(event) => set("replayId", event.target.value)}
         />
         <div className="replay-query-mode">{gameMode}</div>
-        <SearchPanelSubmit label={t("replays.search.submit")} />
         {quickFilters && <div className="replay-query-quick">{quickFilters}</div>}
+        <SearchPanelSubmit label={t("replays.search.submit")} />
       </div>
     </SearchPanel>
   );

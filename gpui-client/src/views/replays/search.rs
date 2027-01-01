@@ -578,6 +578,13 @@ impl Form {
             primary.push(compact_field(168., mode));
             None
         };
+        if online {
+            primary.push(related_filter(
+                self.short_filter(true, cx),
+                self.only_filter(true, cx),
+                cx,
+            ));
+        }
         primary.push(
             vault::submit_text(
                 if online {
@@ -596,13 +603,6 @@ impl Form {
             }))
             .into_any_element(),
         );
-        if online {
-            primary.push(related_filter(
-                self.short_filter(true, cx),
-                self.only_filter(true, cx),
-                cx,
-            ));
-        }
         let extra = if self.advanced {
             self.advanced_groups(core, online, game_type, window, cx)
         } else {

@@ -506,7 +506,6 @@ function VaultView({ busy }: { busy: boolean }) {
           value={author}
           onChange={(event) => setFilter({ author: event.target.value })}
         />
-        <SearchPanelSubmit />
         <div className="maps-query-filters">
           <select
             className="search-panel-control"
@@ -535,6 +534,7 @@ function VaultView({ busy }: { busy: boolean }) {
             <option value="available">{t("maps.view.scope.notInstalled")}</option>
           </select>
         </div>
+        <SearchPanelSubmit />
       </SearchPanel>
 
       <LoadStatusNotice
