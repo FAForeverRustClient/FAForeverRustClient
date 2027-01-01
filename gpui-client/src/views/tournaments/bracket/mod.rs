@@ -193,7 +193,17 @@ pub(super) fn render(
                 cx,
             ));
     }
-    body.child(swiss::render(own, state, d, organiser, has_playoffs, cx))
+    // Without a tree no wider than two names and a score need.
+    let width = elimination::tree_width(&own.matches, organiser, d.width).unwrap_or(1100.);
+    body.child(swiss::render(
+        own,
+        state,
+        d,
+        organiser,
+        has_playoffs,
+        width,
+        cx,
+    ))
 }
 
 /// The reader's own match above the tree: who it is against, and everything they
@@ -234,6 +244,18 @@ fn own_match(
             )
             .child(card.render(300., colors, cx).flex_none().bg(colors.surface)),
     )
+}
+
+/// Matches from any part of the event, each round under its name, in the lines a
+/// round has in the bracket.
+pub(super) fn rounds_list(
+    key: String,
+    rounds: Vec<(String, Vec<&TourneyMatch>)>,
+    event: &Tourney,
+    state: &TourneyState,
+    d: &DetailContext<'_>,
+) -> Div {
+    swiss::rounds_list(key, rounds, event, state, d)
 }
 
 pub(super) fn standings(event: &Tourney, state: &TourneyState, d: &DetailContext<'_>) -> Div {

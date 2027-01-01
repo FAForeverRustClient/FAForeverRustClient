@@ -16,7 +16,7 @@ use crate::core::{Slice, StateChanged};
 use crate::i18n::{t_args, t_count};
 use crate::theme::tokens;
 
-pub(super) fn render(event: &Tourney, d: &DetailContext<'_>) -> Div {
+pub(super) fn render(event: &Tourney, state: &TourneyState, d: &DetailContext<'_>) -> Div {
     let colors = d.colors;
     let mut rows = event
         .matches
@@ -73,217 +73,50 @@ pub(super) fn render(event: &Tourney, d: &DetailContext<'_>) -> Div {
         ]
         .into_iter()
         .filter(|(_, rows, empty)| !rows.is_empty() || empty.is_some())
-        .map(|(key, rows, empty)| match_table(key, rows, empty, event, d)),
+        .map(|(key, rows, empty)| match_group(key, rows, empty, event, state, d)),
     )
 }
 
-fn match_table(
+/// Matches of one standing, each round under its name, all of them in the page.
+fn match_group(
     key: &'static str,
     matches: Vec<&TourneyMatch>,
     empty: Option<&str>,
     event: &Tourney,
+    state: &TourneyState,
     d: &DetailContext<'_>,
 ) -> Div {
     let colors = d.colors;
-    let len = matches.len();
     let body = page_panel(colors).child(
         actions(colors)
             .child(panel_label((key, 3usize), t(key), colors))
             .child(super::super::super::chrome::count_chip(
-                len.to_string(),
+                matches.len().to_string(),
                 false,
                 colors,
             )),
     );
-    if len == 0 {
+    if matches.is_empty() {
         return body.children(empty.map(|key| muted(t(key), colors)));
     }
-
-    let narrow = d.narrow;
-    let widths = if narrow {
-        [64., 105., 52., 100.]
-    } else {
-        [96., 150., 72., 200.]
-    };
-    let cell = move |index: usize| {
-        let cell = div().min_w_0().px(px(8.));
-        match index {
-            0 => cell.w(px(widths[0])).flex_none(),
-            3..=5 => cell.w(px(widths[index - 2])).flex_none(),
-            _ => cell.flex_1(),
+    let mut rounds: Vec<(String, Vec<&TourneyMatch>)> = Vec::new();
+    for entry in matches {
+        let mut round = overview::result_round_label(event, entry);
+        if event.divisions > 1 && entry.division > 0 {
+            round = present::join_facts([round, bracket::division_label(entry.division)]);
         }
-    };
-    let header = div()
-        .flex()
-        .items_center()
-        .h(px(24.))
-        .border_b_1()
-        .border_color(colors.border_strong)
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(colors.muted)
-        .children(
-            [
-                "tournaments.matches.round",
-                "tournaments.matches.team1",
-                "tournaments.matches.team2",
-                "tournaments.matches.status",
-                "tournaments.matches.result",
-            ]
-            .into_iter()
-            .enumerate()
-            .map(|(index, key)| cell(index).truncate().child(t(key))),
-        )
-        .child(
-            cell(5)
-                .id((key, 2usize))
-                .role(Role::ColumnHeader)
-                .aria_label(crate::i18n::label("tournaments.matches.actions")),
-        );
-    let rows = matches
-        .into_iter()
-        .map(|entry| {
-            let state = status_key(event, entry, d.display);
-            let mine = event.viewer.member_team_id.as_deref().is_some_and(|id| {
-                [entry.team1.as_deref(), entry.team2.as_deref()].contains(&Some(id))
-            });
-            (
-                entry.id.clone(),
-                match_table_label(event, entry),
-                match_slot(event, entry, d.display, 1, entry.team1.as_deref()),
-                match_slot(event, entry, d.display, 2, entry.team2.as_deref()),
-                state,
-                match_score(entry, d.display).unwrap_or_else(|| "–".into()),
-                owed(event, entry),
-                mine,
-            )
-        })
-        .collect::<Vec<_>>();
-    let palette = colors.clone();
-    let ui = d.ui.clone();
-    let core = d.core.clone();
-    let event_id = event.id.clone();
-    let list = crate::scrollbars::uniform(
-        uniform_list((key, 1usize), len, move |range, _, _| {
-            range
-                .map(|index| {
-                    let (id, round, left, right, state, score, owed, mine) = &rows[index];
-                    // Green is the one thing going on; what can begin is in
-                    // full ink, and what is over or still waits is quiet.
-                    let live = *state == "tournaments.matches.stateLive";
-                    let ink = match *state {
-                        _ if live => palette.color("ok-text"),
-                        "tournaments.matches.stateReady" | "tournaments.matches.stateVetoes" => {
-                            palette.text
-                        }
-                        _ => palette.muted,
-                    };
-                    let details = |button_id, label| {
-                        let id = id.clone();
-                        let ui = ui.clone();
-                        let core = core.clone();
-                        let event_id = event_id.clone();
-                        let title = round.clone();
-                        button(button_id, label).on_click(move |_, window, cx| {
-                            open_details(
-                                core.clone(),
-                                ui.clone(),
-                                event_id.clone(),
-                                id.clone(),
-                                title.clone(),
-                                window,
-                                cx,
-                            );
-                        })
-                    };
-                    div()
-                        .id(("tourney-match-table-row", index))
-                        .role(Role::Row)
-                        .flex()
-                        .w_full()
-                        .h(px(44.))
-                        .items_center()
-                        .when(index > 0, |row| {
-                            row.border_t_1().border_color(palette.border)
-                        })
-                        .when(*mine, |row| {
-                            row.bg(palette.surface_hover)
-                                .font_weight(FontWeight::SEMIBOLD)
-                        })
-                        .text_size(px(13.))
-                        .child(
-                            cell(0)
-                                .text_color(palette.muted)
-                                .truncate()
-                                .child(round.clone()),
-                        )
-                        .child(cell(1).truncate().child(left.clone()))
-                        .child(cell(2).truncate().child(right.clone()))
-                        .child(
-                            cell(3)
-                                .flex()
-                                .items_center()
-                                .gap(px(6.))
-                                .text_color(ink)
-                                .text_size(px(12.))
-                                .when(live, |cell| {
-                                    cell.child(
-                                        div()
-                                            .size(px(7.))
-                                            .flex_none()
-                                            .rounded_full()
-                                            .bg(palette.ok),
-                                    )
-                                })
-                                .child(div().min_w_0().truncate().child(t(state))),
-                        )
-                        .child(
-                            cell(4)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .truncate()
-                                .child(score.clone()),
-                        )
-                        .child(
-                            cell(5)
-                                .flex()
-                                .justify_end()
-                                .items_center()
-                                .gap(palette.space(1))
-                                .when(*owed > 0 && !narrow, |actions| {
-                                    actions.child(
-                                        details(
-                                            "veto",
-                                            t_count(
-                                                "tournaments.matches.yourVeto",
-                                                i64::from(*owed),
-                                            ),
-                                        )
-                                        .primary(),
-                                    )
-                                })
-                                .child(details(
-                                    "details",
-                                    if *owed > 0 && narrow {
-                                        t_count("tournaments.matches.yourVeto", i64::from(*owed))
-                                    } else {
-                                        t("tournaments.matches.details")
-                                    },
-                                )),
-                        )
-                })
-                .collect::<Vec<_>>()
-        })
-        .w_full()
-        .h(px((len as f32 * 44.).min(440.))),
-        None,
-    );
-    body.child(
-        div()
-            .id((key, 0usize))
-            .role(Role::Table)
-            .child(header)
-            .child(list),
-    )
+        match rounds.iter_mut().find(|(title, _)| *title == round) {
+            Some((_, held)) => held.push(entry),
+            None => rounds.push((round, vec![entry])),
+        }
+    }
+    body.child(bracket::rounds_list(
+        key.to_owned(),
+        rounds,
+        event,
+        state,
+        d,
+    ))
 }
 
 pub(super) fn vetoes(
@@ -359,7 +192,7 @@ pub(super) fn vetoes(
         main = main.child(
             page_panel(colors)
                 .child(veto_title("tournaments.vetoes.pending", open.len(), colors))
-                .child(veto_rows(&open, true, event, d)),
+                .child(veto_rows(&open, event, d)),
         );
     }
     if !settled.is_empty() {
@@ -380,7 +213,7 @@ pub(super) fn vetoes(
                 .flex_col()
                 .children(rounds.into_iter().enumerate().map(|(index, rows)| {
                     if !several {
-                        return veto_rows(rows, false, event, d);
+                        return decided_rows(rows, event, d);
                     }
                     let key = format!("veto:{}:{}", rows[0].bracket.as_wire(), rows[0].round);
                     let open = d.toggled(&key, cx) != (index == 0);
@@ -421,7 +254,7 @@ pub(super) fn vetoes(
                                 .on_click(d.toggle(&key)),
                         )
                         .when(open, |group| {
-                            group.child(veto_rows(rows, false, event, d).pb(px(8.)))
+                            group.child(decided_rows(rows, event, d).pb(px(8.)))
                         })
                 })),
         );
@@ -460,9 +293,108 @@ fn veto_title(key: &'static str, count: usize, colors: &Tokens) -> Div {
         .child(muted(count.to_string(), colors))
 }
 
-/// One line per veto: who plays, the maps it came to, where it stands, and the
-/// way to all of it. `rounds` says each row's round, for a list across several.
-fn veto_rows(rows: &[&TourneyMatch], rounds: bool, event: &Tourney, d: &DetailContext<'_>) -> Div {
+/// What the vetoes of one round came to: the maps of each match in the order of
+/// its games, in columns. Who played is on hover and in the details.
+fn decided_rows(rows: &[&TourneyMatch], event: &Tourney, d: &DetailContext<'_>) -> Div {
+    let colors = d.colors;
+    let decided = rows
+        .iter()
+        .map(|m| {
+            // What is still hidden stays hidden here too.
+            let run = m.veto.as_ref().filter(|_| !d.display.masked(m));
+            run.map_or_else(Vec::new, |run| {
+                run.picks
+                    .iter()
+                    .map(|pick| pick.map.as_str())
+                    .chain(run.decider.iter().map(|pick| pick.map.as_str()))
+                    .map(|id| maps::map_name(event, id))
+                    .collect::<Vec<_>>()
+            })
+        })
+        .collect::<Vec<_>>();
+    let columns = decided.iter().map(Vec::len).max().unwrap_or(0).max(1);
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .children(
+            rows.iter()
+                .zip(decided)
+                .enumerate()
+                .map(|(index, (m, names))| {
+                    let hint = matchup(event, m, d.display);
+                    let blank = columns - names.len().max(1).min(columns);
+                    div()
+                        .id((ElementId::from("veto"), SharedString::from(m.id.clone())))
+                        .aria_label(hint.clone())
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(hint.clone())
+                                .build(window, cx)
+                        })
+                        .flex()
+                        .items_center()
+                        .gap(colors.space(3))
+                        .min_h(px(42.))
+                        .py(px(6.))
+                        .px(px(6.))
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .when(index > 0, |row| {
+                            row.border_t_1().border_color(colors.border)
+                        })
+                        .child(
+                            muted((m.index + 1).to_string(), colors)
+                                .w(px(20.))
+                                .flex_none()
+                                .text_right()
+                                .text_size(px(12.)),
+                        )
+                        // A veto that was never finished says so in place of its maps.
+                        .when(names.is_empty(), |row| {
+                            row.child(muted("\u{2013}".to_owned(), colors).flex_1().min_w_0())
+                        })
+                        .children(
+                            names
+                                .into_iter()
+                                .map(|name| div().flex_1().min_w_0().truncate().child(name)),
+                        )
+                        .children((0..blank).map(|_| div().flex_1()))
+                        .child(veto_details(event, m, d).ghost())
+                }),
+        )
+}
+
+fn veto_details(event: &Tourney, m: &TourneyMatch, d: &DetailContext<'_>) -> Button {
+    let owed = owed(event, m);
+    let (core, ui) = (d.core.clone(), d.ui.clone());
+    let (event_id, id) = (event.id.clone(), m.id.clone());
+    let title = event_match_label(event, m);
+    button(
+        "details",
+        if owed > 0 {
+            t_count("tournaments.matches.yourVeto", i64::from(owed))
+        } else {
+            t("tournaments.matches.details")
+        },
+    )
+    .h(px(28.))
+    .flex_none()
+    .on_click(move |_, window, cx| {
+        open_details(
+            core.clone(),
+            ui.clone(),
+            event_id.clone(),
+            id.clone(),
+            title.clone(),
+            window,
+            cx,
+        );
+    })
+}
+
+/// One line per veto under way: its round, who plays, the maps so far, where it
+/// stands, and the way to all of it.
+fn veto_rows(rows: &[&TourneyMatch], event: &Tourney, d: &DetailContext<'_>) -> Div {
     let colors = d.colors;
     div()
         .flex()
@@ -485,8 +417,6 @@ fn veto_rows(rows: &[&TourneyMatch], rounds: bool, event: &Tourney, d: &DetailCo
                         .join(", ")
                 })
                 .filter(|names| !names.is_empty());
-            let (core, ui) = (d.core.clone(), d.ui.clone());
-            let (event_id, id, title) = (event.id.clone(), m.id.clone(), round.clone());
             div()
                 .id((ElementId::from("veto"), SharedString::from(m.id.clone())))
                 .flex()
@@ -500,15 +430,13 @@ fn veto_rows(rows: &[&TourneyMatch], rounds: bool, event: &Tourney, d: &DetailCo
                 .when(index > 0, |row| {
                     row.border_t_1().border_color(colors.border)
                 })
-                .when(rounds, |row| {
-                    row.child(
-                        muted(round, colors)
-                            .w(px(96.))
-                            .flex_none()
-                            .truncate()
-                            .text_size(px(12.)),
-                    )
-                })
+                .child(
+                    muted(round, colors)
+                        .w(px(96.))
+                        .flex_none()
+                        .truncate()
+                        .text_size(px(12.)),
+                )
                 .child(
                     div()
                         .flex_1()
@@ -526,43 +454,18 @@ fn veto_rows(rows: &[&TourneyMatch], rounds: bool, event: &Tourney, d: &DetailCo
                                 .line_clamp(2)
                         })),
                 )
-                .when(rounds, |row| {
-                    row.child(
-                        muted(status(event, m, d.display), colors)
-                            .flex_none()
-                            .text_size(px(12.)),
-                    )
-                })
                 .child(
-                    button(
-                        "details",
-                        if owed > 0 {
-                            t_count("tournaments.matches.yourVeto", i64::from(owed))
-                        } else {
-                            t("tournaments.matches.details")
-                        },
-                    )
-                    .h(px(28.))
-                    .flex_none()
-                    .map(|button| {
-                        if owed > 0 {
-                            button.primary()
-                        } else {
-                            button.ghost()
-                        }
-                    })
-                    .on_click(move |_, window, cx| {
-                        open_details(
-                            core.clone(),
-                            ui.clone(),
-                            event_id.clone(),
-                            id.clone(),
-                            title.clone(),
-                            window,
-                            cx,
-                        );
-                    }),
+                    muted(status(event, m, d.display), colors)
+                        .flex_none()
+                        .text_size(px(12.)),
                 )
+                .child(veto_details(event, m, d).map(|button| {
+                    if owed > 0 {
+                        button.primary()
+                    } else {
+                        button.ghost()
+                    }
+                }))
         }))
 }
 
@@ -2134,6 +2037,7 @@ fn veto_statistics(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Option<D
     if bans.is_empty() && picks.is_empty() {
         return None;
     }
+    let lists = usize::from(!bans.is_empty()) + usize::from(!picks.is_empty());
     Some(
         stack(d.colors).gap(d.colors.space(4)).children(
             [
@@ -2150,7 +2054,7 @@ fn veto_statistics(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Option<D
                 rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
                 page_panel(d.colors)
                     .child(panel_label(key, t(key), d.colors))
-                    .child(bar_rows(key, rows, 5, d, cx))
+                    .child(bar_rows(key, rows, d.rows(112., lists, cx), d, cx))
             }),
         ),
     )

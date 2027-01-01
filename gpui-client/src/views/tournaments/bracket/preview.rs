@@ -298,30 +298,28 @@ pub(super) fn render(
         elimination::column_width(organiser, winners.len().max(losers.len()), d.width);
     let third = third.map(|(bo, card)| {
         let title = t("tournaments.bracket.colThirdPlace");
-        stack(colors)
-            .gap(colors.space(1))
-            .child(
-                actions(colors)
-                    .w(px(elimination::card_width(column_width, 1)))
-                    .flex_nowrap()
-                    .child(
-                        heading("preview-third", title.clone())
-                            .min_w_0()
-                            .flex_1()
-                            .truncate()
-                            .text_size(px(13.)),
-                    )
-                    .child(pools::round_tools(
-                        event,
-                        (BracketSide::ThirdPlace, winners.len() as i32),
-                        &title,
-                        bo,
-                        state,
-                        d,
-                        organiser,
-                    )),
-            )
-            .child(card.render(elimination::card_width(column_width, 1), colors, cx))
+        (
+            actions(colors)
+                .w_full()
+                .flex_nowrap()
+                .child(
+                    heading("preview-third", title.clone())
+                        .min_w_0()
+                        .flex_1()
+                        .truncate()
+                        .text_size(px(13.)),
+                )
+                .child(pools::round_tools(
+                    event,
+                    (BracketSide::ThirdPlace, winners.len() as i32),
+                    &title,
+                    bo,
+                    state,
+                    d,
+                    organiser,
+                )),
+            card.render(elimination::card_width(column_width, 1), colors, cx),
+        )
     });
     let double = event.bracket_kind == BracketKind::Double;
     for (index, (mut side, extra)) in [(winners, third), (losers, None)].into_iter().enumerate() {

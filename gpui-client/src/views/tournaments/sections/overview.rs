@@ -131,7 +131,7 @@ pub(super) fn render(
                         t("tournaments.overview.nowPlaying"),
                         colors,
                     ))
-                    .child(result_rows(event, live, d)),
+                    .child(result_rows("tourney-live", event, live, state, d)),
             );
         }
         let recent = recent_results(event);
@@ -163,7 +163,7 @@ pub(super) fn render(
                 .child(if recent.is_empty() {
                     muted(t("tournaments.overview.noResults"), colors)
                 } else {
-                    result_rows(event, recent, d)
+                    result_rows("tourney-recent", event, recent, state, d)
                 }),
         );
     }
@@ -1134,7 +1134,32 @@ fn champion_panel(division: i32, label: String, champion: String, colors: &Token
         )
 }
 
-fn result_rows(event: &Tourney, entries: Vec<&TourneyMatch>, d: &DetailContext<'_>) -> Div {
+/// Matches by round, in the lines the bracket has for them. A free-for-all has
+/// no two sides to put around a score and keeps its own.
+fn result_rows(
+    key: &str,
+    event: &Tourney,
+    entries: Vec<&TourneyMatch>,
+    state: &TourneyState,
+    d: &DetailContext<'_>,
+) -> Div {
+    if entries
+        .iter()
+        .all(|entry| entry.bracket != BracketSide::FreeForAll)
+    {
+        let mut rounds: Vec<(String, Vec<&TourneyMatch>)> = Vec::new();
+        for entry in entries {
+            let mut round = result_round_label(event, entry);
+            if event.divisions > 1 && entry.division > 0 {
+                round = present::join_facts([round, bracket::division_label(entry.division)]);
+            }
+            match rounds.iter_mut().find(|(title, _)| *title == round) {
+                Some((_, held)) => held.push(entry),
+                None => rounds.push((round, vec![entry])),
+            }
+        }
+        return bracket::rounds_list(key.to_owned(), rounds, event, state, d);
+    }
     div()
         .flex()
         .flex_col()
@@ -1655,7 +1680,13 @@ pub(super) fn stats(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
                         .text_size(px(12.)),
                     ),
             )
-            .child(bar_rows("tourney-stats-maps", rows, 10, d, cx))
+            .child(bar_rows(
+                "tourney-stats-maps",
+                rows,
+                d.rows(252., 1, cx),
+                d,
+                cx,
+            ))
     });
     let teams_panel = (!solo && !full_teams.is_empty()).then(|| {
         let mut totals = full_teams
@@ -1680,7 +1711,13 @@ pub(super) fn stats(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
                         muted(t("tournaments.stats.teamRatingsNote"), colors).text_size(px(12.)),
                     ),
             )
-            .child(bar_rows("tourney-stats-teams", totals, 10, d, cx))
+            .child(bar_rows(
+                "tourney-stats-teams",
+                totals,
+                d.rows(252., 1, cx),
+                d,
+                cx,
+            ))
     });
     contents = contents.child(
         div()

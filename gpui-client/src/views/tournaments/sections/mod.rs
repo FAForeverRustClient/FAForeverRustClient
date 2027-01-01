@@ -49,6 +49,8 @@ pub(in crate::views::tournaments) struct DetailUi {
     /// The lists and groups the reader has opened, or closed where they start
     /// open.
     toggled: HashSet<String>,
+    /// What the window leaves from the top of a section to its own foot.
+    space: Pixels,
     _poll: Task<()>,
     _settings: Subscription,
 }
@@ -177,6 +179,7 @@ impl DetailUi {
             audit_list: ListState::new(0, ListAlignment::Top, px(150.)),
             map_grids: maps::Kept::default(),
             toggled: HashSet::new(),
+            space: px(600.),
             _poll: poll,
             _settings: settings,
         }
@@ -196,6 +199,14 @@ pub(super) struct DetailContext<'a> {
 }
 
 impl DetailContext<'_> {
+    /// How many rows of `bar_rows` fit under each other in what the window has
+    /// left for the section, with `taken` of it gone to other things and the
+    /// rest shared by `lists`. Only what would not fit has to be opened.
+    fn rows(&self, taken: f32, lists: usize, cx: &App) -> usize {
+        let room = f32::from(self.ui.read(cx).space) / lists as f32 - taken;
+        ((room / BAR_ROW).floor().max(0.) as usize).max(5)
+    }
+
     fn toggled(&self, key: &str, cx: &App) -> bool {
         self.ui.read(cx).toggled.contains(key)
     }
@@ -239,6 +250,9 @@ impl DetailContext<'_> {
     }
 }
 
+/// The height of a line of `bar_rows`.
+const BAR_ROW: f32 = 34.;
+
 /// Named amounts from the largest down, each with a bar that shows it against
 /// the first. Past `limit` the rest opens on demand.
 fn bar_rows(
@@ -250,6 +264,12 @@ fn bar_rows(
 ) -> Div {
     let colors = d.colors;
     let open = d.toggled(key, cx);
+    // The button would take the room of the one row it hides.
+    let limit = if rows.len() == limit + 1 {
+        rows.len()
+    } else {
+        limit
+    };
     let hidden = rows.len().saturating_sub(limit);
     let shown = if open { rows.len() } else { limit };
     let most = rows
@@ -271,7 +291,7 @@ fn bar_rows(
                         .flex()
                         .items_center()
                         .gap(colors.space(3))
-                        .h(px(34.))
+                        .h(px(BAR_ROW))
                         .text_size(px(13.))
                         .when(index > 0, |row| {
                             row.border_t_1().border_color(colors.border)
@@ -339,7 +359,7 @@ pub(super) fn render(
             Section::Teams => teams::render(event, s, d, organiser, cx),
             Section::Bracket => bracket::render(event, s, d, organiser, cx),
             Section::Standings => bracket::standings(event, s, d),
-            Section::Matches => matches::render(event, d),
+            Section::Matches => matches::render(event, s, d),
             Section::Vetoes => matches::vetoes(event, d, organiser, cx),
             Section::Maps => maps::render(event, state, d, organiser, cx),
             Section::Stats => overview::stats(event, d, cx),
@@ -382,7 +402,42 @@ pub(super) fn pin_notice(d: &DetailContext<'_>, cx: &App) -> Option<Div> {
 /// The width of the chat room pinned beside a section.
 pub(super) const PINNED_WIDTH: f32 = 340.;
 
-pub(super) fn pinned(id: &str, d: &DetailContext<'_>, cx: &App) -> Option<Div> {
+/// The pinned room takes what is left beside a section of its full width.
+pub(super) fn pinned_width(room: Pixels, widest: Option<f32>) -> Pixels {
+    match widest {
+        Some(widest) => (room - px(widest + 16.)).clamp(px(PINNED_WIDTH), px(760.)),
+        None => px(PINNED_WIDTH),
+    }
+}
+
+/// Keep what the chats and the lists know of the window's height up to date.
+/// `full` is what a section has before the page is scrolled, `shown` what a room
+/// beside it has now.
+pub(super) fn measure(
+    ui: &Entity<DetailUi>,
+    full: Pixels,
+    shown: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let near = |a: Pixels, b: Pixels| (a - b).abs() < px(1.);
+    let held = ui.read(cx);
+    if near(held.space, full) && near(held.pinned.read(cx).space(), shown) {
+        return;
+    }
+    let ui = ui.clone();
+    // Measured while drawing, which is no time to ask for the next frame.
+    window.defer(cx, move |_, cx| {
+        ui.update(cx, |ui, cx| {
+            ui.space = full;
+            ui.chat.update(cx, |room, cx| room.set_space(full, cx));
+            ui.pinned.update(cx, |room, cx| room.set_space(shown, cx));
+            App::notify(cx, ui.owner.entity_id());
+        });
+    });
+}
+
+pub(super) fn pinned(id: &str, d: &DetailContext<'_>, width: Pixels, cx: &App) -> Option<Div> {
     let show = d.core.read(cx).read(|state| {
         state.tourney.selected_id.as_deref() == Some(id) && state.tourney.pinned_room_id.is_some()
     });
@@ -390,7 +445,7 @@ pub(super) fn pinned(id: &str, d: &DetailContext<'_>, cx: &App) -> Option<Div> {
         panel(d.colors)
             .p_0()
             .overflow_hidden()
-            .when(!d.narrow, |p| p.w(px(PINNED_WIDTH)).flex_none())
+            .when(!d.narrow, |p| p.w(width).flex_none())
             .child(d.ui.read(cx).pinned.clone())
     })
 }

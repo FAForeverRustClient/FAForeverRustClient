@@ -1,5 +1,5 @@
 use gpui_kit::component::scroll::ScrollableElement;
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 use faf_domain::state::tourney::{
@@ -100,6 +100,8 @@ pub(super) struct EventFrame {
     jump: Option<(String, Section)>,
     section: Section,
     scroll: ScrollHandle,
+    /// How far the page scrolls before a section reaches the top of the pane.
+    head: Rc<Cell<Pixels>>,
     share_copied: bool,
     detail_ui: OnceCell<Entity<sections::DetailUi>>,
     /// One focus per section tab, by `Section as usize`, so the arrow keys
@@ -109,6 +111,9 @@ pub(super) struct EventFrame {
 
 /// The widest a section that is read, not surveyed, gets.
 const PAGE_WIDTH: f32 = 1380.;
+
+/// The head of an event with a picture of its own.
+const HERO_HEIGHT: f32 = 136.;
 
 #[derive(Clone, Copy)]
 pub(super) struct FrameLayout {
@@ -132,6 +137,7 @@ impl EventFrame {
             jump: None,
             section: Section::Overview,
             scroll: ScrollHandle::new(),
+            head: Rc::default(),
             share_copied: false,
             detail_ui: OnceCell::new(),
             section_focus: OnceCell::new(),
@@ -246,6 +252,7 @@ impl EventFrame {
                 narrow_rules: layout.narrow_rules,
                 colors: &colors,
             };
+            frame.head = self.head.clone();
             frame.section_focus = self
                 .section_focus
                 .get_or_init(|| std::array::from_fn(|_| cx.focus_handle()))
@@ -255,6 +262,7 @@ impl EventFrame {
                 section,
                 self.share_copied,
                 layout.narrow_hero,
+                &self.scroll,
                 &context,
                 cx,
             )
@@ -268,9 +276,12 @@ impl EventFrame {
             .gap(colors.space(2))
             .children(back.map(|back| div().child(back)))
             .child(
+                // The handle has to be the scrolling element's own: the chats
+                // measure by it how much of the window is left for them.
                 div()
-                    .id("tourney-detail-scroll")
-                    .track_scroll(&self.scroll)
+                    .relative()
+                    .flex()
+                    .flex_col()
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
@@ -280,22 +291,31 @@ impl EventFrame {
                             .border_color(colors.border)
                             .bg(colors.surface)
                     })
-                    .overflow_y_scrollbar()
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .gap(colors.space(3))
-                            .children(error)
-                            .children(empty.map(|label| {
-                                if loading {
-                                    state_line(label, &colors)
-                                } else {
-                                    empty_state("trophy", label, None, &colors)
-                                }
-                            }))
-                            .children(body),
-                    ),
+                            .id("tourney-detail-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(colors.space(3))
+                                    .children(error)
+                                    .children(empty.map(|label| {
+                                        if loading {
+                                            state_line(label, &colors)
+                                        } else {
+                                            empty_state("trophy", label, None, &colors)
+                                        }
+                                    }))
+                                    .children(body),
+                            ),
+                    )
+                    .vertical_scrollbar(&self.scroll),
             )
     }
 }
@@ -340,6 +360,7 @@ pub(super) struct Frame {
     busy: bool,
     publish: Option<Option<u32>>,
     proposal: Option<String>,
+    head: Rc<Cell<Pixels>>,
     next: Option<NextStep>,
 }
 
@@ -380,15 +401,6 @@ impl Frame {
                     "tournaments.overview.eventDate"
                 },
                 present::join_facts([when, day_count]),
-            ),
-            (
-                "list",
-                "tournaments.overview.format",
-                if event.imported {
-                    String::new()
-                } else {
-                    present::format_line(event.competition, event.team_size, event.bracket_kind)
-                },
             ),
             ("users", "tournaments.section.players", players),
         ]
@@ -439,8 +451,9 @@ impl Frame {
             rounds,
             facts,
             streams: event.streams.clone(),
-            sections: visible_sections(state, event, organiser),
+            sections: visible_sections(event, organiser),
             section_focus: Vec::new(),
+            head: Rc::default(),
             chat_ping: organiser && event.chat_ping_count > 0,
             entry,
             logged_in: event.viewer.logged_in,
@@ -466,6 +479,7 @@ impl Frame {
         section: Section,
         share_copied: bool,
         narrow_hero: bool,
+        scroll: &ScrollHandle,
         context: &sections::DetailContext<'_>,
         cx: &mut Context<TournamentsView>,
     ) -> impl IntoElement {
@@ -475,11 +489,53 @@ impl Frame {
         let publish = self
             .publish
             .map(|scheduled| self.publish_banner(base, scheduled, share_copied, colors, cx));
-        let pinned = sections::pinned(&self.id, context, cx);
+        // Reading and looking up need a page, not the whole of a wide screen.
+        // A bracket and the consoles use all there is.
+        let widest = matches!(
+            section,
+            Section::Overview
+                | Section::News
+                | Section::Players
+                | Section::Teams
+                | Section::Maps
+                | Section::Chat
+        )
+        .then_some(PAGE_WIDTH);
+        let pinned_width = sections::pinned_width(context.width - colors.space(4) * 2., widest);
+        let pinned = sections::pinned(&self.id, context, pinned_width, cx);
+        // It stays in view while the page beside it is scrolled.
+        let scrolled = -scroll.offset().y;
+        let follow = (scrolled - self.head.get()).max(px(0.));
+        let pinned = pinned
+            .map(|pinned| pinned.when(!context.narrow, |pinned| pinned.relative().top(follow)));
+        let ruler = {
+            let (scroll, head, ui) = (scroll.clone(), self.head.clone(), context.ui.clone());
+            let gap = colors.space(4);
+            canvas(
+                move |bounds, window, cx| {
+                    let pane = scroll.bounds();
+                    let top = bounds.top() - scroll.offset().y - pane.top();
+                    if pane.size.height <= px(0.) {
+                        return;
+                    }
+                    let foot = pane.size.height - gap - px(2.);
+                    head.set((top - gap).max(px(0.)));
+                    let full = (foot - top).max(px(260.));
+                    let shown = (foot - (top + scroll.offset().y).max(gap)).max(px(260.));
+                    sections::measure(&ui, full, shown, window, cx);
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .h(px(0.))
+        };
         let section_context = sections::DetailContext {
             narrow: context.narrow || pinned.is_some(),
             width: if pinned.is_some() && !context.narrow {
-                context.width - px(sections::PINNED_WIDTH) - colors.space(4)
+                context.width - pinned_width - colors.space(4)
             } else {
                 context.width
             },
@@ -503,8 +559,10 @@ impl Frame {
                     .children(sections::pin_notice(context, cx))
                     .child(
                         div()
+                            .relative()
                             .flex()
                             .gap(colors.space(4))
+                            .child(ruler)
                             // Each as tall as it is: a pinned chat ends under
                             // its composer, not at the foot of the page.
                             .when(context.narrow, |layout| layout.flex_col())
@@ -513,21 +571,7 @@ impl Frame {
                                 div()
                                     .min_w_0()
                                     .flex_1()
-                                    // Reading and looking up need a page, not
-                                    // the whole of a wide screen. A bracket and
-                                    // the consoles use all there is.
-                                    .when(
-                                        matches!(
-                                            section,
-                                            Section::Overview
-                                                | Section::News
-                                                | Section::Players
-                                                | Section::Teams
-                                                | Section::Maps
-                                                | Section::Chat
-                                        ),
-                                        |page| page.max_w(px(PAGE_WIDTH)),
-                                    )
+                                    .when_some(widest, |page, widest| page.max_w(px(widest)))
                                     .child(body),
                             )
                             .children(pinned),
@@ -545,37 +589,65 @@ impl Frame {
         cx: &mut Context<TournamentsView>,
     ) -> impl IntoElement {
         let glow = self.series_tone(colors);
-        // Beside the text and never behind it: organisers draw banners with
-        // lettering and light artwork, and no dimming makes a title readable
-        // on every one of them.
-        let poster = self
-            .banner
-            .as_ref()
-            .filter(|_| !narrow)
-            .map(|src| crate::http::pictures::poster(src.clone(), px(88.), px(340.)))
-            .map(|picture| picture.flex_none().rounded(colors.radius("lg")));
+        // It fills the right of the head from edge to edge and fades out towards
+        // the text, never behind it: organisers draw banners with lettering and
+        // light artwork, and no dimming makes a title readable on all of them.
+        let pictured = self.banner.is_some() && !narrow;
+        let poster = self.banner.as_ref().filter(|_| !narrow).map(|src| {
+            let (from, to) = (colors.surface, colors.surface.opacity(0.));
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .w(relative(0.5))
+                .max_w(px(760.))
+                .overflow_hidden()
+                .child(
+                    crate::http::pictures::poster(src.clone(), px(HERO_HEIGHT), px(760.))
+                        .w_full()
+                        .h_full()
+                        .rounded_tr(colors.radius("md")),
+                )
+                .child(div().absolute().inset_0().bg(linear_gradient(
+                    90.,
+                    linear_color_stop(from, 0.),
+                    linear_color_stop(to, 0.75),
+                )))
+        });
         let has_actions = !self.entry.is_empty() || !self.logged_in;
         div()
+            .relative()
+            .flex()
+            .items_center()
             .px(colors.space(3) * 2.)
             .py(px(18.))
-            // The series colour glows from the top right corner.
-            .bg(linear_gradient(
-                50.,
-                linear_color_stop(colors.surface, 0.4),
-                linear_color_stop(colors.surface.blend(glow.opacity(0.1)), 1.),
-            ))
+            .map(|head| {
+                if pictured {
+                    return head.min_h(px(HERO_HEIGHT)).overflow_hidden();
+                }
+                // The series colour glows from the top right corner.
+                head.bg(linear_gradient(
+                    50.,
+                    linear_color_stop(colors.surface, 0.4),
+                    linear_color_stop(colors.surface.blend(glow.opacity(0.1)), 1.),
+                ))
+            })
+            .children(poster)
             .child(
                 div()
+                    .relative()
                     .w_full()
                     .flex()
                     .flex_wrap()
                     .items_center()
                     .gap_x(colors.space(3) * 2.)
                     .gap_y(colors.space(3))
-                    .children(poster)
+                    .justify_between()
                     .child(
                         div()
                             .flex_1()
+                            .when(pictured, |text| text.max_w(relative(0.5)))
                             .min_w(px(260.))
                             .child(
                                 div()
@@ -585,6 +657,7 @@ impl Frame {
                                     .aria_label(self.name.clone())
                                     .text_size(if narrow { px(22.) } else { px(28.) })
                                     .line_height(if narrow { px(28.) } else { px(34.) })
+                                    .when(pictured, |title| title.line_clamp(2))
                                     .font_weight(FontWeight::BOLD)
                                     .child(self.name.clone()),
                             )
@@ -600,7 +673,13 @@ impl Frame {
         colors: &Tokens,
         cx: &mut Context<TournamentsView>,
     ) -> Option<Stateful<Div>> {
-        let Some(next) = self.next.as_ref() else {
+        // Being in it is what the button to leave says already.
+        let entered = t("tournaments.next.in");
+        let Some(next) = self
+            .next
+            .as_ref()
+            .filter(|next| next.title != entered || !next.detail.is_empty())
+        else {
             // Nothing to add, and still the reader should see how far it is.
             let (status, tone) = present::status(self.status, false, false, colors);
             return Some(
@@ -608,7 +687,9 @@ impl Frame {
                     .id("tournament-status"),
             );
         };
+        let titled = next.title != entered;
         let tint = match next.tone {
+            _ if !titled => colors.muted,
             Tone::Act => colors.color("warn-text"),
             Tone::In | Tone::Go => colors.color("ok-text"),
             Tone::Info => colors.text,
@@ -632,17 +713,19 @@ impl Frame {
                 .items_center()
                 .gap(px(7.))
                 .child(
-                    crate::theme::icon(next.icon)
+                    crate::theme::icon(if titled { next.icon } else { "clock" })
                         .size(px(14.))
                         .flex_none()
                         .text_color(tint),
                 )
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tint)
-                        .child(next.title.clone()),
-                )
+                .when(titled, |line| {
+                    line.child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(tint)
+                            .child(next.title.clone()),
+                    )
+                })
                 .when(!next.detail.is_empty(), |line| {
                     line.child(div().text_color(colors.text).child(next.detail.clone()))
                 })
@@ -682,25 +765,19 @@ impl Frame {
                     Entry::CheckIn(false) => "tournaments.teams.undoCheckIn",
                     Entry::Withdraw => "tournaments.action.withdraw",
                 };
-                crate::controls::button(key)
-                    .h(px(34.))
+                // Leaving is as much of a button as entering, only quieter. It
+                // may stand on the picture, which must not show through.
+                let button = crate::controls::button(key)
+                    .min_w(px(200.))
+                    .h(px(48.))
+                    .text_size(px(15.))
                     .disabled(self.busy)
                     .label(t(key))
                     .when(matches!(action, Entry::SignUp), |button| {
-                        button
-                            .primary()
-                            .min_w(px(200.))
-                            .h(px(48.))
-                            .text_size(px(15.))
-                            .icon(IconName::Plus)
+                        button.primary().icon(IconName::Plus)
                     })
                     .when(matches!(action, Entry::CheckIn(true)), |button| {
-                        button
-                            .primary()
-                            .min_w(px(200.))
-                            .h(px(48.))
-                            .text_size(px(15.))
-                            .icon(IconName::Check)
+                        button.primary().icon(IconName::Check)
                     })
                     .on_click(cx.listener(move |this, _, window, cx| match action {
                         Entry::SignUp => this.launch_signup(&tournament_id, window, cx),
@@ -717,11 +794,19 @@ impl Frame {
                             },
                             cx,
                         ),
-                    }))
+                    }));
+                div()
+                    .rounded(colors.radius("md"))
+                    .bg(colors.surface_raised)
+                    .child(button)
             }))
             .when(!self.logged_in, |node| {
                 node.child(
                     div()
+                        .px(px(10.))
+                        .py(px(6.))
+                        .rounded(colors.radius("md"))
+                        .bg(colors.surface)
                         .text_size(px(12.))
                         .text_color(colors.muted)
                         .child(t("tournaments.action.signInFirst")),
@@ -1139,19 +1224,10 @@ impl TournamentsView {
     }
 }
 
-fn visible_sections(
-    state: &TourneyState,
-    event: &Tourney,
-    organiser: bool,
-) -> Vec<(Section, Option<(String, bool)>)> {
+fn visible_sections(event: &Tourney, organiser: bool) -> Vec<(Section, Option<(String, bool)>)> {
     let has_teams = event.teams_are_self_organised()
         || !event.teams.is_empty()
         || sections::shows_draft(event, organiser);
-    let unread = if state.chat_rooms.is_empty() {
-        event.my_unread_count
-    } else {
-        state.unread_total()
-    };
     let mut total_vetoes = 0;
     let mut open_vetoes = 0;
     let mut owed = 0;
@@ -1185,20 +1261,11 @@ fn visible_sections(
                 Section::News if !event.news.is_empty() => {
                     Some((event.news.len().to_string(), event.unread_news() > 0))
                 }
+                // Never how many: only that somebody in there asks for the reader.
                 Section::Chat if organiser && event.chat_ping_count > 0 => {
-                    Some((event.chat_ping_count.to_string(), true))
+                    Some(("!".to_owned(), true))
                 }
-                Section::Chat if event.my_mention_count > 0 => {
-                    Some((event.my_mention_count.to_string(), true))
-                }
-                Section::Chat if unread > 0 => Some((
-                    if unread > 9 {
-                        "9+".into()
-                    } else {
-                        unread.to_string()
-                    },
-                    false,
-                )),
+                Section::Chat if event.my_mention_count > 0 => Some(("@".to_owned(), true)),
                 Section::Vetoes if !event.status.has_bracket() || total_vetoes == 0 => return None,
                 Section::Vetoes if owed > 0 => Some((format!("{open_vetoes} · {owed}"), true)),
                 Section::Vetoes if open_vetoes > 0 => Some((open_vetoes.to_string(), false)),

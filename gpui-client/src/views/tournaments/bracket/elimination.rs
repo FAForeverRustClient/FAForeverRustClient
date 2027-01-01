@@ -13,10 +13,10 @@ use presentation::{column_label, columns, deepest_round, division, phantom, pitc
 
 /// The least a round column is given, and with the organiser's round controls in
 /// its header.
-const COLUMN_WIDTH: f32 = 300.;
-const ORGANISER_COLUMN_WIDTH: f32 = 340.;
-/// A short bracket spreads over the page, but no card gets wider than reads well.
-const WIDEST_COLUMN: f32 = 440.;
+const COLUMN_WIDTH: f32 = 264.;
+const ORGANISER_COLUMN_WIDTH: f32 = 304.;
+/// A short bracket spreads out, but no card gets wider than reads well.
+const WIDEST_COLUMN: f32 = 352.;
 /// The web's column padding, and the elbow a column with lines into it adds
 /// on the left (`--col-pad`, `--elbow`).
 const COLUMN_PAD: f32 = 14.;
@@ -55,8 +55,37 @@ pub(super) fn column_width(organiser: bool, rounds: usize, width: Pixels) -> f32
         COLUMN_WIDTH
     };
     // The page keeps a scrollbar's width free at its right edge.
-    let share = (f32::from(width) - 24.) / rounds.max(1) as f32;
+    let share = 0.8 * (f32::from(width) - 24.) / rounds.max(1) as f32;
     share.floor().clamp(least, WIDEST_COLUMN)
+}
+
+/// The rounds of the longest side of a tree.
+fn longest(sides: &[Vec<presentation::Column<'_>>]) -> usize {
+    sides
+        .iter()
+        .map(|side| {
+            side.iter()
+                .filter(|column| column.matches.iter().any(|entry| !phantom(entry)))
+                .count()
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// How wide the tree of these matches is drawn, if they make one.
+pub(super) fn tree_width(entries: &[TourneyMatch], organiser: bool, width: Pixels) -> Option<f32> {
+    let sides = columns(entries.iter().filter(|entry| {
+        matches!(
+            entry.bracket,
+            BracketSide::Winners | BracketSide::Losers | BracketSide::GrandFinal
+        )
+    }));
+    let tree = entries
+        .iter()
+        .any(|entry| matches!(entry.bracket, BracketSide::Winners | BracketSide::Losers));
+    let rounds = longest(&sides);
+    (tree && rounds > 0)
+        .then(|| (rounds as f32 * column_width(organiser, rounds, width) + 2.).max(640.))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1028,19 +1057,7 @@ pub(super) fn render(
             continue;
         }
         // The boards of one tree are ruled alike, by the one with most rounds.
-        let column_width = column_width(
-            organiser,
-            sides
-                .iter()
-                .map(|side| {
-                    side.iter()
-                        .filter(|column| column.matches.iter().any(|entry| !phantom(entry)))
-                        .count()
-                })
-                .max()
-                .unwrap_or(1),
-            d.width,
-        );
+        let column_width = column_width(organiser, longest(&sides), d.width);
         let has_losers = sides
             .iter()
             .flatten()
@@ -1143,47 +1160,41 @@ pub(super) fn render(
                 .filter(|entry| !phantom(entry))
                 .map(|entry| {
                     let title = t("tournaments.bracket.colThirdPlace");
-                    stack(colors)
-                        .gap(colors.space(1))
-                        .child(
-                            actions(colors)
-                                .w(px(card_width(column_width, 1)))
-                                .flex_nowrap()
-                                .gap(px(6.))
-                                .child(
-                                    heading("third-place", title.clone())
-                                        .min_w_0()
-                                        .flex_1()
-                                        .truncate()
-                                        .text_size(px(12.)),
+                    (
+                        actions(colors)
+                            .w_full()
+                            .flex_nowrap()
+                            .gap(px(6.))
+                            .child(
+                                heading("third-place", title.clone())
+                                    .min_w_0()
+                                    .flex_1()
+                                    .truncate()
+                                    .text_size(px(13.)),
+                            )
+                            .child(
+                                muted(
+                                    numbered("tournaments.matches.bestOf", "count", entry.best_of),
+                                    colors,
                                 )
-                                .child(
-                                    muted(
-                                        numbered(
-                                            "tournaments.matches.bestOf",
-                                            "count",
-                                            entry.best_of,
-                                        ),
-                                        colors,
-                                    )
-                                    .flex_none()
-                                    .text_size(px(11.)),
-                                )
-                                .child(pools::round_tools(
-                                    event,
-                                    (entry.bracket, entry.round),
-                                    &title,
-                                    entry.best_of,
-                                    state,
-                                    d,
-                                    organiser,
-                                )),
-                        )
-                        .child(Card::for_match(event, entry, state, d).render(
+                                .flex_none()
+                                .text_size(px(11.)),
+                            )
+                            .child(pools::round_tools(
+                                event,
+                                (entry.bracket, entry.round),
+                                &title,
+                                entry.best_of,
+                                state,
+                                d,
+                                organiser,
+                            )),
+                        Card::for_match(event, entry, state, d).render(
                             card_width(column_width, 1),
                             colors,
                             cx,
-                        ))
+                        ),
+                    )
                 });
             let has_third = extra.is_some();
             let side_heading = match side_key {
@@ -1301,7 +1312,8 @@ pub(super) fn board(
     headers: Vec<Div>,
     columns: Vec<Vec<Card>>,
     pitch: Vec<f32>,
-    extra: Option<Div>,
+    // The match for third place: the head of its column, and its card.
+    extra: Option<(Div, Stateful<Div>)>,
     d: &DetailContext<'_>,
     cx: &App,
 ) -> Div {
@@ -1454,13 +1466,27 @@ pub(super) fn board(
                             BOARD_HEIGHT
                         },
                     )))
-                    .children(extra.map(|extra| {
-                        div()
-                            .flex()
-                            .justify_end()
-                            .pr(px(14.))
-                            .pb(colors.space(3))
-                            .child(div().w(px(card_width(column_width, 1))).child(extra))
+                    .children(extra.map(|(head, card)| {
+                        // Under the final and headed like it: one more round of
+                        // the last column.
+                        div().relative().flex().justify_end().child(
+                            div()
+                                .w(px(column_width))
+                                .child(
+                                    div()
+                                        .min_h(px(44.))
+                                        .flex()
+                                        .items_center()
+                                        .pl(px(inset(1)))
+                                        .pr(px(COLUMN_PAD))
+                                        .border_t_1()
+                                        .border_b_1()
+                                        .border_l_1()
+                                        .border_color(colors.border)
+                                        .child(head),
+                                )
+                                .child(div().pl(px(inset(1))).py(px(13.)).child(card)),
+                        )
                     })),
             ),
     )

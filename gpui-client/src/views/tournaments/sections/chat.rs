@@ -127,6 +127,8 @@ pub(super) struct Room {
     placeholder: String,
     /// One focus handle per room tab, so arrow keys can move between them.
     room_focus: HashMap<String, FocusHandle>,
+    /// From the head of the room to its composer.
+    space: Pixels,
 }
 
 impl Room {
@@ -155,6 +157,7 @@ impl Room {
             sending: false,
             placeholder: String::new(),
             room_focus: HashMap::new(),
+            space: px(600.),
         }
     }
 
@@ -538,7 +541,7 @@ impl Render for Room {
                 });
             }
             if many {
-                tabs = Some(self.room_list(&room, side_by_side, &colors, window, cx));
+                tabs = Some(self.room_list(&room, side_by_side, &colors, cx));
             }
         }
 
@@ -569,14 +572,28 @@ impl Render for Room {
         // and the line to answer in at the bottom. The pinned room stands in a
         // panel that has the frame already.
         let edge = self.edge();
-        body = body.min_w_0().gap(px(0.)).when(!self.pinned, |body| {
-            body.flex_1()
-                .overflow_hidden()
-                .rounded(colors.radius("lg"))
-                .border_1()
-                .border_color(colors.border)
-                .bg(colors.surface)
-        });
+        // All the window has for it. The panel around the pinned room brings its
+        // own border, and in a narrow window the rooms stand above.
+        let height = if self.pinned {
+            self.space - px(2.)
+        } else if side_by_side || tabs.is_none() {
+            self.space
+        } else {
+            (self.space - px(216.)).max(px(260.))
+        };
+        body = body
+            .min_w_0()
+            .gap(px(0.))
+            .h(height)
+            .min_h(height)
+            .when(!self.pinned, |body| {
+                body.flex_1()
+                    .overflow_hidden()
+                    .rounded(colors.radius("lg"))
+                    .border_1()
+                    .border_color(colors.border)
+                    .bg(colors.surface)
+            });
         body = body.child(
             actions(&colors)
                 .flex_nowrap()
@@ -777,7 +794,8 @@ impl Render for Room {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .h(self.log_height(room.pinned.is_some(), window))
+                    .flex_1()
+                    .min_h_0()
                     .child(muted(
                         t(if matches!(room.status, TourneyLoadStatus::Loading) {
                             "tournaments.chat.loading"
@@ -788,7 +806,7 @@ impl Render for Room {
                     )),
             );
         } else {
-            body = body.child(self.log(active, &room, &found, &colors, window, cx));
+            body = body.child(self.log(active, &room, &found, &colors, cx));
         }
         if can_post {
             body = body.child(
@@ -982,23 +1000,16 @@ impl Room {
         px(if self.pinned { 10. } else { 16. })
     }
 
-    /// What the window leaves between the head of the page and the composer. A
-    /// short conversation takes only the room it needs, unless another room is
-    /// pinned beside it: then both are as tall.
-    fn log_height(&self, beside: bool, window: &Window) -> Pixels {
-        let full = (window.viewport_size().height - px(440.)).clamp(px(220.), px(860.));
-        if beside {
-            return full;
+    pub(super) fn space(&self) -> Pixels {
+        self.space
+    }
+
+    /// The height the room has from its head to its composer.
+    pub(super) fn set_space(&mut self, space: Pixels, cx: &mut Context<Self>) {
+        if (self.space - space).abs() >= px(1.) {
+            self.space = space;
+            cx.notify();
         }
-        let lines = self
-            .posts
-            .iter()
-            .map(|post| {
-                let wrapped = post.body.chars().count() / 90 + post.body.matches('\n').count();
-                30. + 21. * wrapped as f32 + if post.reply_to.is_some() { 19. } else { 0. }
-            })
-            .sum::<f32>();
-        full.min(px((lines + 60.).max(240.)))
     }
 
     /// The rooms in groups that open and close, a round each: an event has one
@@ -1009,7 +1020,6 @@ impl Room {
         room: &RoomSnapshot,
         side_by_side: bool,
         colors: &Tokens,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         // The first round still being played is open, and the open room's.
@@ -1090,7 +1100,10 @@ impl Room {
                 .role(Role::TabList)
                 .aria_label(t("tournaments.chat.roomsAria"))
                 .max_h(if side_by_side {
-                    self.log_height(true, window) - px(60.)
+                    // The organisers stand below.
+                    let below = room.organisers.len() as f32 * 28.
+                        + if room.prestart { 260. } else { 130. };
+                    (self.space - px(below)).max(px(160.))
                 } else {
                     px(200.)
                 })
@@ -1451,7 +1464,6 @@ impl Room {
         room: &RoomSnapshot,
         found: &[usize],
         colors: &Tokens,
-        window: &Window,
         cx: &Context<Self>,
     ) -> Div {
         let can_post = room.can_post && !active.done;
@@ -1471,7 +1483,6 @@ impl Room {
             .iter()
             .map(|name| name.to_lowercase())
             .collect::<HashSet<_>>();
-        let height = self.log_height(room.pinned.is_some(), window);
         let edge = self.edge();
         let compact = self.pinned;
         let avatars = self.avatars(cx);
@@ -1780,16 +1791,19 @@ impl Room {
                     .child(row)
                     .into_any_element()
             })
-            .h(height),
+            .size_full(),
         )
         // The time must not run under the scrollbar.
         .with_gutter();
         div()
             .relative()
+            .flex_1()
+            .min_h_0()
             .min_w_0()
             .child(
                 div()
                     .id("room-log")
+                    .size_full()
                     .role(Role::List)
                     .focusable()
                     .overflow_hidden()
