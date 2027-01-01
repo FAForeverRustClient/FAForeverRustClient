@@ -9,9 +9,7 @@ use gpui_kit::component::tooltip::Tooltip;
 
 use crate::i18n::t_count;
 use crate::views::maps::vault;
-use crate::views::maps::vault;
 use crate::views::player_menu::player_name;
-use crate::views::search_bar::{self, SearchBar};
 use crate::views::search_bar::{self, SearchBar};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 
