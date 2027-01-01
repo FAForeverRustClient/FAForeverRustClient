@@ -885,7 +885,6 @@ impl EventRow {
                                 status,
                                 tone,
                                 self.status == TourneyStatus::Running && !self.abandoned,
-                                colors,
                             ))
                             .children(clock.map(|clock| {
                                 div()

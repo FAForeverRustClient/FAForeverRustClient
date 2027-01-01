@@ -556,7 +556,6 @@ impl Frame {
             t(status),
             tone,
             self.status == TourneyStatus::Running && !self.abandoned,
-            colors,
         );
         let gutter = colors.space(2) * 3.;
         let quiet = || {

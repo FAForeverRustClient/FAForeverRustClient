@@ -50,7 +50,7 @@ pub(super) fn series_tone(series: SeriesColour, plain: Hsla, colors: &Tokens) ->
     }
 }
 
-pub(super) fn status_dot(label: String, tone: Hsla, running: bool, colors: &Tokens) -> Div {
+pub(super) fn status_dot(label: String, tone: Hsla, running: bool) -> Div {
     div()
         .flex()
         .items_center()
@@ -75,6 +75,24 @@ pub(super) fn status_dot(label: String, tone: Hsla, running: bool, colors: &Toke
                 }),
         )
         .child(label)
+}
+
+pub(super) fn kind(competition: Competition, team_size: i32, bracket: BracketKind) -> String {
+    if competition == Competition::FreeForAll {
+        return t("tournaments.format.freeForAll");
+    }
+    let bracket = match bracket {
+        BracketKind::Single => "tournaments.format.singleElimination",
+        BracketKind::Double => "tournaments.format.doubleElimination",
+        BracketKind::Swiss => "tournaments.bracketKind.swiss",
+    };
+    t_args(
+        "tournaments.format.kind",
+        &[
+            ("size", &format!("{team_size}v{team_size}")),
+            ("bracket", &t(bracket)),
+        ],
+    )
 }
 
 /// The format as a sentence starts it, "2v2 · single elimination", or
