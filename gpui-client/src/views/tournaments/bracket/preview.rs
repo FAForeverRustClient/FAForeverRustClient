@@ -281,7 +281,11 @@ pub(super) fn render(
     };
     let mut body = stack(colors).child(
         page_panel(colors)
-            .child(panel_label("bracket-preview", t("tournaments.preview.title"), colors))
+            .child(panel_label(
+                "bracket-preview",
+                t("tournaments.preview.title"),
+                colors,
+            ))
             .child(muted(
                 t_args("tournaments.preview.note", &[("cap", &cap)]),
                 colors,
