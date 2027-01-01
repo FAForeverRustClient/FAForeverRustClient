@@ -431,7 +431,11 @@ impl MapsView {
                     || self.browse_pages != maps.browse_total_pages
                     || self.browse_total != maps.browse_total_records;
                 let status_changed = self.browse_status != maps.browse_status
-                    || self.installed_status != maps.installed_status
+                    || scan_display_changed(
+                        self.section,
+                        &self.installed_status,
+                        &maps.installed_status,
+                    )
                     || self.catalogue_status != maps.vault_status
                     || self.install != maps.install_status
                     || self.visibility != maps.visibility_status;
@@ -536,19 +540,18 @@ impl MapsView {
     fn refresh_results(&mut self) {
         let current = &self.filters[self.section_index()];
         let page_size = self.page_size as usize;
-        let (mut results, before_install_filter) = if !self.online() {
-            let local = current.installed_results(&self.installed, &self.index, &self.favorites);
-            (
-                local
-                    .into_iter()
-                    .filter(|map| self.terrain.matches(&map.folder_name))
-                    .map(MapItem::Installed)
-                    .collect::<Vec<_>>(),
-                0,
-            )
-        } else {
-            let query = self.query();
-            let local = self.local_results();
+        let local = self.local_results();
+        let query = self.online().then(|| self.query());
+        // Keep only references until filtering and paging are complete. In
+        // particular, installed maps can each carry a long description.
+        let mut page_range = |len: usize| {
+            self.result_total = Some(len);
+            self.total_pages = (len.div_ceil(page_size) as u32).max(1);
+            self.page = self.page.clamp(1, self.total_pages);
+            let start = (self.page as usize - 1) * page_size;
+            start..(start + page_size).min(len)
+        };
+        self.results = if let Some(query) = query {
             let catalogue;
             let source: &[CatalogueMap] = if local {
                 catalogue = current.catalogue_results(
@@ -574,32 +577,36 @@ impl MapsView {
                             .install_filter
                             .matches(is_installed(&map.folder_name, &self.installed_folders))
                 })
-                .cloned()
-                .map(MapItem::Vault)
                 .collect::<Vec<_>>();
-            (shown, source.len())
-        };
-        self.unfiltered_count = before_install_filter;
-        if self.local_results() {
-            self.result_total = Some(results.len());
-            self.total_pages = (results.len().div_ceil(page_size) as u32).max(1);
-            self.page = self.page.clamp(1, self.total_pages);
-            results = results
-                .into_iter()
-                .skip((self.page as usize - 1) * page_size)
-                .take(page_size)
-                .collect();
+            self.unfiltered_count = source.len();
+            let range = if local {
+                page_range(shown.len())
+            } else {
+                let mut existing = self.browse_query.clone();
+                existing.page = self.page;
+                let same_query = existing == query;
+                self.total_pages =
+                    self.browse_pages.filter(|_| same_query).unwrap_or(1).max(1) as u32;
+                self.result_total = self
+                    .browse_total
+                    .filter(|_| same_query && current.install_filter.is_any())
+                    .and_then(|value| usize::try_from(value).ok());
+                0..shown.len()
+            };
+            shown[range]
+                .iter()
+                .map(|&map| MapItem::Vault(map.clone()))
+                .collect()
         } else {
-            let mut existing = self.browse_query.clone();
-            existing.page = self.page;
-            let same_query = existing == self.query();
-            self.total_pages = self.browse_pages.filter(|_| same_query).unwrap_or(1).max(1) as u32;
-            self.result_total = self
-                .browse_total
-                .filter(|_| same_query && current.install_filter.is_any())
-                .and_then(|value| usize::try_from(value).ok());
-        }
-        self.results = results;
+            self.unfiltered_count = 0;
+            let mut shown =
+                current.installed_results(&self.installed, &self.index, &self.favorites);
+            shown.retain(|map| self.terrain.matches(&map.folder_name));
+            shown[page_range(shown.len())]
+                .iter()
+                .map(|&map| MapItem::Installed(map.clone()))
+                .collect()
+        };
     }
 
     fn wide(window: &Window) -> bool {
@@ -720,6 +727,19 @@ impl MapsView {
     }
 }
 
+// A rescan runs on every visit. The vault shows only a scan failure notice,
+// while Installed also uses the status for its empty state and refresh button.
+// Changes to the actual installed list are handled separately.
+fn scan_display_changed(section: MapsSection, old: &MapListStatus, new: &MapListStatus) -> bool {
+    match section {
+        MapsSection::Vault => {
+            matches!(old, MapListStatus::Failed { .. })
+                != matches!(new, MapListStatus::Failed { .. })
+        }
+        MapsSection::Installed => old != new,
+    }
+}
+
 fn official_map(folder: &str) -> bool {
     faf_domain::state::training::official_map_name(folder).is_some()
 }
@@ -743,4 +763,31 @@ pub fn show_in_vault(core: &Entity<Core>, name: impl Into<String>, cx: &mut App)
     core.dispatch(NavCommand::SelectMapsSection {
         section: MapsSection::Vault,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{scan_display_changed, MapListStatus, MapsSection};
+
+    #[test]
+    fn scan_status_only_redraws_visible_changes() {
+        use MapListStatus::{Failed, Loading, Ready};
+        let failed = Failed {
+            reason: "scan failed".into(),
+        };
+        assert!(!scan_display_changed(MapsSection::Vault, &Ready, &Loading));
+        assert!(!scan_display_changed(MapsSection::Vault, &Loading, &Ready));
+        assert!(scan_display_changed(MapsSection::Vault, &Loading, &failed));
+        assert!(scan_display_changed(MapsSection::Vault, &failed, &Ready));
+        assert!(scan_display_changed(
+            MapsSection::Installed,
+            &Ready,
+            &Loading
+        ));
+        assert!(scan_display_changed(
+            MapsSection::Installed,
+            &Loading,
+            &Ready
+        ));
+    }
 }

@@ -1741,6 +1741,15 @@ impl Switch {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::http::pictures::begin_frame(window, cx);
+        if let Some(signal) = cx
+            .try_global::<crate::Startup>()
+            .and_then(|s| s.first_frame.take())
+        {
+            cx.defer(move |cx| {
+                let _ = signal.send(());
+                crate::views::news::preload(cx);
+            });
+        }
         if self.ready
             && cx
                 .try_global::<crate::Startup>()

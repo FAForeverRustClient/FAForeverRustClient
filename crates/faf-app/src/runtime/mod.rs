@@ -739,6 +739,12 @@ impl App {
 }
 
 impl AppLoop {
+    /// Let the first window draw before the settings load scans the game
+    /// cache and checks for updates. Reading preferences stays immediate.
+    pub fn defer_startup_maintenance(&mut self, first_frame: tokio::sync::watch::Receiver<()>) {
+        self.ctx.settings.first_frame = Some(first_frame);
+    }
+
     /// Drive the loop until all command senders are dropped.
     ///
     /// Each command is handled on its own task so a slow effect (e.g. an

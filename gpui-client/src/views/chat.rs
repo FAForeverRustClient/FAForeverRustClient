@@ -61,6 +61,7 @@ pub struct ChatView {
     core: Entity<Core>,
     model: ChatModel,
     held: HeldChanges,
+    pending_frame: Option<StateChanged>,
     /// The settings the model was last built with. See [`settings_changed`].
     settings: SettingsState,
     today: (i64, u32, u32),
@@ -99,7 +100,6 @@ pub struct ChatView {
     /// Whether the open map preview's name was just copied.
     map_preview_copied: bool,
     maps: MapIndex,
-    maps_dirty: bool,
     previews: PreviewCache,
     typing: bool,
     expiry_task: Option<Task<()>>,
@@ -239,9 +239,6 @@ impl ChatView {
                 &core,
                 window,
                 |this, _, event: &StateChanged, window, cx| {
-                    if event.touches(Slice::Maps) {
-                        this.maps_dirty = true;
-                    }
                     if [
                         Slice::Chat,
                         Slice::Settings,
@@ -255,11 +252,14 @@ impl ChatView {
                     .into_iter()
                     .any(|slice| event.touches(slice))
                     {
-                        this.refresh(Some(event), window, cx);
+                        this.on_state_change(event, window, cx);
                     }
                 },
             ),
             cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.flush_pending_frame(window, cx);
+                }
                 this.model
                     .prepared
                     .iter_mut()
@@ -292,6 +292,7 @@ impl ChatView {
             core,
             model: ChatModel::default(),
             held: HeldChanges::default(),
+            pending_frame: None,
             settings: SettingsState::default(),
             today: today_key(),
             log_scrollbar: crate::scrollbars::ListScrollbar::new(log.clone()),
@@ -326,7 +327,6 @@ impl ChatView {
             map_preview: None,
             map_preview_copied: false,
             maps: MapIndex::default(),
-            maps_dirty: true,
             previews: PreviewCache::default(),
             typing: false,
             expiry_task: None,
@@ -342,6 +342,43 @@ impl ChatView {
 
     pub(super) fn dispatch(&self, cx: &App, command: impl Into<faf_domain::AppCommand>) {
         self.core.read(cx).dispatch(command);
+    }
+
+    // Keep the backend and notification subscriptions live. Only the roster
+    // and message projection can wait for the window's next visible frame.
+    fn on_state_change(
+        &mut self,
+        event: &StateChanged,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.model.showing
+            && !event.touches(Slice::Nav)
+            && !event.touches(Slice::Auth)
+            && !window.is_window_active()
+            && crate::exit::window_hidden(window, true)
+        {
+            if let Some(pending) = &mut self.pending_frame {
+                pending.0.extend(&event.0);
+            } else {
+                self.pending_frame = Some(StateChanged(event.0.clone()));
+                let view = cx.weak_entity();
+                window.on_next_frame(move |window, cx| {
+                    let _ = view.update(cx, |this, cx| this.flush_pending_frame(window, cx));
+                });
+            }
+        } else if let Some(mut pending) = self.pending_frame.take() {
+            pending.0.extend(&event.0);
+            self.refresh(Some(&pending), window, cx);
+        } else {
+            self.refresh(Some(event), window, cx);
+        }
+    }
+
+    fn flush_pending_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(pending) = self.pending_frame.take() {
+            self.refresh(Some(&pending), window, cx);
+        }
     }
 
     fn sync_localized_placeholders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -410,18 +447,9 @@ impl ChatView {
                     if let Some(held) = self.held.take() {
                         slices.extend(held.0);
                     }
-                    // Keep Nav for a full rebuild if day labels or maps are stale.
-                    if !self.model.active.name.is_empty()
-                        && !self.maps_dirty
-                        && self.today == today_key()
-                    {
+                    // Keep Nav for a full rebuild if day labels are stale.
+                    if !self.model.active.name.is_empty() && self.today == today_key() {
                         slices.remove(&Slice::Nav);
-                        if slices.is_empty() {
-                            self.model.showing = true;
-                            self.mark_read(window, cx);
-                            self.schedule_expiry(window, cx);
-                            return;
-                        }
                     }
                     self.model.showing = true;
                     combined_event = Some(StateChanged(slices));
@@ -430,6 +458,16 @@ impl ChatView {
         }
         let effective = combined_event.as_ref().or(event);
         let touched = |slice| effective.is_none_or(|event| event.touches(slice));
+        // Game cards read map art and titles at render time. A folder scan
+        // or a new preview doesn't change the roster or message history.
+        if touched(Slice::Maps) {
+            self.core
+                .read(cx)
+                .read(|state| self.maps.refresh(&state.maps.vault));
+        }
+        if touched(Slice::Maps) || touched(Slice::MapGenerator) {
+            cx.notify();
+        }
         // Reading a line moves the channel's read marker, which is a setting
         // too. Alone it must not cost the rebuild a real setting does.
         let settings = touched(Slice::Settings) && {
@@ -447,14 +485,16 @@ impl ChatView {
                 Slice::Settings,
                 Slice::Social,
                 Slice::Lobby,
-                Slice::Maps,
-                Slice::MapGenerator,
                 Slice::Nav,
                 Slice::Auth,
             ]
             .into_iter()
             .any(touched)
         {
+            if combined_event.is_some() {
+                self.mark_read(window, cx);
+                self.schedule_expiry(window, cx);
+            }
             return;
         }
         // The open games change many times a second in a busy lobby, and
@@ -464,8 +504,6 @@ impl ChatView {
                 Slice::Chat,
                 Slice::Settings,
                 Slice::Social,
-                Slice::Maps,
-                Slice::MapGenerator,
                 Slice::Nav,
                 Slice::Auth,
             ]
@@ -495,16 +533,9 @@ impl ChatView {
         // A busy channel delivers a line every second or two; most are
         // only that, new lines at the end.
         let chat_update = touched(Slice::Chat)
-            && ![
-                Slice::Settings,
-                Slice::Social,
-                Slice::Maps,
-                Slice::MapGenerator,
-                Slice::Nav,
-                Slice::Auth,
-            ]
-            .into_iter()
-            .any(touched);
+            && ![Slice::Settings, Slice::Social, Slice::Nav, Slice::Auth]
+                .into_iter()
+                .any(touched);
         if effective.is_some()
             && chat_update
             && self.append_lines(touched(Slice::Lobby), window, cx)
@@ -524,7 +555,6 @@ impl ChatView {
             }
             return;
         }
-        let refresh_maps = self.maps_dirty;
         // Parts of the last model still current: it was kept up to date
         // (built while showing) and nothing they come from changed.
         let current = effective.is_some() && self.model.showing;
@@ -543,14 +573,8 @@ impl ChatView {
                         .games(&state.lobby.games, &state.lobby.live_games)
                 }),
             };
-            if refresh_maps {
-                self.maps.refresh(&state.maps.vault);
-            }
             ChatModel::rebuild(state, self.roster.board, reuse)
         });
-        if refresh_maps {
-            self.maps_dirty = false;
-        }
         let next_today = today_key();
         let day_changed = self.today != next_today;
         self.today = next_today;

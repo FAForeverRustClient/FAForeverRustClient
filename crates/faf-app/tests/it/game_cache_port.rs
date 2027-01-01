@@ -8,7 +8,8 @@ use async_trait::async_trait;
 use faf_app::infra::fake_ports;
 use faf_app::ports::GameCachePort;
 use faf_app::{App, Ports};
-use faf_domain::state::{GameCacheInfo, SettingsCommand};
+use faf_domain::state::{GameCacheInfo, SettingsCommand, SettingsEvent};
+use faf_domain::AppEvent;
 
 use crate::support;
 
@@ -41,6 +42,43 @@ fn start(cache: Arc<RecordingCache>) -> App {
         game_cache: cache,
         ..fake_ports()
     })
+}
+
+#[tokio::test]
+async fn startup_reads_preferences_before_the_first_frame_and_scans_after_it() {
+    let cache = Arc::new(RecordingCache::default());
+    let (app, mut app_loop) = App::new(
+        "test",
+        Ports {
+            game_cache: cache.clone(),
+            ..fake_ports()
+        },
+    );
+    let (frame, drawn) = tokio::sync::watch::channel(());
+    app_loop.defer_startup_maintenance(drawn);
+    let mut events = app.subscribe_shared();
+    let task = tokio::spawn(app_loop.run());
+    let load = app.dispatch_and_wait(SettingsCommand::Load.into());
+    tokio::pin!(load);
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            tokio::select! {
+                _ = &mut load => panic!("load completed before the first frame"),
+                event = events.recv() => {
+                    if matches!(&*event.unwrap(), AppEvent::Settings(SettingsEvent::Loaded { .. })) {
+                        break;
+                    }
+                }
+            }
+        }
+        assert!(cache.calls.lock().unwrap().is_empty());
+        frame.send(()).unwrap();
+        load.await.unwrap();
+        assert_eq!(cache.calls.lock().unwrap().last(), Some(&"inspect"));
+    })
+    .await
+    .expect("settings load stalled");
+    task.abort();
 }
 
 #[tokio::test]

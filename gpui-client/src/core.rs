@@ -321,13 +321,15 @@ impl Core {
         let app = self.app.clone();
         cx.spawn(async move |this, cx| {
             let result = bootstrap(&app).await;
-            let _ = this.update(cx, |core, cx| {
-                core.startup_in_progress = false;
-                core.startup_error = result.err();
-                cx.emit(StartupChanged);
-            });
+            let _ = this.update(cx, |core, cx| core.finish_startup(result, cx));
         })
         .detach();
+    }
+
+    fn finish_startup(&mut self, result: Result<(), String>, cx: &mut Context<Self>) {
+        self.startup_in_progress = false;
+        self.startup_error = result.err();
+        cx.emit(StartupChanged);
     }
 
     /// Whether the running game's window is in front (`App::game_is_focused`).
@@ -417,8 +419,17 @@ async fn bootstrap(app: &CoreApp) -> Result<(), String> {
     app.dispatch_and_wait(SessionCommand::Hello.into()).await
 }
 
-/// Start the core and its event bridge. Call once, from inside `Application::run`.
+#[cfg(test)]
 pub fn start(cx: &mut gpui_kit::App) -> (Entity<Core>, Runtime) {
+    let (_, drawn) = tokio::sync::watch::channel(());
+    prepare(drawn)(cx)
+}
+
+/// Start the backend before graphics initialization. Its event bridge queues
+/// changes until the UI can attach, even if a session restores immediately.
+pub fn prepare(
+    drawn: tokio::sync::watch::Receiver<()>,
+) -> impl FnOnce(&mut gpui_kit::App) -> (Entity<Core>, Runtime) {
     // The environment first: the ports read their addresses as they are built.
     let environment = faf_app::infra::environment::load();
     tracing::info!(?environment, "FAF environment");
@@ -434,17 +445,21 @@ pub fn start(cx: &mut gpui_kit::App) -> (Entity<Core>, Runtime) {
     if !cfg!(windows) {
         faf_app::infra::offer_no_installers();
     }
-    let (core, runtime) = start_with_ports(faf_app::infra::ports_from_env, cx);
-    runtime.0.spawn(async {
-        faf_app::infra::prefetch_ice_adapters();
-    });
-    (core, runtime)
+    prepare_with_ports(faf_app::infra::ports_from_env, Some(drawn))
 }
 
+#[cfg(test)]
 pub(crate) fn start_with_ports(
     ports: impl FnOnce() -> faf_app::Ports,
     cx: &mut gpui_kit::App,
 ) -> (Entity<Core>, Runtime) {
+    prepare_with_ports(ports, None)(cx)
+}
+
+fn prepare_with_ports(
+    ports: impl FnOnce() -> faf_app::Ports,
+    drawn: Option<tokio::sync::watch::Receiver<()>>,
+) -> impl FnOnce(&mut gpui_kit::App) -> (Entity<Core>, Runtime) {
     let mut builder = tokio::runtime::Builder::new_multi_thread();
     // Debug vault requests can also exceed 1 MiB on the worker, which
     // has a separate stack from the Windows message loop.
@@ -457,12 +472,19 @@ pub(crate) fn start_with_ports(
         .expect("start the tokio runtime");
     let _entered = runtime.enter();
 
-    let (app, app_loop) = CoreApp::new(env!("CARGO_PKG_VERSION"), ports());
+    let (app, mut app_loop) = CoreApp::new(env!("CARGO_PKG_VERSION"), ports());
+    if let Some(mut drawn) = drawn {
+        app_loop.defer_startup_maintenance(drawn.clone());
+        runtime.spawn(async move {
+            let _ = drawn.changed().await;
+            faf_app::infra::prefetch_ice_adapters();
+        });
+    }
     let app = Arc::new(app);
-    runtime.spawn(app_loop.run());
 
     let (tx, mut rx) = mpsc::unbounded_channel::<Slice>();
     let mut events = app.subscribe_shared();
+    runtime.spawn(app_loop.run());
     let local_replays =
         Arc::new(Mutex::new(Arc::new(app.with_state(|state| {
             LocalReplayLibrary::from_slice(1, &state.replays.local)
@@ -524,52 +546,62 @@ pub(crate) fn start_with_ports(
         }
     });
 
-    let (delivery_errors, mut errors) = mpsc::unbounded_channel::<String>();
-    let core = cx.new(|cx: &mut Context<Core>| {
-        // Every queued event is folded into one notification per wake-up.
-        let bridge = cx.spawn(async move |this, cx| {
-            while let Some(first) = rx.recv().await {
-                let mut changed = BTreeSet::from([first]);
-                while let Ok(next) = rx.try_recv() {
-                    changed.insert(next);
-                }
-                if this
-                    .update(cx, |core, cx| core.announce(changed, cx))
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        });
-        let delivery_bridge = cx.spawn(async move |this, cx| {
-            while let Some(mut reason) = errors.recv().await {
-                while let Ok(next) = errors.try_recv() {
-                    reason = next;
-                }
-                if this
-                    .update(cx, |_, cx| cx.emit(CommandDeliveryFailed(reason)))
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        });
-        Core {
-            app,
-            directory: Default::default(),
-            local_replays,
-            delivery_errors,
-            startup_in_progress: false,
-            startup_error: None,
-            #[cfg(debug_assertions)]
-            dev,
-            _bridge: bridge,
-            _delivery_bridge: delivery_bridge,
-        }
-    });
-    core.update(cx, Core::retry_startup);
+    let startup_app = app.clone();
+    let startup = runtime.spawn(async move { bootstrap(&startup_app).await });
     drop(_entered);
-    (core, Runtime(runtime))
+    move |cx| {
+        let (delivery_errors, mut errors) = mpsc::unbounded_channel::<String>();
+        let core = cx.new(|cx: &mut Context<Core>| {
+            // Every queued event is folded into one notification per wake-up.
+            let bridge = cx.spawn(async move |this, cx| {
+                while let Some(first) = rx.recv().await {
+                    let mut changed = BTreeSet::from([first]);
+                    while let Ok(next) = rx.try_recv() {
+                        changed.insert(next);
+                    }
+                    if this
+                        .update(cx, |core, cx| core.announce(changed, cx))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+            let delivery_bridge = cx.spawn(async move |this, cx| {
+                while let Some(mut reason) = errors.recv().await {
+                    while let Ok(next) = errors.try_recv() {
+                        reason = next;
+                    }
+                    if this
+                        .update(cx, |_, cx| cx.emit(CommandDeliveryFailed(reason)))
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+            Core {
+                app,
+                directory: Default::default(),
+                local_replays,
+                delivery_errors,
+                startup_in_progress: true,
+                startup_error: None,
+                #[cfg(debug_assertions)]
+                dev,
+                _bridge: bridge,
+                _delivery_bridge: delivery_bridge,
+            }
+        });
+        core.update(cx, |_, cx| {
+            cx.spawn(async move |this, cx| {
+                let result = startup.await.unwrap_or_else(|error| Err(error.to_string()));
+                let _ = this.update(cx, |core, cx| core.finish_startup(result, cx));
+            })
+            .detach();
+        });
+        (core, Runtime(runtime))
+    }
 }
 
 #[cfg(test)]

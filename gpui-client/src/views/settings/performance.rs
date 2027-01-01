@@ -299,12 +299,9 @@ impl Render for Panel {
             if let Some(startup) = cx.try_global::<crate::Startup>() {
                 if let Some(&ready) = startup.ready.get() {
                     metric("settings.perf.startup", average(ready - startup.started, 1));
-                    metric(
-                        "settings.perf.kit",
-                        average(startup.kit - startup.started, 1),
-                    );
-                    metric("settings.perf.core", average(startup.core - startup.kit, 1));
-                    metric("settings.perf.ready", average(ready - startup.core, 1));
+                    metric("settings.perf.kit", average(startup.kit, 1));
+                    metric("settings.perf.core", average(startup.core, 1));
+                    metric("settings.perf.ready", average(ready - startup.attached, 1));
                 }
             }
             metric(

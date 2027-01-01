@@ -58,13 +58,15 @@ mod window_state;
 
 use gpui_kit::*;
 
-/// Consecutive stages from process entry to the first ready screen render.
+/// Main-thread time from process entry to the first ready screen render.
 /// Includes asynchronous startup, not the time for remote content to arrive.
 struct Startup {
     started: std::time::Instant,
-    kit: std::time::Instant,
-    core: std::time::Instant,
+    kit: std::time::Duration,
+    core: std::time::Duration,
+    attached: std::time::Instant,
     ready: std::cell::OnceCell<std::time::Instant>,
+    first_frame: std::cell::Cell<Option<tokio::sync::watch::Sender<()>>>,
 }
 impl Global for Startup {}
 
@@ -103,6 +105,11 @@ fn main() {
     // every replay/link handoff.
     faf_app::infra::client_choice::claim_running(faf_domain::native::ClientKind::Native);
 
+    // Let settings and session restoration run alongside graphics setup.
+    let preparing = std::time::Instant::now();
+    let (first_frame, drawn) = tokio::sync::watch::channel(());
+    let attach = core::prepare(drawn);
+    let preparation = preparing.elapsed();
     let application = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
     // Remote pictures need a client; without one GPUI shows every `img(url)`
     // as its fallback.
@@ -141,9 +148,6 @@ fn main() {
         #[cfg(windows)]
         resource_log::start(cx);
         local_save::install(cx);
-        // News hub content is public: kick off disk + network preload right
-        // away so it runs in parallel with window creation and OAuth restore.
-        views::news::preload(cx);
         // After the kit, so its rem follows the web client's scale.
         text_scale::install(cx);
         // Held for the process lifetime so shutdown flushes the log.
@@ -154,12 +158,15 @@ fn main() {
         if let Ok(language) = std::env::var("FAF_LANG") {
             i18n::set_language(&language);
         }
-        let (core, runtime) = core::start(cx);
+        let (core, runtime) = attach(cx);
+        let attached = std::time::Instant::now();
         cx.set_global(Startup {
             started,
-            kit,
-            core: std::time::Instant::now(),
+            kit: (kit - started) - preparation,
+            core: preparation + (attached - kit),
+            attached,
             ready: Default::default(),
+            first_frame: std::cell::Cell::new(Some(first_frame)),
         });
         // The runtime lives as long as the application does.
         cx.set_global(RuntimeHolder(Some(runtime)));

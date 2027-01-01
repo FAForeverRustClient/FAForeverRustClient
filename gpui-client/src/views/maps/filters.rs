@@ -321,12 +321,12 @@ impl Filters {
         })
     }
 
-    pub fn installed_results(
+    pub fn installed_results<'a>(
         &self,
-        installed: &[InstalledMap],
+        installed: &'a [InstalledMap],
         index: &MapIndex,
         favorites: &HashSet<String>,
-    ) -> Vec<InstalledMap> {
+    ) -> Vec<&'a InstalledMap> {
         let query = &self.query;
         let name = query.search.to_lowercase();
         let author = query.author.to_lowercase();
@@ -412,7 +412,7 @@ impl Filters {
                 order.then_with(|| left_name.cmp(right_name))
             },
         );
-        results.into_iter().map(|(map, ..)| map.clone()).collect()
+        results.into_iter().map(|(map, ..)| map).collect()
     }
 
     pub fn catalogue_results(
@@ -1264,6 +1264,29 @@ mod tests {
                         cx.new(|cx| {
                             let mut view = MapsView::new(core, window, cx);
                             view._subscriptions.clear();
+                            view.section = MapsSection::Installed;
+                            view.installed = (1..=37)
+                                .rev()
+                                .map(|id| {
+                                    installed_map(&format!("map_{id}"), &format!("Map {id:02}"), 4)
+                                })
+                                .collect();
+                            view.page_size = 36;
+                            view.page = 3;
+                            view.refresh_results();
+                            assert_eq!(
+                                (view.page, view.total_pages, view.result_total),
+                                (2, 2, Some(37))
+                            );
+                            assert_eq!(view.results.len(), 1);
+                            assert_eq!(view.results[0].name(), "Map 37");
+                            view.installed.clear();
+                            view.refresh_results();
+                            assert_eq!(
+                                (view.page, view.total_pages, view.result_total),
+                                (1, 1, Some(0))
+                            );
+                            assert!(view.results.is_empty());
                             view.section = MapsSection::Vault;
                             view.browse_status = MapListStatus::Loading;
                             let rows = (1..=36)
@@ -1560,7 +1583,7 @@ mod tests {
             filters
                 .installed_results(&installed, &index, &none)
                 .into_iter()
-                .map(|map| map.display_name)
+                .map(|map| map.display_name.clone())
                 .collect()
         };
 

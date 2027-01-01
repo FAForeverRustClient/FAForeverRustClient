@@ -20,7 +20,6 @@
 //! Every exit, however it comes, deletes the generated maps nobody kept, as
 //! the Tauri shell does.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::*;
@@ -38,8 +37,11 @@ const POLL: Duration = Duration::from_secs(1);
 /// The most the exit waits for the generated maps to be deleted.
 const SWEEP_LIMIT: Duration = Duration::from_secs(5);
 
-/// Set while the client is hidden, waiting for its game to end.
-static WAITING: AtomicBool = AtomicBool::new(false);
+/// Only a client hidden during a game needs to poll the process and uploader.
+/// Restoring the window drops the task, including any pending grace period.
+#[derive(Default)]
+struct PendingExit(Option<Task<()>>);
+impl Global for PendingExit {}
 
 /// Where a request to close came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,10 +132,12 @@ fn decide_close(core: &Entity<Core>, origin: Origin, cx: &mut App) -> bool {
             core.read(|state| state.settings.general.keep_running_during_game),
         )
     };
-    match decide(in_game, keep_running, WAITING.load(Ordering::SeqCst)) {
+    let waiting = cx.default_global::<PendingExit>().0.is_some();
+    match decide(in_game, keep_running, waiting) {
         Decision::Exit => true,
         Decision::Hide => {
-            WAITING.store(true, Ordering::SeqCst);
+            let task = wait_for_game(core.clone(), cx);
+            cx.default_global::<PendingExit>().0 = Some(task);
             set_windows_visible(cx, false);
             crate::tray::set_waiting(true);
             tracing::info!(?origin, "closed during a game: hidden until the game ends");
@@ -182,7 +186,7 @@ fn ask(cx: &mut App) {
 /// Show the window again. A client hidden until its game ends stays open after
 /// it instead: coming back is changing one's mind.
 pub fn restore(cx: &mut App) {
-    if WAITING.swap(false, Ordering::SeqCst) {
+    if cx.default_global::<PendingExit>().0.take().is_some() {
         crate::tray::set_waiting(false);
         tracing::info!("brought back: staying open after the game");
     }
@@ -216,13 +220,29 @@ fn set_windows_visible(cx: &mut App, visible: bool) {
 
 /// Whether `window` is currently minimized.
 pub(crate) fn is_window_minimized(window: &Window) -> bool {
+    window_hidden(window, false)
+}
+
+/// A background window can still be visible on a second monitor.
+pub(crate) fn window_hidden(window: &Window, include_tray: bool) -> bool {
     #[cfg(windows)]
     {
-        window.is_minimized_state()
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+        let Ok(handle) = HasWindowHandle::window_handle(window) else {
+            return false;
+        };
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+            return false;
+        };
+        let hwnd = HWND(handle.hwnd.get() as _);
+        // Safety: read-only queries on our own live window.
+        unsafe { IsIconic(hwnd).as_bool() || (include_tray && !IsWindowVisible(hwnd).as_bool()) }
     }
     #[cfg(not(windows))]
     {
-        let _ = window;
+        let _ = (window, include_tray);
         false
     }
 }
@@ -245,7 +265,7 @@ fn native_show(window: &Window, visible: bool) {
     unsafe {
         if visible {
             let _ = ShowWindow(hwnd, SW_SHOW);
-            if window.is_minimized_state() {
+            if is_window_minimized(window) {
                 let _ = ShowWindow(hwnd, SW_RESTORE);
             }
         } else {
@@ -254,31 +274,7 @@ fn native_show(window: &Window, visible: bool) {
     }
 }
 
-#[cfg(windows)]
-trait MinimizedState {
-    fn is_minimized_state(&self) -> bool;
-}
-
-#[cfg(windows)]
-impl MinimizedState for Window {
-    /// Whether the window is minimised, from its native handle.
-    fn is_minimized_state(&self) -> bool {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        use windows::Win32::Foundation::HWND;
-        use windows::Win32::UI::WindowsAndMessaging::IsIconic;
-        let Ok(handle) = HasWindowHandle::window_handle(self) else {
-            return false;
-        };
-        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-            return false;
-        };
-        // Safety: a read-only query on a live window of this process.
-        unsafe { IsIconic(HWND(handle.hwnd.get() as _)).as_bool() }
-    }
-}
-
-/// Exit once an update's installer has started, or once the game a hidden
-/// client waits on has ended and its replay is up, and delete the generated maps nobody kept at every exit.
+/// Exit when the installer starts and delete unkept generated maps on every exit.
 pub fn watch(core: Entity<Core>, cx: &mut App) {
     let sweep_core = core.clone();
     cx.on_app_quit(move |cx| {
@@ -323,20 +319,18 @@ pub fn watch(core: Entity<Core>, cx: &mut App) {
         }
     })
     .detach();
+}
 
+fn wait_for_game(core: Entity<Core>, cx: &mut App) -> Task<()> {
     cx.spawn(async move |cx| {
         let mut ended: Option<Instant> = None;
         loop {
             cx.background_executor().timer(POLL).await;
-            let (waiting, in_game, replay_pending) = cx.update(|cx| {
+            let (in_game, replay_pending) = cx.update(|cx| {
                 let core = core.read(cx);
-                (
-                    WAITING.load(Ordering::SeqCst),
-                    core.game_active(),
-                    core.replay_upload_pending(),
-                )
+                (core.game_active(), core.replay_upload_pending())
             });
-            if !waiting || in_game {
+            if in_game {
                 ended = None;
                 continue;
             }
@@ -352,7 +346,6 @@ pub fn watch(core: Entity<Core>, cx: &mut App) {
             }
         }
     })
-    .detach();
 }
 
 /// The first of two futures to finish: `Some` with the work's result, or
