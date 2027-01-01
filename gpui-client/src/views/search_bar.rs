@@ -523,7 +523,7 @@ pub(in crate::views) fn range_text(low: &str, high: &str) -> Option<String> {
         ("", high) => Some(t_args("common.rangeUpTo", &[("high", high)])),
         (low, high) => Some(t_args(
             "common.rangeBetween",
-            &[("from", low), ("to", high)],
+            &[("low", low), ("high", high)],
         )),
     }
 }
