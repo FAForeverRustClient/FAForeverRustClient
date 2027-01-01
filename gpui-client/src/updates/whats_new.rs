@@ -74,19 +74,29 @@ pub fn body(sections: &[Section], colors: &Tokens) -> impl IntoElement {
         .flex_col()
         .gap(colors.space(4))
         .children(sections.iter().enumerate().map(|(index, section)| {
-            // `.whats-new-heading`: small capitals in the subtle colour, 4 px
-            // over the lines.
             div()
                 .flex()
                 .flex_col()
-                .gap(colors.space(1))
+                .gap(colors.space(2))
+                .when(index > 0, |column| {
+                    column
+                        .border_t_1()
+                        .border_color(colors.border)
+                        .pt(colors.space(4))
+                })
                 .when_some(section.heading.clone(), |column, heading| {
                     column.child(
                         div()
-                            .text_size(px(11.))
-                            .font_weight(FontWeight(650.))
-                            .text_color(colors.subtle)
-                            .child(heading.to_uppercase()),
+                            .flex()
+                            .items_center()
+                            .gap(colors.space(2))
+                            .text_size(px(15.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.text)
+                            .when(section.is_highlights(), |row| {
+                                row.child(crate::theme::icon("star").size(px(16.)))
+                            })
+                            .child(heading),
                     )
                 })
                 .child(change_list(&section.items, &format!("s{index}"), colors))
@@ -98,8 +108,7 @@ fn change_list(items: &[ChangelogListItem], path: &str, colors: &Tokens) -> AnyE
     div()
         .flex()
         .flex_col()
-        .gap(colors.space(1))
-        // `.whats-new-changes`: 13 px lines, 4 px apart.
+        .gap(colors.space(2))
         .text_size(px(13.))
         .line_height(relative(1.55))
         .children(items.iter().enumerate().map(|(index, item)| {

@@ -1,0 +1,3 @@
+- What's new opens in the center of the window.
+- The title and Close button stay visible while you scroll through release notes.
+- Release notes have more space between entries and clearer section headings.
