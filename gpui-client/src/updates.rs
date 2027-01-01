@@ -166,21 +166,49 @@ impl Updates {
             .whats_new_due()
             .map(|(version, _)| version.to_string())
             .unwrap_or_default();
-        window.open_dialog(cx, move |dialog, window, _| {
+        window.open_dialog(cx, move |dialog, window, cx| {
             let on_close = updates.clone();
-            // `.modal-panel.whats-new`: `min(600px, 100vw - 32px)`, 22 by 24 px
-            // inside, 20 at the foot.
-            let width = (window.viewport_size().width - px(32.)).clamp(px(0.), px(600.));
+            let close = updates.clone();
+            let notes = body.clone();
+            let colors = tokens(cx);
+            let width = (window.viewport_size().width - px(32.)).clamp(px(0.), px(680.));
             dialog
-                .w(width)
-                .pt(px(22.))
+                .centered()
+                .width(width)
+                .pt(px(20.))
                 .px(px(24.))
-                .pb(px(20.))
-                .title(t_args("updates.whatsNew.title", &[("version", &version)]))
+                .pb(px(16.))
+                .gap(colors.space(3))
+                .title(
+                    div()
+                        .pr(px(28.))
+                        .pb(colors.space(2))
+                        .text_size(px(20.))
+                        .font_weight(FontWeight::BOLD)
+                        .child(t_args("updates.whatsNew.title", &[("version", &version)])),
+                )
                 .on_close(move |_, _, cx| {
                     on_close.update(cx, |this, cx| this.whats_new_closed(cx));
                 })
-                .child(body.clone())
+                // The notes own their scrollbar. Keep the title and action outside it.
+                .content(move |content, _, _| content.min_h_0().child(notes.clone()))
+                .footer(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .border_t_1()
+                        .border_color(colors.border)
+                        .pt(colors.space(3))
+                        .child(
+                            crate::controls::button("whats-new-close")
+                                .primary()
+                                .label(t("common.close"))
+                                .on_click(move |_, window, cx| {
+                                    close.update(cx, |this, cx| this.whats_new_closed(cx));
+                                    window.close_dialog(cx);
+                                }),
+                        ),
+                )
         });
     }
 
@@ -855,35 +883,16 @@ impl DialogBody {
 impl Render for DialogBody {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let model = self.updates.read(cx).model.clone();
-        let Some((_, sections)) = model.whats_new_due() else {
+        let Some((_, sections)) = self.updates.read(cx).model.whats_new_due() else {
             return div().into_any_element();
         };
-        let updates = self.updates.clone();
-        let max_body_h = (window.viewport_size().height * 0.55).clamp(px(160.), px(420.));
         div()
-            .flex()
-            .flex_col()
-            .gap(colors.space(4))
-            .child(
-                div()
-                    .id("whats-new-body")
-                    .max_h(max_body_h)
-                    .overflow_y_scrollbar()
-                    .pr(colors.space(2))
-                    .child(whats_new::body(sections, &colors)),
-            )
-            .child(
-                div().flex().justify_end().child(
-                    crate::controls::button("whats-new-close")
-                        .primary()
-                        .label(t("common.close"))
-                        .on_click(move |_, window, cx| {
-                            updates.update(cx, |this, cx| this.whats_new_closed(cx));
-                            window.close_dialog(cx);
-                        }),
-                ),
-            )
+            .id("whats-new-body")
+            .min_h_0()
+            .max_h((window.viewport_size().height * 0.62).min(px(520.)))
+            .overflow_y_scrollbar()
+            .pr(colors.space(4))
+            .child(whats_new::body(sections, &colors))
             .into_any_element()
     }
 }

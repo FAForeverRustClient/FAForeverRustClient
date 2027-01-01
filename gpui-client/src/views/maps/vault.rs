@@ -23,13 +23,14 @@ pub(in crate::views) const FIELD_HEIGHT: Pixels = px(34.);
 
 /// Text and select controls share spare width and wrap at their usable size.
 /// Keep buttons at their natural width, even when the captions are translated.
+/// The extra width is bounded, so a sparse line keeps related controls close.
 pub(in crate::views) fn track(control: impl IntoElement, basis: f32) -> Div {
     div()
         .flex_grow(1.)
         .flex_shrink(1.)
         .flex_basis(px(basis))
         .min_w_0()
-        .max_w_full()
+        .max_w(px(basis + 192.))
         .child(control)
 }
 

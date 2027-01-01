@@ -30,8 +30,11 @@ use crate::theme::{icon, tokens};
 
 /// The main field wraps its neighbours onto the next line below this width.
 const MAIN_WIDTH: f32 = 240.;
+/// Wide enough for a name; a wider field only moves the buttons away from it.
+const MAX_MAIN_WIDTH: f32 = 480.;
 /// The least width of a column in the filter panel.
 const COLUMN_WIDTH: f32 = 170.;
+const MAX_COLUMN_WIDTH: f32 = 360.;
 const MAX_COLUMNS: u16 = 7;
 
 type Remove = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -275,6 +278,7 @@ pub(in crate::views) fn main_field(state: &Entity<InputState>, name: &str, cx: &
         MAIN_WIDTH,
     )
     .flex_grow(3.)
+    .max_w(px(MAX_MAIN_WIDTH))
 }
 
 /// A second text field beside the main one.
@@ -494,6 +498,7 @@ pub(in crate::views) fn grid(
         .grid()
         .grid_cols(columns)
         .min_w_0()
+        .max_w(px(MAX_COLUMN_WIDTH * f32::from(columns)))
         .gap(gap)
         .children(fields.into_iter().map(|(span, field)| {
             // At the foot of the row: a caption with a switch in it is taller.
