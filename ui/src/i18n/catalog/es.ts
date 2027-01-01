@@ -6538,6 +6538,7 @@ export const es: Partial<Record<MessageKey, Message>> = {
   "duration.daysHours": "{days} d {hours} h",
   "tournaments.list.mine": "Tus torneos",
   "tournaments.list.played": "Participaste",
+  "tournaments.list.closesShort": "Cierran dentro de {time}",
   "tournaments.next.in": "Estás dentro",
   "tournaments.next.checkInCloses": "La confirmación cierra dentro de {time}",
   "tournaments.next.checkInOpens": "La confirmación abre: {when}",

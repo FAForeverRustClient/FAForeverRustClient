@@ -7237,6 +7237,7 @@ export const en = {
   "duration.daysHours": "{days}d {hours}h",
   "tournaments.list.mine": "Your tournaments",
   "tournaments.list.played": "You took part",
+  "tournaments.list.closesShort": "Closes in {time}",
   "tournaments.next.in": "You're in",
   "tournaments.next.checkInCloses": "Check-in closes in {time}",
   "tournaments.next.checkInOpens": "Check-in opens {when}",

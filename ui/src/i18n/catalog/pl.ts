@@ -6572,6 +6572,7 @@ export const pl: Partial<Record<MessageKey, Message>> = {
   "duration.daysHours": "{days} d {hours} godz.",
   "tournaments.list.mine": "Twoje turnieje",
   "tournaments.list.played": "Twój udział",
+  "tournaments.list.closesShort": "Zamknięcie za {time}",
   "tournaments.next.in": "Bierzesz udział",
   "tournaments.next.checkInCloses": "Meldowanie kończy się za {time}",
   "tournaments.next.checkInOpens": "Meldowanie od: {when}",

@@ -810,8 +810,9 @@ impl EventRow {
         };
         // The one clock that matters next: until signups close while they are
         // open, otherwise until the event starts.
+        // "Signups open" stands right before it, so it need not say signups again.
         let clock = match (&closes, &starts) {
-            (Some(time), _) => Some(t_args("tournaments.list.closesIn", &[("time", time)])),
+            (Some(time), _) => Some(t_args("tournaments.list.closesShort", &[("time", time)])),
             (None, Some(time)) if opens.is_none() => {
                 Some(t_args("tournaments.list.startsIn", &[("time", time)]))
             }

@@ -7019,6 +7019,7 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "duration.daysHours": "{days} д {hours} ч",
   "tournaments.list.mine": "Ваши турниры",
   "tournaments.list.played": "Вы участвовали",
+  "tournaments.list.closesShort": "Закроется через {time}",
   "tournaments.next.in": "Вы участвуете",
   "tournaments.next.checkInCloses": "Отметка закроется через {time}",
   "tournaments.next.checkInOpens": "Отметка откроется: {when}",
