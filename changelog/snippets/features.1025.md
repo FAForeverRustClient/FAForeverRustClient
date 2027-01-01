@@ -1,0 +1,4 @@
+- Play, Maps, Mods, Replays and the leaderboards share one search bar: a wide search field first, the most used filters in sight below it, the rest behind More filters.
+- Filters that are set stand out. Those inside the closed filter panel show as chips you can remove with one click.
+- Clear stays in one place, so searching no longer moves the buttons around it. Play, Co-op and live replays have it too.
+- Additional filters for local replays are grouped into Match, Players and Replay, and each group shows how many are set.
