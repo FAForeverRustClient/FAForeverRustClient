@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 use faf_domain::state::tourney::{
     BracketKind, Competition, Prize, ProposalState, RatingGate, SeriesColour, Tourney,
-    TourneyCategory, TourneyStatus,
+    TourneyStatus,
 };
 use faf_domain::state::SettingsCommand;
 use gpui_kit::prelude::*;
@@ -13,7 +13,7 @@ use crate::core::Core;
 use crate::i18n::{t, t_args, t_count};
 use crate::theme::{icon, tokens, Tokens};
 
-use super::chrome::{count_chip, pending_text};
+use super::chrome::pending_text;
 use super::event_frame::Section;
 use super::membership::Membership;
 use super::{presentation as present, TournamentsView};
@@ -134,7 +134,6 @@ struct EventRow {
     /// Whether this account is known to play in it.
     member: bool,
     todo: Option<Todo>,
-    category: TourneyCategory,
     series: SeriesColour,
     competition: Competition,
     bracket: BracketKind,
@@ -145,8 +144,6 @@ struct EventRow {
     days: Vec<String>,
     imported: bool,
     player_count: i32,
-    min_teams: i32,
-    max_teams: i32,
     rating: RatingGate,
     prize: Option<Prize>,
     abandoned: bool,
@@ -163,7 +160,6 @@ impl EventRow {
             group: Group::of(event, member || todo.is_some()),
             member,
             todo,
-            category: event.category,
             series: event.series_colour,
             competition: event.competition,
             bracket: event.bracket_kind,
@@ -181,8 +177,6 @@ impl EventRow {
                 .collect(),
             imported: event.imported,
             player_count: event.player_count,
-            min_teams: event.min_teams,
-            max_teams: event.max_teams,
             rating: event.rating.clone(),
             prize: event.prize,
             abandoned: event.abandoned,
@@ -433,7 +427,10 @@ impl EventList {
         };
         let element = match *row {
             Row::Group(group, count) => {
-                let caption = heading(t(group.title()), count, &colors);
+                let caption = heading(t(group.title()), count, &colors).when(
+                    !matches!(group, Group::MyDrafts | Group::Drafts | Group::Past),
+                    |caption| caption.text_color(colors.text),
+                );
                 match self.expanded(group) {
                     Some(expanded) => {
                         self.group_disclosure(group, expanded, index, caption, &colors, cx)
@@ -453,10 +450,12 @@ impl EventList {
                 count,
                 &colors,
             )
+            .text_size(px(12.))
+            .text_color(colors.muted)
             .into_any_element(),
             Row::Event(event) => {
                 let event = &self.events[event];
-                if event.group == Group::Past {
+                if event.compact() {
                     event.archive_row(selected, &colors, cx)
                 } else {
                     event.card(selected, now, &colors, cx)
@@ -481,16 +480,16 @@ impl EventList {
         div()
             .w_full()
             .pt(match row {
-                Row::Group(..) if index > 0 => px(14.),
+                Row::Group(..) if index > 0 => px(26.),
                 Row::Year(..) if index > 0 && !matches!(self.rows[index - 1], Row::Group(..)) => {
                     px(10.)
                 }
                 _ => px(0.),
             })
             .pb(match row {
-                Row::Event(event) if self.events[*event].group == Group::Past => px(2.),
-                Row::Event(_) => px(6.),
-                _ => colors.space(2),
+                Row::Event(event) if self.events[*event].compact() => px(2.),
+                Row::Event(_) => px(8.),
+                _ => px(10.),
             })
             .pr(px(10.))
             .child(element)
@@ -568,11 +567,17 @@ fn heading(label: String, count: usize, colors: &Tokens) -> Div {
         .flex()
         .items_center()
         .gap(colors.space(2))
-        .text_size(px(12.))
-        .text_color(colors.muted)
+        .text_size(px(14.))
+        .line_height(px(20.))
         .font_weight(FontWeight::SEMIBOLD)
         .child(label)
-        .child(count_chip(count.to_string(), false, colors))
+        .child(
+            div()
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.subtle)
+                .child(count.to_string()),
+        )
 }
 
 /// A plain marker beside a row's status: a draft, somebody else's draft.
@@ -590,20 +595,45 @@ fn row_tag(label: String, colors: &Tokens) -> Div {
         .child(label)
 }
 
-/// One fact of a card, behind the picture that says which one it is.
-fn fact(name: &'static str, text: String, colors: &Tokens) -> Div {
-    div()
+/// The day of an event as a calendar leaf: what a list of events is scanned
+/// by, in the same place on every card.
+fn date_leaf(at: Option<u32>, colors: &Tokens) -> Div {
+    let leaf = div()
+        .flex_none()
+        .w(px(52.))
+        .py(px(6.))
         .flex()
-        .items_start()
-        .min_w_0()
-        .gap(px(6.))
-        .child(
-            div()
-                .flex_none()
-                .pt(px(2.))
-                .child(icon(name).size(px(13.)).text_color(colors.subtle)),
-        )
-        .child(div().min_w_0().child(text))
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .rounded(colors.radius("md"))
+        .bg(colors.text.opacity(0.05));
+    let Some(seconds) = at.map(i64::from) else {
+        return leaf
+            .min_h(px(60.))
+            .child(icon("calendar").size(px(18.)).text_color(colors.subtle));
+    };
+    let day = crate::datetime::local(seconds);
+    let small = || {
+        div()
+            .text_size(px(11.))
+            .line_height(px(14.))
+            .text_color(colors.muted)
+    };
+    leaf.child(
+        small()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(crate::datetime::month_short(day.month)),
+    )
+    .child(
+        div()
+            .text_size(px(20.))
+            .line_height(px(24.))
+            .font_weight(FontWeight::BOLD)
+            .text_color(colors.text)
+            .child(day.day.to_string()),
+    )
+    .child(small().child(crate::datetime::time(seconds)))
 }
 
 /// "You're in", the same mark wherever an event is listed or opened.
@@ -625,6 +655,12 @@ pub(super) fn member_mark(label: String, colors: &Tokens) -> Div {
 }
 
 impl EventRow {
+    /// Drafts and the archive are lists to look something up in, so they take
+    /// one quiet row each. The cards are for what is on or coming.
+    fn compact(&self) -> bool {
+        matches!(self.group, Group::MyDrafts | Group::Drafts | Group::Past) && self.todo.is_none()
+    }
+
     /// How soon an event matters to this account, soonest first: what waits on
     /// it, what it plays in, what is being played, then open signups. `None`
     /// for drafts and the archive.
@@ -652,14 +688,6 @@ impl EventRow {
         } else {
             self.name.clone()
         }
-    }
-
-    /// Official or not, and how it is played: what a player picks an event by.
-    fn kind(&self) -> String {
-        present::join_facts([
-            present::format_line(self.competition, self.team_size, self.bracket),
-            t(present::category_key(self.category)),
-        ])
     }
 
     /// The part every row shares: the whole of it opens the event.
@@ -720,7 +748,7 @@ impl EventRow {
         let hover = colors.surface_hover;
         let outcome = if self.abandoned {
             t("tournaments.list.abandoned")
-        } else if self.imported {
+        } else if self.imported || (self.draft.is_some() && self.player_count == 0) {
             String::new()
         } else {
             t_count("tournaments.list.entrants", i64::from(self.player_count))
@@ -729,6 +757,10 @@ impl EventRow {
             present::date(self.event_date, false),
             present::format_line(self.competition, self.team_size, self.bracket),
             outcome,
+            self.proposal
+                .as_ref()
+                .map(|chip| chip.text(super::unix_now()))
+                .unwrap_or_default(),
         ]);
         self.frame(selected, line.clone(), colors, cx)
             .rounded(colors.radius("md"))
@@ -775,8 +807,9 @@ impl EventRow {
             })
     }
 
-    /// An event that is on or coming: where it stands first, then its name, then
-    /// when and with whom, and last what it waits on this account for.
+    /// An event that is on or coming: its day and its name lead, the prize
+    /// stands out, where it stands comes under the name, and one quiet line
+    /// says how it is played. Everything else is on the event's own page.
     fn card(
         &self,
         selected: Option<&str>,
@@ -818,7 +851,18 @@ impl EventRow {
             }
             _ => None,
         };
-        let when = present::join_facts([
+        let field = if self.imported {
+            String::new()
+        } else {
+            t_count("tournaments.list.signedUp", i64::from(self.player_count))
+        };
+        let meta = present::join_facts([
+            present::format_line(self.competition, self.team_size, self.bracket),
+            field,
+            present::rating_line(&self.rating),
+        ]);
+        let described = present::join_facts([
+            status.clone(),
             present::moment(self.event_date, now),
             if self.days.len() > 1 {
                 t_count("tournaments.list.dayCount", self.days.len() as i64)
@@ -826,27 +870,9 @@ impl EventRow {
                 String::new()
             },
         ]);
-        let field = present::join_facts([
-            if self.imported {
-                String::new()
-            } else {
-                t_count("tournaments.list.signedUp", i64::from(self.player_count))
-            },
-            // How many it takes is only a question until it has begun.
-            if self.status == TourneyStatus::Signup {
-                present::field_limits(
-                    self.competition == Competition::FreeForAll || self.team_size == 1,
-                    self.min_teams,
-                    self.max_teams,
-                )
-            } else {
-                String::new()
-            },
-        ]);
-        let rating = present::rating_line(&self.rating);
         let (hover, border) = (colors.surface_hover, colors.border_strong);
         let edge = present::series_tone(self.series, colors.accent, colors);
-        self.frame(selected, status.clone(), colors, cx)
+        self.frame(selected, described, colors, cx)
             .rounded(colors.radius("lg"))
             .border_color(if selection { border } else { colors.border })
             .bg(if selection {
@@ -879,109 +905,101 @@ impl EventRow {
                     .w_full()
                     .min_w_0()
                     .flex()
-                    .flex_col()
-                    .px(colors.space(4))
-                    .py(px(13.))
+                    .items_start()
+                    .gap(px(14.))
+                    .p(px(14.))
+                    .child(date_leaf(self.event_date, colors))
                     .child(
                         div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_x(colors.space(2))
-                            .gap_y(px(2.))
-                            .min_h(px(18.))
-                            .child(present::status_dot(
-                                status,
-                                tone,
-                                self.status == TourneyStatus::Running && !self.abandoned,
-                            ))
-                            .children(clock.map(|clock| {
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(colors.muted)
-                                    .child(clock)
-                            }))
-                            .child(div().flex_1())
-                            .children(self.draft.map(|key| {
-                                let hint = t(if key == "tournaments.list.draftBadge" {
-                                    "tournaments.list.draftTitle"
-                                } else {
-                                    "tournaments.list.viewOnlyTitle"
-                                });
-                                row_tag(t(key), colors)
-                                    .id(SharedString::from(format!(
-                                        "tourney-row-draft-{}",
-                                        self.id
-                                    )))
-                                    .tooltip(move |window, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new(hint.clone())
-                                            .build(window, cx)
-                                    })
-                            }))
-                            .when(self.member, |row| {
-                                row.child(member_mark(t("tournaments.next.in"), colors))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(colors.space(3))
-                            .mt(px(6.))
+                            .flex_1()
+                            .min_w_0()
                             .child(
                                 div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_color(colors.text)
-                                    .text_size(px(16.))
-                                    .line_height(px(21.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(self.title()),
+                                    .flex()
+                                    .items_start()
+                                    .gap(colors.space(3))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .line_clamp(2)
+                                            .text_color(colors.text)
+                                            .text_size(px(16.))
+                                            .line_height(px(21.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(self.title()),
+                                    )
+                                    .children(self.prize.map(|prize| {
+                                        div()
+                                            .flex_none()
+                                            .text_size(px(16.))
+                                            .line_height(px(21.))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(colors.color("league-gold"))
+                                            .child(present::prize_text(prize))
+                                    })),
                             )
-                            .children(self.prize.map(|prize| {
+                            .child(
                                 div()
-                                    .flex_none()
-                                    .text_size(px(14.))
-                                    .line_height(px(21.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(colors.text)
-                                    .child(present::prize_text(prize))
+                                    .mt(px(6.))
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_x(colors.space(2))
+                                    .gap_y(px(2.))
+                                    .min_h(px(18.))
+                                    .child(present::status_dot(
+                                        status,
+                                        tone,
+                                        self.status == TourneyStatus::Running && !self.abandoned,
+                                    ))
+                                    .children(clock.map(|clock| {
+                                        div()
+                                            .text_size(px(12.))
+                                            .text_color(colors.muted)
+                                            .child(clock)
+                                    }))
+                                    .child(div().flex_1())
+                                    .children(self.draft.map(|key| {
+                                        let hint = t(if key == "tournaments.list.draftBadge" {
+                                            "tournaments.list.draftTitle"
+                                        } else {
+                                            "tournaments.list.viewOnlyTitle"
+                                        });
+                                        row_tag(t(key), colors)
+                                            .id(SharedString::from(format!(
+                                                "tourney-row-draft-{}",
+                                                self.id
+                                            )))
+                                            .tooltip(move |window, cx| {
+                                                gpui_kit::component::tooltip::Tooltip::new(
+                                                    hint.clone(),
+                                                )
+                                                .build(window, cx)
+                                            })
+                                    }))
+                                    .when(self.member, |row| {
+                                        row.child(member_mark(t("tournaments.next.in"), colors))
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .mt(px(4.))
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .line_height(px(17.))
+                                    .text_color(colors.subtle)
+                                    .child(meta),
+                            )
+                            .children(self.proposal.as_ref().map(|chip| {
+                                div()
+                                    .mt(px(6.))
+                                    .text_size(px(12.))
+                                    .line_height(px(17.))
+                                    .text_color(colors.color("warn-text"))
+                                    .child(chip.text(now))
                             })),
-                    )
-                    .child(
-                        div()
-                            .mt(px(1.))
-                            .text_size(px(12.))
-                            .line_height(px(17.))
-                            .text_color(colors.muted)
-                            .child(self.kind()),
-                    )
-                    .child(
-                        div()
-                            .mt(px(8.))
-                            .flex()
-                            .flex_wrap()
-                            .gap_x(px(14.))
-                            .gap_y(px(3.))
-                            .text_size(px(12.))
-                            .line_height(px(17.))
-                            .text_color(colors.muted)
-                            .child(fact("calendar", when, colors))
-                            .when(!field.is_empty(), |facts| {
-                                facts.child(fact("users", field, colors))
-                            })
-                            .when(!rating.is_empty(), |facts| {
-                                facts.child(fact("activity", rating, colors))
-                            }),
-                    )
-                    .children(self.proposal.as_ref().map(|chip| {
-                        div()
-                            .mt(px(8.))
-                            .text_size(px(12.))
-                            .line_height(px(17.))
-                            .text_color(colors.color("warn-text"))
-                            .child(chip.text(now))
-                    })),
+                    ),
             )
             .children(
                 self.todo

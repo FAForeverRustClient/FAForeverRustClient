@@ -244,7 +244,9 @@ pub(super) fn render(
                 show_standing: standing,
                 action: None,
             }
-            .render("tourney-entry-table", px(530.), d.core, cx)
+            // The page scrolls already. Only a field of hundreds gets a
+            // scroll area of its own.
+            .render("tourney-entry-table", px(44. * 100.), d.core, cx)
         }));
     div()
         .flex()
@@ -259,7 +261,10 @@ pub(super) fn render(
         .child(
             aside
                 .when(!d.narrow, |p| {
-                    p.w(relative(0.34)).min_w(px(260.)).flex_none()
+                    p.w(relative(0.34))
+                        .min_w(px(260.))
+                        .max_w(px(360.))
+                        .flex_none()
                 })
                 .when(d.narrow, |p| p.w_full()),
         )

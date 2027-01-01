@@ -8,6 +8,7 @@ mod news;
 mod overview;
 mod players;
 mod proposal;
+mod prose;
 mod rewards;
 mod teams;
 

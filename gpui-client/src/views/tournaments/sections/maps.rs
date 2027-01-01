@@ -1,6 +1,5 @@
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use faf_domain::protocol::{map_generator::is_generated_map, map_generator_name};
@@ -11,6 +10,7 @@ use gpui_kit::component::WindowExt;
 use super::super::super::site::rich_document;
 use super::*;
 use crate::i18n::{t_args, t_plural};
+use crate::views::map_zoom;
 
 /// What the map grids of one event keep between draws.
 #[derive(Default)]
@@ -538,8 +538,8 @@ pub(super) fn grid(
             }
         })
         .collect::<Vec<_>>();
-    let columns = if d.narrow { 2 } else { 3 };
-    if tiles.len() <= 6 {
+    let columns = if d.narrow { 3 } else { 5 };
+    if tiles.len() <= 40 {
         return tile_grid(&tiles, columns, d.colors, details).into_any_element();
     }
     let len = tiles.len().div_ceil(columns);
@@ -575,9 +575,15 @@ fn list_element(
     .into_any_element()
 }
 
+/// The side of a map's picture, about that of a card in the map vault.
+const TILE: f32 = 224.;
+
 fn tile_grid(tiles: &[Tile], columns: usize, colors: &Tokens, details: bool) -> Div {
+    // A map is as large with one in the pool as with twenty.
+    let gaps = 14. * (columns - 1) as f32;
     div()
         .w_full()
+        .max_w(px(TILE * columns as f32 + gaps))
         .grid()
         .grid_cols(columns as u16)
         .gap(px(14.))
@@ -592,7 +598,7 @@ fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
         map.name.clone()
     };
     let picture_bg = colors.color("picture-backdrop");
-    let mut face = div()
+    let face = div()
         .relative()
         .w_full()
         .aspect_ratio(1.)
@@ -667,23 +673,59 @@ fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
                         .child(t_args("tournaments.maps.sizeShort", &[("size", size)]))
                 })),
         );
+    let mut face = face.id("picture");
     if let Some(picture) = &map.picture {
-        let map = map.clone();
-        let picture = picture.clone();
-        face = face.child(
-            div()
-                .absolute()
-                .right(colors.space(2))
-                .top(colors.space(2))
-                .child(
-                    crate::controls::button("preview")
-                        .size(px(30.))
-                        .icon(crate::theme::icon("search"))
-                        .accessibility_label(t_args("common.mapPreview", &[("name", &map.name)]))
-                        .tooltip(t_args("common.mapPreview", &[("name", &map.name)]))
-                        .on_click(move |_, window, cx| preview(&map, &picture, window, cx)),
-                ),
-        );
+        let group = SharedString::from(format!("tourney-map-{}", map.id));
+        let label = t_args("maps.preview.enlarge", &[("name", &map.name)]);
+        let open = {
+            let (name, picture) = (map.name.clone(), picture.clone());
+            move |window: &mut Window, cx: &mut App| preview(&name, &picture, window, cx)
+        };
+        let ring = colors.accent;
+        face = face
+            .group(group.clone())
+            .role(Role::Button)
+            .aria_label(label)
+            .focusable()
+            .tab_stop(true)
+            .cursor_pointer()
+            .hover(move |style| style.border_color(ring))
+            .focus_visible(move |style| style.border_color(ring))
+            .child(
+                div()
+                    .absolute()
+                    .right(colors.space(2))
+                    .top(colors.space(2))
+                    .size(px(28.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(colors.radius("md"))
+                    .bg(picture_bg.opacity(0.75))
+                    .text_color(colors.color("on-picture"))
+                    .opacity(0.7)
+                    .group_hover(group, |hint| hint.opacity(1.))
+                    .child(crate::theme::icon("search").size(px(15.))),
+            )
+            .on_click({
+                let open = open.clone();
+                move |_, window, cx| open(window, cx)
+            })
+            .on_key_down({
+                let open = open.clone();
+                move |event: &KeyDownEvent, window, cx| {
+                    if !event.is_held
+                        && !event.keystroke.modifiers.modified()
+                        && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                    {
+                        open(window, cx);
+                        cx.stop_propagation();
+                    }
+                }
+            })
+            .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+                open(window, cx)
+            });
     }
     let mut card = div()
         .id((ElementId::from("map"), SharedString::from(map.id.clone())))
@@ -741,62 +783,51 @@ fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
     card
 }
 
-fn preview(map: &Tile, picture: &ImageSource, window: &mut Window, cx: &mut App) {
-    let name = map.name.clone();
-    let picture = picture.clone();
-    let zoom = Rc::new(Cell::new(1u8));
+/// The large preview of a map, as the map vault has it: wheel and buttons zoom,
+/// dragging moves it.
+struct LargeMap {
+    name: String,
+    picture: ImageSource,
+    zoom: Entity<map_zoom::ZoomState>,
+}
+
+impl Render for LargeMap {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let side = px(map_zoom::preview_side(window, false));
+        let picture = crate::http::pictures::img(self.picture.clone())
+            .size_full()
+            .object_fit(ObjectFit::Contain)
+            .into_any_element();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .w(side)
+            .max_w_full()
+            .child(map_zoom::preview_header(self.name.clone(), None, None, cx))
+            .child(map_zoom::zoomable(
+                &self.zoom,
+                picture,
+                map_zoom::CopySource::Nothing,
+                side,
+                cx,
+            ))
+    }
+}
+
+fn preview(name: &str, picture: &ImageSource, window: &mut Window, cx: &mut App) {
+    let zoom = cx.new(|cx| map_zoom::ZoomState::new(name.to_owned(), cx));
+    let view = cx.new(|cx| {
+        cx.observe(&zoom, |_, _, cx| cx.notify()).detach();
+        LargeMap {
+            name: name.to_owned(),
+            picture: picture.clone(),
+            zoom,
+        }
+    });
     window.open_dialog(cx, move |dialog, window, cx| {
-        let colors = crate::theme::tokens(cx);
-        let size = px(640.).min(window.viewport_size().width - px(64.));
-        let height = (window.viewport_size().height - px(180.)).clamp(px(140.), size);
-        let level = zoom.get();
-        crate::controls::dialog_frame(dialog, cx)
-            .title(name.clone())
-            .width(size)
-            .child(
-                div()
-                    .id("tourney-map-preview-scroll")
-                    .w_full()
-                    .h(height)
-                    .overflow_scroll()
-                    .bg(colors.surface_raised)
-                    .child(
-                        crate::http::pictures::img(picture.clone())
-                            .object_fit(ObjectFit::Contain)
-                            .w((size - colors.space(4)) * f32::from(level))
-                            .h(height * f32::from(level)),
-                    ),
-            )
-            .child(
-                actions(colors)
-                    .justify_end()
-                    .child(
-                        button("map-preview-zoom-out", t("maps.preview.zoomOut"))
-                            .disabled(level == 1)
-                            .on_click({
-                                let zoom = zoom.clone();
-                                move |_, window, _| {
-                                    zoom.set(zoom.get().saturating_sub(1).max(1));
-                                    window.refresh();
-                                }
-                            }),
-                    )
-                    .child(
-                        button("map-preview-zoom-in", t("maps.preview.zoomIn"))
-                            .disabled(level == 3)
-                            .on_click({
-                                let zoom = zoom.clone();
-                                move |_, window, _| {
-                                    zoom.set((zoom.get() + 1).min(3));
-                                    window.refresh();
-                                }
-                            }),
-                    )
-                    .child(
-                        button("close-map-preview", t("common.close"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
-            )
+        map_zoom::preview_frame(dialog, map_zoom::preview_side(window, false), cx)
+            .child(view.clone())
     });
 }
 

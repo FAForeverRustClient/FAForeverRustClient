@@ -202,23 +202,32 @@ pub(super) fn countdown_short(moment: Option<u32>, now: u32) -> Option<String> {
 /// When something happens, as somebody would say it: "Today, 18:00",
 /// "Sat, Jan 9, 18:00", and the year only when it is not this one.
 pub(super) fn moment(timestamp: Option<u32>, now: u32) -> String {
-    use crate::datetime::{
-        day_month, days_from_civil, local, relative_day_word, short_date, time, weekday_short,
-    };
-    let Some(seconds) = timestamp.map(i64::from) else {
+    let Some(seconds) = timestamp else {
         return t("tournaments.noDate");
     };
+    format!(
+        "{}, {}",
+        day(seconds, now),
+        crate::datetime::time(i64::from(seconds))
+    )
+}
+
+/// The day of [`moment`] alone.
+pub(super) fn day(seconds: u32, now: u32) -> String {
+    use crate::datetime::{
+        day_month, days_from_civil, local, relative_day_word, short_date, weekday_short,
+    };
+    let seconds = i64::from(seconds);
     let (at, today) = (local(seconds), local(i64::from(now)));
     let offset = days_from_civil(at.year, at.month, at.day)
         - days_from_civil(today.year, today.month, today.day);
-    let day = match relative_day_word(offset) {
+    match relative_day_word(offset) {
         Some(word) => word,
         None if at.year == today.year => {
             format!("{}, {}", weekday_short(at.weekday), day_month(seconds))
         }
         None => short_date(seconds),
-    };
-    format!("{day}, {}", time(seconds))
+    }
 }
 
 pub(super) fn prize_text(prize: Prize) -> String {

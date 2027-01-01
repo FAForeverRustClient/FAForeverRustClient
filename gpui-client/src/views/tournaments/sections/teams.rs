@@ -20,7 +20,7 @@ pub(super) fn render(
     let busy = !ready_write(state);
     let mine = event.my_team();
     let open = event.teams_are_open();
-    let columns = if d.narrow { 2 } else { 3 };
+    let columns = if d.narrow { 2 } else { 4 };
     let mut body = stack(colors).gap(colors.space(4));
     let mut forming = None;
     if event.premade_teams && event.team_size > 1 && event.status == TourneyStatus::Signup {
@@ -135,13 +135,11 @@ pub(super) fn render(
                     colors,
                 ));
             }
-            let mut cards = div()
-                .grid()
-                .grid_cols(columns)
-                .gap(colors.space(3))
-                .items_start();
+            let mut cards = card_row(colors).items_start();
             for team in ids.iter().filter_map(|id| event.team(id)) {
-                let mut card = team_card(event, state, team, d, organiser, cx);
+                let mut card = team_card(event, state, team, d, organiser, cx)
+                    .w(px(TEAM_CARD))
+                    .max_w_full();
                 if organiser
                     && key == "tournaments.teams.waiting"
                     && !lineup.participants.is_empty()
@@ -211,37 +209,45 @@ pub(super) fn render(
                 } else {
                     t("tournaments.teams.unassignedDivision")
                 };
-                body =
-                    body.child(
-                        stack(colors)
-                            .child(panel_label(
-                                ("teams-division", division.max(0) as usize),
-                                format!("{label} · {}", group.len()),
-                                colors,
-                            ))
-                            .child(
-                                div()
-                                    .grid()
-                                    .grid_cols(columns)
-                                    .gap(colors.space(3))
-                                    .children(group.iter().map(|team| {
-                                        team_card(event, state, team, d, organiser, cx)
-                                    })),
-                            ),
-                    );
+                body = body.child(
+                    stack(colors)
+                        .mb(px(16.))
+                        .child(
+                            // The division once, over its teams, with a rule
+                            // that holds them together.
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(colors.space(3))
+                                .child(
+                                    panel_label(
+                                        ("teams-division", division.max(0) as usize),
+                                        label,
+                                        colors,
+                                    )
+                                    .text_size(px(18.))
+                                    .line_height(px(26.)),
+                                )
+                                .child(super::super::super::chrome::count_chip(
+                                    group.len().to_string(),
+                                    false,
+                                    colors,
+                                ))
+                                .child(div().flex_1().h(px(1.)).bg(colors.border_strong)),
+                        )
+                        .child(card_row(colors).children(group.iter().map(|team| {
+                            team_card(event, state, team, d, organiser, cx)
+                                .w(px(TEAM_CARD))
+                                .max_w_full()
+                        }))),
+                );
             }
         } else {
-            body = body.child(
-                div()
-                    .grid()
-                    .grid_cols(columns)
-                    .gap(colors.space(3))
-                    .children(
-                        teams
-                            .into_iter()
-                            .map(|team| team_card(event, state, team, d, organiser, cx)),
-                    ),
-            );
+            body = body.child(card_row(colors).children(teams.into_iter().map(|team| {
+                team_card(event, state, team, d, organiser, cx)
+                    .w(px(TEAM_CARD))
+                    .max_w_full()
+            })));
         }
     }
 
@@ -481,7 +487,7 @@ pub(super) fn render(
                         .collect::<Vec<_>>()
                 })
                 .w_full()
-                .h(px((52. * len as f32).min(384.))),
+                .h(px((52. * len as f32).min(1040.))),
                 None,
             ));
         }
@@ -518,6 +524,13 @@ pub(super) fn render(
         );
     }
     body
+}
+
+/// As wide as a name, a captain's mark and a rating need, and no wider.
+const TEAM_CARD: f32 = 318.;
+
+fn card_row(colors: &Tokens) -> Div {
+    div().flex().flex_wrap().gap(colors.space(3))
 }
 
 /// The line under a group's title (`.tournament-team-section-hint`).
@@ -699,9 +712,13 @@ fn roster_row(index: usize, colors: &Tokens) -> Div {
         })
 }
 
-/// The team's combined rating, with a bar where the event caps it. The web
-/// client's `RatingMeter`.
-fn rating_meter(event: &Tourney, team: &TourneyTeam, colors: &Tokens) -> Option<Stateful<Div>> {
+/// The team's combined rating, which stands beside its name, and where the event
+/// caps it how much of that is used.
+fn team_rating(
+    event: &Tourney,
+    team: &TourneyTeam,
+    colors: &Tokens,
+) -> Option<(Stateful<Div>, Option<Div>)> {
     if event
         .members(team)
         .iter()
@@ -712,58 +729,48 @@ fn rating_meter(event: &Tourney, team: &TourneyTeam, colors: &Tokens) -> Option<
     let combined = event.team_rating(team);
     let cap = event.rating.max_team.filter(|max| *max > 0);
     let over = cap.is_some_and(|max| combined > max);
-    let line = cap.map_or_else(
-        || {
-            t_args(
-                "tournaments.teams.combined",
-                &[("rating", &combined.to_string())],
-            )
-        },
-        |max| {
-            t_args(
-                "tournaments.teams.ratingOfMax",
-                &[("rating", &combined.to_string()), ("max", &max.to_string())],
-            )
-        },
-    );
     let hint = t(if cap.is_some() {
         "tournaments.teams.combinedOfMax"
     } else {
         "tournaments.teams.combinedTitle"
     });
-    Some(
+    let label = div()
+        .id("team-rating")
+        .flex_none()
+        .flex()
+        .items_baseline()
+        .gap(px(4.))
+        .text_size(px(15.))
+        .line_height(px(22.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(if over {
+            colors.color("error-text")
+        } else {
+            colors.color("rating")
+        })
+        .child(format!("Σ {combined}"))
+        .children(cap.map(|max| {
+            muted(format!("/ {max}"), colors)
+                .text_size(px(12.))
+                .font_weight(FontWeight::NORMAL)
+        }))
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
+        });
+    let bar = cap.map(|max| {
+        let share = (combined as f32 / max as f32).clamp(0., 1.);
         div()
-            .id("team-rating")
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .text_size(px(11.))
-            .text_color(if over {
-                colors.color("error-text")
+            .h(px(3.))
+            .rounded(px(1.))
+            .overflow_hidden()
+            .bg(colors.border)
+            .child(div().h_full().w(relative(share)).bg(if over {
+                colors.error
             } else {
-                colors.muted
-            })
-            .child(line)
-            .when_some(cap, |row, max| {
-                let share = (combined as f32 / max as f32).clamp(0., 1.);
-                row.child(
-                    div()
-                        .flex_1()
-                        .h(px(3.))
-                        .rounded(px(1.))
-                        .overflow_hidden()
-                        .bg(colors.border)
-                        .child(div().h_full().w(relative(share)).bg(if over {
-                            colors.error
-                        } else {
-                            colors.color("rating")
-                        })),
-                )
-            })
-            .tooltip(move |window, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
-            }),
-    )
+                colors.color("rating")
+            }))
+    });
+    Some((label, bar))
 }
 
 pub(super) fn team_card(
@@ -781,9 +788,12 @@ pub(super) fn team_card(
     let captain = event.is_captain_of(team);
     let name = name_of(event, Some(&team.id));
     let count = team.player_ids.len();
+    let (rating, rating_bar) = team_rating(event, team, colors).unzip();
+    let waits = mine && !team.checked_in && open && event.team_is_full(team);
     let mut body = panel(colors)
         .p(px(14.))
-        .gap(px(10.))
+        .gap(px(8.))
+        .rounded(colors.radius("lg"))
         .when(mine, |card| card.border_color(colors.accent))
         .id((
             ElementId::from("event-team"),
@@ -793,73 +803,70 @@ pub(super) fn team_card(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(4.))
-                .pb(px(10.))
+                .gap(px(8.))
+                .pb(px(8.))
                 .border_b_1()
-                .border_color(colors.border)
+                .border_color(colors.border_strong)
                 .child(
-                    actions(colors)
-                        .min_h(px(22.))
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .gap(colors.space(2))
                         .child(
                             heading("heading", name.clone())
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
+                                .text_size(px(15.))
+                                .line_height(px(22.))
                                 .font_weight(FontWeight(650.)),
                         )
-                        .when(mine, |p| {
-                            p.child(present::badge(
-                                t("tournaments.teams.yourTeam"),
-                                colors.accent,
-                                colors,
-                            ))
-                        })
-                        .when(team.checked_in, |p| {
-                            p.child(present::badge(
-                                t("tournaments.entrants.checkedIn"),
-                                colors.ok,
-                                colors,
-                            ))
-                        })
-                        .when(
-                            mine && !team.checked_in && open && event.team_is_full(team),
-                            |p| {
-                                p.child(present::badge(
-                                    t("tournaments.teams.notCheckedIn"),
-                                    colors.warn,
-                                    colors,
-                                ))
-                            },
-                        )
-                        .children(team.final_rank.map(|rank| {
-                            let ink = if rank <= 3 {
-                                colors.color("rating")
-                            } else {
-                                colors.muted
-                            };
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .text_size(px(12.))
-                                .text_color(ink)
-                                .child(icon("trophy").size(px(12.)))
-                                .child(format!("{rank}."))
-                        }))
-                        .when(team.division > 0 && event.divisions > 1, |p| {
-                            p.child(muted(
-                                t_args(
-                                    "tournaments.bracket.divisionNumber",
-                                    &[("number", &team.division.to_string())],
-                                ),
-                                colors,
-                            ))
-                        }),
+                        .children(rating),
                 )
-                .child(
-                    div()
-                        .min_h(px(16.))
-                        .children(rating_meter(event, team, colors)),
+                .children(rating_bar.flatten())
+                .when(
+                    mine || team.checked_in || waits || team.final_rank.is_some(),
+                    |header| {
+                        header.child(
+                            actions(colors)
+                                .children(team.final_rank.map(|rank| {
+                                    let ink = if rank <= 3 {
+                                        colors.color("rating")
+                                    } else {
+                                        colors.muted
+                                    };
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.))
+                                        .text_size(px(12.))
+                                        .text_color(ink)
+                                        .child(icon("trophy").size(px(12.)))
+                                        .child(format!("{rank}."))
+                                }))
+                                .when(mine, |p| {
+                                    p.child(present::badge(
+                                        t("tournaments.teams.yourTeam"),
+                                        colors.accent,
+                                        colors,
+                                    ))
+                                })
+                                .when(team.checked_in, |p| {
+                                    p.child(present::badge(
+                                        t("tournaments.entrants.checkedIn"),
+                                        colors.ok,
+                                        colors,
+                                    ))
+                                })
+                                .when(waits, |p| {
+                                    p.child(present::badge(
+                                        t("tournaments.teams.notCheckedIn"),
+                                        colors.warn,
+                                        colors,
+                                    ))
+                                }),
+                        )
+                    },
                 ),
         );
     let members = event.members(team);
@@ -877,57 +884,70 @@ pub(super) fn team_card(
             .flex_col()
             .children(members.iter().enumerate().map(|(index, member)| {
                 let leads = event.team_size > 1 && team.captain_id.as_deref() == Some(&member.id);
+                let profile = state.profile_of(member);
                 roster_row(index, colors)
                     .gap(colors.space(2))
+                    .child(shared::avatar_slot(profile, colors))
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .flex_1()
                             .min_w_0()
-                            .child(shared::entrant_name(
-                                SharedString::from(format!("roster-member-{}", member.id)),
-                                &member.name,
-                                member.faf_id,
-                                state.profile_of(member),
-                                d.core,
-                                cx,
-                            ))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .min_w_0()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(shared::entrant_name_only(
+                                        SharedString::from(format!("roster-member-{}", member.id)),
+                                        &member.name,
+                                        member.faf_id,
+                                        profile,
+                                        d.core,
+                                        cx,
+                                    ))
+                                    .when(leads, |name| {
+                                        name.child(
+                                            div()
+                                                .id("captain")
+                                                .flex_none()
+                                                .role(Role::Image)
+                                                .aria_label(t("tournaments.teams.captain"))
+                                                .child(
+                                                    icon("crown")
+                                                        .size(px(13.))
+                                                        .text_color(colors.color("rating")),
+                                                )
+                                                .tooltip(|window, cx| {
+                                                    gpui_kit::component::tooltip::Tooltip::new(t(
+                                                        "tournaments.teams.captain",
+                                                    ))
+                                                    .build(window, cx)
+                                                }),
+                                        )
+                                    }),
+                            )
                             .when(!member.discord.is_empty(), |who| {
                                 who.child(
                                     div()
                                         .flex()
                                         .items_center()
                                         .gap(px(4.))
+                                        // The name's focus ring takes a pixel.
+                                        .pl(px(1.))
                                         .min_w_0()
-                                        .text_size(px(12.))
-                                        .text_color(colors.muted)
-                                        .child(icon("discord").size(px(12.)))
+                                        .text_size(px(11.))
+                                        .line_height(px(15.))
+                                        .text_color(colors.subtle)
+                                        .child(icon("discord").size(px(11.)).flex_none())
                                         .child(div().truncate().child(member.discord.clone())),
                                 )
                             }),
                     )
-                    .when(leads, |row| {
-                        let ink = colors.color("rating");
-                        row.child(
-                            div()
-                                .flex()
-                                .flex_none()
-                                .items_center()
-                                .gap(px(4.))
-                                .px(px(6.))
-                                .py(px(1.))
-                                .border_1()
-                                .border_color(ink.opacity(0.4))
-                                .rounded(colors.radius("sm"))
-                                .bg(ink.opacity(0.12))
-                                .text_size(px(11.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(ink)
-                                .child(icon("crown").size(px(12.)))
-                                .child(t("tournaments.teams.captain")),
-                        )
-                    })
                     .child(
                         muted(
                             member

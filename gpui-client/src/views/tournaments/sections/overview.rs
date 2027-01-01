@@ -8,6 +8,7 @@ use faf_domain::state::tourney::{
 use gpui_kit::component::button::ButtonVariants;
 
 use super::super::super::site::rich_document;
+use super::prose::{as_typed, picture_box, take_pictures};
 use super::*;
 use crate::i18n::{t_args, t_count, t_plural};
 use crate::theme::icon;
@@ -52,26 +53,44 @@ pub(super) fn render(
         .first()
         .filter(|_| event.status != TourneyStatus::Finished)
     {
+        let tone = if post.important {
+            colors.warn
+        } else {
+            colors.accent
+        };
+        let ink = if post.important {
+            colors.color("warn-text")
+        } else {
+            colors.accent
+        };
+        // The one block that changes from visit to visit, so the one in colour.
         main = main.child(
-            page_panel(colors)
-                .when(post.important, |panel| {
-                    panel.border_color(colors.warn.opacity(0.5))
-                })
+            panel(colors)
+                .px(px(20.))
+                .py(px(14.))
+                .rounded(colors.radius("lg"))
+                .border_color(tone.opacity(0.4))
+                .bg(colors.surface.blend(tone.opacity(0.08)))
                 .child(
-                    actions(colors)
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(colors.space(2))
+                        .h(px(28.))
+                        .text_size(px(13.))
+                        .line_height(px(18.))
                         .child(
-                            actions(colors)
-                                .flex_1()
-                                .child(panel_label(
-                                    "tourney-overview-news",
-                                    t("tournaments.overview.latestNews"),
-                                    colors,
-                                ))
-                                .children(post.at.map(|when| {
-                                    muted(present::date(Some(when), true), colors)
-                                        .text_size(px(12.))
-                                })),
+                            heading(
+                                "tourney-overview-news",
+                                t("tournaments.overview.latestNews"),
+                            )
+                            .text_color(ink),
                         )
+                        .children(
+                            post.at
+                                .map(|when| muted(present::date(Some(when), true), colors)),
+                        )
+                        .child(div().flex_1())
                         .child(
                             jump(
                                 "tourney-overview-all-news",
@@ -80,17 +99,19 @@ pub(super) fn render(
                                 cx,
                             )
                             .ghost()
+                            .h(px(28.))
+                            .text_size(px(12.))
                             .icon(crate::theme::icon("arrowRight").size(px(14.))),
                         ),
                 )
                 .child(
                     div()
-                        .border_t_1()
-                        .border_color(colors.border)
-                        .pt(colors.space(3))
+                        .max_w(px(READING_WIDTH))
+                        .text_size(px(14.))
+                        .line_height(relative(1.55))
                         .child(rich_document(
                             "tourney-overview-news-body",
-                            &post.body,
+                            &as_typed(&post.body),
                             base,
                         )),
                 ),
@@ -210,13 +231,34 @@ pub(super) fn render(
         );
     }
     if !event.description.trim().is_empty() {
-        main = main.child(document(
-            "tourney-briefing",
-            "tournaments.overview.briefing",
-            &event.description,
-            base,
-            colors,
-        ));
+        main = main.child(
+            page_panel(colors)
+                .px(px(24.))
+                .pt(px(20.))
+                .pb(px(26.))
+                .gap(px(14.))
+                .child(
+                    panel_label(
+                        "tourney-briefing",
+                        t("tournaments.overview.briefing"),
+                        colors,
+                    )
+                    .text_size(px(20.))
+                    .line_height(px(28.)),
+                )
+                .child(
+                    // Long lines are what makes a long text hard to read.
+                    div()
+                        .max_w(px(READING_WIDTH))
+                        .text_size(px(15.))
+                        .line_height(relative(1.6))
+                        .child(rich_document(
+                            "tourney-briefing-body",
+                            &as_typed(&event.description),
+                            base,
+                        )),
+                ),
+        );
     }
     let mut gallery = gallery.peekable();
     if gallery.peek().is_some() {
@@ -277,44 +319,89 @@ pub(super) fn render(
     }
     if !event.rewards.trim().is_empty() {
         let total = event.prize.map(present::prize_text).unwrap_or_default();
-        let (places, notes) = super::rewards::split(&event.rewards, &total);
-        if !places.is_empty() || !notes.is_empty() {
-            aside = aside.child(
-                page_panel(colors)
-                    .child(panel_label(
-                        "tourney-rewards",
-                        t("tournaments.overview.rewards"),
-                        colors,
-                    ))
-                    .when(!places.is_empty(), |panel| {
-                        panel.child(
-                            div().flex().flex_col().gap(px(6.)).children(
-                                places
-                                    .into_iter()
-                                    .enumerate()
-                                    .map(|(index, reward)| reward_row(index, reward, base, colors)),
-                            ),
+        let (groups, notes) = super::rewards::split(&event.rewards, &total);
+        if !groups.is_empty() || !notes.is_empty() {
+            let several = groups.len() > 1;
+            aside =
+                aside.child(
+                    page_panel(colors)
+                        .child(
+                            div()
+                                .flex()
+                                .items_baseline()
+                                .gap(colors.space(3))
+                                .child(
+                                    panel_label(
+                                        "tourney-rewards",
+                                        t("tournaments.overview.rewards"),
+                                        colors,
+                                    )
+                                    .flex_1(),
+                                )
+                                .when(!total.is_empty(), |row| {
+                                    row.child(
+                                        div()
+                                            .text_size(px(20.))
+                                            .line_height(px(26.))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(colors.color("league-gold"))
+                                            .child(total),
+                                    )
+                                }),
                         )
-                    })
-                    .when(!notes.is_empty(), |p| {
-                        p.child(rich_document("tourney-reward-description", &notes, base))
-                    }),
-            );
+                        .children(groups.into_iter().enumerate().map(|(index, group)| {
+                            reward_group(index, group, several, base, colors)
+                        }))
+                        .when(!notes.is_empty(), |p| {
+                            p.child(
+                                div()
+                                    .text_size(px(13.))
+                                    .line_height(relative(1.5))
+                                    .text_color(colors.muted)
+                                    .child(rich_document(
+                                        "tourney-reward-description",
+                                        &as_typed(&notes),
+                                        base,
+                                    )),
+                            )
+                        }),
+                );
         }
     }
     if !event.sponsors.trim().is_empty() {
-        aside = aside.child(document(
-            "tourney-sponsors",
-            "tournaments.overview.sponsors",
-            &event.sponsors,
-            base,
-            colors,
-        ));
+        let (text, logos) = take_pictures(&event.sponsors);
+        aside = aside.child(
+            page_panel(colors)
+                .child(quiet_label(
+                    "tourney-sponsors",
+                    t("tournaments.overview.sponsors"),
+                    colors,
+                ))
+                .when(!text.trim().is_empty(), |p| {
+                    p.child(div().text_size(px(13.)).child(rich_document(
+                        "tourney-sponsors-text",
+                        &as_typed(text.trim()),
+                        base,
+                    )))
+                })
+                .when(!logos.is_empty(), |p| {
+                    p.child(div().flex().flex_wrap().gap(colors.space(3)).children(
+                        logos.iter().enumerate().filter_map(|(index, logo)| {
+                            picture_box(
+                                ("tourney-sponsor-logo", index),
+                                logo,
+                                size(px(200.), px(88.)),
+                                base,
+                            )
+                        }),
+                    ))
+                }),
+        );
     }
     if !event.series_name.is_empty() {
         aside = aside.child(
             page_panel(colors)
-                .child(panel_label(
+                .child(quiet_label(
                     "tourney-series-panel",
                     t("tournaments.overview.series"),
                     colors,
@@ -352,7 +439,7 @@ pub(super) fn render(
     ]);
     aside = aside.child(
         page_panel(colors)
-            .child(panel_label(
+            .child(quiet_label(
                 "tourney-overview-links",
                 t("tournaments.links.title"),
                 colors,
@@ -382,7 +469,92 @@ pub(super) fn render(
             main.flex_1()
         })
         .child(aside.when(d.narrow, |p| p.w_full()).when(!d.narrow, |p| {
-            p.w(relative(0.34)).min_w(px(260.)).flex_none()
+            p.w(relative(0.34))
+                .min_w(px(260.))
+                .max_w(px(400.))
+                .flex_none()
+        }))
+}
+
+/// The title of a panel one looks up rather than reads.
+fn quiet_label(id: &'static str, label: String, colors: &Tokens) -> Stateful<Div> {
+    heading(id, label)
+        .text_size(px(13.))
+        .line_height(px(18.))
+        .text_color(colors.muted)
+}
+
+/// The rewards of one bracket: its name with the avatar that goes with it, then
+/// its places. With several brackets each is a box of its own.
+fn reward_group(
+    index: usize,
+    group: rewards::RewardGroup,
+    boxed: bool,
+    base: &str,
+    colors: &Tokens,
+) -> Div {
+    let titled = !group.title.is_empty() || !group.pictures.is_empty();
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .when(boxed, |panel| {
+            panel
+                .p(px(14.))
+                .bg(colors.surface)
+                .border_1()
+                .border_color(colors.border)
+                .rounded(colors.radius("md"))
+        })
+        .when(titled, |panel| {
+            panel.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(colors.space(3))
+                    .pb(px(10.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                heading(("tourney-reward-group", index), group.title)
+                                    .text_size(px(15.))
+                                    .line_height(px(20.)),
+                            )
+                            .when(!group.note.is_empty(), |text| {
+                                text.child(
+                                    muted(group.note.clone(), colors)
+                                        .text_size(px(12.))
+                                        .line_height(px(17.)),
+                                )
+                            }),
+                    )
+                    .children(
+                        group
+                            .pictures
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(picture, source)| {
+                                picture_box(
+                                    SharedString::from(format!(
+                                        "tourney-reward-picture-{index}-{picture}"
+                                    )),
+                                    source,
+                                    size(px(80.), px(40.)),
+                                    base,
+                                )
+                            }),
+                    ),
+            )
+        })
+        .when(!titled && !group.note.is_empty(), |panel| {
+            panel.child(muted(group.note.clone(), colors).text_size(px(12.)))
+        })
+        .children(group.places.into_iter().enumerate().map(|(row, reward)| {
+            reward_row(index * 100 + row, reward, base, colors).when(row > 0 || titled, |line| {
+                line.border_t_1().border_color(colors.border)
+            })
         }))
 }
 
@@ -405,12 +577,6 @@ fn reward_row(index: usize, reward: rewards::Reward, base: &str, colors: &Tokens
         .gap(px(10.))
         .min_h(px(40.))
         .py(px(6.))
-        .pl(px(6.))
-        .pr(px(10.))
-        .bg(colors.surface.blend(medal.opacity(0.07)))
-        .border_1()
-        .border_color(crate::theme::color_mix(medal, 0.22, colors.border))
-        .rounded(colors.radius("md"))
         .child(
             div()
                 .flex_none()
@@ -438,6 +604,20 @@ fn reward_row(index: usize, reward: rewards::Reward, base: &str, colors: &Tokens
                 ))
             },
         ))
+        .children(
+            reward
+                .pictures
+                .iter()
+                .enumerate()
+                .filter_map(|(picture, source)| {
+                    picture_box(
+                        SharedString::from(format!("tourney-place-picture-{index}-{picture}")),
+                        source,
+                        size(px(64.), px(32.)),
+                        base,
+                    )
+                }),
+        )
         .when(!reward.cash.is_empty(), |row| {
             row.child(
                 div()
@@ -503,52 +683,36 @@ fn link_row(
         })
 }
 
-fn document(id: &'static str, key: &str, text: &str, base: &str, colors: &Tokens) -> Div {
-    page_panel(colors)
-        .child(panel_label((id, 0usize), t(key), colors))
-        .child(rich_document((id, 1usize), text, base))
-}
+/// The longest line of running text.
+const READING_WIDTH: f32 = 760.;
 
-/// One label and its value a row: the format panel's table.
-fn rule_row(label: String, value: Div, narrow: bool, colors: &Tokens) -> Div {
+/// One fact of the format: what it is called, small, and what it is, large.
+fn format_cell(label: String, value: String, more: Option<String>, colors: &Tokens) -> Div {
     div()
         .flex()
-        .when(narrow, |row| row.flex_col())
-        .when(!narrow, |row| row.flex_wrap())
-        .gap_x(colors.space(3))
-        .gap_y(colors.space(1))
-        .border_t_1()
-        .border_color(colors.border)
-        .py(px(11.))
-        .text_size(px(13.))
-        .line_height(relative(1.5))
+        .flex_col()
+        .min_w_0()
+        .gap(px(3.))
+        .child(muted(label, colors).text_size(px(12.)).line_height(px(16.)))
         .child(
             div()
-                .when(!narrow, |cell| cell.w(px(110.)).flex_none())
-                .text_color(colors.muted)
+                .text_size(px(15.))
+                .line_height(px(21.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(label),
+                .child(value),
         )
-        .child(
-            value
-                .flex()
-                .flex_col()
-                .when(!narrow, |cell| cell.flex_1().min_w(px(120.))),
-        )
+        .children(more.map(|more| muted(more, colors).text_size(px(12.)).line_height(px(17.))))
 }
 
+/// The format at a glance: its facts side by side with a rule between them, one
+/// under the other where there is no room.
 fn format_panel(event: &Tourney, narrow: bool, colors: &Tokens) -> Div {
     let days = present::event_days(&event.event_days);
     let days_label = present::event_days_label(&days);
-    let mut table = div().flex().flex_col();
-    for (index, (label, value)) in format_cells(event).into_iter().enumerate() {
-        let row = rule_row(t(label), div().child(value), narrow, colors);
-        table = table.child(if index == 0 {
-            row.border_t_0().pt(px(2.))
-        } else {
-            row
-        });
-    }
+    let mut cells = format_cells(event)
+        .into_iter()
+        .map(|(label, value)| format_cell(t(label), value, None, colors))
+        .collect::<Vec<_>>();
     if !days_label.is_empty() {
         let mut detail = t_count("tournaments.overview.scheduleDays", days.len() as i64);
         if let Some(seconds) = event.event_date {
@@ -560,10 +724,10 @@ fn format_panel(event: &Tourney, narrow: bool, colors: &Tokens) -> Div {
                 ),
             ]);
         }
-        table = table.child(rule_row(
+        cells.push(format_cell(
             t("tournaments.overview.schedule"),
-            div().child(days_label).child(muted(detail, colors)),
-            narrow,
+            days_label,
+            Some(detail),
             colors,
         ));
     }
@@ -579,25 +743,39 @@ fn format_panel(event: &Tourney, narrow: bool, colors: &Tokens) -> Div {
                 }
             })
         };
-        table = table.child(rule_row(
+        cells.push(format_cell(
             t("tournaments.overview.endsEarly"),
-            div()
-                .child(t_count(
-                    "tournaments.overview.stopAtLine",
-                    i64::from(event.stop_at_alive),
-                ))
-                .children(progress.map(|line| muted(line, colors))),
-            narrow,
+            t_count(
+                "tournaments.overview.stopAtLine",
+                i64::from(event.stop_at_alive),
+            ),
+            progress,
             colors,
         ));
     }
+    let strip = div()
+        .flex()
+        .when(narrow, |strip| strip.flex_col().gap(px(12.)))
+        .children(cells.into_iter().enumerate().map(|(index, cell)| {
+            if narrow {
+                return cell.when(index > 0, |cell| {
+                    cell.pt(px(12.)).border_t_1().border_color(colors.border)
+                });
+            }
+            cell.flex_1().when(index > 0, |cell| {
+                cell.ml(px(18.))
+                    .pl(px(18.))
+                    .border_l_1()
+                    .border_color(colors.border_strong)
+            })
+        }));
     page_panel(colors)
-        .child(panel_label(
+        .child(quiet_label(
             "tourney-overview-format",
             t("tournaments.overview.tournamentFormat"),
             colors,
         ))
-        .child(table)
+        .child(strip)
 }
 
 /// The event's format as up to three facts: who plays, how the field is cut

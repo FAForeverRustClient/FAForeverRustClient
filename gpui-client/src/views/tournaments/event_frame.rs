@@ -109,6 +109,9 @@ pub(super) struct EventFrame {
     section_focus: OnceCell<[FocusHandle; Section::ALL.len()]>,
 }
 
+/// The widest a section that is read, not surveyed, gets.
+const PAGE_WIDTH: f32 = 1380.;
+
 #[derive(Clone, Copy)]
 pub(super) struct FrameLayout {
     pub(super) stacked_catalogue: bool,
@@ -403,7 +406,20 @@ impl Frame {
             (
                 "users",
                 "tournaments.section.players",
-                present::join_facts([players, teams]),
+                present::join_facts([
+                    players,
+                    teams,
+                    // How many it takes is only a question until it has begun.
+                    if event.status == TourneyStatus::Signup {
+                        present::field_limits(
+                            event.competition == Competition::FreeForAll || event.team_size == 1,
+                            event.min_teams,
+                            event.max_teams,
+                        )
+                    } else {
+                        String::new()
+                    },
+                ]),
             ),
             (
                 "activity",
@@ -543,7 +559,27 @@ impl Frame {
                             .flex()
                             .gap(colors.space(4))
                             .when(context.narrow, |layout| layout.flex_col())
-                            .child(div().min_w_0().flex_1().child(body))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    // Reading and looking up need a page, not
+                                    // the whole of a wide screen. A bracket and
+                                    // the consoles use all there is.
+                                    .when(
+                                        matches!(
+                                            section,
+                                            Section::Overview
+                                                | Section::News
+                                                | Section::Players
+                                                | Section::Teams
+                                                | Section::Maps
+                                                | Section::Chat
+                                        ),
+                                        |page| page.max_w(px(PAGE_WIDTH)),
+                                    )
+                                    .child(body),
+                            )
                             .children(pinned),
                     ),
             )
@@ -574,10 +610,10 @@ impl Frame {
             .flex_col()
             .justify_end()
             // Room for a banner's artwork to be seen at all.
-            .when(self.banner.is_some(), |hero| hero.min_h(px(192.)))
+            .when(self.banner.is_some(), |hero| hero.min_h(px(168.)))
             .px(gutter)
-            .pt(px(20.))
-            .pb(px(18.))
+            .pt(px(16.))
+            .pb(px(14.))
             // The series colour glows from the top right corner.
             .bg(linear_gradient(
                 50.,
@@ -639,17 +675,17 @@ impl Frame {
                     .aria_level(2)
                     .aria_label(self.name.clone())
                     .mt(px(6.))
-                    .text_size(if narrow_hero { px(20.) } else { px(24.) })
-                    .line_height(if narrow_hero { px(26.) } else { px(30.) })
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(if narrow_hero { px(20.) } else { px(26.) })
+                    .line_height(if narrow_hero { px(26.) } else { px(32.) })
+                    .font_weight(FontWeight::BOLD)
                     .child(self.name.clone()),
             )
-            .child(self.facts(colors).mt(px(10.)))
-            .child(self.stage(narrow_hero, colors).mt(px(16.)))
+            .child(self.facts(colors).mt(px(8.)))
+            .child(self.stage(narrow_hero, colors).mt(px(12.)))
     }
 
-    /// The reader's own line: whether they are in, and what comes next, with
-    /// the one button that does it at the end.
+    /// The reader's own line: the button that takes the next step first, where
+    /// the eye starts, then whether they are in and what comes next.
     fn next_step(
         &self,
         section: Section,
@@ -678,7 +714,7 @@ impl Frame {
             })
             .map(|(label, target)| {
                 crate::controls::button("tourney-turn-go")
-                    .h(px(36.))
+                    .h(px(34.))
                     .px(px(14.))
                     .label(t(label))
                     .when(matches!(tone, Tone::Act | Tone::Go), |button| {
@@ -698,11 +734,10 @@ impl Frame {
                 .flex()
                 .flex_wrap()
                 .items_center()
-                .gap_x(colors.space(3))
+                .gap_x(colors.space(4))
                 .gap_y(colors.space(2))
-                .min_h(px(64.))
                 .px(colors.space(2) * 3.)
-                .py(px(12.))
+                .py(px(8.))
                 .border_t_1()
                 .border_b_1()
                 .border_color(if act {
@@ -715,43 +750,44 @@ impl Frame {
                 } else {
                     colors.surface_raised
                 })
+                .when(
+                    !self.entry.is_empty() || jump.is_some() || !self.logged_in,
+                    |line| line.child(self.entry_buttons(colors, cx).children(jump)),
+                )
                 .children(self.next.as_ref().map(|next| {
-                    div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .size(px(36.))
-                        .rounded(colors.radius("md"))
-                        .bg(tint.opacity(0.13))
-                        .child(crate::theme::icon(next.icon).size(px(18.)).text_color(tint))
-                }))
-                .child(
                     div()
                         .flex_1()
                         .min_w(px(200.))
-                        .children(self.next.as_ref().map(|next| {
+                        .flex()
+                        .items_center()
+                        .gap(colors.space(2))
+                        .text_size(px(13.))
+                        .line_height(px(20.))
+                        .child(
+                            crate::theme::icon(next.icon)
+                                .size(px(16.))
+                                .flex_none()
+                                .text_color(tint),
+                        )
+                        .child(
                             div()
-                                .text_size(px(14.))
-                                .line_height(px(20.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(colors.text)
-                                .child(next.title.clone())
-                        }))
-                        .children(
-                            self.next
-                                .as_ref()
-                                .filter(|next| !next.detail.is_empty())
-                                .map(|next| {
+                                .min_w_0()
+                                .flex()
+                                .flex_wrap()
+                                .gap_x(colors.space(2))
+                                .child(
                                     div()
-                                        .text_size(px(12.))
-                                        .line_height(px(18.))
-                                        .text_color(colors.muted)
-                                        .child(next.detail.clone())
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(colors.text)
+                                        .child(next.title.clone()),
+                                )
+                                .when(!next.detail.is_empty(), |text| {
+                                    text.child(
+                                        div().text_color(colors.muted).child(next.detail.clone()),
+                                    )
                                 }),
-                        ),
-                )
-                .child(self.entry_buttons(colors, cx).children(jump)),
+                        )
+                })),
         )
     }
 
@@ -769,7 +805,6 @@ impl Frame {
             .flex()
             .items_center()
             .flex_wrap()
-            .justify_end()
             .gap(colors.space(2))
             .when(!self.logged_in, |node| {
                 node.child(
@@ -779,9 +814,8 @@ impl Frame {
                         .child(t("tournaments.action.signInFirst")),
                 )
             })
-            // The quiet ones first, so the way forward is always the last
-            // button, at the edge.
-            .children(self.entry.iter().rev().map(|&action| {
+            // The way forward is the first button.
+            .children(self.entry.iter().map(|&action| {
                 let tournament_id = self.id.clone();
                 let key = match action {
                     Entry::SignUp => "tournaments.action.enter",
@@ -795,13 +829,24 @@ impl Frame {
                     Entry::CheckIn(false) | Entry::Withdraw => None,
                 };
                 crate::controls::button(key)
-                    .h(px(36.))
+                    .h(px(34.))
                     .px(px(14.))
                     .disabled(self.busy)
                     .label(t(key))
                     .map(|button| match forward {
-                        Some(icon) => button.primary().h(px(40.)).min_w(px(168.)).icon(icon),
-                        None => button.ghost(),
+                        Some(icon) => button
+                            .primary()
+                            .h(px(40.))
+                            .min_w(px(180.))
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .icon(icon),
+                        // Leaving is a real button too, in the colour of
+                        // what it does.
+                        None if matches!(action, Entry::Withdraw) => {
+                            button.text_color(colors.color("error-text"))
+                        }
+                        None => button,
                     })
                     .on_click(cx.listener(move |this, _, window, cx| match action {
                         Entry::SignUp => this.launch_signup(&tournament_id, window, cx),

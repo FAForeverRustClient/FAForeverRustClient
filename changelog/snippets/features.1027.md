@@ -2,3 +2,7 @@
 - An open tournament says in one line what comes next for you, from signup to the final result.
 - Running and finished tournaments show the winner, live matches and latest results first.
 - The bracket highlights your matches and your path, with your next match and its buttons above it.
+- Tournament cards lead with the date, name and prize, and drafts take one quiet line each.
+- Rewards are shown per bracket with the avatar that belongs to it, and sponsor pictures keep a sensible size.
+- Tournament maps are shown as cards and open in a large preview you can zoom.
+- The tournament chat groups posts by author and day.

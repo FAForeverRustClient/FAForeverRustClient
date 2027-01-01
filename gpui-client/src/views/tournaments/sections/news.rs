@@ -97,7 +97,11 @@ pub(super) fn render(
                                         ))
                                 }),
                         )
-                        .child(rich_document("tourney-news-rich", &post.body, base)),
+                        .child(rich_document(
+                            "tourney-news-rich",
+                            &super::prose::as_typed(&post.body),
+                            base,
+                        )),
                 )
         }));
     body = body.child(feed);
@@ -465,7 +469,7 @@ impl Render for Editor {
                                     ))
                                     .child(rich_document(
                                         "tourney-news-preview-document",
-                                        trimmed,
+                                        &super::prose::as_typed(trimmed),
                                         base,
                                     )),
                             )

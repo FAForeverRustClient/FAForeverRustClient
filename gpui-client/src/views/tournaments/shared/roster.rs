@@ -27,49 +27,84 @@ pub fn player_chip(
     hold_avatar: bool,
     colors: &Tokens,
 ) -> Div {
-    let avatar = div()
+    chip(
+        player,
+        override_name,
+        Look {
+            avatar: true,
+            hold_avatar,
+            rating: true,
+        },
+        colors,
+    )
+}
+
+/// What stands beside a name.
+#[derive(Clone, Copy)]
+struct Look {
+    avatar: bool,
+    /// Keep the avatar's place for an account without one.
+    hold_avatar: bool,
+    rating: bool,
+}
+
+/// An account's avatar, or its empty place.
+pub fn avatar_slot(player: Option<&PlayerSummary>, colors: &Tokens) -> Div {
+    div()
         .w(px(40.))
         .h(px(20.))
         .flex_none()
         .rounded(colors.radius("sm"))
         .overflow_hidden()
-        .when_some(https_url(&player.avatar_url), |slot, url| {
-            slot.child(
-                crate::http::pictures::img(url)
-                    .size_full()
-                    .object_fit(ObjectFit::Contain),
-            )
-        });
+        .when_some(
+            player.and_then(|player| https_url(&player.avatar_url)),
+            |slot, url| {
+                slot.child(
+                    crate::http::pictures::img(url)
+                        .size_full()
+                        .object_fit(ObjectFit::Contain),
+                )
+            },
+        )
+}
+
+fn chip(player: &PlayerSummary, override_name: Option<&str>, look: Look, colors: &Tokens) -> Div {
     div()
         .flex()
         .items_center()
         .gap(colors.space(2))
         .min_w_0()
-        .when(hold_avatar || !player.avatar_url.is_empty(), |chip| {
-            chip.child(avatar)
-        })
+        .when(
+            look.avatar && (look.hold_avatar || !player.avatar_url.is_empty()),
+            |chip| chip.child(avatar_slot(Some(player), colors)),
+        )
         .child(
             div()
                 .truncate()
                 .child(override_name.unwrap_or(&player.login).to_owned()),
         )
-        .when_some(player.headline_rating(), |chip, rating| {
-            chip.child(
-                div()
-                    .id(SharedString::from(format!(
-                        "player-chip-rating-{}",
-                        player.login
-                    )))
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(t("tournaments.entrants.rating"))
+        .when_some(
+            player.headline_rating().filter(|_| look.rating),
+            |chip, rating| {
+                chip.child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "player-chip-rating-{}",
+                            player.login
+                        )))
+                        .tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(t(
+                                "tournaments.entrants.rating",
+                            ))
                             .build(window, cx)
-                    })
-                    .flex_none()
-                    .text_size(px(11.))
-                    .text_color(colors.muted)
-                    .child(rating.to_string()),
-            )
-        })
+                        })
+                        .flex_none()
+                        .text_size(px(11.))
+                        .text_color(colors.muted)
+                        .child(rating.to_string()),
+                )
+            },
+        )
 }
 
 /// An entrant's on-event label. Open the account by ID when known and fall
@@ -82,11 +117,34 @@ pub fn entrant_name(
     core: &Entity<Core>,
     cx: &App,
 ) -> AnyElement {
-    entrant(id.into(), name, faf_id, profile, true, core, cx)
+    let look = Look {
+        avatar: true,
+        hold_avatar: true,
+        rating: true,
+    };
+    entrant(id.into(), name, faf_id, profile, look, core, cx)
 }
 
-/// [`entrant_name`] beside a picture of its own: an account without an avatar
-/// leaves no empty place for one.
+/// [`entrant_name`] in a list with a rating column: the avatars stay in line
+/// and the rating is not said twice.
+fn entrant_name_unrated(
+    id: impl Into<ElementId>,
+    name: &str,
+    faf_id: Option<i32>,
+    profile: Option<&PlayerSummary>,
+    core: &Entity<Core>,
+    cx: &App,
+) -> AnyElement {
+    let look = Look {
+        avatar: true,
+        hold_avatar: true,
+        rating: false,
+    };
+    entrant(id.into(), name, faf_id, profile, look, core, cx)
+}
+
+/// The name and nothing else, where the row draws the avatar and the rating
+/// in places of their own.
 pub fn entrant_name_only(
     id: impl Into<ElementId>,
     name: &str,
@@ -95,7 +153,12 @@ pub fn entrant_name_only(
     core: &Entity<Core>,
     cx: &App,
 ) -> AnyElement {
-    entrant(id.into(), name, faf_id, profile, false, core, cx)
+    let look = Look {
+        avatar: false,
+        hold_avatar: false,
+        rating: false,
+    };
+    entrant(id.into(), name, faf_id, profile, look, core, cx)
 }
 
 fn entrant(
@@ -103,7 +166,7 @@ fn entrant(
     name: &str,
     faf_id: Option<i32>,
     profile: Option<&PlayerSummary>,
-    hold_avatar: bool,
+    look: Look,
     core: &Entity<Core>,
     cx: &App,
 ) -> AnyElement {
@@ -117,7 +180,7 @@ fn entrant(
     let label = t_args("tournaments.entrants.openCard", &[("name", name)]);
     let child = profile.map_or_else(
         || div().truncate().child(name.to_owned()),
-        |player| player_chip(player, Some(name), hold_avatar, tokens(cx)),
+        |player| chip(player, Some(name), look, tokens(cx)),
     );
     EntrantName {
         id,
@@ -318,8 +381,12 @@ impl Column {
             Self::Rank => cell.w(px(32.)).flex_none(),
             Self::Rating => cell.w(px(64.)).flex_none(),
             Self::Action => cell.w(px(76.)).flex_none(),
-            Self::Player => cell.flex_1().min_w(px(76.)),
-            Self::Team | Self::Discord | Self::Standing => cell.flex_1().min_w_0(),
+            // As wide as they need, no wider: in a wide window the facts of one
+            // player would otherwise end up a hand's breadth apart.
+            Self::Player => cell.flex_1().min_w(px(76.)).max_w(px(280.)),
+            Self::Team => cell.flex_1().min_w_0().max_w(px(240.)),
+            Self::Discord => cell.flex_1().min_w_0().max_w(px(200.)),
+            Self::Standing => cell.flex_1().min_w_0().max_w(px(220.)),
         }
     }
 }
@@ -397,10 +464,14 @@ impl PlayerTable<'_> {
             })
             .collect();
         let core = core.clone();
+        let len = rows.len();
+        // Rows end before the scrollbar, so their rules never run through it.
+        let scrolls = px(ROW_HEIGHT * len as f32) > max_height;
         let header = div()
             .flex()
             .items_start()
             .h(px(26.))
+            .when(scrolls, |header| header.pr(crate::scrollbars::GUTTER))
             .id("roster-head")
             .role(Role::Row)
             .border_b_1()
@@ -428,7 +499,6 @@ impl PlayerTable<'_> {
                     .aria_label(label.clone())
                     .child(label)
             }));
-        let len = rows.len();
         let action = self.action;
         let list = crate::scrollbars::uniform(
             uniform_list(
@@ -446,6 +516,7 @@ impl PlayerTable<'_> {
             .h(px(ROW_HEIGHT * len as f32).min(max_height)),
             None,
         );
+        let list = if scrolls { list.with_gutter() } else { list };
         div()
             .id(id)
             .role(Role::Table)
@@ -487,7 +558,7 @@ impl RosterRow {
             .items_center()
             .h(px(ROW_HEIGHT))
             .when(rank > 0, |row| {
-                row.border_t_1().border_color(palette.border)
+                row.border_t_1().border_color(palette.border.opacity(0.6))
             })
             .when(self.own_team, |row| row.bg(palette.surface_raised))
             .children(columns.iter().copied().enumerate().map(|(index, column)| {
@@ -574,7 +645,8 @@ impl RosterRow {
             .items_center()
             .gap(colors.space(1))
             .min_w_0()
-            .child(entrant_name(
+            .font_weight(FontWeight::MEDIUM)
+            .child(entrant_name_unrated(
                 SharedString::from(format!("roster-entrant-{}", self.player.id)),
                 &self.player.name,
                 self.player.faf_id,
