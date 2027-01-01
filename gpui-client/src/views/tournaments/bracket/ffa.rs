@@ -177,7 +177,7 @@ fn lobby(
                 .enumerate()
                 .filter_map(|(i, id)| elimination::replay_uid(id).map(|uid| (i + 1, uid)))
                 .collect::<Vec<_>>();
-            elimination::replay_menu(&ids, d.display.streamer, d.core)
+            elimination::replay_menu(&ids, d.display.streamer, d.colors.muted, d.core)
         })
         .flatten()
     {

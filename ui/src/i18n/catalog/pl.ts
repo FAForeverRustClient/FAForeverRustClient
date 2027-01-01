@@ -5240,6 +5240,7 @@ export const pl: Partial<Record<MessageKey, Message>> = {
   "tournaments.teams.sortName": "Nazwa",
   "tournaments.teams.sortNewest": "Najnowsi",
   "tournaments.teams.averageRating": "średni ranking {rating}",
+  "tournaments.teams.averageShort": "Śr.",
   "tournaments.teams.youCanInvite": "Jesteś kapitanem drużyny z wolnym miejscem: zaproś kogoś poniżej.",
   "tournaments.teams.cancelInvite": "Anuluj zaproszenie",
   "tournaments.teams.fromFreeAgent": "Nowa drużyna z wolnego gracza",

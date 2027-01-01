@@ -112,8 +112,14 @@ pub(super) fn picture_box(
             .w(size.width)
             .max_w_full()
             .h(size.height)
+            .relative()
+            .overflow_hidden()
             .child(
+                // Out of the flow, so the picture's own size cannot push the
+                // box, or the card around it, wider.
                 crate::http::pictures::img(SharedString::from(url))
+                    .absolute()
+                    .inset_0()
                     .size_full()
                     .object_fit(ObjectFit::Contain),
             )

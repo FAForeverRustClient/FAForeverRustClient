@@ -5767,6 +5767,7 @@ export const ru: Partial<Record<MessageKey, Message>> = {
   "tournaments.teams.sortName": "Имя",
   "tournaments.teams.sortNewest": "Новые",
   "tournaments.teams.averageRating": "средний рейтинг {rating}",
+  "tournaments.teams.averageShort": "Ср.",
   "tournaments.teams.youCanInvite": "Вы капитан команды со свободным местом: пригласите кого-нибудь ниже.",
   "tournaments.teams.cancelInvite": "Отозвать приглашение",
   "tournaments.teams.fromFreeAgent": "Новая команда вокруг свободного игрока",

@@ -363,7 +363,12 @@ fn table(
             .unwrap_or(0);
         (longest as f32 * 7.5 + 12.).clamp(148., 300.)
     });
-    let width = 210. + metrics.len() as f32 * 74. + result_width;
+    let rated = rows.iter().any(|row| {
+        (row.player.as_ref())
+            .and_then(|(_, profile)| profile.as_ref()?.headline_rating())
+            .is_some()
+    });
+    let width = 210. + metrics.len() as f32 * 74. + result_width + if rated { 68. } else { 0. };
     let palette = colors.clone();
     let cell = |text: String, width| div().w(px(width)).flex_none().truncate().child(text);
     let labels = div()
@@ -378,6 +383,9 @@ fn table(
         .text_color(colors.muted)
         .child(cell(t("tournaments.standings.place"), 54.))
         .child(div().flex_1().min_w_0().child(t(name_key)))
+        .when(rated, |labels| {
+            labels.child(cell(t("tournaments.entrants.ratingColumn"), 60.).text_right())
+        })
         .children(metrics.iter().map(|key| {
             cell(t(key), 66.)
                 .text_right()
@@ -481,7 +489,7 @@ fn table(
                                                             if let Some((faf_id, profile)) =
                                                                 &row.player
                                                             {
-                                                                shared::entrant_name(
+                                                                shared::entrant_name_unrated(
                                                                     "standing-player",
                                                                     &row.name,
                                                                     *faf_id,
@@ -497,6 +505,17 @@ fn table(
                                                             },
                                                         ),
                                                 )
+                                                .when(rated, |line| {
+                                                    let profile = row
+                                                        .player
+                                                        .as_ref()
+                                                        .and_then(|(_, profile)| profile.as_ref());
+                                                    line.child(
+                                                        shared::rating_cell(profile, &palette)
+                                                            .w(px(60.))
+                                                            .text_size(px(12.)),
+                                                    )
+                                                })
                                                 .children(row.numeric.iter().map(|value| {
                                                     cell(value.clone(), 66.).text_right()
                                                 }))

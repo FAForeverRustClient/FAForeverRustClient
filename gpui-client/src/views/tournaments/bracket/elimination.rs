@@ -6,7 +6,7 @@ use faf_domain::state::{PlayerSummary, ReplayCommand};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{IconName, WindowExt};
+use gpui_kit::component::WindowExt;
 
 use super::*;
 use presentation::{column_label, columns, deepest_round, division, phantom, pitches};
@@ -404,7 +404,7 @@ impl Card {
             .children((0..2).map(|slot| {
                 let winning = self.winner_slot == Some(slot);
                 let name: AnyElement = match (&self.players[slot], &self.tools) {
-                    (Some((faf_id, profile)), Some(tools)) => shared::entrant_name(
+                    (Some((faf_id, profile)), Some(tools)) => shared::entrant_name_unrated(
                         ("bracket-player", slot),
                         &self.sides[slot],
                         *faf_id,
@@ -454,6 +454,11 @@ impl Card {
                                 name.font_weight(FontWeight::SEMIBOLD)
                             })
                             .child(name),
+                    )
+                    .children(
+                        self.players[slot]
+                            .as_ref()
+                            .map(|(_, profile)| shared::rating_cell(Some(profile), colors)),
                     )
                     .child(
                         div()
@@ -559,7 +564,12 @@ impl MatchTools {
             .flex_none()
             .items_center()
             .gap(px(1.))
-            .children(replay_menu(&self.replays, self.hide_count, &self.core))
+            .children(replay_menu(
+                &self.replays,
+                self.hide_count,
+                self.tone,
+                &self.core,
+            ))
             .children(self.reveal.map(|shown| self.reveal_button(shown)));
         if let Some(question) = &self.answer {
             row = row
@@ -833,30 +843,32 @@ pub(super) fn replay_uid(id: &str) -> Option<i32> {
         .filter(|&uid| uid > 0)
 }
 
-/// The replays of a match: one plays at once, several open a list. With
+/// The replays of a match, as quiet as the other tools of its strip: one plays
+/// at once, several open a list of their ids. With
 /// `hide_count`, streamer mode, the button looks the same for one game as for
 /// several: how many a series took gives away how it went (#864).
 pub(super) fn replay_menu(
     replays: &[(usize, i32)],
     hide_count: bool,
+    tone: Hsla,
     core: &Entity<Core>,
 ) -> Option<AnyElement> {
-    let icon = |button: Button| button.icon(IconName::Play).compact().h(px(22.)).ghost();
-    let label = |number: usize, uid: i32| {
-        t_args(
-            "tournaments.bracket.replayGameTitle",
-            &[("number", &number.to_string()), ("uid", &uid.to_string())],
-        )
+    let quiet = || {
+        crate::controls::button("bracket-replay")
+            .icon(crate::theme::icon("play").size(px(12.)).text_color(tone))
+            .compact()
+            .h(px(22.))
+            .ghost()
     };
     let core = core.clone();
     match replays {
         [] => None,
-        &[(number, uid)] if !hide_count => {
-            let label = label(number, uid);
+        &[(_, uid)] if !hide_count => {
+            let name = format!("{} {uid}", t("tournaments.games.replay"));
             Some(
-                icon(button("bracket-replay", ""))
-                    .tooltip(label.clone())
-                    .accessibility_label(label)
+                quiet()
+                    .tooltip(name.clone())
+                    .accessibility_label(name)
                     .on_click(move |_, _, cx| {
                         core.read(cx).dispatch(ReplayCommand::WatchVault { uid })
                     })
@@ -866,30 +878,30 @@ pub(super) fn replay_menu(
         _ => {
             let items: Vec<_> = replays
                 .iter()
-                .map(|&(number, uid)| (label(number, uid), uid))
+                .map(|&(_, uid)| (uid.to_string(), uid))
                 .collect();
             let title = t("tournaments.bracket.replaysTitle");
             Some(
-                icon(button(
-                    "bracket-replay",
-                    if hide_count {
-                        String::new()
-                    } else {
-                        replays.len().to_string()
-                    },
-                ))
-                .tooltip(title.clone())
-                .accessibility_label(title)
-                .accessible_menu(move |menu, _, _| {
-                    items.iter().fold(menu, |menu, (name, uid)| {
-                        let core = core.clone();
-                        let uid = *uid;
-                        menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
-                            core.read(cx).dispatch(ReplayCommand::WatchVault { uid });
-                        }))
+                quiet()
+                    .when(!hide_count, |button| {
+                        button
+                            .label(replays.len().to_string())
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(tone)
                     })
-                })
-                .into_any_element(),
+                    .tooltip(title.clone())
+                    .accessibility_label(title)
+                    .accessible_menu(move |menu, _, _| {
+                        items.iter().fold(menu, |menu, (name, uid)| {
+                            let core = core.clone();
+                            let uid = *uid;
+                            menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
+                                core.read(cx).dispatch(ReplayCommand::WatchVault { uid });
+                            }))
+                        })
+                    })
+                    .into_any_element(),
             )
         }
     }
@@ -1111,16 +1123,40 @@ pub(super) fn render(
                     let title = t("tournaments.bracket.colThirdPlace");
                     stack(colors)
                         .gap(colors.space(1))
-                        .child(heading("third-place", title.clone()).text_size(px(12.)))
-                        .child(pools::round_tools(
-                            event,
-                            (entry.bracket, entry.round),
-                            &title,
-                            entry.best_of,
-                            state,
-                            d,
-                            organiser,
-                        ))
+                        .child(
+                            actions(colors)
+                                .w(px(card_width(column_width(organiser), 1)))
+                                .flex_nowrap()
+                                .gap(px(6.))
+                                .child(
+                                    heading("third-place", title.clone())
+                                        .min_w_0()
+                                        .flex_1()
+                                        .truncate()
+                                        .text_size(px(12.)),
+                                )
+                                .child(
+                                    muted(
+                                        numbered(
+                                            "tournaments.matches.bestOf",
+                                            "count",
+                                            entry.best_of,
+                                        ),
+                                        colors,
+                                    )
+                                    .flex_none()
+                                    .text_size(px(11.)),
+                                )
+                                .child(pools::round_tools(
+                                    event,
+                                    (entry.bracket, entry.round),
+                                    &title,
+                                    entry.best_of,
+                                    state,
+                                    d,
+                                    organiser,
+                                )),
+                        )
                         .child(Card::for_match(event, entry, state, d).render(
                             card_width(column_width(organiser), 1),
                             colors,

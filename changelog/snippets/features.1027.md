@@ -4,5 +4,7 @@
 - The bracket highlights your matches and your path, with your next match and its buttons above it.
 - Tournament cards lead with the date, name and prize, and drafts take one quiet line each.
 - Rewards are shown per bracket with the avatar that belongs to it, and sponsor pictures keep a sensible size.
-- Tournament maps are shown as cards and open in a large preview you can zoom.
-- The tournament chat groups posts by author and day.
+- Tournament maps are shown as cards and open in a large preview with the 3D view and the pathing and reclaim view.
+- The tournament chat reads like the normal chat, with names beside the messages and your friend and foe colours.
+- The bracket lines up ratings in a column and heads Swiss matches with the record of both sides.
+- The tournament page has a shorter header, and the format lists match lengths and days line by line.

@@ -21,12 +21,19 @@ impl MapsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let game_path = self
-            .core
-            .read(cx)
-            .read(|state| state.settings.game_path.clone());
-        let folder = item.folder().to_owned();
-        let name = item.name().to_owned();
+        let (folder, name) = (item.folder().to_owned(), item.name().to_owned());
+        Self::open_analysis(&self.core, folder, name, window, cx);
+    }
+
+    /// The analysis of an installed map, in a dialog of its own.
+    pub(in crate::views) fn open_analysis(
+        core: &Entity<Core>,
+        folder: String,
+        name: String,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let game_path = core.read(cx).read(|state| state.settings.game_path.clone());
         let load = cx.background_executor().spawn(async move {
             faf_app::infra::map_analysis::map_analysis(&folder, &game_path)
                 .map(AnalysisPictures::from)

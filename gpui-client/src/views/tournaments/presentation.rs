@@ -58,23 +58,31 @@ pub(super) fn status_dot(label: String, tone: Hsla, running: bool) -> Div {
         .text_size(px(12.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(tone)
-        .child(
-            div()
-                .flex_none()
-                .size(px(7.))
-                .rounded_full()
-                .bg(tone)
-                .when(running, |dot| {
-                    dot.shadow(vec![BoxShadow {
-                        color: tone.opacity(0.25),
-                        offset: point(px(0.), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(3.),
-                        inset: false,
-                    }])
-                }),
-        )
+        .child(dot(px(7.), tone, running))
         .child(label)
+}
+
+/// A round mark, with a soft ring around it when `ringed`. The ring is a disc
+/// of its own: a shadow's spread keeps the corners of the box it is cast from,
+/// and around a dot this small it came out square.
+pub(super) fn dot(size: Pixels, tone: Hsla, ringed: bool) -> Div {
+    const RING: Pixels = px(3.);
+    div()
+        .relative()
+        .flex_none()
+        .size(size)
+        .when(ringed, |mark| {
+            mark.child(
+                div()
+                    .absolute()
+                    .top(-RING)
+                    .left(-RING)
+                    .size(size + RING * 2.)
+                    .rounded(size)
+                    .bg(tone.opacity(0.25)),
+            )
+        })
+        .child(div().absolute().inset_0().rounded(size / 2.).bg(tone))
 }
 
 pub(super) fn kind(competition: Competition, team_size: i32, bracket: BracketKind) -> String {

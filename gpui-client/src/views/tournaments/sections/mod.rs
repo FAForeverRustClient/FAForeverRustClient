@@ -254,7 +254,9 @@ pub(super) fn pinned(id: &str, d: &DetailContext<'_>, cx: &App) -> Option<Div> {
     });
     show.then(|| {
         panel(d.colors)
-            .when(!d.narrow, |p| p.w(px(304.)).flex_none())
+            .p_0()
+            .overflow_hidden()
+            .when(!d.narrow, |p| p.w(px(340.)).flex_none())
             .child(d.ui.read(cx).pinned.clone())
     })
 }

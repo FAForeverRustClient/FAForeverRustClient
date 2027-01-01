@@ -68,6 +68,23 @@ pub fn avatar_slot(player: Option<&PlayerSummary>, colors: &Tokens) -> Div {
         )
 }
 
+/// An account's rating in a column of its own, so that ratings in a list stand
+/// under each other whatever the names before them.
+pub fn rating_cell(player: Option<&PlayerSummary>, colors: &Tokens) -> Div {
+    div()
+        .w(px(34.))
+        .flex_none()
+        .text_right()
+        .text_size(px(11.))
+        .font_weight(FontWeight::NORMAL)
+        .text_color(colors.muted)
+        .children(
+            player
+                .and_then(PlayerSummary::headline_rating)
+                .map(|rating| rating.to_string()),
+        )
+}
+
 fn chip(player: &PlayerSummary, override_name: Option<&str>, look: Look, colors: &Tokens) -> Div {
     div()
         .flex()
@@ -127,7 +144,7 @@ pub fn entrant_name(
 
 /// [`entrant_name`] in a list with a rating column: the avatars stay in line
 /// and the rating is not said twice.
-fn entrant_name_unrated(
+pub fn entrant_name_unrated(
     id: impl Into<ElementId>,
     name: &str,
     faf_id: Option<i32>,

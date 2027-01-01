@@ -843,7 +843,6 @@ impl EventRow {
         };
         // The one clock that matters next: until signups close while they are
         // open, otherwise until the event starts.
-        // "Signups open" stands right before it, so it need not say signups again.
         let clock = match (&closes, &starts) {
             (Some(time), _) => Some(t_args("tournaments.list.closesShort", &[("time", time)])),
             (None, Some(time)) if opens.is_none() => {
@@ -905,7 +904,7 @@ impl EventRow {
                     .w_full()
                     .min_w_0()
                     .flex()
-                    .items_start()
+                    .items_center()
                     .gap(px(14.))
                     .p(px(14.))
                     .child(date_leaf(self.event_date, colors))
@@ -953,12 +952,6 @@ impl EventRow {
                                         tone,
                                         self.status == TourneyStatus::Running && !self.abandoned,
                                     ))
-                                    .children(clock.map(|clock| {
-                                        div()
-                                            .text_size(px(12.))
-                                            .text_color(colors.muted)
-                                            .child(clock)
-                                    }))
                                     .child(div().flex_1())
                                     .children(self.draft.map(|key| {
                                         let hint = t(if key == "tournaments.list.draftBadge" {
@@ -978,19 +971,38 @@ impl EventRow {
                                                 .build(window, cx)
                                             })
                                     }))
-                                    .when(self.member, |row| {
+                                    // Under "My tournaments" the heading
+                                    // has said it for every row.
+                                    .when(self.member && self.group != Group::Mine, |row| {
                                         row.child(member_mark(t("tournaments.next.in"), colors))
                                     }),
                             )
                             .child(
                                 div()
-                                    .mt(px(4.))
+                                    .mt(px(3.))
                                     .truncate()
                                     .text_size(px(12.))
                                     .line_height(px(17.))
-                                    .text_color(colors.subtle)
+                                    .text_color(colors.muted)
                                     .child(meta),
                             )
+                            .children(clock.map(|clock| {
+                                div()
+                                    .mt(px(3.))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .text_size(px(12.))
+                                    .line_height(px(17.))
+                                    .text_color(colors.muted)
+                                    .child(
+                                        icon("clock")
+                                            .size(px(12.))
+                                            .flex_none()
+                                            .text_color(colors.subtle),
+                                    )
+                                    .child(clock)
+                            }))
                             .children(self.proposal.as_ref().map(|chip| {
                                 div()
                                     .mt(px(6.))

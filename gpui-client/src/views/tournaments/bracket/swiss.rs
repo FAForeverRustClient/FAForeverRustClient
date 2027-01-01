@@ -2,8 +2,8 @@ use super::*;
 use faf_domain::state::PlayerSummary;
 use gpui_kit::component::scroll::ScrollableElement;
 use presentation::{
-    bye, bye_team, opening_pairs, order_swiss, pairing_problems, planned_swiss_rounds, record_of,
-    record_pair, records_before, swiss_group,
+    bye, bye_team, opening_pairs, order_swiss, pairing_problems, planned_swiss_rounds, record_pair,
+    records_before,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -15,6 +15,12 @@ pub(super) enum Round {
     Swiss(i32),
 }
 
+/// A line of a round: a match, or what the matches under it have in common.
+enum Line {
+    Standing(String),
+    Match(Box<SwissMatch>),
+}
+
 struct SwissMatch {
     id: String,
     sides: [String; 2],
@@ -22,7 +28,6 @@ struct SwissMatch {
     players: [Option<(Option<i32>, PlayerSummary)>; 2],
     score: String,
     status: String,
-    record: Option<String>,
     is_bye: bool,
     winner: Option<usize>,
     live: bool,
@@ -328,29 +333,47 @@ fn round_block(
     }
     let grouped = side == BracketSide::Swiss && number > 1 && !d.display.streamer;
     let hide_count = d.display.streamer;
+    // The record both sides came in with, better one first. It heads the
+    // matches it belongs to: in front of a row it read as a result.
+    let standing = |entry: &TourneyMatch| {
+        let (a, b) = record_pair(&records, entry);
+        if (a.0, -a.1) >= (b.0, -b.1) {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    };
+    if grouped {
+        entries.sort_by_key(|entry| {
+            let (high, low) = standing(entry);
+            (
+                bye(entry),
+                std::cmp::Reverse((high.0, -high.1)),
+                std::cmp::Reverse((low.0, -low.1)),
+                entry.index,
+            )
+        });
+    }
     let mut last = None;
-    let rows = entries
-        .into_iter()
-        .map(|entry| {
-            let is_bye = bye(entry);
-            let record = if is_bye {
-                let who = bye_team(entry);
-                (grouped).then(|| record_of(&records, who).to_string())
-            } else if grouped && entry.team1.is_some() && entry.team2.is_some() {
-                let group = swiss_group(&records, entry);
-                let (a, b) = record_pair(&records, entry);
-                let text = if a != b {
-                    Some(format!("{a} {} {b}", t("tournaments.swiss.vs")))
-                } else if Some(group) != last {
-                    last = Some(group);
-                    Some(group.to_string())
+    let mut rows = Vec::new();
+    for entry in entries {
+        if grouped && !bye(entry) && entry.team1.is_some() && entry.team2.is_some() {
+            let pair = standing(entry);
+            if last != Some(pair) {
+                last = Some(pair);
+                let record = if pair.0 == pair.1 {
+                    pair.0.to_string()
                 } else {
-                    None
+                    format!("{} {} {}", pair.0, t("tournaments.swiss.vs"), pair.1)
                 };
-                text
-            } else {
-                None
-            };
+                rows.push(Line::Standing(t_args(
+                    "tournaments.swiss.group",
+                    &[("record", &record)],
+                )));
+            }
+        }
+        let is_bye = bye(entry);
+        rows.push(Line::Match(Box::new({
             let card = elimination::Card::for_match(event, entry, state, d);
             let status = if is_bye {
                 t("tournaments.swiss.freeWin")
@@ -398,7 +421,6 @@ fn round_block(
                 players,
                 score,
                 status,
-                record,
                 is_bye,
                 winner: card.winner_slot,
                 live: !masked && entry.status == MatchStatus::Live,
@@ -410,170 +432,217 @@ fn round_block(
                 },
                 title: matches::round_label(entry),
             }
-        })
-        .collect::<Vec<_>>();
-    let record_width = if rows
+        })));
+    }
+    let count = rows.len();
+    // Solo entrants have a rating each, in a column either side of the score.
+    let rated = rows
         .iter()
-        .any(|row| row.record.as_ref().is_some_and(|r| r.contains(' ')))
-    {
-        94.
-    } else {
-        48.
-    };
+        .any(|line| matches!(line, Line::Match(row) if row.players.iter().any(Option::is_some)));
     let palette = colors.clone();
     let ui = d.ui.clone();
     let core = d.core.clone();
     let event_id = event.id.clone();
-    body.child(crate::scrollbars::uniform(
-        uniform_list("swiss-round-matches", count, move |range, _, cx| {
-            range
-                .map(|i| {
-                    let SwissMatch {
-                        id,
-                        sides,
-                        players,
-                        score,
-                        status,
-                        record,
-                        is_bye,
-                        winner,
-                        live,
-                        replays,
-                        owed,
-                        title,
-                    } = &rows[i];
-                    let is_bye = *is_bye;
-                    let ui = ui.clone();
-                    let core = core.clone();
-                    let event_id = event_id.clone();
-                    let title = title.clone();
-                    div()
-                        .id((
-                            ElementId::from("swiss-match"),
-                            SharedString::from(id.clone()),
-                        ))
-                        .role(Role::ListItem)
-                        .flex()
-                        .h(px(42.))
-                        .w_full()
-                        .items_center()
-                        .gap(palette.space(2))
-                        .px(palette.space(2))
-                        .border_t_1()
-                        .border_color(palette.border)
-                        .when(*live, |row| row.bg(palette.ok.opacity(0.08)))
-                        .hover(|row| row.bg(palette.surface_hover))
-                        .when(grouped, |row| {
-                            row.child(div().w(px(record_width)).flex_none().children(
-                                record.as_ref().map(|record| {
-                                    muted(record.clone(), &palette)
-                                        .px(palette.space(1))
-                                        .rounded(palette.radius("sm"))
-                                        .bg(palette.bg)
-                                        .text_size(px(11.))
-                                }),
-                            ))
-                        })
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(palette.space(2))
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_right()
-                                        .when(*winner == Some(0), |name| {
-                                            name.font_weight(FontWeight::SEMIBOLD)
-                                        })
-                                        .when(players[0].is_some(), |name| {
-                                            name.flex().justify_end()
-                                        })
-                                        .child(match &players[0] {
-                                            Some((faf_id, profile)) => shared::entrant_name(
-                                                ("swiss-player", 0usize),
-                                                &sides[0],
-                                                *faf_id,
-                                                Some(profile),
-                                                &core,
-                                                cx,
-                                            ),
-                                            None => sides[0].clone().into_any_element(),
-                                        }),
-                                )
-                                .child(
-                                    muted(score.clone(), &palette)
-                                        .flex_none()
-                                        .w(px(66.))
-                                        .text_center()
-                                        .text_size(px(12.))
-                                        .bg(palette.bg)
-                                        .rounded(palette.radius("sm"))
-                                        .truncate(),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .when(*winner == Some(1), |name| {
-                                            name.font_weight(FontWeight::SEMIBOLD)
-                                        })
-                                        .child(match &players[1] {
-                                            Some((faf_id, profile)) => shared::entrant_name(
-                                                ("swiss-player", 1usize),
-                                                &sides[1],
-                                                *faf_id,
-                                                Some(profile),
-                                                &core,
-                                                cx,
-                                            ),
-                                            None => sides[1].clone().into_any_element(),
-                                        }),
-                                ),
-                        )
-                        .child(
-                            muted(status.clone(), &palette)
-                                .text_size(px(11.))
-                                .max_w(px(84.))
-                                .truncate(),
-                        )
-                        .children(elimination::replay_menu(replays, hide_count, &core))
-                        .when(!is_bye, |row| {
-                            let id = id.clone();
-                            row.child(
-                                button(
-                                    "swiss-match-details",
-                                    if *owed > 0 {
-                                        t_count("tournaments.matches.yourVeto", i64::from(*owed))
-                                    } else {
-                                        t("tournaments.matches.details")
-                                    },
-                                )
-                                .on_click(move |_, window, cx| {
-                                    matches::open_details(
-                                        core.clone(),
-                                        ui.clone(),
-                                        event_id.clone(),
-                                        id.clone(),
-                                        title.clone(),
-                                        window,
-                                        cx,
-                                    )
-                                }),
+    // No wider than two names and a score need: across a large window the eye
+    // lost the line between a name and its buttons.
+    body.child(
+        div().max_w(px(980.)).child(crate::scrollbars::uniform(
+            uniform_list("swiss-round-matches", count, move |range, _, cx| {
+                range
+                    .map(|i| {
+                        let row = match &rows[i] {
+                            Line::Match(row) => row,
+                            Line::Standing(text) => {
+                                return div()
+                                    .id(("swiss-standing", i))
+                                    .flex()
+                                    .items_end()
+                                    .h(px(ROW))
+                                    .w_full()
+                                    .px(palette.space(2))
+                                    .pb(px(6.))
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(palette.muted)
+                                    .tooltip(|window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(t(
+                                            "tournaments.swiss.recordHint",
+                                        ))
+                                        .build(window, cx)
+                                    })
+                                    .child(text.clone());
+                            }
+                        };
+                        let SwissMatch {
+                            id,
+                            sides,
+                            players,
+                            score,
+                            status,
+                            is_bye,
+                            winner,
+                            live,
+                            replays,
+                            owed,
+                            title,
+                        } = &**row;
+                        let is_bye = *is_bye;
+                        let rating = |player: &Option<(Option<i32>, PlayerSummary)>| {
+                            shared::rating_cell(
+                                player.as_ref().map(|(_, profile)| profile),
+                                &palette,
                             )
-                        })
-                })
-                .collect::<Vec<_>>()
-        })
-        .h(px((42. * count as f32).min(486.))),
-        None,
-    ))
+                        };
+                        let ui = ui.clone();
+                        let core = core.clone();
+                        let event_id = event_id.clone();
+                        let title = title.clone();
+                        div()
+                            .id((
+                                ElementId::from("swiss-match"),
+                                SharedString::from(id.clone()),
+                            ))
+                            .role(Role::ListItem)
+                            .flex()
+                            .h(px(ROW))
+                            .w_full()
+                            .items_center()
+                            .gap(palette.space(3))
+                            .px(palette.space(2))
+                            .border_t_1()
+                            .border_color(palette.border)
+                            .when(*live, |row| row.bg(palette.ok.opacity(0.08)))
+                            .hover(|row| row.bg(palette.surface_hover))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(palette.space(2))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_right()
+                                            .when(*winner == Some(0), |name| {
+                                                name.font_weight(FontWeight::SEMIBOLD)
+                                            })
+                                            .when(players[0].is_some(), |name| {
+                                                name.flex().justify_end()
+                                            })
+                                            .child(match &players[0] {
+                                                Some((faf_id, profile)) => {
+                                                    shared::entrant_name_unrated(
+                                                        ("swiss-player", 0usize),
+                                                        &sides[0],
+                                                        *faf_id,
+                                                        Some(profile),
+                                                        &core,
+                                                        cx,
+                                                    )
+                                                }
+                                                None => sides[0].clone().into_any_element(),
+                                            }),
+                                    )
+                                    .when(rated, |row| row.child(rating(&players[0])))
+                                    .child(
+                                        muted(score.clone(), &palette)
+                                            .flex_none()
+                                            .w(px(66.))
+                                            .text_center()
+                                            .text_size(px(12.))
+                                            .bg(palette.bg)
+                                            .rounded(palette.radius("sm"))
+                                            .truncate(),
+                                    )
+                                    .when(rated, |row| row.child(rating(&players[1]).text_left()))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .when(*winner == Some(1), |name| {
+                                                name.font_weight(FontWeight::SEMIBOLD)
+                                            })
+                                            .child(match &players[1] {
+                                                Some((faf_id, profile)) => {
+                                                    shared::entrant_name_unrated(
+                                                        ("swiss-player", 1usize),
+                                                        &sides[1],
+                                                        *faf_id,
+                                                        Some(profile),
+                                                        &core,
+                                                        cx,
+                                                    )
+                                                }
+                                                None => sides[1].clone().into_any_element(),
+                                            }),
+                                    ),
+                            )
+                            .child(
+                                muted(status.clone(), &palette)
+                                    .text_size(px(11.))
+                                    .w(px(84.))
+                                    .flex_none()
+                                    .text_right()
+                                    .truncate(),
+                            )
+                            // The place is kept, so the buttons after it line up.
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .w(px(44.))
+                                    .flex()
+                                    .justify_center()
+                                    .children(elimination::replay_menu(
+                                        replays,
+                                        hide_count,
+                                        palette.muted,
+                                        &core,
+                                    )),
+                            )
+                            .when(!is_bye, |row| {
+                                let id = id.clone();
+                                row.child(
+                                    button(
+                                        "swiss-match-details",
+                                        if *owed > 0 {
+                                            t_count(
+                                                "tournaments.matches.yourVeto",
+                                                i64::from(*owed),
+                                            )
+                                        } else {
+                                            t("tournaments.matches.details")
+                                        },
+                                    )
+                                    .on_click(
+                                        move |_, window, cx| {
+                                            matches::open_details(
+                                                core.clone(),
+                                                ui.clone(),
+                                                event_id.clone(),
+                                                id.clone(),
+                                                title.clone(),
+                                                window,
+                                                cx,
+                                            )
+                                        },
+                                    ),
+                                )
+                            })
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .h(px((ROW * count as f32).min(ROW * 14.))),
+            None,
+        )),
+    )
 }
+
+/// The height of a line of a round.
+const ROW: f32 = 40.;
 
 pub(super) fn round_one_button(
     event: &Tourney,

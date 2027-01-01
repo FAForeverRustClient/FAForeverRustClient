@@ -699,41 +699,43 @@ pub(super) enum FreeAgentSort {
     Newest,
 }
 
-/// One line of a team's roster, a hairline over every line but the first.
+/// One line of a team's roster, a hairline over every line but the first. All
+/// are as high as one with a Discord name, so the cards beside each other can be
+/// compared line by line.
 fn roster_row(index: usize, colors: &Tokens) -> Div {
     div()
         .flex()
         .items_center()
         .min_w_0()
-        .min_h(px(32.))
-        .py(px(3.))
+        .h(px(42.))
         .when(index > 0, |row| {
             row.border_t_1().border_color(colors.border)
         })
 }
 
-/// The team's combined rating, which stands beside its name, and where the event
-/// caps it how much of that is used.
+/// The team's average rating, which stands beside its name, and where the event
+/// caps the combined one how much of that is used.
 fn team_rating(
     event: &Tourney,
     team: &TourneyTeam,
     colors: &Tokens,
 ) -> Option<(Stateful<Div>, Option<Div>)> {
-    if event
+    let rated = event
         .members(team)
         .iter()
-        .all(|member| member.rating.is_none())
-    {
+        .filter(|member| member.rating.is_some())
+        .count() as i32;
+    if rated == 0 {
         return None;
     }
     let combined = event.team_rating(team);
+    let average = (f64::from(combined) / f64::from(rated)).round() as i32;
     let cap = event.rating.max_team.filter(|max| *max > 0);
     let over = cap.is_some_and(|max| combined > max);
-    let hint = t(if cap.is_some() {
-        "tournaments.teams.combinedOfMax"
-    } else {
-        "tournaments.teams.combinedTitle"
-    });
+    let hint = t_args(
+        "tournaments.teams.averageRating",
+        &[("rating", &average.to_string())],
+    );
     let label = div()
         .id("team-rating")
         .flex_none()
@@ -743,32 +745,47 @@ fn team_rating(
         .text_size(px(15.))
         .line_height(px(22.))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(if over {
-            colors.color("error-text")
-        } else {
-            colors.color("rating")
-        })
-        .child(format!("Σ {combined}"))
-        .children(cap.map(|max| {
-            muted(format!("/ {max}"), colors)
-                .text_size(px(12.))
-                .font_weight(FontWeight::NORMAL)
-        }))
+        .text_color(colors.color("rating"))
+        .child(
+            muted(t("tournaments.teams.averageShort"), colors)
+                .text_size(px(11.))
+                .font_weight(FontWeight::MEDIUM),
+        )
+        .child(average.to_string())
         .tooltip(move |window, cx| {
             gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
         });
     let bar = cap.map(|max| {
         let share = (combined as f32 / max as f32).clamp(0., 1.);
         div()
-            .h(px(3.))
-            .rounded(px(1.))
-            .overflow_hidden()
-            .bg(colors.border)
-            .child(div().h_full().w(relative(share)).bg(if over {
-                colors.error
-            } else {
-                colors.color("rating")
-            }))
+            .flex()
+            .items_center()
+            .gap(colors.space(2))
+            .text_size(px(11.))
+            .line_height(px(15.))
+            .child(muted(t("tournaments.teams.combinedTitle"), colors))
+            .child(
+                div()
+                    .flex_1()
+                    .h(px(3.))
+                    .rounded(px(1.))
+                    .overflow_hidden()
+                    .bg(colors.border)
+                    .child(div().h_full().w(relative(share)).bg(if over {
+                        colors.error
+                    } else {
+                        colors.color("rating")
+                    })),
+            )
+            .child(
+                div()
+                    .text_color(if over {
+                        colors.color("error-text")
+                    } else {
+                        colors.muted
+                    })
+                    .child(format!("{combined} / {max}")),
+            )
     });
     Some((label, bar))
 }

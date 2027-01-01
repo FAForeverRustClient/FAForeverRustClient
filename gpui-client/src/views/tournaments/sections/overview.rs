@@ -377,24 +377,46 @@ pub(super) fn render(
                     t("tournaments.overview.sponsors"),
                     colors,
                 ))
-                .when(!text.trim().is_empty(), |p| {
-                    p.child(div().text_size(px(13.)).child(rich_document(
-                        "tourney-sponsors-text",
-                        &as_typed(text.trim()),
-                        base,
-                    )))
-                })
                 .when(!logos.is_empty(), |p| {
+                    // One sponsor has the width of the card, several share it.
+                    let wide = logos.len() == 1;
                     p.child(div().flex().flex_wrap().gap(colors.space(3)).children(
                         logos.iter().enumerate().filter_map(|(index, logo)| {
                             picture_box(
                                 ("tourney-sponsor-logo", index),
                                 logo,
-                                size(px(200.), px(88.)),
+                                if wide {
+                                    size(px(360.), px(130.))
+                                } else {
+                                    size(px(160.), px(88.))
+                                },
                                 base,
                             )
                         }),
                     ))
+                })
+                .when(!text.trim().is_empty(), |p| {
+                    let text = text.trim();
+                    let note = div().min_w_0().child(rich_document(
+                        "tourney-sponsors-text",
+                        &as_typed(text),
+                        base,
+                    ));
+                    // A sponsor without a picture has only the name to be seen
+                    // by, so the name is set as large as a picture would be.
+                    p.child(if logos.is_empty() && text.chars().count() <= 160 {
+                        note.px(px(16.))
+                            .py(px(18.))
+                            .rounded(colors.radius("md"))
+                            .border_1()
+                            .border_color(colors.border_strong)
+                            .bg(colors.text.opacity(0.05))
+                            .text_size(px(18.))
+                            .line_height(px(27.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                    } else {
+                        note.text_size(px(13.))
+                    })
                 }),
         );
     }
@@ -704,33 +726,83 @@ fn format_cell(label: String, value: String, more: Option<String>, colors: &Toke
         .children(more.map(|more| muted(more, colors).text_size(px(12.)).line_height(px(17.))))
 }
 
-/// The format at a glance: its facts side by side with a rule between them, one
-/// under the other where there is no room.
-fn format_panel(event: &Tourney, narrow: bool, colors: &Tokens) -> Div {
-    let days = present::event_days(&event.event_days);
-    let days_label = present::event_days_label(&days);
-    let mut cells = format_cells(event)
+/// A titled list: what each line is on the left, its value on the right. A line
+/// without a value is a sentence of its own.
+fn fact_list(label: String, rows: Vec<(String, String)>, colors: &Tokens) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .child(
+            muted(label, colors)
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .mb(px(4.)),
+        )
+        .children(rows.into_iter().enumerate().map(|(index, (name, value))| {
+            div()
+                .flex()
+                .items_baseline()
+                .gap(colors.space(3))
+                .py(px(5.))
+                .text_size(px(13.))
+                .line_height(px(19.))
+                .when(index > 0, |row| {
+                    row.border_t_1().border_color(colors.border)
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .when(value.is_empty(), |name| name.text_color(colors.muted))
+                        .child(name),
+                )
+                .when(!value.is_empty(), |row| {
+                    row.child(
+                        div()
+                            .flex_none()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(value),
+                    )
+                })
+        }))
+}
+
+/// The days of the event, one to a line, the first with its starting time.
+fn schedule_rows(event: &Tourney) -> Vec<(String, String)> {
+    use crate::datetime::{days_from_civil, time, weekday_short};
+    present::event_days(&event.event_days)
         .into_iter()
-        .map(|(label, value)| format_cell(t(label), value, None, colors))
-        .collect::<Vec<_>>();
-    if !days_label.is_empty() {
-        let mut detail = t_count("tournaments.overview.scheduleDays", days.len() as i64);
-        if let Some(seconds) = event.event_date {
-            detail = present::join_facts([
-                detail,
-                t_args(
-                    "tournaments.overview.scheduleStarts",
-                    &[("when", &crate::datetime::date_time(i64::from(seconds)))],
-                ),
-            ]);
-        }
-        cells.push(format_cell(
-            t("tournaments.overview.schedule"),
-            days_label,
-            Some(detail),
-            colors,
-        ));
-    }
+        .enumerate()
+        .map(|(index, day)| {
+            let number = |range| {
+                day.get(range)
+                    .and_then(|part: &str| part.parse::<i64>().ok())
+            };
+            let weekday = (number(0..4).zip(number(5..7)).zip(number(8..10)))
+                .map(|((year, month), date)| days_from_civil(year, month as u32, date as u32))
+                // The first day of the count was a Thursday.
+                .map(|days| weekday_short((days + 4).rem_euclid(7) as u32));
+            let date = present::event_days_label(&[day]);
+            (
+                weekday.map_or_else(|| date.clone(), |weekday| format!("{weekday}, {date}")),
+                event
+                    .event_date
+                    .filter(|_| index == 0)
+                    .map_or_else(String::new, |at| time(i64::from(at))),
+            )
+        })
+        .collect()
+}
+
+/// The format in columns with a rule between them: who plays how, how long the
+/// matches are, and on which days. Below each other where there is no room.
+fn format_panel(event: &Tourney, narrow: bool, colors: &Tokens) -> Div {
+    let mut facts = div().flex().flex_col().min_w_0().gap(px(14.)).children(
+        format_cells(event)
+            .into_iter()
+            .map(|(label, value)| format_cell(t(label), value, None, colors)),
+    );
     if event.stop_at_alive > 0 {
         let progress = if event.early_finish.is_some() {
             Some(t("tournaments.overview.stopAtReached"))
@@ -743,7 +815,7 @@ fn format_panel(event: &Tourney, narrow: bool, colors: &Tokens) -> Div {
                 }
             })
         };
-        cells.push(format_cell(
+        facts = facts.child(format_cell(
             t("tournaments.overview.endsEarly"),
             t_count(
                 "tournaments.overview.stopAtLine",
@@ -753,22 +825,35 @@ fn format_panel(event: &Tourney, narrow: bool, colors: &Tokens) -> Div {
             colors,
         ));
     }
+    let lists = [
+        ("tournaments.overview.matchFormat", match_plan(event)),
+        ("tournaments.overview.schedule", schedule_rows(event)),
+    ]
+    .into_iter()
+    .filter(|(_, rows)| !rows.is_empty())
+    .map(|(label, rows)| fact_list(t(label), rows, colors));
     let strip = div()
         .flex()
-        .when(narrow, |strip| strip.flex_col().gap(px(12.)))
-        .children(cells.into_iter().enumerate().map(|(index, cell)| {
-            if narrow {
-                return cell.when(index > 0, |cell| {
-                    cell.pt(px(12.)).border_t_1().border_color(colors.border)
-                });
-            }
-            cell.flex_1().when(index > 0, |cell| {
-                cell.ml(px(18.))
-                    .pl(px(18.))
-                    .border_l_1()
-                    .border_color(colors.border_strong)
-            })
-        }));
+        .when(narrow, |strip| strip.flex_col().gap(px(14.)))
+        .children(
+            std::iter::once(facts)
+                .chain(lists)
+                .enumerate()
+                .map(|(index, column)| {
+                    if narrow {
+                        return column.when(index > 0, |column| {
+                            column.pt(px(14.)).border_t_1().border_color(colors.border)
+                        });
+                    }
+                    column.flex_1().when(index > 0, |column| {
+                        column
+                            .ml(px(22.))
+                            .pl(px(22.))
+                            .border_l_1()
+                            .border_color(colors.border_strong)
+                    })
+                }),
+        );
     page_panel(colors)
         .child(quiet_label(
             "tourney-overview-format",
@@ -778,8 +863,8 @@ fn format_panel(event: &Tourney, narrow: bool, colors: &Tokens) -> Div {
         .child(strip)
 }
 
-/// The event's format as up to three facts: who plays, how the field is cut
-/// down, and how long the matches are. An import carries none of these apart,
+/// The event's format as up to two facts: who plays and how the field is cut
+/// down. An import carries none of these apart,
 /// so it is the one line it has. The web client's `formatCells`.
 fn format_cells(event: &Tourney) -> Vec<(&'static str, String)> {
     if event.imported {
@@ -845,9 +930,6 @@ fn format_cells(event: &Tourney) -> Vec<(&'static str, String)> {
                 }),
             ));
         }
-    }
-    if let Some(plan) = match_plan(event) {
-        cells.push(("tournaments.overview.matchFormat", plan));
     }
     cells
 }
@@ -1213,100 +1295,104 @@ fn round_map_names(event: &Tourney, entry: &TourneyMatch) -> Vec<String> {
 
 /// How long the matches are: the web client's `planSummary`. None without a
 /// plan, which an import is.
-fn match_plan(event: &Tourney) -> Option<String> {
+fn match_plan(event: &Tourney) -> Vec<(String, String)> {
+    let best_of = |n: i32| t_args("tournaments.matches.bestOf", &[("count", &n.to_string())]);
+    let length = |key: &str, n: i32| (t(key), best_of(n));
+    let note = |text: String| (text, String::new());
     if let (Competition::FreeForAll, Some(ffa)) = (event.competition, &event.ffa) {
-        let count = |key, n: i32| t_args(key, &[("count", &n.to_string())]);
+        let count = |key, n: i32| note(t_args(key, &[("count", &n.to_string())]));
         if ffa.mode != FfaMode::Points {
-            return Some(count("tournaments.overview.ffaAdvance", ffa.advance));
+            return vec![count("tournaments.overview.ffaAdvance", ffa.advance)];
         }
-        let mut parts = vec![count("tournaments.overview.ffaRounds", ffa.rounds)];
+        let mut rows = vec![count("tournaments.overview.ffaRounds", ffa.rounds)];
         if ffa.cut_to > 0 {
-            parts.push(count("tournaments.overview.ffaCut", ffa.cut_to));
+            rows.push(count("tournaments.overview.ffaCut", ffa.cut_to));
         }
-        parts.push(if ffa.final_size > 0 {
+        rows.push(if ffa.final_size > 0 {
             count("tournaments.overview.ffaFinal", ffa.final_size)
         } else {
-            t("tournaments.overview.ffaHighest")
+            note(t("tournaments.overview.ffaHighest"))
         });
-        return Some(parts.join(" · "));
+        return rows;
     }
-    let parts = match event.plan.as_ref()? {
-        MatchPlan::Single {
+    let mut rows = match event.plan.as_ref() {
+        None => return Vec::new(),
+        Some(MatchPlan::Single {
             early,
             semi,
             final_bo,
             ..
-        } => vec![
-            t_args(
-                "tournaments.overview.planSingle",
-                &[
-                    ("early", &early.to_string()),
-                    ("semi", &semi.to_string()),
-                    ("final", &final_bo.to_string()),
-                ],
-            ),
-            if event.third_place_on() {
-                t("tournaments.bracket.thirdPlace")
-            } else {
-                String::new()
-            },
+        }) => vec![
+            length("tournaments.form.planEarly", *early),
+            length("tournaments.form.planSemi", *semi),
+            length("tournaments.form.planFinal", *final_bo),
         ],
-        MatchPlan::Double {
+        Some(MatchPlan::Double {
             wb,
             wb_final,
             lb,
             lb_final,
             gf,
-            lb_handicap,
-        } => vec![
-            t_args(
-                "tournaments.overview.planDouble",
-                &[
-                    ("wb", &wb.to_string()),
-                    ("wbFinal", &wb_final.to_string()),
-                    ("lb", &lb.to_string()),
-                    ("lbFinal", &lb_final.to_string()),
-                    ("gf", &gf.to_string()),
-                ],
-            ),
-            if *lb_handicap {
-                t("tournaments.overview.planHandicap")
-            } else {
-                String::new()
-            },
+            ..
+        }) => vec![
+            length("tournaments.form.planWb", *wb),
+            length("tournaments.form.planWbFinal", *wb_final),
+            length("tournaments.form.planLb", *lb),
+            length("tournaments.form.planLbFinal", *lb_final),
+            length("tournaments.form.planGf", *gf),
         ],
-        MatchPlan::Swiss {
+        Some(MatchPlan::Swiss {
             best_of,
             final_match,
             final_best_of,
-            fast,
-        } => vec![
-            t_args(
-                "tournaments.overview.planSwiss",
-                &[("bo", &best_of.to_string())],
-            ),
+            ..
+        }) => {
+            let mut rows = vec![length("tournaments.form.planSwissEach", *best_of)];
             if *final_match {
-                t_args(
-                    "tournaments.overview.planSwissFinal",
-                    &[("bo", &final_best_of.to_string())],
-                )
-            } else {
-                t("tournaments.overview.planSwissNoFinal")
-            },
-            if *fast {
-                t("tournaments.overview.planSwissFast")
-            } else {
-                String::new()
-            },
-        ],
+                rows.push(length("tournaments.swiss.final", *final_best_of));
+            }
+            rows
+        }
     };
-    Some(
-        parts
-            .into_iter()
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · "),
-    )
+    if let Some(playoffs) = event.stage_two_plan {
+        rows.push(length("tournaments.swiss.playoffs", playoffs.best_of));
+        rows.push(length(
+            "tournaments.playoffs.finalLabel",
+            playoffs.final_best_of,
+        ));
+        if playoffs.double {
+            rows.push(length("tournaments.form.planGf", playoffs.grand_final));
+        }
+    }
+    match event.plan.as_ref() {
+        Some(MatchPlan::Single { .. }) if event.third_place_on() => {
+            rows.push(note(t("tournaments.bracket.thirdPlace")));
+        }
+        Some(MatchPlan::Double {
+            lb_handicap: true, ..
+        }) => rows.push(note(t("tournaments.overview.planHandicap"))),
+        Some(MatchPlan::Swiss {
+            best_of,
+            final_match,
+            fast,
+            ..
+        }) => {
+            if event.deciding_best_of > 0 && event.deciding_best_of != *best_of {
+                rows.push(note(t_args(
+                    "tournaments.setup.decidingBo",
+                    &[("bo", &event.deciding_best_of.to_string())],
+                )));
+            }
+            if !*final_match && event.stage_two_plan.is_none() {
+                rows.push(note(t("tournaments.overview.planSwissNoFinal")));
+            }
+            if *fast {
+                rows.push(note(t("tournaments.overview.planSwissFast")));
+            }
+        }
+        _ => {}
+    }
+    rows
 }
 
 pub(super) fn stats(event: &Tourney, colors: &Tokens) -> Div {

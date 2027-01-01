@@ -630,10 +630,11 @@ impl Render for Room {
             None
         };
         // One frame for the conversation: whose room it is on top, what was said,
-        // and the line to answer in at the bottom.
-        let framed = !self.pinned;
-        body = body.min_w_0().flex_1().when(framed, |body| {
-            body.gap(px(0.))
+        // and the line to answer in at the bottom. The pinned room stands in a
+        // panel that has the frame already.
+        let edge = self.edge();
+        body = body.min_w_0().gap(px(0.)).when(!self.pinned, |body| {
+            body.flex_1()
                 .overflow_hidden()
                 .rounded(colors.radius("lg"))
                 .border_1()
@@ -642,41 +643,58 @@ impl Render for Room {
         });
         body = body.child(
             actions(&colors)
-                .when(framed, |bar| {
-                    bar.px(px(16.))
-                        .py(px(10.))
-                        .border_b_1()
-                        .border_color(colors.border)
-                })
-                .when(self.pinned, |bar| {
-                    bar.child(muted(t("tournaments.chat.pinnedLabel"), &colors))
-                        .child(heading("tourney-room-title", active.name.clone()).flex_1())
-                })
+                .flex_nowrap()
+                .px(edge)
+                .py(px(if self.pinned { 8. } else { 14. }))
+                .border_b_1()
+                .border_color(colors.border_strong)
+                .bg(colors.surface_raised)
                 .when(!self.pinned, |bar| {
-                    bar.child(
+                    bar.gap(px(12.)).child(
                         div()
-                            .flex_1()
-                            .min_w_0()
+                            .flex_none()
+                            .size(px(38.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(colors.radius("md"))
+                            .bg(colors.accent.opacity(0.14))
                             .child(
-                                heading("tourney-room-title", active.name.clone())
-                                    .text_size(px(16.))
-                                    .line_height(px(22.))
-                                    .truncate(),
-                            )
-                            .children(audience.map(|key| {
-                                muted(t(key), &colors)
-                                    .text_size(px(12.))
-                                    .line_height(px(17.))
-                            })),
+                                crate::theme::icon("chat")
+                                    .size(px(18.))
+                                    .text_color(colors.accent),
+                            ),
                     )
                 })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            heading("tourney-room-title", active.name.clone())
+                                .text_size(px(if self.pinned { 14. } else { 18. }))
+                                .line_height(px(if self.pinned { 20. } else { 24. }))
+                                .font_weight(FontWeight::BOLD)
+                                .truncate(),
+                        )
+                        .children(audience.map(|key| {
+                            muted(t(key), &colors)
+                                .text_size(px(12.))
+                                .line_height(px(17.))
+                        })),
+                )
                 .when(!self.pinned && pinned, |bar| {
-                    bar.child(muted(t("tournaments.chat.pinnedRight"), &colors))
+                    bar.child(muted(t("tournaments.chat.pinnedRight"), &colors).flex_none())
                 })
                 .when(self.pinned, |bar| {
                     bar.child(
-                        button("open-pinned-in-tab", t("tournaments.chat.pinOpenInTab")).on_click(
-                            cx.listener({
+                        crate::controls::button("open-pinned-in-tab")
+                            .ghost()
+                            .size(px(32.))
+                            .icon(crate::theme::icon("external").size(px(15.)))
+                            .tooltip(t("tournaments.chat.pinOpenInTab"))
+                            .accessibility_label(t("tournaments.chat.pinOpenInTab"))
+                            .on_click(cx.listener({
                                 let id = active_id.clone();
                                 move |this, _, _, cx| {
                                     let command = TourneyRead::OpenRoom {
@@ -689,8 +707,7 @@ impl Render for Room {
                                         cx.notify();
                                     });
                                 }
-                            }),
-                        ),
+                            })),
                     )
                 })
                 .child(
@@ -738,7 +755,8 @@ impl Render for Room {
             let room_id = active.id.clone();
             body = body.child(
                 actions(&colors)
-                    .when(framed, |bar| bar.px(px(16.)).py(px(8.)))
+                    .px(edge)
+                    .py(px(8.))
                     .child(
                         div()
                             .text_color(colors.color("error-text"))
@@ -778,14 +796,13 @@ impl Render for Room {
                 };
                 body = body.child(
                     actions(&colors)
-                        .when(framed, |bar| {
-                            bar.px(px(16.))
-                                .py(px(8.))
-                                .border_b_1()
-                                .border_color(colors.border)
-                        })
+                        .flex_nowrap()
+                        .px(edge)
+                        .py(px(8.))
+                        .border_b_1()
+                        .border_color(colors.border)
                         .child(
-                            div().flex_1().min_w(px(100.)).child(
+                            div().flex_1().min_w_0().child(
                                 Input::new(input)
                                     .bg(colors.bg)
                                     .aria_label(t("chat.search.placeholder")),
@@ -793,14 +810,22 @@ impl Render for Room {
                         )
                         .child(muted(counter, &colors))
                         .child(
-                            button("previous-chat-match", t("chat.search.previous"))
+                            crate::controls::button("previous-chat-match")
+                                .ghost()
+                                .size(px(28.))
                                 .icon(IconName::ChevronUp)
+                                .tooltip(t("chat.search.previous"))
+                                .accessibility_label(t("chat.search.previous"))
                                 .disabled(found.is_empty())
                                 .on_click(cx.listener(|this, _, _, cx| this.step_search(-1, cx))),
                         )
                         .child(
-                            button("next-chat-match", t("chat.search.next"))
+                            crate::controls::button("next-chat-match")
+                                .ghost()
+                                .size(px(28.))
                                 .icon(IconName::ChevronDown)
+                                .tooltip(t("chat.search.next"))
+                                .accessibility_label(t("chat.search.next"))
                                 .disabled(found.is_empty())
                                 .on_click(cx.listener(|this, _, _, cx| this.step_search(1, cx))),
                         ),
@@ -830,9 +855,9 @@ impl Render for Room {
         if can_post {
             body = body.child(
                 self.composer(active, &room, &colors, cx)
-                    .when(framed, |line| {
-                        line.p(px(12.)).border_t_1().border_color(colors.border)
-                    }),
+                    .p(px(if self.pinned { 8. } else { 12. }))
+                    .border_t_1()
+                    .border_color(colors.border),
             );
         } else if room.muted || room.locked {
             body = body.child(
@@ -844,12 +869,10 @@ impl Render for Room {
                     }),
                     &colors,
                 )
-                .when(framed, |line| {
-                    line.px(px(16.))
-                        .py(px(12.))
-                        .border_t_1()
-                        .border_color(colors.border)
-                }),
+                .px(edge)
+                .py(px(12.))
+                .border_t_1()
+                .border_color(colors.border),
             );
         }
         let side_by_side = window.viewport_size().width > px(900.);
@@ -895,6 +918,7 @@ impl Render for Room {
                                 .pr(px(6.))
                                 .text_size(px(13.))
                                 .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(nick_color(&self.core, name, &colors, cx))
                                 .child(shared::entrant_name(
                                     ("tourney-chat-organiser", i),
                                     name,
@@ -971,7 +995,19 @@ impl Render for Room {
     }
 }
 
+/// The colour the chat prints a name in: one picked for that player, then the
+/// own, friend and foe colours, then the name's own where those are on.
+fn nick_color(core: &Entity<Core>, name: &str, colors: &Tokens, cx: &App) -> Hsla {
+    core.read(cx)
+        .read(|state| crate::views::replays::roster::player_name_color(state, name, colors))
+}
+
 impl Room {
+    /// The space between the frame and what stands in it.
+    fn edge(&self) -> Pixels {
+        px(if self.pinned { 10. } else { 16. })
+    }
+
     fn log_height(&self, window: &Window) -> Pixels {
         let viewport = window.viewport_size().height;
         if self.pinned {
@@ -1010,16 +1046,28 @@ impl Room {
                     .and_then(|draft| draft.reply.as_ref())
                     .map(|(_, author, body)| {
                         actions(colors)
-                            .child(muted(t("tournaments.chat.replyingTo"), colors))
+                            .flex_nowrap()
+                            .text_size(px(12.))
+                            .when(!self.pinned, |line| {
+                                line.child(
+                                    muted(t("tournaments.chat.replyingTo"), colors).flex_none(),
+                                )
+                            })
                             .child(
                                 div()
+                                    .flex_none()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(author.clone()),
                             )
-                            .child(div().flex_1().truncate().child(body.clone()))
+                            .child(div().flex_1().min_w_0().truncate().child(body.clone()))
                             .child(
-                                button("cancel-reply", t("tournaments.chat.cancelReply")).on_click(
-                                    cx.listener(|this, _, _, cx| {
+                                crate::controls::button("cancel-reply")
+                                    .ghost()
+                                    .size(px(24.))
+                                    .icon(crate::theme::icon("close").size(px(13.)))
+                                    .tooltip(t("tournaments.chat.cancelReply"))
+                                    .accessibility_label(t("tournaments.chat.cancelReply"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
                                         if let Some(draft) = this
                                             .room
                                             .as_ref()
@@ -1028,19 +1076,19 @@ impl Room {
                                             draft.reply = None;
                                         }
                                         cx.notify();
-                                    }),
-                                ),
+                                    })),
                             )
                     }),
             )
             .child(
                 actions(colors)
+                    .flex_nowrap()
                     .items_stretch()
                     .child(
                         div()
                             .id("tourney-chat-composer")
                             .flex_1()
-                            .min_w(px(124.))
+                            .min_w_0()
                             .tooltip(|window, cx| {
                                 gpui_kit::component::tooltip::Tooltip::new(t(
                                     "tournaments.chat.commands",
@@ -1058,8 +1106,18 @@ impl Room {
                     )
                     .when(!room.organiser, |p| {
                         p.child(
-                            button("tourney-chat-ping", t("tournaments.chat.ping"))
+                            crate::controls::button("tourney-chat-ping")
                                 .h(px(38.))
+                                .map(|bell| {
+                                    // The narrow panel has no room for its name.
+                                    if self.pinned {
+                                        bell.w(px(38.))
+                                            .accessibility_label(t("tournaments.chat.ping"))
+                                    } else {
+                                        bell.px(px(12.)).label(t("tournaments.chat.ping"))
+                                    }
+                                })
+                                .flex_none()
                                 .ghost()
                                 .text_color(colors.muted)
                                 .icon(IconName::Bell)
@@ -1075,8 +1133,19 @@ impl Room {
                         )
                     })
                     .child(
-                        button("tourney-chat-send", t("tournaments.chat.send"))
+                        crate::controls::button("tourney-chat-send")
                             .h(px(38.))
+                            .map(|send| {
+                                if self.pinned {
+                                    send.w(px(38.))
+                                        .icon(crate::theme::icon("arrowRight").size(px(16.)))
+                                        .tooltip(t("tournaments.chat.send"))
+                                        .accessibility_label(t("tournaments.chat.send"))
+                                } else {
+                                    send.px(px(14.)).label(t("tournaments.chat.send"))
+                                }
+                            })
+                            .flex_none()
                             .primary()
                             .disabled(busy || text.trim().is_empty())
                             .on_click(
@@ -1134,9 +1203,26 @@ impl Room {
             .map(|name| name.to_lowercase())
             .collect::<HashSet<_>>();
         let height = self.log_height(window);
+        let edge = self.edge();
+        // The name's column: as wide as in the chat, which the reader may have
+        // set, and narrower in the panel.
+        let (chosen, text_size) = core.read(cx).read(|state| {
+            let chat = &state.settings.chat;
+            (
+                f32::from(chat.sender_width.clamp(64, 300)),
+                f32::from(chat.font_size.clamp(11, 24)),
+            )
+        });
+        let sender_width = px(if self.pinned { chosen.min(84.) } else { chosen });
+        let text_size = px(if self.pinned {
+            text_size.min(13.)
+        } else {
+            text_size
+        });
+        let gap = px(if self.pinned { 6. } else { 10. });
         let log = crate::scrollbars::variable(
             self.tail.clone(),
-            list(self.tail.clone(), move |i, _, _| {
+            list(self.tail.clone(), move |i, _, cx| {
                 let post = &posts[i];
                 let mentions =
                     !viewer.is_empty() && post.body.to_lowercase().contains(&format!("@{viewer}"));
@@ -1146,21 +1232,87 @@ impl Room {
                 let follows = !new_day && continues(before, post);
                 let group = SharedString::from(format!("tourney-post-{}", post.id));
                 let tint = palette.accent;
+                let name = post_sender(post);
+                // A Discord name is nobody's friend or foe here.
+                let ink = if post.from_discord || post.system {
+                    palette.text
+                } else {
+                    nick_color(&core, &post.author, &palette, cx)
+                };
+                let organises =
+                    !post.from_discord && organisers.contains(&post.author.to_lowercase());
+                // As the chat has it: who on the left, what they said beside it,
+                // when at the right. A follow-up leaves the name out.
+                let sender = div()
+                    .flex_none()
+                    .w(sender_width)
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(4.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(ink)
+                    .when(!follows && !post.system, |cell| {
+                        cell.when(organises, |cell| {
+                            cell.child(
+                                div()
+                                    .id("organiser")
+                                    .flex_none()
+                                    .role(Role::Image)
+                                    .aria_label(t("tournaments.chat.organisersTitle"))
+                                    .child(
+                                        crate::theme::icon("shield")
+                                            .size(px(12.))
+                                            .text_color(palette.accent),
+                                    )
+                                    .tooltip(|window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(t(
+                                            "tournaments.chat.organisersTitle",
+                                        ))
+                                        .build(window, cx)
+                                    }),
+                            )
+                        })
+                        .child(div().min_w_0().truncate().child(format!("{name}:")))
+                    });
+                let quote = post.reply_to.as_ref().map(|quoted| {
+                    div()
+                        .flex()
+                        .gap(px(6.))
+                        .mb(px(2.))
+                        .pl(px(8.))
+                        .min_w_0()
+                        .border_l_2()
+                        .border_color(palette.border_strong)
+                        .text_size(px(12.))
+                        .line_height(px(17.))
+                        .text_color(palette.muted)
+                        .child(
+                            div()
+                                .flex_none()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(quoted.author.clone()),
+                        )
+                        .child(div().min_w_0().truncate().child(quoted.body.clone()))
+                });
                 let mut row = div()
                     .id((
                         ElementId::from("tourney-chat-message"),
                         SharedString::from(post.id.clone()),
                     ))
                     .role(Role::ListItem)
-                    .aria_label(format!("{}: {}", post_sender(post), post.body))
+                    .aria_label(format!("{name}: {}", post.body))
                     .group(group.clone())
                     .relative()
                     .w_full()
                     .flex()
-                    .flex_col()
-                    .px(px(16.))
-                    .pt(px(if follows { 2. } else { 10. }))
-                    .pb(px(2.))
+                    .items_start()
+                    .gap(gap)
+                    .px(edge - px(2.))
+                    .pt(px(if follows { 1. } else { 5. }))
+                    .pb(px(1.))
+                    .text_size(text_size)
+                    .line_height(relative(1.5))
                     .border_l_2()
                     .border_color(tint.opacity(0.))
                     .hover({
@@ -1170,61 +1322,65 @@ impl Room {
                     .when(emphasize && !post.system, |row| {
                         row.border_color(tint).bg(tint.opacity(0.08))
                     })
-                    .when(!follows && !post.system, |row| {
-                        let organises =
-                            !post.from_discord && organisers.contains(&post.author.to_lowercase());
-                        row.child(
-                            div()
-                                .flex()
-                                .items_baseline()
-                                .gap(palette.space(2))
-                                .line_height(px(20.))
-                                .child(
-                                    div()
-                                        .text_size(px(14.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(if organises {
-                                            palette.accent
-                                        } else {
-                                            palette.text
-                                        })
-                                        .child(post_sender(post)),
-                                )
-                                .children(post.at.map(|at| {
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(palette.subtle)
-                                        .child(crate::datetime::time(i64::from(at)))
-                                })),
-                        )
-                    })
-                    .children(post.reply_to.as_ref().map(|quoted| {
+                    .child(sender)
+                    .child(
                         div()
-                            .flex()
-                            .gap(px(6.))
-                            .my(px(3.))
-                            .pl(px(8.))
+                            .flex_1()
                             .min_w_0()
-                            .max_w(px(MESSAGE_WIDTH))
-                            .border_l_2()
-                            .border_color(palette.border_strong)
-                            .text_size(px(12.))
-                            .line_height(px(17.))
-                            .text_color(palette.muted)
+                            // What the service reports is not somebody talking.
+                            .text_color(if post.system { palette.muted } else { ink })
+                            .children(quote)
                             .child(
-                                div()
-                                    .flex_none()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(quoted.author.clone()),
-                            )
-                            .child(div().min_w_0().truncate().child(quoted.body.clone()))
+                                SelectableText::new("message-body", post.body.clone())
+                                    .document_order(i as u64),
+                            ),
+                    )
+                    .children(post.at.map(|at| {
+                        div()
+                            .flex_none()
+                            .min_w(px(36.))
+                            .pt(px(2.))
+                            .text_right()
+                            .text_size(px(11.))
+                            .text_color(palette.subtle)
+                            .child(crate::datetime::time(i64::from(at)))
                     }));
-                if !post.system {
-                    // Out of the way until the pointer is on the message.
+                if !post.system && (can_post || organiser) {
+                    // Out of the way until the pointer is on the message, and
+                    // then over the line above it rather than over its text.
+                    let tool = |id: &'static str, picture: &str, label: String| {
+                        crate::controls::button(id)
+                            .ghost()
+                            .compact()
+                            .size(px(22.))
+                            .icon(
+                                crate::theme::icon(picture)
+                                    .size(px(13.))
+                                    .text_color(palette.muted),
+                            )
+                            .tooltip(label.clone())
+                            .accessibility_label(label)
+                    };
+                    let ask = |question: String, command: TourneyWrite| {
+                        let core = core.clone();
+                        move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                            let core = core.clone();
+                            let command = command.clone();
+                            shared::ask_confirm(
+                                question.clone(),
+                                false,
+                                window,
+                                cx,
+                                move |_, cx| {
+                                    core.read(cx).dispatch(command.clone());
+                                },
+                            );
+                        }
+                    };
                     let mut controls = div()
                         .absolute()
-                        .top(px(2.))
-                        .right(px(20.))
+                        .top(px(if i == 0 { 0. } else { -10. }))
+                        .right(edge + px(40.))
                         .flex()
                         .items_center()
                         .gap(px(2.))
@@ -1242,13 +1398,9 @@ impl Room {
                             post.author.clone(),
                             post.body.chars().take(140).collect(),
                         );
-                        controls = controls.child(
-                            button("reply", t("chat.reply.start"))
-                                .ghost()
-                                .h(px(22.))
-                                .px(px(8.))
-                                .text_size(px(12.))
-                                .on_click(move |_, window, cx| {
+                        controls =
+                            controls.child(tool("reply", "reply", t("chat.reply.start")).on_click(
+                                move |_, window, cx| {
                                     let _ = owner.update(cx, |this, cx| {
                                         if let Some(room) = &this.room {
                                             this.drafts.entry(room.clone()).or_default().reply =
@@ -1259,85 +1411,41 @@ impl Room {
                                         }
                                         cx.notify();
                                     });
-                                }),
-                        );
+                                },
+                            ));
                     }
                     if organiser {
+                        let delete = t("tournaments.chat.deletePost");
                         controls = controls.child(
-                            confirm(
-                                "delete",
-                                "tournaments.chat.deletePost",
-                                t("tournaments.chat.deletePost"),
-                                TourneyWrite::DeleteChatPost {
-                                    tournament_id: event.clone(),
-                                    room_id: room_id.clone(),
-                                    post_id: post.id.clone(),
-                                },
-                                busy,
-                                &core,
-                            )
-                            .ghost()
-                            .h(px(22.))
-                            .px(px(8.))
-                            .text_size(px(12.)),
+                            tool("delete", "trash", delete.clone())
+                                .disabled(busy)
+                                .on_click(ask(
+                                    delete,
+                                    TourneyWrite::DeleteChatPost {
+                                        tournament_id: event.clone(),
+                                        room_id: room_id.clone(),
+                                        post_id: post.id.clone(),
+                                    },
+                                )),
                         );
                         if let Some(faf_id) = post.faf_id {
+                            let mute = format!("{} · {}", t("tournaments.chat.mute"), post.author);
                             controls = controls.child(
-                                confirm(
-                                    "mute",
-                                    "tournaments.chat.mute",
-                                    format!("{} · {}", t("tournaments.chat.mute"), post.author),
-                                    TourneyWrite::MuteChat {
-                                        tournament_id: event.clone(),
-                                        faf_id,
-                                        name: post.author.clone(),
-                                        muted: true,
-                                    },
-                                    busy,
-                                    &core,
-                                )
-                                .ghost()
-                                .h(px(22.))
-                                .px(px(8.))
-                                .text_size(px(12.)),
+                                tool("mute", "userX", mute.clone())
+                                    .disabled(busy)
+                                    .on_click(ask(
+                                        mute,
+                                        TourneyWrite::MuteChat {
+                                            tournament_id: event.clone(),
+                                            faf_id,
+                                            name: post.author.clone(),
+                                            muted: true,
+                                        },
+                                    )),
                             );
                         }
                     }
-                    row = row.child(
-                        div()
-                            .max_w(px(MESSAGE_WIDTH))
-                            .text_size(px(14.))
-                            .line_height(px(21.))
-                            .child(
-                                SelectableText::new("message-body", post.body.clone())
-                                    .document_order(i as u64),
-                            ),
-                    );
-                    if can_post || organiser {
-                        row = row.child(controls);
-                    }
-                } else {
-                    // What the service reports is not somebody talking.
-                    row = row.child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_baseline()
-                            .gap(palette.space(2))
-                            .text_size(px(12.))
-                            .line_height(px(18.))
-                            .text_color(palette.muted)
-                            .child(
-                                SelectableText::new("message-body", post.body.clone())
-                                    .document_order(i as u64),
-                            )
-                            .children(post.at.map(|at| {
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(palette.subtle)
-                                    .child(crate::datetime::time(i64::from(at)))
-                            })),
-                    );
+                    row = row.child(controls);
                 }
                 div()
                     .w_full()
@@ -1401,8 +1509,6 @@ impl Room {
     }
 }
 
-/// The longest line of a message.
-const MESSAGE_WIDTH: f32 = 760.;
 /// Posts of one author this close together, in seconds, read as one.
 const SAME_BREATH: u32 = 300;
 

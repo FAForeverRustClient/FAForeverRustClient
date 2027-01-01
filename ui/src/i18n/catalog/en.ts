@@ -5826,6 +5826,7 @@ export const en = {
   "tournaments.teams.sortName": "Name",
   "tournaments.teams.sortNewest": "Newest",
   "tournaments.teams.averageRating": "average rating {rating}",
+  "tournaments.teams.averageShort": "AVG",
   "tournaments.teams.youCanInvite": "You captain a team with room: invite someone below.",
   "tournaments.teams.cancelInvite": "Cancel invite",
   "tournaments.teams.fromFreeAgent": "New team from a free agent",
