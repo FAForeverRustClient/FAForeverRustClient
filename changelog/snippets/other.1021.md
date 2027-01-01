@@ -1,0 +1,1 @@
+- Updated the Linux desktop communication library to fix a potential deadlock.
