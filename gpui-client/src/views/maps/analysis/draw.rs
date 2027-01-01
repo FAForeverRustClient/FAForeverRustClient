@@ -1,33 +1,29 @@
 //! The layers drawn over a map's preview.
 //!
-//! The map stays readable: ground the units reach keeps its own colours under
-//! a light tint, and what they cannot reach is dimmed. A line along its
-//! border tells an area from the next; the colour only helps the eye along,
-//! since every area also carries its letter.
+//! Pathing has the colours of the FAF map editor's slope view: green where
+//! the units can go, yellow where that is a steep slope, red where they
+//! cannot. The red is the darkest of the three, so the picture also reads
+//! without telling red from green.
 
 use std::sync::Arc;
 
+use faf_domain::protocol::navigation::Ground;
 use gpui_kit::*;
 
 use crate::theme::Tokens;
 
-use super::model::{Layer, Reclaim, LEVELS, REST, SIDE};
+use super::model::{Layer, Reclaim, LEVELS, SIDE};
 
-/// Areas past the eighth have no colour of their own: the chart colours are
-/// eight that stay apart for every kind of colour vision.
-const AREA_COLORS: [&str; 8] = [
-    "chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "chart-6", "chart-7", "chart-8",
-];
-/// A border's width and the reach of the tint beside it, in thirds of a pixel
-/// of the picture.
-const LINE: u8 = 9;
-const FADE: u8 = 54;
-
-/// The colour of the area at `index`, as its letter and its border have it.
-pub fn area_color(index: usize, colors: &Tokens) -> Hsla {
-    AREA_COLORS
-        .get(index)
-        .map_or_else(|| colors.color("on-picture"), |name| colors.color(name))
+/// The colour of a kind of ground, on the map and in the legend. The unit
+/// database's faction colours are the tokens' clear green, yellow and red,
+/// and like the map under them they are the same in every theme.
+pub fn ground_color(ground: Ground, colors: &Tokens) -> Hsla {
+    let black = colors.color("map-border");
+    match ground {
+        Ground::Open => mix(colors.color("unitdb-aeon"), black, 0.2),
+        Ground::Steep => colors.color("unitdb-seraphim"),
+        Ground::Blocked => mix(colors.color("unitdb-cybran"), black, 0.35),
+    }
 }
 
 /// The shades of the reclaim view from little mass to much. Each is lighter
@@ -73,39 +69,32 @@ fn picture(pixels: impl Iterator<Item = [u8; 4]>) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(image)])))
 }
 
-/// A layer, with the area of the cell value `pointed` brought out.
+/// A layer, with the area of the cell value `pointed` brought out, or with
+/// the blocked ground where that is 0.
 pub fn pathing(layer: &Layer, pointed: Option<u8>, colors: &Tokens) -> Option<Arc<RenderImage>> {
-    let shadow = colors.color("map-border");
-    // Every pixel is one of few: per cell value, by the distance to the border.
-    let table: Vec<[[u8; 4]; FADE as usize + 1]> = (0..=u8::MAX)
-        .map(|cell| {
-            let color = match cell {
-                0 => shadow,
-                REST => colors.color("on-picture"),
-                cell => area_color(usize::from(cell) - 1, colors),
-            };
-            std::array::from_fn(|distance| {
-                let distance = distance as u8;
-                let beside = f32::from(FADE - distance) / f32::from(FADE);
-                match pointed {
-                    _ if cell == 0 => pixel(shadow, if pointed == Some(0) { 0.78 } else { 0.62 }),
-                    Some(at) if at != cell => pixel(shadow, 0.4),
-                    // The small areas are many and matter least.
-                    None if cell == REST => pixel(color, if distance <= LINE { 0.55 } else { 0. }),
-                    _ if distance <= LINE => pixel(color, 1.),
-                    Some(_) => pixel(color, 0.3 + 0.3 * beside),
-                    None => pixel(color, 0.12 + 0.4 * beside * beside),
-                }
-            })
-        })
-        .collect();
-    picture(
-        layer
-            .cells
-            .iter()
-            .zip(&layer.edges)
-            .map(|(cell, edge)| table[usize::from(*cell)][usize::from((*edge).min(FADE))]),
-    )
+    let dimmed = pixel(colors.color("map-border"), 0.65);
+    let [open, steep, blocked] = [
+        (Ground::Open, 0.5),
+        (Ground::Steep, 0.6),
+        (Ground::Blocked, 0.62),
+    ]
+    .map(|(ground, opacity)| pixel(ground_color(ground, colors), opacity));
+    picture(layer.cells.iter().zip(&layer.ground).map(|(cell, ground)| {
+        let Some(ground) = ground else {
+            return [0; 4];
+        };
+        let shown = match pointed {
+            None => true,
+            Some(0) => *ground == Ground::Blocked,
+            Some(at) => *cell == at,
+        };
+        match ground {
+            _ if !shown => dimmed,
+            Ground::Open => open,
+            Ground::Steep => steep,
+            Ground::Blocked => blocked,
+        }
+    }))
 }
 
 /// The reclaim over the dimmed map.

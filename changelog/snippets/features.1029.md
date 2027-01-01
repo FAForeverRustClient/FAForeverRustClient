@@ -1,3 +1,3 @@
-- The "Pathing and reclaim" window of a map keeps the map visible: separate areas have borders and letters, starts are numbered, and a legend explains every mark.
+- The "Pathing and reclaim" window of a map uses the map editor's colours: green where the chosen units can go, yellow where it is steep, red where they cannot go. Separate areas have letters, starts are numbered, and a legend explains every mark.
 - The reclaim view grades mass in clear steps and names the places with the most of it.
 - Point at an area or its line in the legend to highlight it on the map.

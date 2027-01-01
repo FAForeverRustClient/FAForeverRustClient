@@ -24,6 +24,10 @@ use super::scmap::ScmapTerrain;
 
 /// The largest height difference along an ogrid's side land units cross.
 pub const MAX_HEIGHT_DIFFERENCE: f32 = 0.75;
+/// The largest height difference that still looks level. Steeper ground up to
+/// [`MAX_HEIGHT_DIFFERENCE`] is what the FAF map editor's slope view paints
+/// yellow (`NonFlatHeight` in its `GenerateControlTex.cs`).
+pub const GENTLE_HEIGHT_DIFFERENCE: f32 = 0.3;
 /// The deepest water amphibious units path through.
 pub const MAX_WATER_DEPTH_AMPHIBIOUS: f32 = 25.0;
 /// The shallowest water naval units path through.
@@ -66,6 +70,15 @@ pub struct Resource {
     pub z: f32,
 }
 
+/// What one ogrid is to a layer's units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ground {
+    Blocked,
+    /// Passable, but a slope.
+    Steep,
+    Open,
+}
+
 /// One layer's regions.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NavGrid {
@@ -75,6 +88,9 @@ pub struct NavGrid {
     /// Per ogrid, row by row: its region from 1, or 0 where the layer cannot
     /// go (or the region was culled).
     pub cells: Vec<u32>,
+    /// Per ogrid, the ground itself: what `cells` is made from, before the
+    /// mesh closes mixed blocks and culls small regions.
+    pub ground: Vec<Ground>,
     pub regions: Vec<NavRegion>,
 }
 
@@ -125,14 +141,27 @@ pub fn generate(
     let has_water = caches.depth.iter().any(|depth| *depth > 0.0);
 
     let build = |layer: NavLayer, rule: fn(bool, f32, bool) -> bool| {
-        let mut pathable: Vec<bool> = (0..caches.flat.len())
-            .map(|cell| rule(caches.flat[cell], caches.depth[cell], caches.open[cell]))
+        let ground: Vec<Ground> = (0..caches.slope.len())
+            .map(|cell| {
+                let (slope, depth) = (caches.slope[cell], caches.depth[cell]);
+                let passable = |flat| rule(flat, depth, caches.open[cell]);
+                if !passable(slope < MAX_HEIGHT_DIFFERENCE) {
+                    Ground::Blocked
+                } else if slope > GENTLE_HEIGHT_DIFFERENCE && !passable(false) {
+                    Ground::Steep
+                } else {
+                    // Level, or water whose bed does not matter.
+                    Ground::Open
+                }
+            })
             .collect();
+        let mut pathable: Vec<bool> = ground.iter().map(|at| *at != Ground::Blocked).collect();
         // Naval units compress twice as coarse (`GenerateCompressionGrids`).
         let factor = if layer == NavLayer::Naval { 2 } else { 1 };
         let block = (threshold * factor).min((tree_size / 2).max(1));
         apply_compression(&mut pathable, width, height, block);
         let mut grid = label(layer, width, height, &pathable);
+        grid.ground = ground;
         // `GenerateMarkerMetadata` assigns resources on the land layer and,
         // on a map with water, on hover and amphibious too; naval regions
         // never hold a marker, so they are culled by size alone.
@@ -186,11 +215,11 @@ fn amphibious_rule(flat: bool, depth: f32, open: bool) -> bool {
     depth <= MAX_WATER_DEPTH_AMPHIBIOUS && open && flat
 }
 
-/// What `PopulateCaches` computes per ogrid: whether its sides are flat
-/// enough, the average water depth at its corners, and whether it is inside
+/// What `PopulateCaches` computes per ogrid: the largest height difference
+/// along its sides, the average water depth at its corners, and whether it is inside
 /// the playable area on ground that does not block.
 struct Caches {
-    flat: Vec<bool>,
+    slope: Vec<f32>,
     depth: Vec<f32>,
     open: Vec<bool>,
 }
@@ -199,7 +228,7 @@ impl Caches {
     fn populate(terrain: &ScmapTerrain, playable: Option<Area>) -> Self {
         let (width, height) = (terrain.width, terrain.height);
         let cells = (width * height) as usize;
-        let mut flat = vec![false; cells];
+        let mut slope = vec![0.0_f32; cells];
         let mut depth = vec![0.0_f32; cells];
         let mut open = vec![false; cells];
         let (tlx, tlz, brx, brz) = playable
@@ -217,10 +246,9 @@ impl Caches {
                 let cell = (z * width + x) as usize;
                 let (tl, tr) = (terrain.height_at(x, z), terrain.height_at(x + 1, z));
                 let (bl, br) = (terrain.height_at(x, z + 1), terrain.height_at(x + 1, z + 1));
-                flat[cell] = (tl - tr).abs() < MAX_HEIGHT_DIFFERENCE
-                    && (bl - br).abs() < MAX_HEIGHT_DIFFERENCE
-                    && (tl - bl).abs() < MAX_HEIGHT_DIFFERENCE
-                    && (tr - br).abs() < MAX_HEIGHT_DIFFERENCE;
+                slope[cell] = [tl - tr, bl - br, tl - bl, tr - br]
+                    .into_iter()
+                    .fold(0.0, |most, side| side.abs().max(most));
                 depth[cell] = (corner_depth(x, z)
                     + corner_depth(x + 1, z)
                     + corner_depth(x, z + 1)
@@ -239,7 +267,7 @@ impl Caches {
                 open[cell] = inside && !blocking;
             }
         }
-        Caches { flat, depth, open }
+        Caches { slope, depth, open }
     }
 }
 
@@ -311,6 +339,7 @@ fn label(layer: NavLayer, width: u32, height: u32, pathable: &[bool]) -> NavGrid
         width,
         height,
         cells,
+        ground: Vec::new(),
         regions,
     }
 }
@@ -402,6 +431,25 @@ mod tests {
         assert_eq!(navigation.land.cells[20], 0);
         // Without water, hover and amphibious move like land.
         assert_eq!(navigation.hover.cells, navigation.land.cells);
+    }
+
+    #[test]
+    fn a_slope_is_steep_to_wheels_and_open_to_ships() {
+        // One corner raised by half an ogrid's height, and one by a cliff's.
+        let mut map = terrain(40, 20, None, &[(10, 10, 21), (30, 30, 24)]);
+        map.height_scale = 0.5;
+        let dry = generate(&map, &[], None);
+        let at = |x: usize, z: usize| z * 40 + x;
+        assert_eq!(dry.land.ground[at(10, 10)], Ground::Steep);
+        assert_eq!(dry.land.ground[at(30, 30)], Ground::Blocked);
+        assert_eq!(dry.land.ground[at(20, 20)], Ground::Open);
+
+        map.water_elevation = Some(20.0);
+        let wet = generate(&map, &[], None);
+        assert_eq!(wet.land.ground[at(20, 20)], Ground::Blocked);
+        assert_eq!(wet.amphibious.ground[at(10, 10)], Ground::Steep);
+        assert!(wet.naval.ground.iter().all(|at| *at == Ground::Open));
+        assert!(wet.hover.ground.iter().all(|at| *at == Ground::Open));
     }
 
     #[test]

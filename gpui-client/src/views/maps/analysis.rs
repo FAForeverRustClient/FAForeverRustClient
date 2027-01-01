@@ -11,7 +11,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use faf_domain::protocol::navigation::NavLayer;
+use faf_domain::protocol::navigation::{Ground, NavLayer};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::WindowExt;
 use gpui_kit::prelude::*;
@@ -33,6 +33,7 @@ const SIDE_BY_SIDE: f32 = 800.;
 const FRAME_WIDTH: f32 = 50.;
 /// The zoom controls under the picture, which the legend ends level with.
 const CONTROLS_HEIGHT: f32 = 44.;
+const GROUNDS: [Ground; 3] = [Ground::Open, Ground::Steep, Ground::Blocked];
 /// A start, an area's letter, and their marks in the legend.
 const MARK: f32 = 20.;
 
@@ -162,7 +163,7 @@ struct Drawn {
     selected: usize,
     pointed: Option<u8>,
     /// The theme's, which can change under an open dialog.
-    colors: [Hsla; 8],
+    colors: [Hsla; 3],
 }
 
 impl AnalysisView {
@@ -188,7 +189,13 @@ impl AnalysisView {
         match analysis.layers.get(self.selected) {
             Some(layer) => {
                 let (column, row) = ((x * SIDE as f32) as usize, (y * SIDE as f32) as usize);
-                layer.cells.get(row * SIDE + column).copied()
+                let at = row * SIDE + column;
+                // Passable ground too small to be an area is no part of one.
+                match (layer.cells.get(at)?, layer.ground.get(at)?) {
+                    (0, Some(Ground::Blocked)) => Some(0),
+                    (0, _) | (_, None) => None,
+                    (cell, _) => Some(*cell),
+                }
             }
             None => analysis
                 .reclaim
@@ -211,7 +218,7 @@ impl AnalysisView {
             selected: self.selected,
             // The spots are drawn over the picture, not in it.
             pointed: self.pointed.filter(|_| layer.is_some()),
-            colors: std::array::from_fn(|index| draw::area_color(index, &colors)),
+            colors: GROUNDS.map(|ground| draw::ground_color(ground, &colors)),
         };
         if let Some((drawn, image)) = &self.drawn {
             if *drawn == wanted {
@@ -282,7 +289,7 @@ impl AnalysisView {
             .on_hover(cx.listener(|view, hovered: &bool, _, cx| {
                 // The legend may have the pointer already: entering it is told
                 // before leaving the map is.
-                if !hovered && view.on_map {
+                if !hovered && view.on_map && std::env::var("FAF_KEEP_POINT").is_err() {
                     view.point_at(None, false, cx);
                 }
             }))
@@ -368,15 +375,35 @@ impl AnalysisView {
             NavLayer::Hover => "maps.analysis.beyond.cliffs",
             NavLayer::Amphibious => "maps.analysis.beyond.amphibious",
         };
-        rows.push(self.row(
+        let passable = |ground, name: &str, share: f32| {
+            div()
+                .role(Role::ListItem)
+                .flex()
+                .gap(colors.space(2))
+                .px(colors.space(2))
+                .py(colors.space(1))
+                .child(swatch(ground, &colors))
+                .child(described(t(name), vec![whole(share)], &colors))
+                .into_any_element()
+        };
+        let mut grounds = vec![passable(
+            Ground::Open,
+            "maps.analysis.ground.open",
+            layer.open_share,
+        )];
+        if layer.steep_share > 0. {
+            grounds.push(passable(
+                Ground::Steep,
+                "maps.analysis.ground.steep",
+                layer.steep_share,
+            ));
+        }
+        let blocked = (1. - layer.open_share - layer.steep_share).max(0.);
+        grounds.push(self.row(
             0,
-            chip(colors.border_strong, &colors),
-            t("maps.analysis.outOfReach"),
-            vec![format!(
-                "{} · {}",
-                t(beyond),
-                whole(layer.unreachable_share)
-            )],
+            swatch(Ground::Blocked, &colors),
+            t("maps.analysis.ground.blocked"),
+            vec![format!("{} · {}", t(beyond), whole(blocked))],
             cx,
         ));
         legend(&colors)
@@ -384,7 +411,8 @@ impl AnalysisView {
                 verdict(layer.verdict(), analysis.starts.len()),
                 &colors,
             ))
-            .child(list(rows))
+            .child(list("map-analysis-ground", grounds))
+            .children((!rows.is_empty()).then(|| list("map-analysis-legend", rows)))
             .children((!analysis.starts.is_empty()).then(|| start_key(&colors)))
             .child(note(
                 t(if analysis.has_water {
@@ -466,7 +494,7 @@ impl AnalysisView {
                 legend
                     .child(scale(&colors))
                     .child(headline(t("maps.analysis.spots"), &colors))
-                    .child(list(rows))
+                    .child(list("map-analysis-legend", rows))
             })
             .children((!analysis.starts.is_empty()).then(|| start_key(&colors)))
             .child(note(source, &colors))
@@ -505,7 +533,16 @@ fn chip(edge: Hsla, colors: &Tokens) -> Div {
 }
 
 fn letter(index: usize, colors: &Tokens) -> Div {
-    chip(draw::area_color(index, colors), colors).child(area_name(index))
+    chip(colors.color("on-picture"), colors).child(area_name(index))
+}
+
+/// A kind of ground's colour in the legend.
+fn swatch(ground: Ground, colors: &Tokens) -> Div {
+    div()
+        .flex_none()
+        .size(px(MARK))
+        .rounded(colors.radius("sm"))
+        .bg(draw::ground_color(ground, colors))
 }
 
 /// A start position: round and light, where the areas are square and dark.
@@ -603,9 +640,9 @@ fn note(text: String, colors: &Tokens) -> Div {
         .child(text)
 }
 
-fn list(rows: Vec<AnyElement>) -> Stateful<Div> {
+fn list(id: &'static str, rows: Vec<AnyElement>) -> Stateful<Div> {
     div()
-        .id("map-analysis-legend")
+        .id(id)
         .role(Role::List)
         .flex()
         .flex_col()

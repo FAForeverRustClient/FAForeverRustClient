@@ -3,8 +3,9 @@
 //! their borders run, and where the reclaim lies thickest.
 
 use faf_app::infra::map_analysis::{MapAreas, StartPosition};
+use faf_domain::protocol::map_bounds::PlayableBounds;
 use faf_domain::protocol::map_reclaim::ReclaimSummary;
-use faf_domain::protocol::navigation::{NavGrid, NavLayer};
+use faf_domain::protocol::navigation::{Ground, NavGrid, NavLayer};
 
 /// The pictures' side in pixels, whatever the map's size: one per ogrid on a
 /// 20 km map.
@@ -17,8 +18,8 @@ const MAX_NAMES: usize = 26;
 pub const REST: u8 = u8::MAX;
 /// An area without starts or mass smaller than this share is not named.
 const LEAST_SHARE: f32 = 0.01;
-/// Obstacles of fewer pixels are dimmed but get no border: a map is full of
-/// single steep ogrids that separate nothing.
+/// Obstacles of fewer pixels do not push an area's name away: a map is full
+/// of single steep ogrids that separate nothing.
 const LEAST_OBSTACLE: usize = 400;
 /// How far from its marker a start looks for ground, in ogrids: some markers
 /// stand on a steep spot.
@@ -82,13 +83,15 @@ pub struct Layer {
     /// Per pixel: 0 where the units cannot go, else the area from 1 in
     /// `areas`, or [`REST`].
     pub cells: Vec<u8>,
-    /// Per pixel of an area, how far its border is, in thirds of a pixel.
-    pub edges: Vec<u8>,
+    /// Per pixel, the ground itself; none outside the playable map.
+    pub ground: Vec<Option<Ground>>,
     pub areas: Vec<Area>,
     /// The areas not named, and their share of the map together.
     pub rest: usize,
     pub rest_share: f32,
-    pub unreachable_share: f32,
+    /// Of the playable map, level or nearly so, and steep but passable.
+    pub open_share: f32,
+    pub steep_share: f32,
     /// Starts where these units cannot go.
     pub stranded: usize,
 }
@@ -163,12 +166,6 @@ impl From<MapAreas> for Analysis {
     fn from(map: MapAreas) -> Self {
         let (width, height) = (map.width as usize, map.height as usize);
         let frame = Frame { width, height };
-        let playable = map.playable.map_or(width * height, |bounds| {
-            let along = |from: i32, to: i32, extent: usize| {
-                (to.clamp(0, extent as i32) - from.clamp(0, extent as i32)).max(0) as usize
-            };
-            along(bounds.x0, bounds.x1, width) * along(bounds.z0, bounds.z1, height)
-        });
         let starts: Vec<Start> = map
             .starts
             .iter()
@@ -180,7 +177,7 @@ impl From<MapAreas> for Analysis {
         let layers = map
             .layers
             .iter()
-            .map(|grid| layer(grid, frame, playable, &map.starts, &starts))
+            .map(|grid| layer(grid, frame, map.playable, &map.starts, &starts))
             .collect();
         Self {
             has_water: map.has_water,
@@ -194,11 +191,21 @@ impl From<MapAreas> for Analysis {
 fn layer(
     grid: &NavGrid,
     frame: Frame,
-    playable: usize,
+    playable: Option<PlayableBounds>,
     positions: &[StartPosition],
     starts: &[Start],
 ) -> Layer {
-    let share = |size: usize| (size as f32 / playable.max(1) as f32).min(1.);
+    // An ogrid is played on where its far corner is, as the game has it.
+    let inside = |column: usize, row: usize| {
+        playable.is_none_or(|bounds| bounds.contains(column as f32 + 1., row as f32 + 1.))
+    };
+    let (mut played, mut open, mut steep) = (0_usize, 0_usize, 0_usize);
+    for (cell, ground) in grid.ground.iter().enumerate() {
+        played += usize::from(inside(cell % frame.width, cell / frame.width));
+        open += usize::from(*ground == Ground::Open);
+        steep += usize::from(*ground == Ground::Steep);
+    }
+    let share = |size: usize| (size as f32 / played.max(1) as f32).min(1.);
     let mut slots = vec![Vec::new(); grid.regions.len()];
     let mut stranded = 0;
     for start in positions {
@@ -242,11 +249,13 @@ fn layer(
         classes[index + 1] = position as u8 + 1;
     }
     let mut cells = vec![0_u8; SIDE * SIDE];
+    let mut ground = vec![None; SIDE * SIDE];
     for y in 0..SIDE {
         for x in 0..SIDE {
             if let Some((column, row)) = frame.ogrid(x, y) {
-                let region = grid.cells[row * frame.width + column];
-                cells[y * SIDE + x] = classes[region as usize];
+                let at = row * frame.width + column;
+                cells[y * SIDE + x] = classes[grid.cells[at] as usize];
+                ground[y * SIDE + x] = inside(column, row).then(|| grid.ground[at]);
             }
         }
     }
@@ -257,11 +266,8 @@ fn layer(
     let named_size: usize = named.iter().map(|&index| grid.regions[index].size).sum();
     Layer {
         layer: grid.layer,
-        edges: distances
-            .iter()
-            .map(|distance| (*distance).min(u16::from(u8::MAX)) as u8)
-            .collect(),
         cells,
+        ground,
         areas: named
             .iter()
             .zip(places)
@@ -274,7 +280,8 @@ fn layer(
             .collect(),
         rest: grid.regions.len() - named.len(),
         rest_share: share(reached - named_size),
-        unreachable_share: 1. - share(reached),
+        open_share: share(open),
+        steep_share: share(steep),
         stranded,
     }
 }
@@ -303,7 +310,7 @@ fn region_near(grid: &NavGrid, start: &StartPosition) -> u32 {
     nearest.1
 }
 
-/// Per pixel, how far the nearest obstacle worth a border is, in thirds of a
+/// Per pixel, how far the nearest obstacle worth avoiding is, in thirds of a
 /// pixel (a 3-4 chamfer distance). The picture's own edge is no border.
 fn border_distances(cells: &[u8]) -> Vec<u16> {
     let mut distances = vec![u16::MAX; cells.len()];
@@ -522,9 +529,17 @@ mod tests {
     use faf_domain::protocol::navigation::NavRegion;
     use std::prelude::rust_2021::test;
 
+    fn ground_of(cells: &[u32]) -> Vec<Ground> {
+        let ground = |cell: &u32| match cell {
+            0 => Ground::Blocked,
+            _ => Ground::Open,
+        };
+        cells.iter().map(ground).collect()
+    }
+
     /// A 64 by 64 map whose land is cut in two by a wall four ogrids wide.
     fn divided(mass: [u32; 2]) -> NavGrid {
-        let cells = (0..64 * 64)
+        let cells: Vec<u32> = (0..64 * 64)
             .map(|cell| match cell % 64 {
                 0..30 => 1,
                 30..34 => 0,
@@ -541,6 +556,7 @@ mod tests {
             layer: NavLayer::Land,
             width: 64,
             height: 64,
+            ground: ground_of(&cells),
             cells,
             regions: vec![region(1), region(2)],
         }
@@ -563,7 +579,7 @@ mod tests {
                 at: FRAME.share(start.x, start.z),
             })
             .collect();
-        layer(grid, FRAME, 64 * 64, &positions, &starts)
+        layer(grid, FRAME, None, &positions, &starts)
     }
 
     #[test]
@@ -623,25 +639,47 @@ mod tests {
         grid.layer = NavLayer::Naval;
         assert_eq!(view(&grid, &[(1, 50., 20.)]).verdict(), Verdict::Areas(2));
         grid.cells.fill(0);
+        grid.ground.fill(Ground::Blocked);
         grid.regions.clear();
         let dry = view(&grid, &[(1, 50., 20.)]);
         assert_eq!(dry.verdict(), Verdict::Nowhere);
-        assert_eq!(dry.unreachable_share, 1.);
+        assert_eq!((dry.open_share, dry.steep_share), (0., 0.));
     }
 
     #[test]
-    fn borders_follow_walls_and_pass_over_single_steep_ogrids() {
+    fn names_keep_clear_of_walls_but_not_of_single_steep_ogrids() {
         let mut grid = divided([0, 0]);
         grid.cells[10 * 64 + 10] = 0;
         let view = view(&grid, &[]);
         let pixel = |x: usize, z: usize| (z * 16 + 8) * SIDE + x * 16 + 8;
         // Beside the wall, and beside the one steep ogrid.
-        assert!(view.edges[pixel(29, 40)] < 40);
-        assert_eq!(view.edges[pixel(11, 10)], u8::MAX);
+        let distances = border_distances(&view.cells);
+        assert!(distances[pixel(29, 40)] < 40);
+        assert!(distances[pixel(11, 10)] > 500);
         // The name stands inside its own area.
         let [x, y] = view.areas[0].at;
         let at = (y * SIDE as f32) as usize * SIDE + (x * SIDE as f32) as usize;
         assert_eq!(view.cells[at], 1);
+    }
+
+    #[test]
+    fn the_ground_is_shown_by_the_ogrid_and_only_where_the_map_is_played() {
+        let mut grid = divided([0, 0]);
+        grid.ground[40 * 64 + 10] = Ground::Steep;
+        // The mesh closes this ogrid, the ground under it is fine.
+        grid.cells[40 * 64 + 12] = 0;
+        let bounds = PlayableBounds {
+            x0: 0,
+            z0: 32,
+            x1: 64,
+            z1: 64,
+        };
+        let view = layer(&grid, FRAME, Some(bounds), &[], &[]);
+        let ground = |x: usize, z: usize| view.ground[(z * 16 + 8) * SIDE + x * 16 + 8];
+        assert_eq!(ground(10, 40), Some(Ground::Steep));
+        assert_eq!(ground(12, 40), Some(Ground::Open));
+        assert_eq!(ground(31, 40), Some(Ground::Blocked));
+        assert_eq!(ground(10, 10), None);
     }
 
     #[test]
