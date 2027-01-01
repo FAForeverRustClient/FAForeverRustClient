@@ -993,7 +993,7 @@ impl MapsView {
         self.submit_search(window, cx);
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub(crate) fn r14_test_edit(
         &mut self,
         field: &str,
@@ -1016,7 +1016,7 @@ impl MapsView {
         });
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub(crate) fn r14_test_enter(&mut self, cx: &mut Context<Self>) {
         self.forms[0].name.update(cx, |_, cx| {
             cx.emit(InputEvent::PressEnter {
@@ -1026,7 +1026,7 @@ impl MapsView {
         });
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub(crate) fn r14_test_state(&self) -> (MapVaultQuery, bool, usize) {
         (
             self.query(),
@@ -1035,7 +1035,7 @@ impl MapsView {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub(crate) fn r14_test_ranked(
         &mut self,
         value: Option<bool>,
@@ -1046,7 +1046,7 @@ impl MapsView {
         self.queue_filter_search(window, cx);
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub(crate) fn r14_test_page(&mut self, page: u32, window: &Window, cx: &mut Context<Self>) {
         self.navigate_page(page, window, cx);
     }

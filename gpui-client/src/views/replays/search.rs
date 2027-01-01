@@ -2440,7 +2440,7 @@ pub(super) fn iso_date(timestamp: u64) -> String {
 #[path = "search_benchmark.rs"]
 mod search_benchmark;
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 impl ReplaysView {
     // Exercise the real input subscriptions, including keyboard submission.
     pub(crate) fn r14_test_edit(

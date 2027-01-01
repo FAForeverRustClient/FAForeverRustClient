@@ -113,7 +113,7 @@ pub struct ModsView {
 }
 
 impl ModsView {
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub(crate) fn r14_test_edit(
         &mut self,
         field: &str,
@@ -136,7 +136,7 @@ impl ModsView {
         });
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub(crate) fn r14_test_enter(&mut self, cx: &mut Context<Self>) {
         self.fields.search.update(cx, |_, cx| {
             cx.emit(InputEvent::PressEnter {
@@ -146,7 +146,7 @@ impl ModsView {
         });
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub(crate) fn r14_test_ranked(
         &mut self,
         ranked: Option<bool>,
@@ -157,14 +157,14 @@ impl ModsView {
         self.schedule_search(window, cx);
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub(crate) fn r14_test_page(&mut self, page: u32, cx: &mut Context<Self>) {
         // Offline fixtures have no server-supplied page count.
         self.total_pages = self.total_pages.max(page);
         self.change_page(page, cx);
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub(crate) fn r14_test_state(&self) -> (ModVaultQuery, bool, u64) {
         (
             self.query.clone(),
