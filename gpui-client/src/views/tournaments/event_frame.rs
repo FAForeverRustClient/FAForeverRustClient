@@ -642,7 +642,7 @@ impl Frame {
                     .child(self.name.clone()),
             )
             .child(self.facts(colors).mt(px(10.)))
-            .child(self.stage(colors).mt(px(16.)))
+            .child(self.stage(narrow_hero, colors).mt(px(16.)))
     }
 
     /// The reader's own line: whether they are in, and what comes next, with
@@ -819,7 +819,9 @@ impl Frame {
             }))
     }
 
-    fn stage(&self, colors: &Tokens) -> Stateful<Div> {
+    /// How far the event has come. In a narrow pane only the stage it is at
+    /// has room for its name; the others say theirs on hover.
+    fn stage(&self, narrow: bool, colors: &Tokens) -> Stateful<Div> {
         let active = match self.status {
             TourneyStatus::Signup | TourneyStatus::Unknown => 0,
             TourneyStatus::Draft | TourneyStatus::Drafted => 1,
@@ -894,18 +896,25 @@ impl Frame {
                                 }])
                             }),
                     )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .line_height(px(17.))
-                            .min_w_0()
-                            .truncate()
-                            .text_color(foreground)
-                            .when(index == active, |label| {
-                                label.font_weight(FontWeight::SEMIBOLD)
-                            })
-                            .child(t(key)),
-                    )
+                    .when(!narrow || index == active, |step| {
+                        step.child(
+                            div()
+                                .text_size(px(12.))
+                                .line_height(px(17.))
+                                .min_w_0()
+                                .truncate()
+                                .text_color(foreground)
+                                .when(index == active, |label| {
+                                    label.font_weight(FontWeight::SEMIBOLD)
+                                })
+                                .child(t(key)),
+                        )
+                    })
+                    .when(narrow && index != active, |step| {
+                        step.tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(t(key)).build(window, cx)
+                        })
+                    })
             }))
     }
 

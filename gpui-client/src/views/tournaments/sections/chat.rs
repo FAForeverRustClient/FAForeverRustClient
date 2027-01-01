@@ -1090,33 +1090,27 @@ impl Room {
                     ))
                     .role(Role::ListItem)
                     .aria_label(format!("{}: {}", post_sender(post), post.body))
+                    .w_full()
                     .flex()
                     .flex_col()
-                    .gap(palette.space(1))
-                    .px(palette.space(2))
-                    .py(palette.space(1))
-                    .border_b_1()
-                    .border_color(palette.border)
+                    .px(palette.space(3))
+                    .py(px(6.))
                     .when(emphasize, |p| p.bg(palette.surface_raised))
                     .children(post.reply_to.as_ref().map(|quoted| {
                         muted(format!("{} · {}", quoted.author, quoted.body), &palette)
-                    }))
+                            .text_size(px(12.))
+                    }));
+                let mut header = actions(&palette)
+                    .min_h(px(24.))
                     .child(
-                        actions(&palette)
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(post_sender(post)),
-                            )
-                            .children(
-                                post.at
-                                    .map(|at| muted(present::date(Some(at), true), &palette)),
-                            ),
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(post_sender(post)),
                     )
-                    .child(
-                        SelectableText::new("message-body", post.body.clone())
-                            .document_order(i as u64),
-                    );
+                    .children(post.at.map(|at| {
+                        muted(present::date(Some(at), true), &palette).text_size(px(12.))
+                    }))
+                    .child(div().flex_1());
                 if !post.system {
                     let mut controls = actions(&palette);
                     if can_post {
@@ -1126,20 +1120,25 @@ impl Room {
                             post.author.clone(),
                             post.body.chars().take(140).collect(),
                         );
-                        controls = controls.child(button("reply", t("chat.reply.start")).on_click(
-                            move |_, window, cx| {
-                                let _ = owner.update(cx, |this, cx| {
-                                    if let Some(room) = &this.room {
-                                        this.drafts.entry(room.clone()).or_default().reply =
-                                            Some(reply.clone());
-                                    }
-                                    if let Some(input) = &this.input {
-                                        input.update(cx, |input, cx| input.focus(window, cx));
-                                    }
-                                    cx.notify();
-                                });
-                            },
-                        ));
+                        controls = controls.child(
+                            button("reply", t("chat.reply.start"))
+                                .ghost()
+                                .h(px(24.))
+                                .text_size(px(12.))
+                                .text_color(palette.muted)
+                                .on_click(move |_, window, cx| {
+                                    let _ = owner.update(cx, |this, cx| {
+                                        if let Some(room) = &this.room {
+                                            this.drafts.entry(room.clone()).or_default().reply =
+                                                Some(reply.clone());
+                                        }
+                                        if let Some(input) = &this.input {
+                                            input.update(cx, |input, cx| input.focus(window, cx));
+                                        }
+                                        cx.notify();
+                                    });
+                                }),
+                        );
                     }
                     if organiser {
                         controls = controls.child(confirm(
@@ -1171,9 +1170,12 @@ impl Room {
                         }
                     }
                     if can_post || organiser {
-                        row = row.child(controls);
+                        header = header.child(controls);
                     }
                 }
+                row = row.child(header).child(
+                    SelectableText::new("message-body", post.body.clone()).document_order(i as u64),
+                );
                 row.into_any_element()
             })
             .h(height),

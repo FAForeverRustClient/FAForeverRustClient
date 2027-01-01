@@ -141,11 +141,13 @@ pub(super) fn round_tools(
             let event_id = event.id.clone();
             let player_view = d.display.player_view;
             tools = tools.child(
-                button("round-pool", name.clone())
+                // The pool's name never fitted beside the round's: it is in the
+                // hint, and in the title of what this opens.
+                crate::controls::button("round-pool")
                     .icon(crate::theme::icon("maps").size(px(14.)))
+                    .accessibility_label(name.clone())
                     .compact()
-                    .h(px(26.))
-                    .max_w(px(94.))
+                    .size(px(26.))
                     .tooltip(hint)
                     .on_click(move |_, window, cx| {
                         let core = core.clone();

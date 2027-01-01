@@ -35,10 +35,19 @@ use self::shared::display::{HotkeyAction, TourneyDisplay};
 use self::site::{SitePage, SiteView};
 
 const PENDING_INTERVAL: Duration = Duration::from_secs(30);
-// The web client's five seconds for a captains' draft on screen
-// (`useTourneyDraftRefresh.ts`), less the jitter of the five-second ticker
-// that drives it. A refresh still running holds the next one back.
-const SIDE_BY_SIDE_WIDTH: Pixels = px(900.);
+/// The least an open event needs beside the catalogue. With less, its tabs
+/// wrap onto three lines and a bracket shows one round: the two take turns.
+const DETAIL_MIN_WIDTH: Pixels = px(560.);
+
+/// The width of the tab's content, the catalogue's share of it, and whether
+/// the event opens in its place instead of beside it.
+fn panes(window: &Window, cx: &App) -> (Pixels, Pixels, bool) {
+    let rail_width = crate::shell::rail_width(window, cx);
+    let workspace = window.viewport_size().width - px(rail_width + 56.);
+    let catalogue = (workspace * 0.3).clamp(px(320.), px(400.));
+    let stacked = workspace < catalogue + tokens(cx).space(4) + DETAIL_MIN_WIDTH;
+    (workspace, catalogue, stacked)
+}
 
 pub struct TournamentsView {
     core: Entity<Core>,
@@ -57,8 +66,10 @@ pub struct TournamentsView {
     live_in_flight: bool,
     stacked: Option<bool>,
     list_visible: bool,
-    /// Whether an event has been opened unasked, which happens once.
-    suggested: bool,
+    /// The event opened unasked, until the reader picks one themselves.
+    suggested: Option<String>,
+    /// The open event is the reader's own choice, or already on screen.
+    settled: bool,
     page_focus: [FocusHandle; 5],
     _ticker: Task<()>,
     _subscription: Subscription,
@@ -132,9 +143,10 @@ impl TournamentsView {
             last_pending: None,
             last_live: None,
             live_in_flight: false,
-            stacked: Some(window.viewport_size().width <= SIDE_BY_SIDE_WIDTH),
+            stacked: Some(panes(window, cx).2),
             list_visible: true,
-            suggested: false,
+            suggested: None,
+            settled: false,
             page_focus: std::array::from_fn(|_| cx.focus_handle()),
             _ticker: ticker,
             _subscription: subscription,
@@ -159,7 +171,8 @@ impl TournamentsView {
                 self.site = SiteView::new(self.core.clone());
                 self.page = SitePage::Events;
                 self.list_visible = true;
-                self.suggested = false;
+                self.suggested = None;
+                self.settled = false;
                 self.last_pending = None;
                 self.last_live = None;
             }
@@ -194,18 +207,49 @@ impl TournamentsView {
         }
     }
 
-    /// Beside the catalogue, the first thing shown is the event that matters
-    /// most to this player rather than an empty pane. Once: what they open or
-    /// leave after that is theirs.
+    /// Beside the catalogue, the core opens whichever event the service lists
+    /// first. Open the one that matters most to this player instead: what waits
+    /// on them can still change that, but nothing does once its page is on
+    /// screen or they have picked an event themselves.
     fn suggest(&mut self, cx: &App) {
-        if self.suggested || self.selected.is_some() || self.stacked != Some(false) {
+        if self.settled
+            || self.stacked != Some(false)
+            || self.page != SitePage::Events
+            || !self.showing(cx)
+        {
             return;
         }
-        if self.page != SitePage::Events || !self.showing(cx) {
+        let (ready, unasked, on_screen) = self.core.read(cx).read(|state| {
+            let tourney = &state.tourney;
+            let selected = tourney.selected_id.as_deref();
+            let unasked = match &self.suggested {
+                Some(suggested) => selected == Some(suggested),
+                None => {
+                    selected.is_none()
+                        || selected == tourney.events.first().map(|event| event.id.as_str())
+                }
+            };
+            (
+                matches!(tourney.status, TourneyLoadStatus::Ready),
+                unasked,
+                tourney.open_event().is_some(),
+            )
+        });
+        if !ready {
             return;
         }
-        if let Some(tournament_id) = self.events.suggestion(self.now) {
-            self.suggested = true;
+        if !unasked || (self.suggested.is_some() && on_screen) {
+            self.settled = true;
+            return;
+        }
+        let Some(tournament_id) = self.events.suggestion(self.now) else {
+            return;
+        };
+        if self.suggested.as_deref() == Some(tournament_id.as_str()) {
+            return;
+        }
+        self.suggested = Some(tournament_id.clone());
+        if self.selected.as_deref() != Some(tournament_id.as_str()) {
             self.dispatch(TourneyRead::Select { tournament_id }, cx);
         }
     }
@@ -334,6 +378,7 @@ impl TournamentsView {
     ) {
         self.page = SitePage::Events;
         self.list_visible = false;
+        self.settled = true;
         self.frame.select(&tournament_id, jump);
         self.dispatch(TourneyRead::Select { tournament_id }, cx);
         cx.notify();
@@ -748,7 +793,7 @@ impl TournamentsView {
 impl Render for TournamentsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let stacked = window.viewport_size().width <= SIDE_BY_SIDE_WIDTH;
+        let (workspace, catalogue_width, stacked) = panes(window, cx);
         if self.stacked != Some(stacked) {
             self.stacked = Some(stacked);
             self.events.remeasure();
@@ -780,9 +825,6 @@ impl Render for TournamentsView {
         let pending = self.pending_banners(&chrome.pending, cx);
         let body = if on_events {
             self.site.leave(window, cx);
-            let rail_width = crate::shell::rail_width(window, cx);
-            let workspace = window.viewport_size().width - px(rail_width + 56.);
-            let catalogue_width = (workspace * 0.3).clamp(px(320.), px(400.));
             let detail_width = workspace
                 - if stacked {
                     px(0.)
@@ -794,7 +836,7 @@ impl Render for TournamentsView {
                 catalogue_width,
                 narrow_detail: detail_width - px(34.) < px(860.),
                 narrow_rules: detail_width - px(34.) <= px(520.),
-                narrow_hero: window.viewport_size().width <= px(1100.),
+                narrow_hero: detail_width < px(680.),
             };
             self.body(detail, &chrome, layout, cx).into_any_element()
         } else {
