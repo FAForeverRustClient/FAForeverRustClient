@@ -1342,6 +1342,21 @@ impl MapsView {
             fields.push((1, self.terrain_scan_field(cx).into_any_element()));
             return vec![search_bar::grid(fields, window, cx)];
         }
+        fields.push((
+            2,
+            vault::field(
+                "maps.view.uploadPeriod",
+                date_input::search_range(
+                    ("maps-after", &form.after),
+                    ("maps-before", &form.before),
+                    search_bar::panel_width(window, cx) < 320.,
+                    window,
+                    cx,
+                ),
+                cx,
+            )
+            .into_any_element(),
+        ));
         if self.filters[0].preset != Preset::Mine {
             let hidden = choose(
                 "maps-hidden-filter",
@@ -1365,21 +1380,6 @@ impl MapsView {
                 vault::field("maps.view.withdrawn", hidden, cx).into_any_element(),
             ));
         }
-        fields.push((
-            2,
-            vault::field(
-                "maps.view.uploadPeriod",
-                date_input::search_range(
-                    ("maps-after", &form.after),
-                    ("maps-before", &form.before),
-                    search_bar::panel_width(window, cx) < 320.,
-                    window,
-                    cx,
-                ),
-                cx,
-            )
-            .into_any_element(),
-        ));
         vec![search_bar::grid(fields, window, cx)]
     }
 }

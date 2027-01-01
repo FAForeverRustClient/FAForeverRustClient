@@ -474,16 +474,10 @@ pub(in crate::views) fn panel_width(window: &Window, cx: &App) -> f32 {
 /// than with their captions.
 pub(in crate::views) fn beside(control: impl IntoElement) -> AnyElement {
     div()
-        .h_full()
+        .min_h(FIELD_HEIGHT)
         .flex()
-        .items_end()
-        .child(
-            div()
-                .min_h(FIELD_HEIGHT)
-                .flex()
-                .items_center()
-                .child(control),
-        )
+        .items_center()
+        .child(control)
         .into_any_element()
 }
 
@@ -502,9 +496,13 @@ pub(in crate::views) fn grid(
         .min_w_0()
         .gap(gap)
         .children(fields.into_iter().map(|(span, field)| {
+            // At the foot of the row: a caption with a switch in it is taller.
             div()
                 .min_w_0()
                 .col_span(span.clamp(1, columns))
+                .flex()
+                .flex_col()
+                .justify_end()
                 .child(field)
         }))
         .into_any_element()
