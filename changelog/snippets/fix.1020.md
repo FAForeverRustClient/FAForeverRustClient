@@ -1,0 +1,1 @@
+- Fixed a launch failure when joining a match on a generated Neroxis map.

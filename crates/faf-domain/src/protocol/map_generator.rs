@@ -1590,7 +1590,7 @@ pub fn scrape_map_names(line: &str) -> Vec<String> {
             .find(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == ',')
             .map(|i| start + i)
             .unwrap_or(lower.len());
-        let candidate = lower[start..end].trim_end_matches(['.', ':', ')']);
+        let candidate = lower[start..end].trim_end_matches(['.', ':', ')', ']']);
         if is_generated_map(candidate) {
             found.push(candidate.to_string());
         }
@@ -2763,6 +2763,13 @@ mod tests {
             scrape_map_names(line),
             vec!["neroxis_map_generator_1.7.7_abcdef"]
         );
+    }
+
+    #[test]
+    fn scrapes_the_original_map_name_without_the_closing_record_bracket() {
+        let name = "neroxis_map_generator_1.23.1_c4e5cp43fm35q_bifq";
+        let line = format!("Style: null, originalMapName={name}]");
+        assert_eq!(scrape_map_names(&line), vec![name]);
     }
 
     #[test]
