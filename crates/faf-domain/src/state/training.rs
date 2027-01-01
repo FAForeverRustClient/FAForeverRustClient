@@ -30,6 +30,7 @@
 //! the shape here assumes which of the two is on screen.
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -675,24 +676,26 @@ pub const OFFICIAL_MAPS: [(&str, &str); 54] = [
     ("x1mp_017", "Eye Of The Storm"),
 ];
 
+// The vault checks every visible card and the installed library can check
+// thousands of folders per keystroke. Fold the fixed IDs only once.
+static OFFICIAL_NAMES: LazyLock<BTreeMap<String, &'static str>> = LazyLock::new(|| {
+    OFFICIAL_MAPS
+        .iter()
+        .map(|&(id, name)| (fold_map(id), name))
+        .collect()
+});
+
 /// The name a player reads for an official map's folder, written any of the
 /// ways a folder reaches the client (`scmp_009`, `SCMP_009`, `SCMP 009`).
 pub fn official_map_name(folder: &str) -> Option<&'static str> {
-    let folded = fold_map(folder);
-    if folded.is_empty() {
-        return None;
-    }
-    OFFICIAL_MAPS
-        .iter()
-        .find(|(id, _)| fold_map(id) == folded)
-        .map(|(_, name)| *name)
+    OFFICIAL_NAMES.get(&fold_map(folder)).copied()
 }
 
 /// Case folded, everything but ASCII letters and digits dropped.
 fn fold_map(map: &str) -> String {
-    map.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .flat_map(|c| c.to_lowercase())
+    map.bytes()
+        .filter(u8::is_ascii_alphanumeric)
+        .map(|c| char::from(c.to_ascii_lowercase()))
         .collect()
 }
 
@@ -705,10 +708,10 @@ fn fold_map(map: &str) -> String {
 /// `setonsclutch`; then case is folded and non-alphanumerics dropped. A folder
 /// the table does not know still loses its `scmp`/`x1mp` prefix, as before.
 pub fn normalise_map(map: &str) -> String {
-    if let Some(name) = official_map_name(map) {
+    let folded = fold_map(map);
+    if let Some(name) = OFFICIAL_NAMES.get(&folded) {
         return fold_map(name);
     }
-    let folded = fold_map(map);
     for prefix in ["scmp", "x1mp"] {
         if let Some(rest) = folded.strip_prefix(prefix) {
             return rest.to_string();
@@ -2368,6 +2371,13 @@ mod tests {
 
     #[test]
     fn an_official_map_folder_resolves_to_the_name_a_player_reads() {
+        for (folder, name) in OFFICIAL_MAPS {
+            let alias = folder.to_uppercase().replace('_', " ");
+            assert_eq!(official_map_name(&alias), Some(name));
+            assert_eq!(normalise_map(&alias), normalise_map(name));
+        }
+        assert_eq!(official_map_name("scmp_009.v0001"), None);
+        assert_eq!(normalise_map("Été_42!"), "t42");
         assert_eq!(official_map_name("scmp_009"), Some("Seton's Clutch"));
         assert_eq!(official_map_name("SCMP_009"), Some("Seton's Clutch"));
         assert_eq!(official_map_name("x1mp_014"), Some("Flooded Strip Mine"));

@@ -32,6 +32,8 @@ use crate::services::notifications;
 /// [`Self::write_order`].
 #[derive(Default)]
 pub struct SettingsContext {
+    /// Optional first-frame signal. Other frontends keep immediate maintenance.
+    pub(crate) first_frame: Option<tokio::sync::watch::Receiver<()>>,
     /// Settings commands run concurrently. Serializing the snapshot + write
     /// prevents an older command from reaching disk after a newer one.
     persist: SerialMutation,
@@ -250,6 +252,11 @@ pub async fn handle(cmd: SettingsCommand, ctx: &ServiceCtx, out: &EventSink) {
             // would read as a fresh install of its own: no popup for it.
             if record_running_build {
                 persist(ctx, out).await;
+            }
+            if let Some(first_frame) = &ctx.settings.first_frame {
+                // A dropped sender also releases the wait. No settings or
+                // cache lock is held while the window is being created.
+                let _ = first_frame.clone().changed().await;
             }
             expire_and_measure_game_cache(ctx, out).await;
             // Last, and deliberately here rather than in the session handshake:

@@ -135,18 +135,13 @@ impl NewsLoader {
     }
 }
 
-/// Start loading the public news hub feed at application startup, in parallel
-/// with window creation and session restore.
+/// The status bar may already hold the shared loader by the first frame.
 pub(crate) fn preload(cx: &mut App) {
-    if cx.try_global::<PreloadedNews>().is_some() {
-        return;
-    }
-    let loader = cx.new(|cx| {
-        let mut loader = NewsLoader::new();
-        loader.load(cx);
-        loader
+    shared_loader(cx).update(cx, |loader, cx| {
+        if matches!(loader.state, State::Idle) {
+            loader.load(cx);
+        }
     });
-    cx.set_global(PreloadedNews(loader));
 }
 
 pub(crate) fn shared_loader(cx: &mut App) -> Entity<NewsLoader> {
