@@ -1,0 +1,4 @@
+- The tournament list in the native client starts with your own tournaments and shows on the card what you still have to do.
+- An open tournament says in one line what comes next for you, from signup to the final result.
+- Running and finished tournaments show the winner, live matches and latest results first.
+- The bracket highlights your matches and your path, with your next match and its buttons above it.
