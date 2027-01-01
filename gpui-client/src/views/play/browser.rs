@@ -7,9 +7,12 @@ use faf_domain::state::maps::MapInstallStatus;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tooltip::Tooltip;
 
-use crate::checkbox::Checkbox;
 use crate::i18n::t_count;
+use crate::views::maps::vault;
+use crate::views::maps::vault;
 use crate::views::player_menu::player_name;
+use crate::views::search_bar::{self, SearchBar};
+use crate::views::search_bar::{self, SearchBar};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 
 use super::*;
@@ -208,12 +211,9 @@ impl PlayView {
     }
 
     fn toolbar(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let gap = tokens(cx).space(2);
-        let surface = tokens(cx).surface;
         let current_sort = self.preferences.sort;
         let sort_menu = crate::controls::button("game-sort")
-            .h(px(34.))
-            .bg(surface)
+            .h(vault::CONTROL_HEIGHT)
             .label(t(SORTS
                 .iter()
                 .find(|(sort, _)| *sort == current_sort)
@@ -298,77 +298,31 @@ impl PlayView {
         ];
         let tiles = self.layout == CustomGameView::Tiles;
         let active = toggles.iter().filter(|(_, _, checked, _)| *checked).count();
-        let show_quick = self.quick_filters;
-        let search = div().min_w_0().child(
-            input(&self.search, "lobby.toolbar.searchAria")
-                .text_size(px(13.))
-                .min_h(px(34.))
-                .px(px(10.))
-                .gap(px(8.))
-                .bg(surface)
-                .prefix(
-                    crate::theme::icon("search")
-                        .size(px(15.))
-                        .text_color(tokens(cx).muted),
-                ),
-        );
-        let (inline_search, stacked_search) = if compact {
-            (None, Some(search.w_full()))
-        } else {
-            (
-                Some(
-                    search
-                        .flex_grow(1.)
-                        .flex_shrink(1.)
-                        .flex_basis(px(180.))
-                        .min_w(px(140.)),
-                ),
-                None,
-            )
-        };
         let folded = self.detail_away;
         let colors = tokens(cx).clone();
-        let checks: Vec<AnyElement> = toggles
-            .into_iter()
-            .map(|(id, label, checked, change)| {
-                div()
-                    .id(label)
-                    .text_size(px(12.))
-                    .text_color(colors.muted)
-                    .when(id == "apply", |node| {
-                        node.tooltip(|window, cx| {
-                            Tooltip::new(t("lobby.toolbar.applyFiltersHint")).build(window, cx)
-                        })
-                    })
-                    .child(
-                        Checkbox::new(id)
-                            .text_label(cx, t(label))
-                            .checked(checked)
-                            .on_click(cx.listener(move |this, value: &bool, _, cx| {
-                                this.patch_browser(change(*value), cx);
-                            })),
-                    )
-                    .into_any_element()
-            })
-            .collect();
-        // Inline while the toolbar is wide, folded behind one button once it
-        // is not, as the web toolbar does (issue 604).
-        let (inline, folded_checks) = if compact {
-            (None, show_quick.then_some(checks))
-        } else {
-            (Some(checks), None)
-        };
         let details_key = if folded {
             "lobby.browser.showDetails"
         } else {
             "lobby.browser.hideDetails"
         };
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(gap)
-            .child(
+        let checks: Vec<AnyElement> = toggles
+            .into_iter()
+            .map(|(id, label, checked, change)| {
+                search_bar::quick_toggle(id, t(label), checked, cx)
+                    .when(id == "apply", |toggle| {
+                        toggle.tooltip(t("lobby.toolbar.applyFiltersHint"))
+                    })
+                    .on_click(cx.listener(move |this, value: &bool, _, cx| {
+                        this.patch_browser(change(*value), cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let clearable = active > 0 || !self.search.read(cx).value().is_empty();
+        // In sight while there is room, folded behind one button once there is
+        // not, as the web toolbar does (issue 604).
+        let mut bar = SearchBar::new()
+            .lead(
                 crate::controls::button("host-game")
                     .primary()
                     .h(px(34.))
@@ -378,112 +332,127 @@ impl PlayView {
                     .disabled(self.status != LobbyStatus::Connected)
                     .on_click(cx.listener(|this, _, window, cx| this.open_host(None, window, cx))),
             )
-            .children(inline_search)
-            .when(compact, |bar| {
-                bar.child(
-                    quick_filters_button("quick-game-filters", show_quick, active).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.quick_filters = !this.quick_filters;
-                            cx.notify();
-                        }),
-                    ),
-                )
-            })
-            .children(inline.into_iter().flatten())
-            .child(
+            .field(search_bar::main_field(
+                &self.search,
+                "lobby.toolbar.searchAria",
+                cx,
+            ))
+            .tool(
                 crate::controls::button("manage-game-filters")
                     .h(px(34.))
                     .px(px(12.))
                     .icon(crate::theme::icon("filter").size(px(15.)))
                     .label(filter_label)
                     .on_click(cx.listener(|this, _, window, cx| this.open_filters(window, cx))),
-            )
-            .child(sort_menu)
-            .child(
-                div()
-                    .id("game-view-switch")
-                    .role(Role::Group)
-                    .aria_label(crate::i18n::label("lobby.toolbar.viewAria"))
-                    .flex()
-                    .h(px(34.))
-                    .overflow_hidden()
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(colors.border)
-                    .rounded(colors.radius("md"))
-                    .children(
-                        [
-                            (CustomGameView::Tiles, "grid", "lobby.toolbar.tileView"),
-                            (CustomGameView::List, "list", "lobby.toolbar.listView"),
-                        ]
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, (layout, icon, key))| {
-                            let on = tiles == (layout == CustomGameView::Tiles);
-                            div()
-                                .h_full()
-                                .flex()
-                                .when(index > 0, |node| {
-                                    node.border_l_1().border_color(colors.border)
-                                })
-                                .child(
-                                    crate::controls::button(key)
-                                        .ghost()
-                                        .w(px(34.))
-                                        .h_full()
-                                        .rounded(px(0.))
-                                        .icon(crate::theme::icon(icon).size(px(15.)).text_color(
-                                            if on { colors.text } else { colors.subtle },
-                                        ))
-                                        .when(on, |button| button.bg(colors.surface_raised))
-                                        .accessibility_label(t(key))
-                                        .tooltip(t(key))
-                                        .selected(on)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.patch(
-                                                BrowsingPreferencesPatch {
-                                                    custom_games_view: Some(layout),
-                                                    ..Default::default()
-                                                },
-                                                cx,
-                                            );
-                                        })),
-                                )
-                        }),
-                    ),
-            )
-            .child(
-                crate::controls::button("game-details-toggle")
-                    .w(px(34.))
-                    .h(px(34.))
-                    .icon(
-                        crate::theme::icon("panelRight")
-                            .size(px(15.))
-                            .text_color(if folded { colors.subtle } else { colors.text }),
-                    )
-                    .when(!folded, |button| button.bg(colors.surface_raised))
-                    .accessibility_label(t(details_key))
-                    .tooltip(t(details_key))
-                    .selected(!folded)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.empty_detail_kept = folded;
-                        this.detail_reveal = None;
-                        // A panel that only stepped aside is not saved as
-                        // folded: it comes back by itself.
-                        if !folded || this.preferences.detail_hidden {
-                            this.patch_browser(
-                                CustomGameBrowserPreferencesPatch {
-                                    detail_hidden: Some(!folded),
-                                    ..Default::default()
-                                },
-                                cx,
-                            );
-                        }
+            );
+        if compact {
+            bar = bar.filter(
+                quick_filters_button("quick-game-filters", self.quick_filters, active).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.quick_filters = !this.quick_filters;
                         cx.notify();
-                    })),
-            )
-            .children(stacked_search)
-            .children(folded_checks.map(quick_filters_row))
+                    }),
+                ),
+            );
+            if self.quick_filters {
+                bar = bar.panel(vec![quick_filters_row(checks, cx).into_any_element()]);
+            }
+        } else {
+            bar = checks.into_iter().fold(bar, SearchBar::filter);
+        }
+        bar.end(
+            search_bar::clear_button("game-filters-clear", "maps.view.clear", clearable)
+                .on_click(cx.listener(|this, _, window, cx| this.clear_filters(window, cx))),
+        )
+        .end(sort_menu)
+        .end(
+            div()
+                .id("game-view-switch")
+                .role(Role::Group)
+                .aria_label(crate::i18n::label("lobby.toolbar.viewAria"))
+                .flex()
+                .h(vault::CONTROL_HEIGHT)
+                .overflow_hidden()
+                .bg(colors.surface)
+                .border_1()
+                .border_color(colors.border)
+                .rounded(colors.radius("md"))
+                .children(
+                    [
+                        (CustomGameView::Tiles, "grid", "lobby.toolbar.tileView"),
+                        (CustomGameView::List, "list", "lobby.toolbar.listView"),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (layout, icon, key))| {
+                        let on = tiles == (layout == CustomGameView::Tiles);
+                        div()
+                            .h_full()
+                            .flex()
+                            .when(index > 0, |node| {
+                                node.border_l_1().border_color(colors.border)
+                            })
+                            .child(
+                                crate::controls::button(key)
+                                    .ghost()
+                                    .w(px(34.))
+                                    .h_full()
+                                    .rounded(px(0.))
+                                    .icon(
+                                        crate::theme::icon(icon).size(px(15.)).text_color(if on {
+                                            colors.text
+                                        } else {
+                                            colors.subtle
+                                        }),
+                                    )
+                                    .when(on, |button| button.bg(colors.surface_raised))
+                                    .accessibility_label(t(key))
+                                    .tooltip(t(key))
+                                    .selected(on)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.patch(
+                                            BrowsingPreferencesPatch {
+                                                custom_games_view: Some(layout),
+                                                ..Default::default()
+                                            },
+                                            cx,
+                                        );
+                                    })),
+                            )
+                    }),
+                ),
+        )
+        .end(
+            crate::controls::button("game-details-toggle")
+                .w(px(34.))
+                .h(vault::CONTROL_HEIGHT)
+                .icon(
+                    crate::theme::icon("panelRight")
+                        .size(px(15.))
+                        .text_color(if folded { colors.subtle } else { colors.text }),
+                )
+                .when(!folded, |button| button.bg(colors.surface_raised))
+                .accessibility_label(t(details_key))
+                .tooltip(t(details_key))
+                .selected(!folded)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.empty_detail_kept = folded;
+                    this.detail_reveal = None;
+                    // A panel that only stepped aside is not saved as
+                    // folded: it comes back by itself.
+                    if !folded || this.preferences.detail_hidden {
+                        this.patch_browser(
+                            CustomGameBrowserPreferencesPatch {
+                                detail_hidden: Some(!folded),
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                    }
+                    cx.notify();
+                })),
+        )
+        .render(cx)
     }
 
     fn save_detail_width(&mut self, width: u32, cx: &mut Context<Self>) {

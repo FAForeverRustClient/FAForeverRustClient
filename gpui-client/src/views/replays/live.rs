@@ -2,7 +2,7 @@ use crate::menu::AccessibleMenu;
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
-use crate::checkbox::Checkbox;
+use crate::views::search_bar::{self, Chip, SearchBar};
 use gpui_kit::component::menu::PopupMenuItem;
 
 use super::rows::live_target;
@@ -493,103 +493,60 @@ impl ReplaysView {
         .into_any_element()
     }
 
-    pub(super) fn live_panel(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn live_panel(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let mut filters = self.live.filters.clone();
-        let count = usize::from(!filters.search.trim().is_empty())
-            + FLAGS.iter().filter(|(_, get)| *get(&mut filters)).count()
-            + CHOICES
+        let (connected, options) = self.core.read(cx).read(|state| {
+            let chosen = CHOICES
                 .iter()
-                .filter(|(_, _, get)| !get(&mut filters).is_empty())
-                .count();
+                .any(|(_, _, get)| !get(&mut filters).is_empty());
+            let options = (self.live.open || chosen).then(|| live_options(&state.lobby.live_games));
+            (state.lobby.status == LobbyStatus::Connected, options)
+        });
+        let options = options.unwrap_or_default();
+        let chips = self.live_chips(&options, cx);
+        let clearable = !chips.is_empty()
+            || !filters.search.trim().is_empty()
+            || FLAGS.iter().any(|(_, get)| *get(&mut filters));
         let colors = tokens(cx).clone();
-        let search = div()
-            .flex_grow(1.)
-            .flex_shrink(1.)
-            .flex_basis(px(260.))
-            .max_w(px(480.))
-            .min_w(px(180.))
-            .child(
-                Input::new(&self.live.search)
-                    .small()
-                    .min_h(px(34.))
-                    .px(px(10.))
-                    .gap(px(8.))
-                    .text_size(px(13.))
-                    .bg(colors.surface)
-                    .prefix(
-                        crate::theme::icon("search")
-                            .size(px(15.))
-                            .text_color(colors.muted),
-                    )
-                    .aria_label(t("replays.live.searchAria")),
+        let mut bar = SearchBar::new()
+            .field(search_bar::main_field(
+                &self.live.search,
+                "replays.live.searchAria",
+                cx,
+            ))
+            .tool(
+                search_bar::more_button("replays-live-filters", self.live.open, chips.len(), cx)
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.live.open = !view.live.open;
+                        cx.notify();
+                    })),
             );
-        let mut actions: Vec<_> = FLAGS
-            .into_iter()
-            .map(|(key, get)| {
-                div()
-                    .id(key)
-                    .when(key == "replays.live.hideUnranked", |node| {
-                        node.tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(t(
-                                "replays.live.hideUnrankedHint",
-                            ))
-                            .build(window, cx)
-                        })
-                    })
-                    .child(
-                        Checkbox::new(SharedString::from(format!("live-filter-{key}")))
-                            .text_label(cx, t(key))
-                            .checked(*get(&mut filters))
-                            .on_click(cx.listener(move |view, checked: &bool, _, cx| {
-                                *get(&mut view.live.filters) = *checked;
-                                view.live_filter_changed(cx);
-                            })),
-                    )
-                    .into_any_element()
-            })
-            .collect();
-        actions.push(
-            vault::button_text(
-                "replays-live-filters",
-                if count == 0 {
-                    t("replays.live.filters")
-                } else {
-                    t_args(
-                        "replays.live.filtersCount",
-                        &[("count", &count.to_string())],
-                    )
-                },
-            )
-            .icon(crate::theme::icon("filter").size(px(15.)))
-            .selected(self.live.open)
-            .on_click(cx.listener(|view, _, _, cx| {
-                view.live.open = !view.live.open;
-                cx.notify();
-            }))
-            .into_any_element(),
-        );
-        if count > 0 {
-            actions.push(
-                vault::button("replays-live-clear", "replays.live.clear")
-                    .on_click(cx.listener(|view, _, window, cx| {
-                        view.live.clear(window, cx);
-                        view.live_filter_changed(cx);
-                    }))
-                    .into_any_element(),
+        for (key, get) in FLAGS {
+            bar = bar.filter(
+                search_bar::quick_toggle(
+                    SharedString::from(format!("live-filter-{key}")),
+                    t(key),
+                    *get(&mut filters),
+                    cx,
+                )
+                .when(key == "replays.live.hideUnranked", |toggle| {
+                    toggle.tooltip(t("replays.live.hideUnrankedHint"))
+                })
+                .on_click(cx.listener(move |view, checked: &bool, _, cx| {
+                    *get(&mut view.live.filters) = *checked;
+                    view.live_filter_changed(cx);
+                })),
             );
         }
-        let (connected, groups) = self.core.read(cx).read(|state| {
-            let groups = self
-                .live
-                .open
-                .then(|| live_options(&state.lobby.live_games));
-            (state.lobby.status == LobbyStatus::Connected, groups)
-        });
-        // On the right edge, on whichever line they wrap to
-        // (`.live-replay-stream-status { margin-left: auto }`).
-        let mut trailing: Vec<AnyElement> = Vec::new();
+        bar = bar.end(
+            search_bar::clear_button("replays-live-clear", "replays.live.clear", clearable)
+                .on_click(cx.listener(|view, _, window, cx| {
+                    view.live.clear(window, cx);
+                    view.live_filter_changed(cx);
+                })),
+        );
         if connected {
-            trailing.push(
+            bar = bar.end(
                 div()
                     .id("live-replay-stream-status")
                     .role(Role::Status)
@@ -600,67 +557,76 @@ impl ReplaysView {
                     .text_size(px(12.))
                     .text_color(colors.muted)
                     .child(div().size(px(6.)).rounded_full().bg(colors.ok))
-                    .child(t("replays.live.updates"))
-                    .into_any_element(),
+                    .child(t("replays.live.updates")),
             );
         }
         // The list sorts by its headings; the cards have none.
         if self.layout == CustomGameView::Tiles {
-            actions.push(self.live_sort_menu(cx));
+            bar = bar.end(self.live_sort_menu(cx));
         }
-        trailing.push(self.layout_button(cx));
-        let extra = groups
-            .into_iter()
-            .flatten()
+        bar = bar.end(self.layout_button(cx));
+        let panel = if self.live.open {
+            let fields = options
+                .into_iter()
+                .zip(CHOICES)
+                .map(|(options, (key, any, get))| {
+                    let selected = choices(get(&mut filters))
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>();
+                    let field = filters::choices(
+                        key,
+                        key,
+                        any,
+                        options,
+                        &selected,
+                        move |view, value, _, cx| {
+                            let field = get(&mut view.live.filters);
+                            let mut selected =
+                                choices(field).into_iter().map(str::to_owned).collect();
+                            filters::toggle(&mut selected, value);
+                            *field = selected.join(",");
+                            view.live_filter_changed(cx);
+                        },
+                        cx,
+                    );
+                    (1, field)
+                })
+                .collect();
+            vec![search_bar::grid(fields, window, cx)]
+        } else {
+            Vec::new()
+        };
+        bar.chips(chips).panel(panel).render(cx)
+    }
+
+    /// The choices made in the panel, named as its menus name them.
+    fn live_chips(&self, options: &[Vec<(String, String)>; 4], cx: &Context<Self>) -> Vec<Chip> {
+        let mut filters = self.live.filters.clone();
+        options
+            .iter()
             .zip(CHOICES)
-            .map(|(options, (key, any, get))| {
-                let selected = choices(get(&mut filters))
+            .filter_map(|(options, (key, _, get))| {
+                let names: Vec<_> = choices(get(&mut filters))
                     .into_iter()
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>();
-                filters::choices(
-                    key,
-                    key,
-                    any,
-                    options,
-                    &selected,
-                    move |view, value, _, cx| {
-                        let field = get(&mut view.live.filters);
-                        let mut selected = choices(field).into_iter().map(str::to_owned).collect();
-                        filters::toggle(&mut selected, value);
-                        *field = selected.join(",");
-                        view.live_filter_changed(cx);
-                    },
-                    cx,
-                )
+                    .map(|value| {
+                        options
+                            .iter()
+                            .find(|(id, _)| id == value)
+                            .map_or_else(|| value.to_owned(), |(_, label)| label.clone())
+                    })
+                    .collect();
+                let owner = cx.weak_entity();
+                (!names.is_empty()).then(|| {
+                    Chip::new(t(key), names.join(", "), move |_, cx| {
+                        let _ = owner.update(cx, |view, cx| {
+                            get(&mut view.live.filters).clear();
+                            view.live_filter_changed(cx);
+                        });
+                    })
+                })
             })
-            .collect();
-        let extra: Vec<AnyElement> = extra;
-        div()
-            .flex()
-            .flex_col()
-            .gap(colors.space(3))
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(colors.space(2))
-                    .child(search)
-                    .children(actions)
-                    .child(
-                        div()
-                            .ml_auto()
-                            .flex()
-                            .items_center()
-                            .gap(colors.space(2))
-                            .children(trailing),
-                    ),
-            )
-            .when(!extra.is_empty(), |panel| {
-                panel.child(vault::search_panel(extra, Vec::new(), Vec::new(), cx))
-            })
+            .collect()
     }
 }
 

@@ -234,7 +234,7 @@ impl ModsView {
         let (category, vault_kind) = filters::fold_ui_preset(category, vault_kind);
         query.mod_type = filters::kind_for_category(category, vault_kind).into();
         let fields = VaultInputs {
-            search: vault::input(window, cx, "mods.view.anyModName", query.search.clone()),
+            search: vault::input(window, cx, "mods.view.searchByName", query.search.clone()),
             creator: vault::input(
                 window,
                 cx,
@@ -916,11 +916,6 @@ impl ModsView {
         self.remember_search(cx);
     }
 
-    fn toggle_mod_type(&mut self, kind: ModType, window: &Window, cx: &mut Context<Self>) {
-        self.kind = filters::toggle_kind(self.kind, kind);
-        self.schedule_search(window, cx);
-    }
-
     fn sort_vault(&mut self, sort: ModSortField, cx: &mut Context<Self>) {
         self.compact_detail = false;
         self.query.sort_by = sort;
@@ -949,7 +944,6 @@ impl ModsView {
         self.install_filter = Installation::Any;
         self.applied_install_filter = Installation::Any;
         self.date_updated = true;
-        self.advanced = false;
         for input in [
             &self.fields.search,
             &self.fields.creator,
@@ -963,6 +957,7 @@ impl ModsView {
         if submit {
             self.apply_search(String::new(), String::new(), cx);
         } else {
+            self.advanced = false;
             self.category = Category::default();
             self.query = ModVaultQuery {
                 sort_by: self.query.sort_by,

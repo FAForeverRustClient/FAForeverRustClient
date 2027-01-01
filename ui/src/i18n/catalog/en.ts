@@ -2795,6 +2795,7 @@ export const en = {
   "uploads.renamingTo": "Publishing as a new mod called “{name}”, with a fresh UID.",
   "mods.view.creator": "Creator",
   "mods.view.anyCreatorUploader": "Any creator or uploader",
+  "mods.view.searchByName": "Search by mod name",
   "mods.view.reviewScore": "Review score",
   "mods.view.type": "Type",
   "mods.view.ranking": "Ranking",
@@ -3195,6 +3196,7 @@ export const en = {
   // sort fields and the local status filter are specific to one form.
   "replays.search.player": "Player",
   "replays.search.anyPlayer": "e.g. Player1, Player2",
+  "replays.search.playerPlaceholder": "Search by player, e.g. Player1, Player2",
   "replays.search.playerTooltip": "Search for one or more players (separate names with commas). Several names find only the games they all played in together.",
   "replays.search.slot": "Slot",
   "replays.search.anySlot": "Any",
@@ -3325,6 +3327,7 @@ export const en = {
   "replays.search.hideShort": "Skip short games",
   "replays.search.hideShortHint": "Leave out games that ended in under {minutes} minutes, which are mostly abandoned lobbies.",
   "replays.search.exactPlayer": "Exact player name",
+  "replays.search.partialPlayer": "Partial player names",
   "replays.search.exactPlayerHint": "On, a name matches only that player. Off, it matches every name containing it, so Deli also finds Delio.",
   "replays.search.watchableOnly": "Watchable files only",
 
@@ -4481,6 +4484,8 @@ export const en = {
   "designSystem.searchPanel.fewer": "Fewer filters",
   "designSystem.searchPanel.more": "More filters",
   "designSystem.searchPanel.moreCount": "More filters ({count})",
+  "designSystem.searchPanel.active": "Active filters",
+  "designSystem.searchPanel.removeFilter": "Remove filter {filter}",
   "designSystem.featured.badge": "Featured",
   "designSystem.featured.title": "Featured selection from the FAF team",
   "designSystem.pagination.aria": "Pagination",

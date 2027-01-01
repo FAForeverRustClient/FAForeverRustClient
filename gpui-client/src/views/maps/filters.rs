@@ -5,16 +5,16 @@ use std::rc::Rc;
 use faf_domain::protocol::vault_query::MapSortField;
 use faf_domain::state::maps::base_folder_name;
 
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 
-use gpui_kit::component::Sizable;
 use gpui_kit::prelude::FluentBuilder;
 use serde_json::{json, Value};
 
 use super::*;
 use crate::views::date_input;
 use crate::views::replays::slider::{RangeField, Scale};
+use crate::views::search_bar::{self, Chip, SearchBar};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Preset {
@@ -704,19 +704,6 @@ impl FilterForm {
         filters.query.height = self.height;
         filters.install_filter = self.installation;
     }
-
-    fn hidden_count(&self, online: bool, cx: &App) -> usize {
-        let filled = |input: &Entity<InputState>| !input.read(cx).value().trim().is_empty();
-        [
-            self.show_hidden,
-            online && (self.width > 0 || self.height > 0),
-            filled(&self.after) || filled(&self.before),
-            filled(&self.min_players) || filled(&self.max_players),
-        ]
-        .into_iter()
-        .filter(|flag| *flag)
-        .count()
-    }
 }
 
 /// Both sides are optional, but a non-empty bound must parse and the range must be ordered.
@@ -745,17 +732,6 @@ pub(super) fn rating_text(tenths: i32) -> String {
 
 const MAP_SIZES: [i32; 8] = [0, 64, 128, 256, 512, 1024, 2048, 4096];
 
-fn input_control(state: &Entity<InputState>, label: &str, cx: &App) -> Input {
-    Input::new(state)
-        .small()
-        .min_h(px(34.))
-        // The search panel's fields sit on the page colour (`.search-panel-control`).
-        .bg(tokens(cx).bg)
-        // The web search panel field: 34 px, 13 px text.
-        .text_size(px(13.))
-        .aria_label(t(label))
-}
-
 fn range(
     id: &'static str,
     label: &'static str,
@@ -782,40 +758,23 @@ pub(super) fn choose<T: Copy + Eq + 'static>(
     action: impl Fn(T, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> impl IntoElement {
-    choose_named(id, None, current, choices, action, cx)
-}
-
-/// The same native select, with an explicit accessible name for an unlabeled
-/// control whose selected value already explains what it filters.
-fn choose_named<T: Copy + Eq + 'static>(
-    id: &'static str,
-    group: Option<&str>,
-    current: T,
-    choices: Vec<(T, String)>,
-    action: impl Fn(T, &mut Window, &mut App) + 'static,
-    cx: &App,
-) -> impl IntoElement {
     let action = Rc::new(action);
     let label = choices
         .iter()
         .find(|(value, _)| *value == current)
         .map(|(_, label)| label.clone())
         .unwrap_or_else(|| t("maps.view.any"));
-    vault::field_select(id, label.clone(), cx)
-        .when_some(group, |trigger, group| {
-            trigger.accessibility_label(format!("{}: {}", t(group), label))
+    vault::field_select(id, label, cx).accessible_menu(move |menu, _, _| {
+        choices.iter().fold(menu, |menu, (value, label)| {
+            let value = *value;
+            let action = action.clone();
+            menu.item(
+                PopupMenuItem::new(label.clone())
+                    .checked(value == current)
+                    .on_click(move |_, window, cx| action(value, window, cx)),
+            )
         })
-        .accessible_menu(move |menu, _, _| {
-            choices.iter().fold(menu, |menu, (value, label)| {
-                let value = *value;
-                let action = action.clone();
-                menu.item(
-                    PopupMenuItem::new(label.clone())
-                        .checked(value == current)
-                        .on_click(move |_, window, cx| action(value, window, cx)),
-                )
-            })
-        })
+    })
 }
 
 /// A size in generator units as kilometres: `10`, `17.5`, `1.25`. Sizes step by
@@ -1080,33 +1039,109 @@ impl MapsView {
         let index = self.section_index();
         let form = &self.forms[index];
         let online = self.online();
-        let [name_width, author_width, rank_width, installation_width] = vault::SEARCH_WIDTHS;
-        let mut primary = vec![
-            vault::search_field(
-                "maps.view.map",
-                input_control(&form.name, "maps.view.map", cx),
-                name_width,
-                cx,
-            ),
-            vault::search_field(
+        let filled = |input: &Entity<InputState>| !input.read(cx).value().trim().is_empty();
+        let typed = filled(&form.name) || filled(&form.author);
+        let mut bar = SearchBar::new()
+            .field(search_bar::main_field(&form.name, "maps.view.map", cx))
+            .field(search_bar::side_field(
+                &form.author,
                 "maps.view.author",
-                input_control(&form.author, "maps.view.author", cx),
-                author_width,
+                140.,
                 cx,
+            ));
+        if online {
+            bar = bar.tool(
+                vault::submit("maps-submit")
+                    .on_click(cx.listener(|view, _, window, cx| view.submit_search(window, cx))),
+            );
+            let current = crate::views::saved_searches::any(&self.core, FILTER_KEYS[0], cx)
+                .then(|| self.current_search(cx));
+            bar = bar.tool(
+                crate::views::saved_searches::trigger(
+                    "maps-saved-searches",
+                    &self.core,
+                    FILTER_KEYS[0],
+                    current.as_deref(),
+                    cx,
+                )
+                .h(vault::FIELD_HEIGHT)
+                .on_click(cx.listener(|view, _, window, cx| view.open_saved_searches(window, cx))),
+            );
+        }
+        let chips = self.chips(cx);
+        bar = bar.tool(
+            search_bar::more_button("maps-more-filters", self.advanced, chips.len(), cx).on_click(
+                cx.listener(|view, _, _, cx| {
+                    view.advanced = !view.advanced;
+                    cx.notify();
+                }),
             ),
-        ];
+        );
+        bar = bar
+            .scopes(self.preset_buttons(cx))
+            .filter(search_bar::quick_select(
+                "maps-ranking-scope",
+                "maps.view.ranking",
+                form.ranked,
+                None,
+                vec![
+                    (None, t("maps.view.any")),
+                    (Some(true), t("maps.view.ranked")),
+                    (Some(false), t("maps.view.unranked")),
+                ],
+                Self::change_draft(cx, |form, value| form.ranked = value),
+                cx,
+            ));
+        if online {
+            bar = bar.filter(search_bar::quick_select(
+                "maps-installation-scope",
+                "maps.view.scope.installation",
+                form.installation,
+                Installation::Any,
+                vec![
+                    (Installation::Any, t("maps.view.any")),
+                    (Installation::Installed, t("maps.view.scope.installed")),
+                    (Installation::Available, t("maps.view.scope.notInstalled")),
+                ],
+                Self::change_draft(cx, |form, value| form.installation = value),
+                cx,
+            ));
+        }
+        let clearable = typed
+            || !chips.is_empty()
+            || form.show_hidden
+            || form.ranked.is_some()
+            || !form.installation.is_any()
+            || self.filters[index].query != MapVaultQuery::default()
+            || !self.filters[index].install_filter.is_any();
+        bar.end(
+            search_bar::clear_button("maps-clear", "maps.view.clear", clearable)
+                .on_click(cx.listener(|view, _, window, cx| view.reset_search(window, cx))),
+        )
+        .chips(chips)
+        .panel(if self.advanced {
+            self.advanced_filters(window, cx)
+        } else {
+            Vec::new()
+        })
+        .render(cx)
+    }
+
+    fn preset_buttons(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let online = self.online();
+        let current = self.filters[self.section_index()].preset.scope();
+        let favorites = self.favorites.len() as i64;
         let presets: &[Preset] = if online {
             &VAULT_PRESETS
         } else {
             &INSTALLED_PRESETS
         };
-        let mut secondary: Vec<_> = presets
+        presets
             .iter()
             .filter(|preset| {
                 preset.scope() == **preset && (**preset != Preset::Mine || self.player_id.is_some())
             })
             .map(|&preset| {
-                let favorites = self.favorites.len() as i64;
                 let title = match preset {
                     Preset::Favorites if online => Some(t_args(
                         "maps.view.preset.favoritesTitle",
@@ -1121,7 +1156,7 @@ impl MapsView {
                 let button = vault::preset(
                     SharedString::from(format!("maps-preset-{}", preset.value())),
                     preset.label(),
-                    self.filters[index].preset.scope() == preset,
+                    current == preset,
                 );
                 let button = match preset {
                     Preset::Favorites => button.icon(crate::theme::star(true).size(px(14.))),
@@ -1138,136 +1173,82 @@ impl MapsView {
                     }))
                     .into_any_element()
             })
-            .collect();
-        let count = form.hidden_count(online, cx) + if online { 0 } else { self.terrain.count() };
-        let label = if self.advanced {
-            t("designSystem.searchPanel.fewer")
-        } else if count == 0 {
-            t("designSystem.searchPanel.more")
-        } else {
-            t_args(
-                "designSystem.searchPanel.moreCount",
-                &[("count", &count.to_string())],
-            )
-        };
-        secondary.push(div().flex_1().into_any_element());
-        if online {
-            let current = crate::views::saved_searches::any(&self.core, FILTER_KEYS[0], cx)
-                .then(|| self.current_search(cx));
-            secondary.push(
-                crate::views::saved_searches::trigger(
-                    "maps-saved-searches",
-                    &self.core,
-                    FILTER_KEYS[0],
-                    current.as_deref(),
-                    cx,
-                )
-                .on_click(cx.listener(|view, _, window, cx| view.open_saved_searches(window, cx)))
-                .into_any_element(),
-            );
-        }
-        let ranking = choose_named(
-            "maps-ranking-scope",
-            Some("maps.view.ranking"),
-            form.ranked,
-            vec![
-                (None, t("maps.view.any")),
-                (Some(true), t("maps.view.ranked")),
-                (Some(false), t("maps.view.unranked")),
-            ],
-            Self::change_draft(cx, |form, value| form.ranked = value),
-            cx,
-        );
-        primary.push(vault::search_field(
-            "maps.view.ranking",
-            ranking,
-            rank_width,
-            cx,
-        ));
-        let mut actions = Vec::new();
-        if online {
-            let installation = choose_named(
-                "maps-installation-scope",
-                Some("maps.view.scope.installation"),
-                form.installation,
-                vec![
-                    (Installation::Any, t("maps.view.any")),
-                    (Installation::Installed, t("maps.view.scope.installed")),
-                    (Installation::Available, t("maps.view.scope.notInstalled")),
-                ],
-                Self::change_draft(cx, |form, value| form.installation = value),
-                cx,
-            );
-            primary.push(vault::search_field(
-                "maps.view.scope.installation",
-                installation,
-                installation_width,
-                cx,
-            ));
-            actions.push(
-                vault::submit("maps-submit")
-                    .on_click(cx.listener(|view, _, window, cx| view.submit_search(window, cx)))
-                    .into_any_element(),
-            );
-        } else {
-            primary.extend(
-                self.size_fields(cx)
-                    .map(|field| vault::track(field, 110.).into_any_element()),
-            );
-        }
-        let score = range(
-            "maps-review-score",
-            "maps.view.reviewScore",
-            Scale {
-                min: 0.,
-                max: 5.,
-                step: 0.5,
-            },
-            &form.min_rating,
-            &form.max_rating,
-            |value| format!("{value}★"),
-        );
+            .collect()
+    }
 
-        primary.push(vault::rating_track(score));
-        actions.push(
-            vault::button_text("maps-more-filters", label)
-                .icon(crate::theme::icon("filter").size(px(15.)))
-                .selected(self.advanced)
-                .aria_expanded(self.advanced)
-                .when(self.advanced, |button| {
-                    button.border_color(tokens(cx).border_strong)
-                })
-                .on_click(cx.listener(|view, _, _, cx| {
-                    view.advanced = !view.advanced;
-                    cx.notify();
-                }))
-                .into_any_element(),
-        );
-        if count > 0
-            || !form.name.read(cx).value().is_empty()
-            || !form.author.read(cx).value().is_empty()
-            || form.ranked.is_some()
-            || !form.min_rating.read(cx).value().is_empty()
-            || !form.max_rating.read(cx).value().is_empty()
-            || form.width > 0
-            || form.height > 0
-            || !form.installation.is_any()
-            || self.filters[index].query != MapVaultQuery::default()
-            || !self.filters[index].install_filter.is_any()
-        {
-            secondary.push(
-                vault::button("maps-clear", "maps.view.clear")
-                    .on_click(cx.listener(|view, _, window, cx| view.reset_search(window, cx)))
-                    .into_any_element(),
-            );
-        }
-        let advanced = if self.advanced {
-            self.advanced_filters(window, cx)
-        } else {
-            Vec::new()
+    /// The filters set in the panel, as many as its button counts.
+    fn chips(&self, cx: &mut Context<Self>) -> Vec<Chip> {
+        let online = self.online();
+        let form = &self.forms[self.section_index()];
+        let range = |low: &Entity<InputState>, high: &Entity<InputState>, unit: &str| {
+            let text = |input: &Entity<InputState>| match input.read(cx).value().trim() {
+                "" => String::new(),
+                value => format!("{value}{unit}"),
+            };
+            search_bar::range_text(&text(low), &text(high))
         };
-        primary.push(vault::actions(actions, cx));
-        vault::search_panel(secondary, primary, advanced, cx)
+        let size = |units: i32| {
+            (units > 0).then(|| t_args("common.kilometres", &[("size", &kilometres(units))]))
+        };
+        fn clear(inputs: [&Entity<InputState>; 2], window: &mut Window, cx: &mut App) {
+            for input in inputs {
+                input.update(cx, |input, cx| input.set_value("", window, cx));
+            }
+        }
+        type Reset = fn(&mut FilterForm, &mut Window, &mut App);
+        let set: [(&str, Option<String>, Reset); 6] = [
+            ("maps.view.width", size(form.width), |form, _, _| {
+                form.width = 0
+            }),
+            ("maps.view.height", size(form.height), |form, _, _| {
+                form.height = 0
+            }),
+            (
+                "maps.view.playerSlots",
+                range(&form.min_players, &form.max_players, ""),
+                |form, window, cx| clear([&form.min_players, &form.max_players], window, cx),
+            ),
+            (
+                "maps.view.reviewScore",
+                range(&form.min_rating, &form.max_rating, "\u{2605}"),
+                |form, window, cx| clear([&form.min_rating, &form.max_rating], window, cx),
+            ),
+            (
+                "maps.view.withdrawn",
+                (online && form.show_hidden && self.filters[0].preset != Preset::Mine)
+                    .then(|| t("maps.view.withdrawnInclude")),
+                |form, _, _| form.show_hidden = false,
+            ),
+            (
+                "maps.view.uploadPeriod",
+                online
+                    .then(|| range(&form.after, &form.before, ""))
+                    .flatten(),
+                |form, window, cx| clear([&form.after, &form.before], window, cx),
+            ),
+        ];
+        let mut chips: Vec<_> = set
+            .into_iter()
+            .filter_map(|(name, value, reset)| {
+                let owner = cx.weak_entity();
+                Some(Chip::new(t(name), value?, move |window, cx| {
+                    let _ = owner.update(cx, |view, cx| {
+                        let index = view.section_index();
+                        reset(&mut view.forms[index], window, cx);
+                        if view.online() {
+                            view.queue_filter_search(window, cx);
+                        } else {
+                            view.apply_filter(window, cx);
+                        }
+                        cx.notify();
+                    });
+                }))
+            })
+            .collect();
+        if !online {
+            chips.extend(self.terrain_chips(cx));
+        }
+        chips
     }
 
     fn size_fields(&self, cx: &mut Context<Self>) -> [Div; 2] {
@@ -1315,11 +1296,54 @@ impl MapsView {
     fn advanced_filters(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let online = self.online();
         let form = &self.forms[self.section_index()];
-        let available = f32::from(window.viewport_size().width)
-            - crate::shell::rail_width(window, cx)
-            - 2. * f32::from(crate::theme::page_padding(cx) + tokens(cx).space(3));
-        let mut choices = Vec::new();
-        if online && self.filters[0].preset != Preset::Mine {
+        let slot = |label, state| {
+            div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .gap(tokens(cx).space(1))
+                .child(vault::label(label, cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(44.))
+                        .child(search_bar::input(state, label, cx)),
+                )
+        };
+        let slots = vault::field(
+            "maps.view.playerSlots",
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(tokens(cx).space(2))
+                .child(slot("maps.view.slots.min", &form.min_players))
+                .child(slot("maps.view.slots.max", &form.max_players)),
+            cx,
+        );
+        let score = range(
+            "maps-review-score",
+            "maps.view.reviewScore",
+            Scale {
+                min: 0.,
+                max: 5.,
+                step: 0.5,
+            },
+            &form.min_rating,
+            &form.max_rating,
+            |value| format!("{value}★"),
+        );
+        let mut fields: Vec<_> = self
+            .size_fields(cx)
+            .map(|field| (1, field.into_any_element()))
+            .into();
+        fields.extend([(1, slots.into_any_element()), (1, score)]);
+        if !online {
+            fields.extend(self.terrain_fields(cx).into_iter().map(|field| (1, field)));
+            fields.push((1, self.terrain_scan_field(cx).into_any_element()));
+            return vec![search_bar::grid(fields, window, cx)];
+        }
+        if self.filters[0].preset != Preset::Mine {
             let hidden = choose(
                 "maps-hidden-filter",
                 form.show_hidden,
@@ -1337,68 +1361,27 @@ impl MapsView {
                         .build(window, cx)
                 })
                 .child(hidden);
-            choices.push(vault::field("maps.view.withdrawn", hidden, cx).into_any_element());
+            fields.push((
+                1,
+                vault::field("maps.view.withdrawn", hidden, cx).into_any_element(),
+            ));
         }
-        let slot = |label, state| {
-            div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .gap(tokens(cx).space(1))
-                .child(vault::label(label, cx))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(44.))
-                        .child(input_control(state, label, cx)),
-                )
-        };
-        let slots = vault::field(
-            "maps.view.playerSlots",
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(tokens(cx).space(2))
-                .child(slot("maps.view.slots.min", &form.min_players))
-                .child(slot("maps.view.slots.max", &form.max_players)),
-            cx,
-        );
-        let mut details = Vec::new();
-        if online {
-            details.extend(
-                self.size_fields(cx)
-                    .map(|field| vault::track(field, 95.).into_any_element()),
-            );
-        }
-        details.push(vault::track(slots, 168.).into_any_element());
-        if online {
-            // Keep publication filters together if the dimensions fill the first row.
-            let mut publication = vec![vault::search_field(
+        fields.push((
+            2,
+            vault::field(
                 "maps.view.uploadPeriod",
                 date_input::search_range(
                     ("maps-after", &form.after),
                     ("maps-before", &form.before),
-                    available < 320.,
+                    search_bar::panel_width(window, cx) < 320.,
                     window,
                     cx,
                 ),
-                290.,
                 cx,
-            )];
-            publication.extend(
-                choices
-                    .into_iter()
-                    .map(|field| vault::track(field, 130.).into_any_element()),
-            );
-            let basis = if publication.len() == 1 { 290. } else { 432. };
-            details
-                .push(vault::track(vault::advanced_row(publication, cx), basis).into_any_element());
-        } else {
-            details.extend(self.terrain_fields(cx));
-            details.push(self.terrain_scan_field(cx).into_any_element());
-        }
-        vec![vault::advanced_row(details, cx).into_any_element()]
+            )
+            .into_any_element(),
+        ));
+        vec![search_bar::grid(fields, window, cx)]
     }
 }
 

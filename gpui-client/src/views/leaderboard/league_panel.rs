@@ -4,6 +4,7 @@
 //! subdivision filters over the loaded season, the table and the details.
 
 use crate::menu::AccessibleMenu;
+use crate::views::search_bar::{self, SearchBar};
 use faf_domain::state::{LeaderboardEntry, LeaderboardTier, LeagueSeason};
 
 use super::table::{Table, TableKind};
@@ -761,50 +762,31 @@ impl LeaderboardView {
 
     fn league_filters(&self, with_details: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = tokens(cx).clone();
-        let division = self.league.division.clone();
-        let division_choices = divisions(&self.state.tiers);
-        let division_label = division.as_deref().map_or_else(
-            || t("leaderboard.leagues.allDivisions"),
-            names::division_label,
+        let division = self.league.division.as_deref();
+        let keys = divisions(&self.state.tiers);
+        let current = division.and_then(|division| keys.iter().position(|key| key == division));
+        let mut choices = vec![(None, t("leaderboard.leagues.allDivisions"))];
+        choices.extend(
+            keys.iter()
+                .enumerate()
+                .map(|(index, key)| (Some(index), names::division_label(key))),
         );
         let view = cx.weak_entity();
-        let division_menu = crate::controls::button("leaderboard-division")
-            .h(px(36.))
-            .text_size(px(13.))
-            .w_full()
-            .label(division_label)
-            .dropdown_caret(true)
-            .font_weight(FontWeight::NORMAL)
-            .accessible_menu({
-                let division = division.clone();
-                move |menu, _, _| {
-                    let all_view = view.clone();
-                    let menu = menu.item(
-                        PopupMenuItem::new(t("leaderboard.leagues.allDivisions"))
-                            .checked(division.is_none())
-                            .on_click(move |_, _, cx| {
-                                let _ =
-                                    all_view.update(cx, |this, cx| this.choose_division(None, cx));
-                            }),
-                    );
-                    division_choices.iter().fold(menu, |menu, key| {
-                        let view = view.clone();
-                        let choice = key.clone();
-                        menu.item(
-                            PopupMenuItem::new(names::division_label(key))
-                                .checked(division.as_deref() == Some(key.as_str()))
-                                .on_click(move |_, _, cx| {
-                                    let _ = view.update(cx, |this, cx| {
-                                        this.choose_division(Some(choice.clone()), cx)
-                                    });
-                                }),
-                        )
-                    })
-                }
-            });
-        let tiers: Vec<(i32, String)> = division
-            .as_deref()
-            .map(|division| {
+        let division_menu = search_bar::quick_select(
+            "leaderboard-division",
+            "leaderboard.leagues.division",
+            current,
+            None,
+            choices,
+            move |index: Option<usize>, _, cx| {
+                let choice = index.and_then(|index| keys.get(index).cloned());
+                let _ = view.update(cx, |this, cx| this.choose_division(choice, cx));
+            },
+            cx,
+        );
+        let mut tiers = vec![(None, t("leaderboard.leagues.all"))];
+        if let Some(division) = division {
+            tiers.extend(
                 subdivisions(&self.state.tiers, division)
                     .into_iter()
                     .map(|tier| {
@@ -813,79 +795,37 @@ impl LeaderboardView {
                         } else {
                             tier.subdivision.clone()
                         };
-                        (tier.division_order, label)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let subdivision = self.league.subdivision;
-        let subdivision_label = subdivision
-            .and_then(|order| tiers.iter().find(|(id, _)| *id == order))
-            .map_or_else(|| t("leaderboard.leagues.all"), |(_, label)| label.clone());
+                        (Some(tier.division_order), label)
+                    }),
+            );
+        }
         let view = cx.weak_entity();
-        let subdivision_menu = crate::controls::button("leaderboard-subdivision")
-            .h(px(36.))
-            .text_size(px(13.))
-            .w_full()
-            .label(subdivision_label)
-            .dropdown_caret(true)
-            .font_weight(FontWeight::NORMAL)
-            .disabled(tiers.is_empty())
-            .accessible_menu(move |menu, _, _| {
-                let all_view = view.clone();
-                let menu = menu.item(
-                    PopupMenuItem::new(t("leaderboard.leagues.all"))
-                        .checked(subdivision.is_none())
-                        .on_click(move |_, _, cx| {
-                            let _ =
-                                all_view.update(cx, |this, cx| this.choose_subdivision(None, cx));
-                        }),
-                );
-                tiers.iter().fold(menu, |menu, (order, label)| {
-                    let view = view.clone();
-                    let order = *order;
-                    menu.item(
-                        PopupMenuItem::new(label.clone())
-                            .checked(subdivision == Some(order))
-                            .on_click(move |_, _, cx| {
-                                let _ = view.update(cx, |this, cx| {
-                                    this.choose_subdivision(Some(order), cx)
-                                });
-                            }),
-                    )
-                })
-            });
-        div()
-            .flex()
-            .flex_wrap()
-            .items_end()
-            .gap(colors.space(3))
+        let subdivision_menu = search_bar::quick_select(
+            "leaderboard-subdivision",
+            "leaderboard.leagues.subdivision",
+            self.league
+                .subdivision
+                .filter(|order| tiers.iter().any(|(tier, _)| *tier == Some(*order))),
+            None,
+            tiers,
+            move |order, _, cx| {
+                let _ = view.update(cx, |this, cx| this.choose_subdivision(order, cx));
+            },
+            cx,
+        );
+        SearchBar::new()
+            .field(search_bar::main_field(
+                &self.league.search,
+                "leaderboard.leagues.findPlayer",
+                cx,
+            ))
+            .tool(division_menu)
+            .tool(subdivision_menu)
+            .render(cx)
             // The filters end where the table does, not above the details.
             .when(with_details, |filters| {
                 filters.mr(px(DETAIL_WIDTH) + colors.space(3))
             })
-            .child(
-                div().flex_1().min_w(px(190.)).child(field(
-                    t("leaderboard.leagues.findPlayer"),
-                    Input::new(&self.league.search)
-                        .small()
-                        .min_h(px(36.))
-                        .bg(colors.bg)
-                        .text_size(px(13.))
-                        .aria_label(crate::i18n::label("leaderboard.leagues.findPlayer")),
-                    cx,
-                )),
-            )
-            .child(div().w(px(170.)).child(field(
-                t("leaderboard.leagues.division"),
-                division_menu,
-                cx,
-            )))
-            .child(div().w(px(170.)).child(field(
-                t("leaderboard.leagues.subdivision"),
-                subdivision_menu,
-                cx,
-            )))
     }
 
     pub(super) fn league_panel(

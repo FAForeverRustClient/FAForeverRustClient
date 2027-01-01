@@ -1,12 +1,11 @@
 use crate::menu::AccessibleMenu;
 use std::rc::Rc;
 
-use crate::checkbox::Checkbox;
 use crate::controls::Button;
 use crate::views::replays::slider::{RangeField, Scale};
+use crate::views::search_bar::{self, Chip, SearchBar};
 use faf_domain::state::{ReviewKind, ReviewTarget, UploadKind, UploadRequest};
 use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{Disableable, Selectable, Sizable, WindowExt};
 use gpui_kit::prelude::*;
@@ -16,8 +15,8 @@ use crate::theme::tokens;
 
 use super::*;
 
-const INSTALLED_TYPE_OPTIONS: [(Option<ModType>, &str); 3] = [
-    (None, "mods.installed.allTypes"),
+const TYPE_OPTIONS: [(Option<ModType>, &str); 3] = [
+    (None, "mods.view.any"),
     (Some(ModType::Ui), "mods.view.uiMods"),
     (Some(ModType::Sim), "mods.view.simMods"),
 ];
@@ -27,7 +26,7 @@ const RANK_OPTIONS: [(Option<bool>, &str); 3] = [
     (Some(false), "mods.view.unranked"),
 ];
 const STATE_OPTIONS: [(Option<bool>, &str); 3] = [
-    (None, "mods.installed.anyState"),
+    (None, "mods.view.any"),
     (Some(true), "mods.installed.enabled"),
     (Some(false), "mods.installed.disabled"),
 ];
@@ -111,7 +110,7 @@ impl Render for ModsView {
         let search = if self.section == ModsSection::Vault {
             self.vault_search(window, cx)
         } else {
-            self.installed_search(cx)
+            self.installed_search(window, cx)
         };
         let body = self.browser(window, cx);
         let results = if self.section == ModsSection::Installed {
@@ -132,203 +131,230 @@ impl Render for ModsView {
 
 impl ModsView {
     fn vault_search(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let [name_width, scope_width, creator_width, rank_width] = vault::SEARCH_WIDTHS;
-        let mut primary = vec![
-            vault::search_field(
-                "mods.view.mod",
-                text_input(&self.fields.search, "mods.view.mod", cx),
-                name_width,
-                cx,
-            ),
-            vault::track(
-                vault::field(
-                    "mods.view.searchIn",
-                    div()
-                        .id("mod-search-in-tooltip")
-                        .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(t("mods.view.searchInHint"))
-                                .build(window, cx)
-                        })
-                        .child(choice(
-                            "mods-name-scope",
-                            self.scope,
-                            &SCOPE_OPTIONS,
-                            cx,
-                            |this, scope, window, cx| {
-                                this.scope = scope;
-                                this.schedule_search(window, cx);
-                            },
-                        )),
-                    cx,
-                )
-                .into_any_element(),
-                scope_width,
-            )
-            .into_any_element(),
-            vault::search_field(
-                "mods.view.creator",
-                text_input(&self.fields.creator, "mods.view.creator", cx),
-                creator_width,
-                cx,
-            ),
-            vault::track(
-                vault::field(
-                    "mods.view.ranking",
-                    choice(
-                        "mods-filter-ranked",
-                        self.ranked,
-                        &RANK_OPTIONS,
-                        cx,
-                        |this, ranked, window, cx| {
-                            this.ranked = ranked;
-                            this.schedule_search(window, cx);
-                        },
-                    ),
-                    cx,
-                )
-                .into_any_element(),
-                rank_width,
-            )
-            .into_any_element(),
-            vault::rating_track(rating_fields(
-                "mods-review-score",
-                &self.fields.rating_min,
-                &self.fields.rating_max,
-            )),
-        ];
-        let mut actions = vec![vault::submit("mods-search")
-            .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx)))
-            .into_any_element()];
-        let mut secondary: Vec<_> = Category::buttons()
-            .enumerate()
-            .filter(|(_, (category, _))| *category != Category::Mine || self.player.is_some())
-            .map(|(index, (category, key))| {
-                let button = vault::preset(
-                    ("mods-category", index),
-                    key,
-                    category == self.category.scope(),
-                );
-                let button = match category {
-                    Category::Favorites => button
-                        .icon(crate::theme::star(true).size(px(14.)))
-                        .tooltip(crate::i18n::label("mods.view.preset.favoritesTitle")),
-                    Category::Mine => button
-                        .icon(crate::theme::icon("user").size(px(14.)))
-                        .tooltip(crate::i18n::label("mods.view.preset.mineTitle")),
-                    _ => button,
-                };
-                button
-                    .on_click(cx.listener(move |this, _, _, cx| this.choose_category(category, cx)))
-                    .into_any_element()
-            })
-            .collect();
+        let chips = self.vault_chips(cx);
+        let filled = |input: &Entity<InputState>| !input.read(cx).value().is_empty();
         let show_types = self.category != Category::Featured;
-        if show_types {
-            let types = [
-                (ModType::Ui, "mods.view.uiMods"),
-                (ModType::Sim, "mods.view.simMods"),
-            ];
-            secondary.push(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .h(vault::CONTROL_HEIGHT)
-                    .border_l_1()
-                    .border_color(tokens(cx).border)
-                    .pl(tokens(cx).space(3))
-                    .gap(tokens(cx).space(3))
-                    .children(types.into_iter().enumerate().map(|(index, (kind, label))| {
-                        Checkbox::new(("mods-quick-type", index))
-                            .search_panel_label(cx, t(label))
-                            .checked(self.kind.is_none() || self.kind == Some(kind))
-                            .disabled(self.kind == Some(kind))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.toggle_mod_type(kind, window, cx)
-                            }))
-                    }))
-                    .into_any_element(),
-            );
-        }
-        secondary.push(div().flex_1().into_any_element());
+        let clearable = !chips.is_empty()
+            || filled(&self.fields.search)
+            || filled(&self.fields.creator)
+            || self.ranked.is_some()
+            || self.install_filter != Installation::Any
+            || !self.date_updated
+            || (show_types && self.kind.is_some())
+            || !self.query.search.is_empty()
+            || !self.query.author.is_empty();
         let current = crate::views::saved_searches::any(&self.core, SEARCH_KEY, cx)
             .then(|| self.current_search(cx))
             .flatten();
-        secondary.push(
-            crate::views::saved_searches::trigger(
-                "saved-mod-searches",
-                &self.core,
-                SEARCH_KEY,
-                current.as_deref(),
+        let mut bar = SearchBar::new()
+            .field(search_bar::main_field(
+                &self.fields.search,
+                "mods.view.mod",
                 cx,
+            ))
+            .field(search_bar::side_field(
+                &self.fields.creator,
+                "mods.view.creator",
+                170.,
+                cx,
+            ))
+            .tool(
+                vault::submit("mods-search")
+                    .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx))),
             )
-            .on_click(cx.listener(|this, _, window, cx| this.open_saved_searches(window, cx)))
-            .into_any_element(),
-        );
-        let hidden = usize::from(self.install_filter != Installation::Any)
-            + usize::from(
-                !self.date_updated
-                    || !self.fields.after.read(cx).value().is_empty()
-                    || !self.fields.before.read(cx).value().is_empty(),
-            );
-        actions.push(
-            more("mods-advanced-toggle", self.advanced, hidden, cx)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.advanced = !this.advanced;
-                    cx.notify();
-                }))
-                .into_any_element(),
-        );
-        if hidden > 0
-            || self.ranked.is_some()
-            || !self.fields.rating_min.read(cx).value().is_empty()
-            || !self.fields.rating_max.read(cx).value().is_empty()
-            || self.scope != Scope::Name
-            || (show_types && self.kind.is_some())
-            || !self.fields.search.read(cx).value().is_empty()
-            || !self.fields.creator.read(cx).value().is_empty()
-            || !self.query.search.is_empty()
-            || !self.query.author.is_empty()
-        {
-            secondary.push(
-                vault::button("mods-clear", "mods.view.clear")
-                    .on_click(cx.listener(|this, _, window, cx| this.reset_vault(window, cx, true)))
-                    .into_any_element(),
-            );
-        }
-        let advanced = if self.advanced {
-            let available = f32::from(window.viewport_size().width)
-                - crate::shell::rail_width(window, cx)
-                - 2. * f32::from(crate::theme::page_padding(cx) + tokens(cx).space(3));
-            let fields = vec![
-                vault::track(
-                    vault::field(
-                        "mods.view.installation",
-                        choice(
-                            "mods-filter-installed",
-                            self.install_filter,
-                            &INSTALL_OPTIONS,
-                            cx,
-                            |this, install_filter, window, cx| {
-                                this.install_filter = install_filter;
-                                this.schedule_search(window, cx);
-                            },
-                        ),
-                        cx,
-                    )
-                    .into_any_element(),
-                    160.,
+            .tool(
+                crate::views::saved_searches::trigger(
+                    "saved-mod-searches",
+                    &self.core,
+                    SEARCH_KEY,
+                    current.as_deref(),
+                    cx,
                 )
-                .into_any_element(),
-                vault::track(self.date_period(window, available < 320., cx), 310.)
-                    .into_any_element(),
-            ];
-            vec![vault::advanced_row(fields, cx).into_any_element()]
+                .h(vault::FIELD_HEIGHT)
+                .on_click(cx.listener(|this, _, window, cx| this.open_saved_searches(window, cx))),
+            )
+            .tool(
+                search_bar::more_button("mods-advanced-toggle", self.advanced, chips.len(), cx)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.advanced = !this.advanced;
+                        cx.notify();
+                    })),
+            )
+            .scopes(
+                Category::buttons()
+                    .enumerate()
+                    .filter(|(_, (category, _))| {
+                        *category != Category::Mine || self.player.is_some()
+                    })
+                    .map(|(index, (category, key))| {
+                        let button = vault::preset(
+                            ("mods-category", index),
+                            key,
+                            category == self.category.scope(),
+                        );
+                        let button = match category {
+                            Category::Favorites => button
+                                .icon(crate::theme::star(true).size(px(14.)))
+                                .tooltip(crate::i18n::label("mods.view.preset.favoritesTitle")),
+                            Category::Mine => button
+                                .icon(crate::theme::icon("user").size(px(14.)))
+                                .tooltip(crate::i18n::label("mods.view.preset.mineTitle")),
+                            _ => button,
+                        };
+                        button
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.choose_category(category, cx)
+                                }),
+                            )
+                            .into_any_element()
+                    }),
+            )
+            .filter(quick(
+                "mods-filter-ranked",
+                "mods.view.ranking",
+                self.ranked,
+                &RANK_OPTIONS,
+                cx,
+                |this, ranked, window, cx| {
+                    this.ranked = ranked;
+                    this.schedule_search(window, cx);
+                },
+            ))
+            .filter(quick(
+                "mods-filter-installed",
+                "mods.view.installation",
+                self.install_filter,
+                &INSTALL_OPTIONS,
+                cx,
+                |this, install_filter, window, cx| {
+                    this.install_filter = install_filter;
+                    this.schedule_search(window, cx);
+                },
+            ));
+        // The recommended mods ignore the type. Last in the line, so that
+        // nothing moves when it goes.
+        if show_types {
+            bar = bar.filter(quick(
+                "mods-filter-type",
+                "mods.view.type",
+                self.kind,
+                &TYPE_OPTIONS,
+                cx,
+                |this, kind, window, cx| {
+                    this.kind = kind;
+                    this.schedule_search(window, cx);
+                },
+            ));
+        }
+        bar.end(
+            search_bar::clear_button("mods-clear", "mods.view.clear", clearable)
+                .on_click(cx.listener(|this, _, window, cx| this.reset_vault(window, cx, true))),
+        )
+        .chips(chips)
+        .panel(if self.advanced {
+            vec![search_bar::grid(
+                vec![
+                    (1, self.scope_field(cx)),
+                    (
+                        1,
+                        rating_fields(
+                            "mods-review-score",
+                            &self.fields.rating_min,
+                            &self.fields.rating_max,
+                        ),
+                    ),
+                    (
+                        2,
+                        self.date_period(window, search_bar::panel_width(window, cx) < 320., cx)
+                            .into_any_element(),
+                    ),
+                ],
+                window,
+                cx,
+            )]
         } else {
             Vec::new()
-        };
-        primary.push(vault::actions(actions, cx));
-        vault::search_panel(secondary, primary, advanced, cx)
+        })
+        .render(cx)
+    }
+
+    /// The filters set in the vault's panel, as many as its button counts.
+    fn vault_chips(&self, cx: &mut Context<Self>) -> Vec<Chip> {
+        let fields = &self.fields;
+        let mut chips = Vec::new();
+        if let Some((_, key)) = SCOPE_OPTIONS
+            .iter()
+            .find(|(scope, _)| *scope == self.scope && *scope != Scope::Name)
+        {
+            chips.push(chip(
+                "mods.view.searchIn",
+                t(key),
+                |this, window, cx| {
+                    this.scope = Scope::Name;
+                    this.schedule_search(window, cx);
+                },
+                cx,
+            ));
+        }
+        if let Some(score) = score_text(&fields.rating_min, &fields.rating_max, cx) {
+            chips.push(chip(
+                "mods.view.reviewScore",
+                score,
+                |this, window, cx| {
+                    clear_inputs(
+                        [&this.fields.rating_min, &this.fields.rating_max],
+                        window,
+                        cx,
+                    );
+                    this.schedule_search(window, cx);
+                },
+                cx,
+            ));
+        }
+        if let Some(period) = search_bar::range_text(
+            &fields.after.read(cx).value(),
+            &fields.before.read(cx).value(),
+        ) {
+            chips.push(chip(
+                if self.date_updated {
+                    "mods.view.period.updated"
+                } else {
+                    "mods.view.period.uploaded"
+                },
+                period,
+                |this, window, cx| {
+                    clear_inputs([&this.fields.after, &this.fields.before], window, cx);
+                    this.schedule_search(window, cx);
+                },
+                cx,
+            ));
+        }
+        chips
+    }
+
+    fn scope_field(&self, cx: &mut Context<Self>) -> AnyElement {
+        vault::field(
+            "mods.view.searchIn",
+            div()
+                .id("mod-search-in-tooltip")
+                .tooltip(|window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(t("mods.view.searchInHint"))
+                        .build(window, cx)
+                })
+                .child(choice(
+                    "mods-name-scope",
+                    self.scope,
+                    &SCOPE_OPTIONS,
+                    cx,
+                    |this, scope, window, cx| {
+                        this.scope = scope;
+                        this.schedule_search(window, cx);
+                    },
+                )),
+            cx,
+        )
+        .into_any_element()
     }
 
     fn date_period(
@@ -387,137 +413,140 @@ impl ModsView {
             ))
     }
 
-    fn installed_search(&self, cx: &mut Context<Self>) -> Div {
-        let primary = vec![
-            vault::search_field(
-                "mods.view.mod",
-                text_input(&self.library_search, "mods.view.mod", cx),
-                190.,
-                cx,
-            ),
-            vault::search_field(
-                "mods.view.creator",
-                text_input(&self.library_creator, "mods.view.creator", cx),
-                145.,
-                cx,
-            ),
-            vault::track(
-                vault::field(
-                    "mods.view.type",
-                    choice(
-                        "installed-mod-filter-type",
-                        self.library_filters.mod_type,
-                        &INSTALLED_TYPE_OPTIONS,
-                        cx,
-                        |this, kind, _, cx| {
-                            this.library_filters.mod_type = kind;
-                            this.refresh_rows(cx);
-                            cx.notify();
-                        },
-                    ),
+    fn installed_search(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let filled = |input: &Entity<InputState>| !input.read(cx).value().is_empty();
+        let filters = &self.library_filters;
+        let chips: Vec<_> = score_text(&self.library_rating_min, &self.library_rating_max, cx)
+            .map(|score| {
+                chip(
+                    "mods.view.reviewScore",
+                    score,
+                    |this, window, cx| {
+                        clear_inputs(
+                            [&this.library_rating_min, &this.library_rating_max],
+                            window,
+                            cx,
+                        );
+                        this.refresh_rows(cx);
+                        cx.notify();
+                    },
                     cx,
                 )
-                .into_any_element(),
-                130.,
-            )
-            .into_any_element(),
-            vault::track(
-                vault::field(
-                    "mods.installed.stateLabel",
-                    choice(
-                        "installed-mod-filter-state",
-                        self.library_filters.enabled,
-                        &STATE_OPTIONS,
-                        cx,
-                        |this, enabled, _, cx| {
-                            this.library_filters.enabled = enabled;
-                            this.refresh_rows(cx);
-                            cx.notify();
-                        },
-                    ),
-                    cx,
-                )
-                .into_any_element(),
-                130.,
-            )
-            .into_any_element(),
-            vault::track(
-                vault::field(
-                    "mods.view.ranking",
-                    choice(
-                        "installed-mod-filter-ranked",
-                        self.library_filters.ranked,
-                        &RANK_OPTIONS,
-                        cx,
-                        |this, ranked, _window, cx| {
-                            this.library_filters.ranked = ranked;
-                            this.refresh_rows(cx);
-                            cx.notify();
-                        },
-                    ),
-                    cx,
-                )
-                .into_any_element(),
-                130.,
-            )
-            .into_any_element(),
-            vault::rating_track(rating_fields(
-                "installed-mods-review-score",
-                &self.library_rating_min,
-                &self.library_rating_max,
-            )),
-        ];
-        let mut secondary: Vec<_> = LIBRARY_CATEGORIES
+            })
             .into_iter()
-            .enumerate()
-            .filter(|(_, (category, _))| match category {
-                LibraryCategory::Favorites => {
-                    self.favorite_count > 0 || self.library_filters.category == *category
-                }
-                LibraryCategory::Updates => {
-                    self.update_count > 0 || self.library_filters.category == *category
-                }
-                _ => true,
-            })
-            .map(|(index, (category, key))| {
-                vault::preset(
-                    ("installed-mod-category", index),
-                    key,
-                    category == self.library_filters.category,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.library_filters.category = category;
-                    this.refresh_rows(cx);
-                    this.installed_scroll.scroll_to_item(0, ScrollStrategy::Top);
-                    cx.notify();
-                }))
-                .into_any_element()
-            })
             .collect();
-        if secondary.len() == 1 {
-            secondary.clear();
-        }
-        let hidden = usize::from(self.library_filters.mod_type.is_some())
-            + usize::from(self.library_filters.enabled.is_some())
-            + usize::from(self.library_filters.ranked.is_some())
-            + usize::from(
-                !self.library_rating_min.read(cx).value().is_empty()
-                    || !self.library_rating_max.read(cx).value().is_empty(),
-            );
-        secondary.push(div().flex_1().into_any_element());
-        if hidden > 0
-            || !self.library_search.read(cx).value().is_empty()
-            || !self.library_creator.read(cx).value().is_empty()
-        {
-            secondary.push(
-                vault::button("installed-mod-clear", "mods.view.clear")
+        let clearable = !chips.is_empty()
+            || filters.mod_type.is_some()
+            || filters.enabled.is_some()
+            || filters.ranked.is_some()
+            || filled(&self.library_search)
+            || filled(&self.library_creator);
+        SearchBar::new()
+            .field(search_bar::main_field(
+                &self.library_search,
+                "mods.view.mod",
+                cx,
+            ))
+            .field(search_bar::side_field(
+                &self.library_creator,
+                "mods.view.creator",
+                170.,
+                cx,
+            ))
+            .tool(
+                search_bar::more_button(
+                    "installed-mods-advanced-toggle",
+                    self.advanced,
+                    chips.len(),
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.advanced = !this.advanced;
+                    cx.notify();
+                })),
+            )
+            .scopes(
+                LIBRARY_CATEGORIES
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (category, key))| {
+                        vault::preset(
+                            ("installed-mod-category", index),
+                            key,
+                            category == filters.category,
+                        )
+                        .when(category == LibraryCategory::Favorites, |button| {
+                            button.icon(crate::theme::star(true).size(px(14.)))
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.library_filters.category = category;
+                            this.refresh_rows(cx);
+                            this.installed_scroll.scroll_to_item(0, ScrollStrategy::Top);
+                            cx.notify();
+                        }))
+                        .into_any_element()
+                    }),
+            )
+            .filter(quick(
+                "installed-mod-filter-ranked",
+                "mods.view.ranking",
+                filters.ranked,
+                &RANK_OPTIONS,
+                cx,
+                |this, ranked, _, cx| {
+                    this.library_filters.ranked = ranked;
+                    this.refresh_rows(cx);
+                    cx.notify();
+                },
+            ))
+            .filter(quick(
+                "installed-mod-filter-state",
+                "mods.installed.stateLabel",
+                filters.enabled,
+                &STATE_OPTIONS,
+                cx,
+                |this, enabled, _, cx| {
+                    this.library_filters.enabled = enabled;
+                    this.refresh_rows(cx);
+                    cx.notify();
+                },
+            ))
+            .filter(quick(
+                "installed-mod-filter-type",
+                "mods.view.type",
+                filters.mod_type,
+                &TYPE_OPTIONS,
+                cx,
+                |this, kind, _, cx| {
+                    this.library_filters.mod_type = kind;
+                    this.refresh_rows(cx);
+                    cx.notify();
+                },
+            ))
+            .end(
+                search_bar::clear_button("installed-mod-clear", "mods.view.clear", clearable)
                     .on_click(
                         cx.listener(|this, _, window, cx| this.reset_library(window, cx, true)),
-                    )
-                    .into_any_element(),
-            );
-        }
-        vault::search_panel(secondary, primary, Vec::new(), cx)
+                    ),
+            )
+            .chips(chips)
+            .panel(if self.advanced {
+                vec![search_bar::grid(
+                    vec![(
+                        2,
+                        rating_fields(
+                            "installed-mods-review-score",
+                            &self.library_rating_min,
+                            &self.library_rating_max,
+                        ),
+                    )],
+                    window,
+                    cx,
+                )]
+            } else {
+                Vec::new()
+            })
+            .render(cx)
     }
 
     fn browser(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2606,15 +2635,6 @@ fn display_date(value: &str) -> String {
     crate::datetime::short_date_of(value, &t("common.notAvailable"))
 }
 
-fn text_input(input: &Entity<InputState>, key: &str, cx: &App) -> Input {
-    Input::new(input)
-        .small()
-        .min_h(px(34.))
-        .bg(tokens(cx).bg)
-        .text_size(px(13.))
-        .aria_label(t(key))
-}
-
 fn rating_fields(
     id: &'static str,
     low: &Entity<InputState>,
@@ -2635,24 +2655,56 @@ fn rating_fields(
     .into_any_element()
 }
 
-fn more(id: &'static str, expanded: bool, count: usize, cx: &App) -> Button {
-    let label = if expanded {
-        t("designSystem.searchPanel.fewer")
-    } else if count != 0 {
-        t_args(
-            "designSystem.searchPanel.moreCount",
-            &[("count", &count.to_string())],
-        )
-    } else {
-        t("designSystem.searchPanel.more")
+fn clear_inputs(inputs: [&Entity<InputState>; 2], window: &mut Window, cx: &mut App) {
+    for input in inputs {
+        input.update(cx, |input, cx| input.set_value("", window, cx));
+    }
+}
+
+fn score_text(low: &Entity<InputState>, high: &Entity<InputState>, cx: &App) -> Option<String> {
+    let text = |input: &Entity<InputState>| match input.read(cx).value().trim() {
+        "" => String::new(),
+        value => format!("{value}★"),
     };
-    vault::button_text(id, label)
-        .icon(crate::theme::icon("filter").size(px(15.)))
-        .selected(expanded)
-        .when(expanded, |button| {
-            button.border_color(tokens(cx).border_strong)
-        })
-        .aria_expanded(expanded)
+    search_bar::range_text(&text(low), &text(high))
+}
+
+fn chip(
+    name: &str,
+    value: String,
+    remove: impl Fn(&mut ModsView, &mut Window, &mut Context<ModsView>) + 'static,
+    cx: &Context<ModsView>,
+) -> Chip {
+    let owner = cx.weak_entity();
+    Chip::new(t(name), value, move |window, cx| {
+        let _ = owner.update(cx, |this, cx| remove(this, window, cx));
+    })
+}
+
+/// A filter of the second line. Its first option filters nothing.
+fn quick<T: Copy + PartialEq + 'static>(
+    id: &'static str,
+    name: &str,
+    selected: T,
+    options: &'static [(T, &'static str)],
+    cx: &Context<ModsView>,
+    select: impl Fn(&mut ModsView, T, &mut Window, &mut Context<ModsView>) + 'static,
+) -> AnyElement {
+    let owner = cx.weak_entity();
+    search_bar::quick_select(
+        id,
+        name,
+        selected,
+        options[0].0,
+        options
+            .iter()
+            .map(|(value, key)| (*value, t(key)))
+            .collect(),
+        move |value, window, cx| {
+            let _ = owner.update(cx, |this, cx| select(this, value, window, cx));
+        },
+        cx,
+    )
 }
 
 fn choice<T: Copy + PartialEq + 'static>(

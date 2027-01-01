@@ -2445,6 +2445,7 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "mods.view.searchInHint": "Modname: jedes Wort im Feld muss im Namen vorkommen. Name und Beschreibung: ein Wort darf auch auf die Beschreibung oder die UID passen. Exakter Modname: das Feld muss der vollständige Name sein.",
   "mods.view.creator": "Ersteller",
   "mods.view.anyCreatorUploader": "Beliebiger Ersteller oder Uploader",
+  "mods.view.searchByName": "Nach Modnamen suchen",
   "mods.view.reviewScore": "Bewertung",
   "mods.view.type": "Typ",
   "mods.view.ranking": "Wertung",
@@ -2796,6 +2797,7 @@ export const de: Partial<Record<MessageKey, Message>> = {
 
   "replays.search.player": "Spieler",
   "replays.search.anyPlayer": "z. B. Player1, Player2",
+  "replays.search.playerPlaceholder": "Nach Spieler suchen, z. B. Player1, Player2",
   "replays.search.playerTooltip": "Nach einem oder mehreren Spielern suchen (Namen durch Kommas trennen). Mehrere Namen finden nur die Spiele, in denen sie zusammen gespielt haben.",
   "replays.search.slot": "Slot",
   "replays.search.anySlot": "Alle",
@@ -2924,6 +2926,7 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "replays.search.playedAfter": "Gespielt nach",
   "replays.search.playedBefore": "Gespielt vor",
   "replays.search.exactPlayer": "Exakter Spielername",
+  "replays.search.partialPlayer": "Teil des Spielernamens",
   "replays.search.exactPlayerHint": "Eingeschaltet trifft ein Name nur genau diesen Spieler. Ausgeschaltet trifft er jeden Namen, der ihn enthält, dann findet Deli auch Delio.",
   "replays.search.watchableOnly": "Nur abspielbare Dateien",
 
@@ -4011,6 +4014,8 @@ export const de: Partial<Record<MessageKey, Message>> = {
   "designSystem.searchPanel.fewer": "Weniger Filter",
   "designSystem.searchPanel.more": "Mehr Filter",
   "designSystem.searchPanel.moreCount": "Mehr Filter ({count})",
+  "designSystem.searchPanel.active": "Aktive Filter",
+  "designSystem.searchPanel.removeFilter": "Filter entfernen: {filter}",
   "designSystem.featured.badge": "Empfohlen",
   "designSystem.featured.title": "Auswahl des FAF-Teams",
   "designSystem.pagination.aria": "Seitennavigation",

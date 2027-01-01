@@ -82,16 +82,6 @@ pub(super) fn fold_ui_preset(
     }
 }
 
-/// Both boxes checked means an unrestricted vault query.
-pub(super) fn toggle_kind(current: Option<ModType>, clicked: ModType) -> Option<ModType> {
-    match (current, clicked) {
-        (None, ModType::Ui) => Some(ModType::Sim),
-        (None, ModType::Sim) => Some(ModType::Ui),
-        (Some(only), _) if only == clicked => current,
-        _ => None,
-    }
-}
-
 pub(super) fn kind_wire(kind: ModType) -> &'static str {
     match kind {
         ModType::Ui => "ui",
@@ -553,12 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn type_checkboxes_allow_one_or_both_but_never_neither() {
-        for (only, other) in [(ModType::Ui, ModType::Sim), (ModType::Sim, ModType::Ui)] {
-            assert_eq!(toggle_kind(None, other), Some(only));
-            assert_eq!(toggle_kind(Some(only), only), Some(only));
-            assert_eq!(toggle_kind(Some(only), other), None);
-        }
+    fn recommended_mods_ignore_the_type() {
         assert_eq!(kind_for_category(Category::Featured, Some(ModType::Ui)), "");
         assert_eq!(kind_for_category(Category::All, Some(ModType::Ui)), "ui");
     }

@@ -4,9 +4,10 @@
 //! length, the columns and Refresh, the table, the details panel and the
 //! pager.
 
-use crate::checkbox::Checkbox;
 use crate::menu::AccessibleMenu;
 use crate::views::date_input;
+use crate::views::maps::vault;
+use crate::views::search_bar::{self, Chip, SearchBar};
 
 use super::table::{Table, TableKind};
 use super::*;
@@ -424,160 +425,151 @@ impl LeaderboardView {
         );
     }
 
-    fn search_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = tokens(cx).clone();
+    fn search_panel(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ratings = &self.ratings;
         let loading = self.state.ratings_status == LeaderboardStatus::Loading;
-        let date_count =
-            usize::from(!ratings.after.is_empty()) + usize::from(!ratings.before.is_empty());
-        let toggle_label = if ratings.filters_open {
-            t("designSystem.searchPanel.fewer")
-        } else if date_count > 0 {
-            t_args(
-                "designSystem.searchPanel.moreCount",
-                &[("count", &date_count.to_string())],
+        let chips: Vec<_> = [
+            (
+                "leaderboard.ratings.updatedAfter",
+                &ratings.after_field,
+                &ratings.after,
+            ),
+            (
+                "leaderboard.ratings.updatedBefore",
+                &ratings.before_field,
+                &ratings.before,
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, _, day)| !day.is_empty())
+        .map(|(name, field, day)| {
+            let owner = cx.weak_entity();
+            let field = field.clone();
+            Chip::new(
+                t(name),
+                crate::datetime::date_field_text(day),
+                move |window, cx| {
+                    date_input::set_date(&field, "", window, cx);
+                    let _ = owner.update(cx, |this, cx| {
+                        let ratings = &mut this.ratings;
+                        ratings.after = date_input::date_value(&ratings.after_field, cx);
+                        ratings.before = date_input::date_value(&ratings.before_field, cx);
+                        this.submit_search(cx);
+                    });
+                },
             )
-        } else {
-            t("designSystem.searchPanel.more")
-        };
-        let player_label = t(if ratings.include_former_names {
-            "leaderboard.ratings.anyPlayerName"
-        } else {
-            "leaderboard.ratings.exactPlayer"
-        });
-        let question = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(colors.space(2))
-            .child(
-                div().flex_1().min_w(px(180.)).max_w(px(320.)).child(
-                    Input::new(&ratings.player)
-                        .small()
-                        .min_h(px(34.))
-                        // The search panel's fields sit on the page colour.
-                        .bg(tokens(cx).bg)
-                        // The web search panel field: 34 px, 13 px text.
-                        .text_size(px(13.))
-                        .aria_label(player_label),
-                ),
-            )
-            .child({
-                crate::controls::button("leaderboard-search")
-                    .primary()
-                    .min_h(px(34.))
-                    .px(px(12.))
-                    .icon(crate::theme::icon("search").size(px(15.)))
-                    .label(crate::i18n::label("designSystem.searchPanel.search"))
-                    .disabled(loading)
-                    .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx)))
-            })
-            .child(
-                Checkbox::new("leaderboard-former-names")
-                    .text_label(cx, t("leaderboard.ratings.includeFormerNames"))
-                    .tooltip(crate::i18n::label(
-                        "leaderboard.ratings.includeFormerNamesHint",
-                    ))
-                    .checked(ratings.include_former_names)
-                    .on_click(cx.listener(|this, value: &bool, window, cx| {
-                        this.toggle_former_names(*value, window, cx)
-                    })),
-            );
+        })
+        .collect();
+        let clearable = !chips.is_empty()
+            || !ratings.active_only
+            || !ratings.player.read(cx).value().is_empty()
+            || !self.state.rating_query.player.is_empty();
         let activity = div()
             .id("leaderboard-activity")
             .role(Role::Group)
             .aria_label(crate::i18n::label("leaderboard.ratings.whichPlayers"))
             .flex()
             .flex_wrap()
-            .gap(colors.space(2))
-            .children([true, false].into_iter().map(|only| {
-                crate::controls::button(("leaderboard-activity", usize::from(only)))
-                    .h(px(32.))
-                    .px(px(12.))
-                    .label(t(if only {
-                        "leaderboard.ratings.activeThisMonth"
-                    } else {
-                        "leaderboard.ratings.allPlayers"
-                    }))
-                    .selected(ratings.active_only == only)
-                    .when(ratings.active_only == only, |button| button.primary())
+            .gap(px(4.))
+            .children(
+                [
+                    (true, "leaderboard.ratings.activeThisMonth"),
+                    (false, "leaderboard.ratings.allPlayers"),
+                ]
+                .map(|(only, key)| {
+                    vault::preset(
+                        ("leaderboard-activity", usize::from(only)),
+                        key,
+                        ratings.active_only == only,
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| this.change_activity(only, cx)))
-            }));
-        let secondary = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap(colors.space(2))
-            .child(activity)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(colors.space(2))
-                    .child({
-                        crate::controls::button("leaderboard-more-filters")
-                            .h(px(32.))
-                            .px(px(12.))
-                            .icon(crate::theme::icon("filter").size(px(15.)))
-                            .label(toggle_label)
-                            .selected(ratings.filters_open)
-                            .when(ratings.filters_open, |button| {
-                                button.border_color(colors.border_strong)
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.ratings.filters_open = !this.ratings.filters_open;
-                                cx.notify();
-                            }))
-                    })
-                    .child({
-                        crate::controls::button("leaderboard-clear")
-                            .h(px(32.))
-                            .px(px(12.))
-                            .label(crate::i18n::label("leaderboard.ratings.clear"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.clear_filters(window, cx)),
-                            )
-                    }),
-            );
-        panel(cx)
-            .flex()
-            .flex_col()
-            .gap(colors.space(3))
-            .p(colors.space(3))
-            .child(question)
-            .child(secondary)
-            .when(ratings.filters_open, |this| {
-                this.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap(colors.space(3))
-                        .pt(colors.space(3))
-                        .border_t_1()
-                        .border_color(colors.border)
-                        .child(div().w(px(200.)).child(field(
-                            t("leaderboard.ratings.updatedAfter"),
-                            date_field(
-                                "leaderboard-after",
-                                &ratings.after_field,
-                                "leaderboard.ratings.updatedAfter",
-                                cx,
-                            ),
-                            cx,
-                        )))
-                        .child(div().w(px(200.)).child(field(
-                            t("leaderboard.ratings.updatedBefore"),
-                            date_field(
-                                "leaderboard-before",
-                                &ratings.before_field,
-                                "leaderboard.ratings.updatedBefore",
-                                cx,
-                            ),
-                            cx,
-                        ))),
+                }),
+            )
+            .into_any_element();
+        let date = |id: &'static str, state, key| {
+            (
+                1,
+                vault::field(
+                    key,
+                    date_input::date_input(id, state, search_bar::input(state, key, cx), false, cx),
+                    cx,
                 )
-            })
+                .into_any_element(),
+            )
+        };
+        let panel = if ratings.filters_open {
+            vec![search_bar::grid(
+                vec![
+                    date(
+                        "leaderboard-after",
+                        &ratings.after_field,
+                        "leaderboard.ratings.updatedAfter",
+                    ),
+                    date(
+                        "leaderboard-before",
+                        &ratings.before_field,
+                        "leaderboard.ratings.updatedBefore",
+                    ),
+                ],
+                window,
+                cx,
+            )]
+        } else {
+            Vec::new()
+        };
+        SearchBar::new()
+            .field(search_bar::main_field(
+                &ratings.player,
+                if ratings.include_former_names {
+                    "leaderboard.ratings.anyPlayerName"
+                } else {
+                    "leaderboard.ratings.exactPlayer"
+                },
+                cx,
+            ))
+            .tool(
+                vault::submit("leaderboard-search")
+                    .disabled(loading)
+                    .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx))),
+            )
+            .tool(
+                search_bar::more_button(
+                    "leaderboard-more-filters",
+                    ratings.filters_open,
+                    chips.len(),
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.ratings.filters_open = !this.ratings.filters_open;
+                    cx.notify();
+                })),
+            )
+            .scopes([activity])
+            .filter(
+                search_bar::quick_toggle(
+                    "leaderboard-former-names",
+                    t("leaderboard.ratings.includeFormerNames"),
+                    ratings.include_former_names,
+                    cx,
+                )
+                .tooltip(crate::i18n::label(
+                    "leaderboard.ratings.includeFormerNamesHint",
+                ))
+                .on_click(cx.listener(|this, value: &bool, window, cx| {
+                    this.toggle_former_names(*value, window, cx)
+                })),
+            )
+            .end(
+                search_bar::clear_button(
+                    "leaderboard-clear",
+                    "leaderboard.ratings.clear",
+                    clearable,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.clear_filters(window, cx))),
+            )
+            .chips(chips)
+            .panel(panel)
+            .render(cx)
     }
 
     fn summary(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -793,7 +785,7 @@ impl LeaderboardView {
             .min_h_0()
             .when(stacked, |this| this.flex_none())
             .gap(colors.space(3))
-            .child(self.search_panel(cx))
+            .child(self.search_panel(window, cx))
             .child(
                 div()
                     .flex()
@@ -864,22 +856,6 @@ impl LeaderboardView {
 
 /// An "Updated after" or "before" field: the shared regional date field with
 /// its calendar button.
-fn date_field(
-    id: &'static str,
-    state: &Entity<InputState>,
-    label: &str,
-    cx: &App,
-) -> gpui_kit::component::input::Input {
-    let input = gpui_kit::component::input::Input::new(state)
-        .small()
-        .min_h(px(34.))
-        .bg(tokens(cx).bg)
-        // The web search panel field: 34 px, 13 px text.
-        .text_size(px(13.))
-        .aria_label(t(label));
-    date_input::date_input(id, state, input, false, cx)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

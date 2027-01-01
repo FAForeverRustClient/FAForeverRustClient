@@ -1,6 +1,7 @@
 //! Optional, session-local terrain filters for installed maps only.
 use super::filters::choose;
 use super::*;
+use crate::views::search_bar::Chip;
 use faf_app::infra::map_scene::{terrain_summary, TerrainSummary};
 use std::collections::HashMap;
 
@@ -38,6 +39,16 @@ enum Biome {
     Unknown,
 }
 
+const WATER: [(Water, &str); 7] = [
+    (Water::Any, "maps.view.any"),
+    (Water::Dry, "maps.terrain.dry"),
+    (Water::Low, "maps.terrain.low"),
+    (Water::Medium, "maps.terrain.medium"),
+    (Water::High, "maps.terrain.high"),
+    (Water::Most, "maps.terrain.most"),
+    (Water::Unknown, "maps.terrain.unknown"),
+];
+
 #[derive(Default)]
 pub(super) struct TerrainFilter {
     scan: Option<Task<()>>,
@@ -49,10 +60,6 @@ pub(super) struct TerrainFilter {
 }
 
 impl TerrainFilter {
-    pub(super) fn count(&self) -> usize {
-        usize::from(self.water != Water::Any) + usize::from(self.biome != Biome::Any)
-    }
-
     pub(super) fn clear(&mut self) {
         self.scan = None;
         self.water = Water::Any;
@@ -168,7 +175,45 @@ impl MapsView {
                 ));
             }
         }
-        vault::track(field, 175.)
+        field
+    }
+
+    /// The terrain filters that are set, each with the way to take it off.
+    pub(super) fn terrain_chips(&self, cx: &mut Context<Self>) -> Vec<Chip> {
+        let state = &self.terrain;
+        let water = WATER
+            .into_iter()
+            .find(|(water, _)| *water == state.water && *water != Water::Any)
+            .map(|(_, key)| t(key));
+        let biome = match state.biome {
+            Biome::Any => None,
+            Biome::Unknown => Some(t("maps.terrain.unknown")),
+            Biome::Named(index) => state.biomes.get(index).cloned(),
+        };
+        let chip = |name, value, reset: fn(&mut TerrainFilter)| {
+            let owner = cx.weak_entity();
+            Chip::new(t(name), value, move |window, cx| {
+                let _ = owner.update(cx, |view, cx| {
+                    reset(&mut view.terrain);
+                    view.navigate_page(1, window, cx);
+                });
+            })
+        };
+        [
+            water.map(|value| {
+                chip("maps.terrain.water", value, |state| {
+                    state.water = Water::Any
+                })
+            }),
+            biome.map(|value| {
+                chip("maps.generate.biome", value, |state| {
+                    state.biome = Biome::Any
+                })
+            }),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     pub(super) fn terrain_fields(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -181,15 +226,10 @@ impl MapsView {
         let water = choose(
             "maps-terrain-water",
             state.water,
-            vec![
-                (Water::Any, t("maps.view.any")),
-                (Water::Dry, t("maps.terrain.dry")),
-                (Water::Low, t("maps.terrain.low")),
-                (Water::Medium, t("maps.terrain.medium")),
-                (Water::High, t("maps.terrain.high")),
-                (Water::Most, t("maps.terrain.most")),
-                (Water::Unknown, t("maps.terrain.unknown")),
-            ],
+            WATER
+                .into_iter()
+                .map(|(water, key)| (water, t(key)))
+                .collect(),
             move |value, window, cx| {
                 let _ = owner.update(cx, |view, cx| {
                     view.terrain.water = value;
@@ -198,9 +238,7 @@ impl MapsView {
             },
             cx,
         );
-        fields.push(
-            vault::track(vault::field("maps.terrain.water", water, cx), 155.).into_any_element(),
-        );
+        fields.push(vault::field("maps.terrain.water", water, cx).into_any_element());
         let mut choices = vec![(Biome::Any, t("maps.view.any"))];
         choices.extend(
             state
@@ -223,9 +261,7 @@ impl MapsView {
             },
             cx,
         );
-        fields.push(
-            vault::track(vault::field("maps.generate.biome", biome, cx), 155.).into_any_element(),
-        );
+        fields.push(vault::field("maps.generate.biome", biome, cx).into_any_element());
         fields
     }
 }
@@ -251,7 +287,6 @@ mod tests {
         assert!(!filter.matches("missing"));
         filter.water = Water::High;
         filter.biome = Biome::Named(1);
-        assert_eq!(filter.count(), 2);
         assert!(filter.matches("b"));
         assert!(!filter.matches("c"));
         filter.replace(HashMap::from([("b".into(), entry(74, "snow"))]));
@@ -261,7 +296,7 @@ mod tests {
         assert!(filter.matches("missing"));
         assert!(!filter.matches("b"));
         filter.clear();
-        assert_eq!(filter.count(), 0);
+        assert!(filter.water == Water::Any && filter.biome == Biome::Any);
         assert!(filter.matches("missing") && filter.matches("b"));
         for percent in 0..=100 {
             assert_eq!(

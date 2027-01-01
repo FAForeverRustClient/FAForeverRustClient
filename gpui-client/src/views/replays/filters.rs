@@ -1,5 +1,6 @@
 use super::*;
 use crate::menu::AccessibleMenu;
+use crate::views::search_bar;
 use gpui_kit::component::menu::PopupMenuItem;
 
 pub(super) const COOP: &str = "coop";
@@ -49,6 +50,8 @@ pub(super) fn choices(
 /// tags" (`MultiSelect`'s `action`).
 pub(super) type ChoicesAction = (&'static str, std::rc::Rc<dyn Fn(&mut Window, &mut App)>);
 
+/// With `show_label` a captioned field of the filter panel, without it a
+/// filter of the search bar's second line, which carries its own name.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn choices_with_action(
     id: &'static str,
@@ -77,7 +80,17 @@ pub(super) fn choices_with_action(
     let on_change = std::rc::Rc::new(on_change);
     let weak = cx.weak_entity();
     let selected = selected.to_vec();
-    let control = vault::field_multi_select(id, summary.clone(), !selected.is_empty(), cx)
+    let trigger = if show_label {
+        vault::field_multi_select(id, summary.clone(), !selected.is_empty(), cx)
+    } else {
+        let values = options
+            .iter()
+            .map(|(_, label)| label.clone())
+            .chain([t(any)])
+            .collect::<Vec<_>>();
+        search_bar::quick_button(id, label, summary.clone(), !selected.is_empty(), values, cx)
+    };
+    let control = trigger
         .accessibility_label(format!("{}: {summary}", t(label)))
         .disabled(options.is_empty() && action.is_none())
         .accessible_menu(move |mut menu, _, _| {
@@ -115,12 +128,11 @@ pub(super) fn choices_with_action(
             }
             menu
         });
-    let field = if show_label {
-        vault::field(label, control, cx)
+    if show_label {
+        vault::field(label, control, cx).into_any_element()
     } else {
-        div().min_w_0().child(control)
-    };
-    field.min_w(px(132.)).flex_1().into_any_element()
+        control.into_any_element()
+    }
 }
 
 pub(super) fn toggle(current: &mut Vec<String>, value: Option<&str>) {

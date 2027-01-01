@@ -26,6 +26,7 @@ pub mod play;
 mod player_menu;
 pub mod replays;
 pub(in crate::views) mod saved_searches;
+pub(in crate::views) mod search_bar;
 pub mod settings;
 pub mod tournaments;
 pub mod training;
