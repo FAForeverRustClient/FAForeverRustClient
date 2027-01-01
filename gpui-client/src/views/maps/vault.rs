@@ -20,7 +20,50 @@ use crate::theme::tokens;
 pub(in crate::views) const CONTROL_HEIGHT: Pixels = px(32.);
 /// The search panel's inputs and its submit button (`.search-panel-submit`).
 pub(in crate::views) const FIELD_HEIGHT: Pixels = px(34.);
-/// Nine page buttons at once, matching `MAX_PAGE_INDICATORS` in `Pagination.tsx`.
+/// Matching column starts and wrap points for the main text and select fields.
+pub(in crate::views) const SEARCH_WIDTHS: [f32; 4] = [155., 130., 115., 130.];
+
+/// Text and select controls share spare width and wrap at their usable size.
+/// Keep buttons at their natural width, even when the captions are translated.
+pub(in crate::views) fn track(control: impl IntoElement, basis: f32) -> Div {
+    div()
+        .flex_grow(1.)
+        .flex_shrink(1.)
+        .flex_basis(px(basis))
+        .min_w_0()
+        .max_w_full()
+        .child(control)
+}
+
+/// Leave room for the range readout, then give spare width to the text fields.
+pub(in crate::views) fn rating_track(control: impl IntoElement) -> AnyElement {
+    track(control, 180.)
+        .flex_grow(0.6)
+        .max_w(px(256.))
+        .into_any_element()
+}
+
+pub(in crate::views) fn search_field(
+    key: &str,
+    control: impl IntoElement,
+    basis: f32,
+    cx: &App,
+) -> AnyElement {
+    track(field(key, control, cx), basis).into_any_element()
+}
+
+pub(in crate::views) fn actions(buttons: Vec<AnyElement>, cx: &App) -> AnyElement {
+    div()
+        .flex()
+        .flex_none()
+        .max_w_full()
+        .flex_wrap()
+        .items_center()
+        .gap(tokens(cx).space(2))
+        .children(buttons)
+        .into_any_element()
+}
+
 pub(in crate::views) const MAX_PAGE_INDICATORS: u32 = 9;
 
 /// "Upload map" or "Upload mod" from disk, at the end of a vault's section row
@@ -280,17 +323,14 @@ pub(in crate::views) fn search_panel(
     cx: &App,
 ) -> Div {
     let theme = tokens(cx);
-    let controls = |children: Vec<AnyElement>| {
+    let controls = |children: Vec<AnyElement>, top: bool| {
         div()
             .min_w_0()
             .flex()
             .flex_wrap()
-            .items_end()
-            .gap_y(theme.space(2))
-            // Half a pixel under the web's 8: text is measured a little wider
-            // here, and at the usual window width that wrapped the last
-            // button of a row that fits there.
-            .gap_x(px(7.5))
+            .when(top, |row| row.items_center())
+            .when(!top, |row| row.items_end())
+            .gap(theme.space(2))
             .children(children)
     };
     div()
@@ -304,8 +344,8 @@ pub(in crate::views) fn search_panel(
         .border_1()
         .border_color(theme.border)
         .rounded(theme.radius("lg"))
-        .child(controls(primary))
-        .children((!secondary.is_empty()).then(|| controls(secondary)))
+        .children((!primary.is_empty()).then(|| controls(primary, true)))
+        .children((!secondary.is_empty()).then(|| controls(secondary, false)))
         .children((!advanced.is_empty()).then(|| {
             div()
                 .border_t_1()
@@ -318,19 +358,6 @@ pub(in crate::views) fn search_panel(
         }))
 }
 
-/// Two text fields and two selects, plus room for a third select or search controls.
-pub(in crate::views) fn search_choices_fit(window: &Window, cx: &App, extra: f32) -> bool {
-    let available = f32::from(window.viewport_size().width)
-        - crate::shell::rail_width(window, cx)
-        - 2. * f32::from(crate::theme::page_padding(cx) + tokens(cx).space(3))
-        - 2.;
-    available >= 2. * 220. + 2. * 150. + extra + 5. * 8.
-}
-
-pub(in crate::views) fn search_choice(node: Div, cx: &App) -> AnyElement {
-    grow(node, cx).flex_basis(px(150.)).into_any_element()
-}
-
 /// Share each line between its fields, leaving room for the terrain action.
 pub(in crate::views) fn advanced_row(fields: Vec<AnyElement>, cx: &App) -> Div {
     div()
@@ -339,14 +366,37 @@ pub(in crate::views) fn advanced_row(fields: Vec<AnyElement>, cx: &App) -> Div {
         .items_start()
         .min_w_0()
         .gap(tokens(cx).space(3))
-        .when(fields.len() == 1, |row| row.max_w(px(420.)))
-        .children(fields.into_iter().map(|field| {
+        .children(fields)
+}
+
+pub(in crate::views) fn results_toolbar(cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .min_h(FIELD_HEIGHT)
+        .px(px(2.))
+        .gap(tokens(cx).space(3))
+}
+
+pub(in crate::views) fn result_count(icon: &str, label: String, cx: &App) -> Div {
+    let colors = tokens(cx);
+    div()
+        .flex()
+        .items_center()
+        .gap(colors.space(2))
+        .child(
+            crate::theme::icon(icon)
+                .size(px(16.))
+                .text_color(colors.muted),
+        )
+        .child(
             div()
-                .flex_grow(1.)
-                .flex_basis(px(220.))
-                .min_w_0()
-                .child(field)
-        }))
+                .text_size(px(15.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(colors.text)
+                .child(label),
+        )
 }
 
 /// The order of the results, over them at the right (`.maps-summary-sort`):
@@ -391,42 +441,15 @@ pub(in crate::views) fn field(key: &str, control: impl IntoElement, cx: &App) ->
         .child(control)
 }
 
-/// [`field`] under a plain label, as the web's advanced searches set theirs
-/// (`.vault-field-label` on its own).
-pub(in crate::views) fn plain_field(key: &str, control: impl IntoElement, cx: &App) -> Div {
-    let colors = tokens(cx);
-    div()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(3.))
-        .child(
-            div()
-                .text_color(colors.text)
-                .text_size(colors.font_size)
-                .child(t(key)),
-        )
-        .child(control)
-}
-
-/// A search field's label: small capitals in the muted colour
-/// (`.search-panel-label`).
+/// Captions for selectors and ranges in the filter panel.
 pub(in crate::views) fn label(key: &str, cx: &App) -> Div {
     div()
         .text_color(tokens(cx).muted)
         .text_size(px(12.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(t(key).to_uppercase())
+        .child(t(key))
 }
 
-/// The hairline between the presets and the switches that modify them
-/// (`.search-panel-divider`).
-pub(in crate::views) fn divider(cx: &App) -> Div {
-    div().w(px(1.)).h(px(26.)).mx(px(4.)).bg(tokens(cx).border)
-}
-
-/// A search preset: the chosen one in the accent, as the web panel lights
-/// it (`.search-panel-secondary > .btn-ghost.active`).
+/// Keep the primary emphasis for the submit button.
 pub(in crate::views) fn preset(
     id: impl Into<ElementId>,
     key: &'static str,
@@ -434,10 +457,12 @@ pub(in crate::views) fn preset(
 ) -> Button {
     use gpui_kit::component::Selectable;
     button(id, key)
+        .px(px(10.))
         .selected(selected)
-        // The chosen preset is set a step heavier (`.btn-ghost.active`).
+        .toggled(selected)
+        .when(!selected, |button| button.ghost())
         .when(selected, |button| {
-            button.primary().font_weight(FontWeight::SEMIBOLD)
+            button.raised().font_weight(FontWeight::SEMIBOLD)
         })
 }
 
@@ -478,30 +503,6 @@ pub(in crate::views) fn failure_text(key: &str, reason: &str) -> String {
     )
 }
 
-pub(in crate::views) fn narrow_search(cx: &App) -> bool {
-    cx.try_global::<crate::theme::MainWindowWidth>()
-        .is_some_and(|width| width.0 <= 700.)
-}
-
-/// A select that keeps to its content on wider windows.
-pub(in crate::views) fn compact(node: Div, cx: &App) -> Div {
-    let narrow = narrow_search(cx);
-    node.flex_grow(if narrow { 1. } else { 0. })
-        .flex_shrink(1.)
-        .flex_basis(px(if narrow { 180. } else { 160. }))
-        .max_w(px(220.))
-        .min_w_0()
-}
-
-/// A search field that uses the spare row width, up to 420 px.
-pub(in crate::views) fn grow(node: Div, cx: &App) -> Div {
-    node.flex_grow(1.)
-        .flex_shrink(1.)
-        .flex_basis(px(if narrow_search(cx) { 180. } else { 220. }))
-        .max_w(px(420.))
-        .min_w_0()
-}
-
 pub(in crate::views) fn button(id: impl Into<ElementId>, key: &'static str) -> Button {
     button_text(id, crate::i18n::label(key))
 }
@@ -525,17 +526,6 @@ pub(in crate::views) fn field_select(
     value: impl Into<SharedString>,
     cx: &App,
 ) -> Button {
-    sized_field_select(id, value, px(13.), cx)
-}
-
-/// [`field_select`] with its value at another size: the replay search's
-/// selects are 14 px.
-pub(in crate::views) fn sized_field_select(
-    id: impl Into<ElementId>,
-    value: impl Into<SharedString>,
-    size: Pixels,
-    cx: &App,
-) -> Button {
     let value = value.into();
     let colors = tokens(cx);
     crate::controls::button(id)
@@ -545,7 +535,7 @@ pub(in crate::views) fn sized_field_select(
         .border_color(colors.border)
         .font_weight(FontWeight::NORMAL)
         .accessibility_label(value.clone())
-        .child(div().min_w_0().truncate().text_size(size).child(value))
+        .child(div().min_w_0().truncate().text_size(px(13.)).child(value))
         .dropdown_caret(true)
 }
 
@@ -726,6 +716,29 @@ pub(in crate::views) fn page_items(current: u32, total: u32, max_visible: u32) -
     (start..start + max_visible).collect()
 }
 
+/// Keep the ordinary page window; optionally append the authoritative last
+/// page and a gap marker without inventing a final page from partial results.
+fn pager_number_items(
+    current: u32,
+    effective_total: u32,
+    known_total: Option<u32>,
+    show_last_page: bool,
+) -> Vec<Option<u32>> {
+    let mut items: Vec<_> = page_items(current, effective_total, MAX_PAGE_INDICATORS)
+        .into_iter()
+        .map(Some)
+        .collect();
+    if let Some(last) = known_total.filter(|&last| show_last_page && last == effective_total) {
+        if let Some(previous) = items.last().copied().flatten().filter(|&p| p < last) {
+            if previous.saturating_add(1) < last {
+                items.push(None);
+            }
+            items.push(Some(last));
+        }
+    }
+    items
+}
+
 /// Creates the page-jump input for `pager`.
 pub(in crate::views) fn pager_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
     input(window, cx, "designSystem.pagination.goToPlaceholder", "")
@@ -747,6 +760,7 @@ pub(in crate::views) struct PagerSpec<'a> {
     pub current_page: u32,
     pub total_pages: Option<u32>,
     pub has_more: bool,
+    pub show_last_page: bool,
     pub disabled: bool,
     pub jump: &'a Entity<InputState>,
     pub aria_label: String,
@@ -779,7 +793,12 @@ pub(in crate::views) fn pager<V: 'static>(
         None => reach,
         Some(total) => total.max(reach),
     };
-    let items = page_items(current, effective_total, MAX_PAGE_INDICATORS);
+    let items = pager_number_items(
+        current,
+        effective_total,
+        spec.total_pages,
+        spec.show_last_page,
+    );
     let show_ends = !unknown_total && effective_total > MAX_PAGE_INDICATORS;
     let known_total = spec.total_pages.unwrap_or(1).max(1);
 
@@ -837,11 +856,27 @@ pub(in crate::views) fn pager<V: 'static>(
                     .on_click(go(1)),
             )
         })
-        .children(items.into_iter().map(|page| {
+        .children(items.into_iter().map(|item| {
+            let Some(page) = item else {
+                return div()
+                    .flex_none()
+                    .w(px(24.))
+                    .text_center()
+                    .text_color(colors.muted)
+                    .text_size(px(12.))
+                    .child("…")
+                    .into_any_element();
+            };
             let active = page == current;
+            let number = page.to_string();
+            let width = if spec.show_last_page {
+                px((number.len() as f32 * 7. + 10.).max(36.))
+            } else {
+                px(36.)
+            };
             crate::controls::button((id, page as usize + 1))
                 .ghost()
-                .w(px(36.))
+                .w(width)
                 .h(px(32.))
                 .px_0()
                 .border_1()
@@ -863,10 +898,11 @@ pub(in crate::views) fn pager<V: 'static>(
                 ))
                 .selected(active)
                 .disabled(disabled && !active)
-                .child(div().text_size(px(12.)).child(page.to_string()))
+                .child(div().text_size(px(12.)).child(number))
                 .on_click(go(page))
+                .into_any_element()
         }))
-        .when(show_ends, |nav| {
+        .when(show_ends && !spec.show_last_page, |nav| {
             nav.child(
                 crate::controls::button((id, usize::MAX))
                     .ghost()
@@ -900,7 +936,9 @@ pub(in crate::views) fn pager<V: 'static>(
             .flex()
             .w_full()
             .justify_center()
-            .pt(px(10.))
+            .pt(px(6.))
+            // Use 4 px of the page's bottom padding only when the pager is present.
+            .mb(px(-4.))
             .child(nav)
             .into_any_element(),
     )
@@ -1703,7 +1741,9 @@ pub(in crate::views) fn format_bytes(bytes: u32) -> String {
 mod tests {
     use gpui_kit::{px, ListOffset};
 
-    use super::{https_ranges, page_items, parse_jump_page, Grid, MAX_PAGE_INDICATORS};
+    use super::{
+        https_ranges, page_items, pager_number_items, parse_jump_page, Grid, MAX_PAGE_INDICATORS,
+    };
 
     #[test]
     fn vault_description_links_https_addresses_without_trailing_punctuation() {
@@ -1744,6 +1784,39 @@ mod tests {
 
         grid.sync(3, []);
         assert_eq!(grid.list.item_count(), 0);
+    }
+
+    #[test]
+    fn replay_pagination_last_page_is_unique_and_authoritative() {
+        let pages = |current, total, known| pager_number_items(current, total, known, true);
+        assert!(pages(1, 1, Some(1)).is_empty());
+        assert_eq!(pages(1, 5, Some(5)), (1..=5).map(Some).collect::<Vec<_>>());
+        let mut distant = (1..=9).map(Some).collect::<Vec<_>>();
+        distant.extend([None, Some(34)]);
+        assert_eq!(pages(1, 34, Some(34)), distant);
+        let mut adjacent = (1..=9).map(Some).collect::<Vec<_>>();
+        adjacent.push(Some(10));
+        assert_eq!(pages(1, 10, Some(10)), adjacent);
+        assert_eq!(
+            pages(34, 34, Some(34)),
+            (26..=34).map(Some).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            pages(30, 34, Some(34)),
+            (26..=34).map(Some).collect::<Vec<_>>()
+        );
+        assert_eq!(pages(1, 34, None), (1..=9).map(Some).collect::<Vec<_>>());
+        // The API may report more rows than the prior total indicated.
+        assert_eq!(
+            pages(34, 35, Some(34)),
+            (27..=35).map(Some).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            pager_number_items(1, 34, Some(34), false),
+            (1..=9).map(Some).collect::<Vec<_>>()
+        );
+        assert_eq!(parse_jump_page("42", Some(34)), Some(34));
+        assert_eq!(parse_jump_page("34", Some(5)), Some(5));
     }
 
     #[test]

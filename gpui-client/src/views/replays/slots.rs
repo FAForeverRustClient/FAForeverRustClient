@@ -126,40 +126,30 @@ impl Render for SlotPositions {
     }
 }
 
-/// The slot field of both replay searches: its label with an info icon that
-/// shows the positions, and the input with its tooltip.
+/// Keep the position guide beside the slot input.
 pub(super) fn field(control: impl IntoElement, cx: &App) -> Div {
-    let colors = tokens(cx);
-    let heading = t("replays.slotPositions.heading");
     div()
         .min_w_0()
         .flex()
-        .flex_col()
-        .gap(px(3.))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .text_color(colors.text)
-                .text_size(colors.font_size)
-                .child(t("replays.search.slot"))
-                .child(
-                    div()
-                        .id("slot-positions-info")
-                        .role(Role::Image)
-                        .aria_label(heading)
-                        .child(crate::theme::icon("info").size(px(13.)))
-                        .tooltip(|_, cx| cx.new(|_| SlotPositions).into()),
-                ),
-        )
+        .items_center()
+        .gap(tokens(cx).space(1))
         .child(
             div()
                 .id("slot-field-control")
+                .min_w_0()
+                .flex_1()
                 .tooltip(|window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(t("replays.search.slotTooltip"))
                         .build(window, cx)
                 })
                 .child(control),
+        )
+        .child(
+            div()
+                .id("slot-positions-info")
+                .role(Role::Image)
+                .aria_label(t("replays.slotPositions.heading"))
+                .child(crate::theme::icon("info").size(px(14.)))
+                .tooltip(|_, cx| cx.new(|_| SlotPositions).into()),
         )
 }

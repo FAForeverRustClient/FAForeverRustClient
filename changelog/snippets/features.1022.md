@@ -1,0 +1,6 @@
+- Maps, Mods and Replays now search automatically after you pause for a second.
+- Use compact sliders to filter maps and mods by review score and replays by player rating.
+- Advanced replay filters are grouped into Match, Players, Map and Replay tabs.
+- Vault searches share a consistent layout for filters, result counts and sorting.
+- You can jump to the last page of online replays when the total is known.
+- Page controls take up less vertical space in Maps, Mods, Replays and Leaderboard ratings.

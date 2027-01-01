@@ -850,7 +850,15 @@ impl LeaderboardView {
                         )
                     }),
             )
-            .child(div().min_h(px(38.)).flex().justify_center().children(pager))
+            .child(
+                div()
+                    .min_h(px(38.))
+                    // Trim the surrounding gap and page padding without shrinking the buttons.
+                    .when(pager.is_some(), |row| row.my(px(-4.)))
+                    .flex()
+                    .justify_center()
+                    .children(pager),
+            )
     }
 }
 

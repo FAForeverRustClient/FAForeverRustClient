@@ -39,6 +39,8 @@ pub(in crate::views) struct Described {
 type Describe = Rc<dyn Fn(&SearchPreset, &App) -> Option<Described>>;
 type Apply = Rc<dyn Fn(&SearchPreset, &mut Window, &mut App) -> bool>;
 
+type Shortcut = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// What a vault hands the dialog.
 pub(in crate::views) struct Spec {
     /// The settings list the searches are kept under.
@@ -51,6 +53,7 @@ pub(in crate::views) struct Spec {
     pub describe: Describe,
     /// Run a saved search; `false` leaves the dialog open.
     pub apply: Apply,
+    pub shortcut: Option<(&'static str, Shortcut)>,
 }
 
 impl Spec {
@@ -67,6 +70,7 @@ impl Spec {
             signature,
             describe: Rc::new(describe),
             apply: Rc::new(apply),
+            shortcut: None,
         }
     }
 }
@@ -468,6 +472,14 @@ impl Render for SavedSearches {
             .flex()
             .flex_col()
             .gap(colors.space(3))
+            .children(self.spec.shortcut.clone().map(|(key, run)| {
+                crate::controls::button("saved-search-shortcut")
+                    .label(t(key))
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        run(window, cx);
+                    })
+            }))
             .child(
                 div()
                     .flex()

@@ -99,6 +99,9 @@ impl Render for Picker {
                                     .on_click(move |_, window, cx| {
                                         window.close_dialog(cx);
                                         let _ = parent.update(cx, |view, cx| {
+                                            if !view.ensure_valid_online_search(cx) {
+                                                return;
+                                            }
                                             let mut query = view.online_draft(cx);
                                             query.player.clone_from(&name);
                                             query.exact_player = true;

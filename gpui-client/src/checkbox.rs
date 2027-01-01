@@ -100,7 +100,7 @@ impl Checkbox {
     pub fn search_panel_label(self, cx: &App, label: impl Into<SharedString>) -> Self {
         let colors = tokens(cx);
         self.px(colors.space(1))
-            .min_h(px(34.))
+            .min_h(px(32.))
             .labelled(label.into(), colors.text)
     }
 

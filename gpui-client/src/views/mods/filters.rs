@@ -5,10 +5,10 @@ use super::library::newer_version;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Category {
-    #[default]
     Featured,
     Favorites,
     Mine,
+    #[default]
     All,
     Rating,
     Ui,
@@ -17,10 +17,10 @@ pub(super) enum Category {
 
 impl Category {
     pub const ALL: [(Self, &str); 7] = [
-        (Self::Featured, "mods.view.preset.recommended"),
-        (Self::Favorites, "mods.view.preset.favorites"),
-        (Self::Mine, "mods.view.preset.mine"),
         (Self::All, "mods.view.preset.all"),
+        (Self::Featured, "mods.view.preset.recommended"),
+        (Self::Mine, "mods.view.preset.mine"),
+        (Self::Favorites, "mods.view.preset.favorites"),
         (Self::Rating, "mods.view.preset.rating"),
         (Self::Ui, "mods.view.preset.ui"),
         (Self::Newest, "mods.view.preset.newest"),
@@ -54,14 +54,18 @@ impl Category {
         }
     }
 
-    /// The presets drawn as buttons. Not `Ui` any more: the type is a pair of
-    /// quick filters beside the presets, and "Highest rated" with "UI mods"
-    /// ticked is exactly what that preset was. It stays in `ALL` because a
-    /// saved preference or saved search may still name it.
+    // Old sort shortcuts still round trip through saved searches.
+    pub fn scope(self) -> Self {
+        match self {
+            Self::Rating | Self::Newest | Self::Ui => Self::All,
+            _ => self,
+        }
+    }
+
     pub fn buttons() -> impl Iterator<Item = (Self, &'static str)> {
         Self::ALL
             .into_iter()
-            .filter(|(category, _)| *category != Self::Ui)
+            .filter(|(category, _)| *category == category.scope())
     }
 }
 
@@ -78,11 +82,29 @@ pub(super) fn fold_ui_preset(
     }
 }
 
-/// The type quick filters: ticking one narrows the list to it and unticks the
-/// other, unticking it lists every mod again. A mod is one or the other, so
-/// "both" would be the same list as "neither".
-pub(super) fn next_kind(current: Option<ModType>, clicked: ModType) -> Option<ModType> {
-    (current != Some(clicked)).then_some(clicked)
+/// Both boxes checked means an unrestricted vault query.
+pub(super) fn toggle_kind(current: Option<ModType>, clicked: ModType) -> Option<ModType> {
+    match (current, clicked) {
+        (None, ModType::Ui) => Some(ModType::Sim),
+        (None, ModType::Sim) => Some(ModType::Ui),
+        (Some(only), _) if only == clicked => current,
+        _ => None,
+    }
+}
+
+pub(super) fn kind_wire(kind: ModType) -> &'static str {
+    match kind {
+        ModType::Ui => "ui",
+        ModType::Sim => "sim",
+    }
+}
+
+pub(super) fn kind_for_category(category: Category, kind: Option<ModType>) -> &'static str {
+    if category == Category::Featured {
+        ""
+    } else {
+        kind.map_or("", kind_wire)
+    }
 }
 
 pub(super) const SORTS: [(ModSortField, &str); 4] = [
@@ -148,10 +170,6 @@ pub(super) enum LibraryCategory {
     #[default]
     All,
     Favorites,
-    Enabled,
-    Disabled,
-    Ui,
-    Sim,
     Updates,
 }
 
@@ -173,22 +191,6 @@ pub(super) struct LibraryFilters {
     pub enabled: Option<bool>,
     pub mod_type: Option<ModType>,
     pub ranked: Option<bool>,
-}
-
-impl LibraryFilters {
-    pub fn choose(&mut self, choice: LibraryCategory) {
-        self.category = choice;
-        self.enabled = match choice {
-            LibraryCategory::Enabled => Some(true),
-            LibraryCategory::Disabled => Some(false),
-            _ => None,
-        };
-        self.mod_type = match choice {
-            LibraryCategory::Ui => Some(ModType::Ui),
-            LibraryCategory::Sim => Some(ModType::Sim),
-            _ => None,
-        };
-    }
 }
 
 /// The most recently updated first, by the date the detail panel shows. A mod
@@ -215,6 +217,21 @@ pub(super) fn rating_input(value: &str) -> Option<i32> {
         .ok()
         .filter(|rating| (0.0..=5.0).contains(rating))
         .map(|rating| (rating * 10.0).round() as i32)
+}
+
+/// Distinguish an empty optional bound from malformed/partial input before
+/// any search can turn the latter into an unconstrained query.
+pub(super) fn valid_ranges(after: &str, before: &str, low: &str, high: &str) -> bool {
+    let parsed_after = crate::datetime::date_field_value(after);
+    let parsed_before = crate::datetime::date_field_value(before);
+    let parsed_low = rating_input(low);
+    let parsed_high = rating_input(high);
+    (after.trim().is_empty() || !parsed_after.is_empty())
+        && (before.trim().is_empty() || !parsed_before.is_empty())
+        && (parsed_after.is_empty() || parsed_before.is_empty() || parsed_after <= parsed_before)
+        && (low.trim().is_empty() || parsed_low.is_some())
+        && (high.trim().is_empty() || parsed_high.is_some())
+        && parsed_low.zip(parsed_high).is_none_or(|(a, b)| a <= b)
 }
 
 pub(super) fn date_input(value: &str) -> &str {
@@ -299,10 +316,7 @@ pub(super) fn favorite_page<'a>(
                 || (!date_input(date).is_empty()
                     && (query.after.is_empty() || date >= query.after.as_str())
                     && (query.before.is_empty() || date <= query.before.as_str()));
-            let record_type = match record.mod_type {
-                ModType::Ui => "ui",
-                ModType::Sim => "sim",
-            };
+            let record_type = kind_wire(record.mod_type);
             (search_matches
                 && date_matches
                 && (!query.recommended || record.recommended)
@@ -365,11 +379,7 @@ pub(super) fn remembered(
         Scope::Description => "description",
         Scope::Exact => "exact",
     };
-    let kind = match kind {
-        Some(ModType::Ui) => "ui",
-        Some(ModType::Sim) => "sim",
-        None => "all",
-    };
+    let kind = kind.map_or("all", kind_wire);
     let ranked = match query.ranked {
         Some(true) => "ranked",
         Some(false) => "unranked",
@@ -456,6 +466,20 @@ mod tests {
     use super::*;
     use std::prelude::rust_2021::test;
 
+    #[test]
+    fn autosubmit_blocks_partial_and_reversed_ranges_without_losing_bounds() {
+        let valid = valid_ranges;
+        assert!(valid("", "", "", ""));
+        assert!(valid("2025-01-01", "", "0", ""));
+        assert!(valid("", "2025-01-01", "", "5.0"));
+        assert!(!valid("2", "", "", ""));
+        assert!(!valid("2025-03-01", "2025-01-01", "", ""));
+        assert!(!valid("", "", "-", "5"));
+        assert!(!valid("", "", "4.5", "1.0"));
+        assert!(!valid("", "", "", "6"));
+        assert!(valid("2025-01-01", "2025-03-01", "1,5", "4.5"));
+    }
+
     fn vault_mod(name: &str) -> VaultMod {
         VaultMod {
             mod_id: 1,
@@ -529,13 +553,34 @@ mod tests {
     }
 
     #[test]
-    fn type_ticks_narrow_to_one_type_and_untick_to_every_mod() {
-        assert_eq!(next_kind(None, ModType::Ui), Some(ModType::Ui));
+    fn type_checkboxes_allow_one_or_both_but_never_neither() {
+        for (only, other) in [(ModType::Ui, ModType::Sim), (ModType::Sim, ModType::Ui)] {
+            assert_eq!(toggle_kind(None, other), Some(only));
+            assert_eq!(toggle_kind(Some(only), only), Some(only));
+            assert_eq!(toggle_kind(Some(only), other), None);
+        }
+        assert_eq!(kind_for_category(Category::Featured, Some(ModType::Ui)), "");
+        assert_eq!(kind_for_category(Category::All, Some(ModType::Ui)), "ui");
+    }
+
+    #[test]
+    fn sort_shortcuts_are_not_library_sections() {
         assert_eq!(
-            next_kind(Some(ModType::Ui), ModType::Sim),
-            Some(ModType::Sim)
+            Category::buttons()
+                .map(|(category, _)| category)
+                .collect::<Vec<_>>(),
+            vec![
+                Category::All,
+                Category::Featured,
+                Category::Mine,
+                Category::Favorites
+            ]
         );
-        assert_eq!(next_kind(Some(ModType::Sim), ModType::Sim), None);
+        assert_eq!(Category::default(), Category::All);
+        assert_eq!(Category::from_wire(""), Category::All);
+        assert_eq!(Category::from_wire("recommended"), Category::Featured);
+        assert_eq!(Category::Newest.scope(), Category::All);
+        assert_eq!(Category::Rating.scope(), Category::All);
     }
 
     #[test]
