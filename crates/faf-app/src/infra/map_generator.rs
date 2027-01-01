@@ -22,7 +22,7 @@
 //! ## Why stdout scraping
 //! With `--num-to-generate` the client cannot predict the seeds, so it cannot
 //! predict the folder names. Both reference clients read the names back out of
-//! the generator's own output, and so does this.
+//! the generator's own output. Named runs already know which folder to expect.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -792,6 +792,7 @@ impl NeroxisMapGenerator {
         version: GeneratorVersion,
         program: &GeneratorProgram,
         args: Vec<String>,
+        requested_name: Option<&str>,
         progress: &mpsc::Sender<GeneratorUpdate>,
     ) -> RunOutcome {
         let args = program.run_args(version, args, &self.config.maps_dir());
@@ -908,7 +909,9 @@ impl NeroxisMapGenerator {
                         window.write_line(&line).await;
                     }
                     self.log_line(&line).await;
-                    note_map_names(&mut run.names, &line);
+                    if requested_name.is_none() {
+                        note_map_names(&mut run.names, &line);
+                    }
                     let trimmed = line.trim();
                     if !trimmed.is_empty() {
                         run.last_output = Some(trimmed.chars().take(200).collect());
@@ -969,6 +972,17 @@ impl NeroxisMapGenerator {
         if !status.success() {
             let detail = failure_detail(&errors, run.last_output.as_deref(), status.code());
             return RunOutcome::Failed(format!("the map generator failed: {detail}"));
+        }
+        // A named run can be silent or mention unrelated maps in diagnostics.
+        // Only the requested folder in this run's private staging area counts.
+        if let Some(name) = requested_name {
+            return if holds_map(&self.config.maps_dir(), name) {
+                RunOutcome::Generated(vec![name.to_owned()])
+            } else {
+                RunOutcome::Failed(format!(
+                    "the generator did not write the requested map {name}"
+                ))
+            };
         }
         if run.names.is_empty() {
             return RunOutcome::Failed(
@@ -1446,7 +1460,9 @@ impl NeroxisMapGenerator {
         }
         if runs.len() == 1 {
             let args = runs.pop().unwrap_or_default();
-            return self.run_generator(version, &program, args, tx).await;
+            return self
+                .run_generator(version, &program, args, map_name.as_deref(), tx)
+                .await;
         }
 
         // Several at once, as many as the player allowed or the computer can
@@ -1466,7 +1482,7 @@ impl NeroxisMapGenerator {
         let mut runs = runs.into_iter();
         let mut running = FuturesUnordered::new();
         for args in runs.by_ref().take(limit) {
-            running.push(self.run_generator(version, &program, args, tx));
+            running.push(self.run_generator(version, &program, args, None, tx));
         }
         let mut maps = Vec::new();
         let mut failure = None;
@@ -1485,7 +1501,7 @@ impl NeroxisMapGenerator {
             // would still be writing into staging while it is removed.
             if failure.is_none() && !cancelled {
                 if let Some(args) = runs.next() {
-                    running.push(self.run_generator(version, &program, args, tx));
+                    running.push(self.run_generator(version, &program, args, None, tx));
                 }
             }
         }
@@ -2625,6 +2641,7 @@ mod tests {
     /// How a fake generator run ends.
     #[derive(Clone, Copy)]
     enum FakeEnding {
+        Succeeds,
         /// It exits with an error, as a generator that hit a bad option does.
         Fails,
         /// It waits until it is stopped.
@@ -2670,6 +2687,7 @@ mod tests {
         {
             let script = dir.join("fake_java.cmd");
             let end = match ending {
+                FakeEnding::Succeeds => "exit /b 0",
                 FakeEnding::Fails => "exit /b 1",
                 FakeEnding::Waits => "cd /d \"%TEMP%\"\r\nping -n 20 127.0.0.1 > nul",
             };
@@ -2688,6 +2706,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt as _;
             let script = dir.join("fake_java.sh");
             let end = match ending {
+                FakeEnding::Succeeds => "exit 0",
                 FakeEnding::Fails => "exit 1",
                 FakeEnding::Waits => "cd /tmp\nsleep 20",
             };
@@ -2738,6 +2757,32 @@ mod tests {
         })
         .await
         .expect("the run never got there")
+    }
+
+    #[tokio::test]
+    async fn named_generation_checks_only_the_requested_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let generator = fake_generator(temp.path(), FakeEnding::Succeeds);
+        // The script writes PARTIAL and also announces an unrelated map.
+        for requested in ["neroxis_map_generator_1.22.1_missing", PARTIAL] {
+            let mut updates = generator.generate_named(requested.into()).await;
+            let end = next_status(&mut updates, |status| {
+                matches!(
+                    status,
+                    GeneratorStatus::Generated { .. } | GeneratorStatus::Failed { .. }
+                )
+            })
+            .await;
+            if requested == PARTIAL {
+                assert!(
+                    matches!(&end, GeneratorStatus::Generated { maps } if maps == &[PARTIAL]),
+                    "{end:?}"
+                );
+            } else {
+                assert!(matches!(end, GeneratorStatus::Failed { .. }), "{end:?}");
+            }
+            assert_eq!(generator.is_installed(PARTIAL), requested == PARTIAL);
+        }
     }
 
     /// Cancel pressed while the generator is still writing the map. The

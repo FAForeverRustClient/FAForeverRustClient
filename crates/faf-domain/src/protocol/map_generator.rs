@@ -1585,12 +1585,13 @@ pub fn scrape_map_names(line: &str) -> Vec<String> {
     let mut from = 0;
     while let Some(offset) = lower[from..].find(GENERATED_MAP_PREFIX) {
         let start = from + offset;
-        // A map name runs until whitespace or a character no folder name uses.
+        // Match the version and encoded fields independently of the punctuation
+        // around them, e.g. Neroxis 1.23.1 logs "originalMapName=<name>]".
         let end = lower[start..]
-            .find(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == ',')
+            .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '.' | '-'))
             .map(|i| start + i)
             .unwrap_or(lower.len());
-        let candidate = lower[start..end].trim_end_matches(['.', ':', ')']);
+        let candidate = lower[start..end].trim_end_matches('.');
         if is_generated_map(candidate) {
             found.push(candidate.to_string());
         }
@@ -2763,6 +2764,18 @@ mod tests {
             scrape_map_names(line),
             vec!["neroxis_map_generator_1.7.7_abcdef"]
         );
+    }
+
+    #[test]
+    fn scrapes_map_names_from_neroxis_1_23_1_diagnostics() {
+        let name = "neroxis_map_generator_1.23.1_f5f2fnlrotbku_aiga";
+        for line in [
+            format!("Style: null, originalMapName={name}]"),
+            format!("{{map={name}}}"),
+            format!("<{name}>;"),
+        ] {
+            assert_eq!(scrape_map_names(&line), vec![name]);
+        }
     }
 
     #[test]
