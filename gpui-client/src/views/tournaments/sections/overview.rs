@@ -100,8 +100,9 @@ pub(super) fn render(
         event.status,
         TourneyStatus::Running | TourneyStatus::Finished
     ) {
+        // A running score is not masked, so streamer mode leaves the card out.
         let live = live_matches(event);
-        if !live.is_empty() {
+        if !live.is_empty() && !d.display.streamer {
             main = main.child(
                 page_panel(colors)
                     .child(panel_label(
