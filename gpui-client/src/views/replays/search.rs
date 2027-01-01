@@ -569,7 +569,7 @@ impl Form {
         cx: &mut Context<ReplaysView>,
     ) -> Div {
         let colors = tokens(cx).clone();
-        let [player_width, map_width, id_width, mode_width, rating_width] = vault::SEARCH_WIDTHS;
+        let [player_width, map_width, id_width, mode_width] = vault::SEARCH_WIDTHS;
         let mut primary = vec![
             vault::track(self.input_field(Field::Player, cx), player_width).into_any_element(),
             vault::track(self.input_field(Field::Map, cx), map_width).into_any_element(),
@@ -606,7 +606,7 @@ impl Form {
             },
             cx,
         );
-        primary.push(compact_field(rating_width, rating));
+        primary.push(vault::rating_track(rating));
         let submit = vault::submit_text(
             if online {
                 "replays-submit"

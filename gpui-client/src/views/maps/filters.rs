@@ -1080,8 +1080,7 @@ impl MapsView {
         let index = self.section_index();
         let form = &self.forms[index];
         let online = self.online();
-        let [name_width, author_width, rank_width, installation_width, score_width] =
-            vault::SEARCH_WIDTHS;
+        let [name_width, author_width, rank_width, installation_width] = vault::SEARCH_WIDTHS;
         let mut primary = vec![
             vault::search_field(
                 "maps.view.map",
@@ -1229,7 +1228,7 @@ impl MapsView {
             |value| format!("{value}★"),
         );
 
-        primary.push(vault::track(score, score_width).into_any_element());
+        primary.push(vault::rating_track(score));
         actions.push(
             vault::button_text("maps-more-filters", label)
                 .icon(crate::theme::icon("filter").size(px(15.)))

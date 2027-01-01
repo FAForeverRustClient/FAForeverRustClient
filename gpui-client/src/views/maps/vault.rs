@@ -20,8 +20,8 @@ use crate::theme::tokens;
 pub(in crate::views) const CONTROL_HEIGHT: Pixels = px(32.);
 /// The search panel's inputs and its submit button (`.search-panel-submit`).
 pub(in crate::views) const FIELD_HEIGHT: Pixels = px(34.);
-/// Matching column starts and wrap points for the five main vault controls.
-pub(in crate::views) const SEARCH_WIDTHS: [f32; 5] = [155., 130., 115., 130., 180.];
+/// Matching column starts and wrap points for the main text and select fields.
+pub(in crate::views) const SEARCH_WIDTHS: [f32; 4] = [155., 130., 115., 130.];
 
 /// Text and select controls share spare width and wrap at their usable size.
 /// Keep buttons at their natural width, even when the captions are translated.
@@ -33,6 +33,14 @@ pub(in crate::views) fn track(control: impl IntoElement, basis: f32) -> Div {
         .min_w_0()
         .max_w_full()
         .child(control)
+}
+
+/// Leave room for the range readout, then give spare width to the text fields.
+pub(in crate::views) fn rating_track(control: impl IntoElement) -> AnyElement {
+    track(control, 180.)
+        .flex_grow(0.6)
+        .max_w(px(256.))
+        .into_any_element()
 }
 
 pub(in crate::views) fn search_field(

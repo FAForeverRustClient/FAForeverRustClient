@@ -132,8 +132,7 @@ impl Render for ModsView {
 
 impl ModsView {
     fn vault_search(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let [name_width, scope_width, creator_width, rank_width, score_width] =
-            vault::SEARCH_WIDTHS;
+        let [name_width, scope_width, creator_width, rank_width] = vault::SEARCH_WIDTHS;
         let mut primary = vec![
             vault::search_field(
                 "mods.view.mod",
@@ -191,15 +190,11 @@ impl ModsView {
                 rank_width,
             )
             .into_any_element(),
-            vault::track(
-                rating_fields(
-                    "mods-review-score",
-                    &self.fields.rating_min,
-                    &self.fields.rating_max,
-                ),
-                score_width,
-            )
-            .into_any_element(),
+            vault::rating_track(rating_fields(
+                "mods-review-score",
+                &self.fields.rating_min,
+                &self.fields.rating_max,
+            )),
         ];
         let mut actions = vec![vault::submit("mods-search")
             .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx)))
@@ -466,15 +461,11 @@ impl ModsView {
                 130.,
             )
             .into_any_element(),
-            vault::track(
-                rating_fields(
-                    "installed-mods-review-score",
-                    &self.library_rating_min,
-                    &self.library_rating_max,
-                ),
-                175.,
-            )
-            .into_any_element(),
+            vault::rating_track(rating_fields(
+                "installed-mods-review-score",
+                &self.library_rating_min,
+                &self.library_rating_max,
+            )),
         ];
         let mut secondary: Vec<_> = LIBRARY_CATEGORIES
             .into_iter()
