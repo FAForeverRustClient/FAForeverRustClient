@@ -1,19 +1,11 @@
 use faf_domain::state::tourney::{
-    BracketKind, Competition, Currency, Prize, RatingGate, SeriesColour, TourneyCategory,
-    TourneyStatus,
+    BracketKind, Competition, Currency, Prize, RatingGate, SeriesColour, TourneyStatus,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 use crate::i18n::{language, t, t_args, t_count};
 use crate::theme::Tokens;
-
-pub(super) fn category_key(category: TourneyCategory) -> &'static str {
-    match category {
-        TourneyCategory::Official => "tournaments.list.official",
-        TourneyCategory::Community => "tournaments.list.community",
-    }
-}
 
 /// A stage and its tone. Green is the one thing going on right now; every other
 /// stage is a fact, not a warning, and stays in grey.

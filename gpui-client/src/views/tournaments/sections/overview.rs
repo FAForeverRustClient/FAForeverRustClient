@@ -167,7 +167,7 @@ pub(super) fn render(
                 }),
         );
     }
-    main = main.child(format_panel(event, d.narrow_rules, colors));
+    main = main.child(format_panel(event, d, cx));
     let gallery = event
         .desc_images
         .iter()
@@ -317,55 +317,73 @@ pub(super) fn render(
             colors,
         ));
     }
-    if !event.rewards.trim().is_empty() {
-        let total = event.prize.map(present::prize_text).unwrap_or_default();
+    let total = event.prize.map(present::prize_text).unwrap_or_default();
+    if !event.rewards.trim().is_empty() || !total.is_empty() {
         let (groups, notes) = super::rewards::split(&event.rewards, &total);
-        if !groups.is_empty() || !notes.is_empty() {
-            let several = groups.len() > 1;
-            aside =
-                aside.child(
-                    page_panel(colors)
-                        .child(
-                            div()
-                                .flex()
-                                .items_baseline()
-                                .gap(colors.space(3))
-                                .child(
-                                    panel_label(
-                                        "tourney-rewards",
-                                        t("tournaments.overview.rewards"),
-                                        colors,
-                                    )
-                                    .flex_1(),
+        if !groups.is_empty() || !notes.is_empty() || !total.is_empty() {
+            let (notes, pictures) = take_pictures(&notes);
+            let notes = notes.trim();
+            // With no placement to lead, what is written is the reward itself.
+            let plain = groups.is_empty();
+            aside = aside.child(
+                page_panel(colors)
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(colors.space(3))
+                            .child(
+                                panel_label(
+                                    "tourney-rewards",
+                                    t("tournaments.overview.rewards"),
+                                    colors,
                                 )
-                                .when(!total.is_empty(), |row| {
-                                    row.child(
-                                        div()
-                                            .text_size(px(20.))
-                                            .line_height(px(26.))
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(colors.color("league-gold"))
-                                            .child(total),
-                                    )
-                                }),
-                        )
-                        .children(groups.into_iter().enumerate().map(|(index, group)| {
-                            reward_group(index, group, several, base, colors)
-                        }))
-                        .when(!notes.is_empty(), |p| {
-                            p.child(
-                                div()
-                                    .text_size(px(13.))
-                                    .line_height(relative(1.5))
-                                    .text_color(colors.muted)
-                                    .child(rich_document(
-                                        "tourney-reward-description",
-                                        &as_typed(&notes),
-                                        base,
-                                    )),
+                                .flex_1(),
                             )
-                        }),
-                );
+                            .when(!total.is_empty(), |row| {
+                                row.child(
+                                    div()
+                                        .text_size(px(20.))
+                                        .line_height(px(26.))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(colors.color("league-gold"))
+                                        .child(total),
+                                )
+                            }),
+                    )
+                    .children(groups.into_iter().enumerate().map(|(index, group)| {
+                        reward_group(index, group, base, colors).when(index > 0, |group| {
+                            group
+                                .mt(px(4.))
+                                .pt(px(16.))
+                                .border_t_1()
+                                .border_color(colors.border_strong)
+                        })
+                    }))
+                    .when(!notes.is_empty(), |p| {
+                        p.child(
+                            div()
+                                .line_height(relative(1.5))
+                                .map(|text| {
+                                    if plain {
+                                        text.text_size(px(14.))
+                                    } else {
+                                        text.pt(px(12.))
+                                            .border_t_1()
+                                            .border_color(colors.border)
+                                            .text_size(px(12.))
+                                            .text_color(colors.muted)
+                                    }
+                                })
+                                .child(rich_document(
+                                    "tourney-reward-description",
+                                    &as_typed(notes),
+                                    base,
+                                )),
+                        )
+                    })
+                    .children(reward_pictures("notes", &pictures, base, colors)),
+            );
         }
     }
     if !event.sponsors.trim().is_empty() {
@@ -506,44 +524,68 @@ fn quiet_label(id: &'static str, label: String, colors: &Tokens) -> Stateful<Div
         .text_color(colors.muted)
 }
 
-/// The rewards of one bracket: its name with the avatar that goes with it, then
-/// its places. With several brackets each is a box of its own.
-fn reward_group(
-    index: usize,
-    group: rewards::RewardGroup,
-    boxed: bool,
+/// The avatars that are won, each on a plate of the same size: they are 40 by
+/// 20 pixels, and blown up further they only get blurred.
+fn reward_pictures(
+    id: &str,
+    pictures: &[super::prose::Picture],
     base: &str,
     colors: &Tokens,
-) -> Div {
+) -> Option<Div> {
+    (!pictures.is_empty()).then(|| {
+        div()
+            .flex()
+            .flex_wrap()
+            .flex_none()
+            .max_w_full()
+            .gap(px(6.))
+            .children(pictures.iter().enumerate().filter_map(|(index, source)| {
+                picture_box(
+                    SharedString::from(format!("tourney-reward-picture-{id}-{index}")),
+                    source,
+                    size(px(56.), px(28.)),
+                    base,
+                )
+                .map(|picture| {
+                    div()
+                        .flex_none()
+                        .p(px(5.))
+                        .rounded(colors.radius("md"))
+                        .border_1()
+                        .border_color(colors.border)
+                        .bg(colors.surface)
+                        .child(picture)
+                })
+            }))
+    })
+}
+
+/// The rewards of one bracket: its name with the avatar that goes with it, then
+/// its places. Several brackets share the same columns, so their sums compare.
+fn reward_group(index: usize, group: rewards::RewardGroup, base: &str, colors: &Tokens) -> Div {
     let titled = !group.title.is_empty() || !group.pictures.is_empty();
     div()
         .flex()
         .flex_col()
         .min_w_0()
-        .when(boxed, |panel| {
-            panel
-                .p(px(14.))
-                .bg(colors.surface)
-                .border_1()
-                .border_color(colors.border)
-                .rounded(colors.radius("md"))
-        })
-        .when(titled, |panel| {
+        .when(titled || !group.note.is_empty(), |panel| {
             panel.child(
                 div()
                     .flex()
                     .items_center()
                     .gap(colors.space(3))
-                    .pb(px(10.))
+                    .pb(px(8.))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(
-                                heading(("tourney-reward-group", index), group.title)
-                                    .text_size(px(15.))
-                                    .line_height(px(20.)),
-                            )
+                            .when(!group.title.is_empty(), |text| {
+                                text.child(
+                                    heading(("tourney-reward-group", index), group.title)
+                                        .text_size(px(14.))
+                                        .line_height(px(20.)),
+                                )
+                            })
                             .when(!group.note.is_empty(), |text| {
                                 text.child(
                                     muted(group.note.clone(), colors)
@@ -552,34 +594,25 @@ fn reward_group(
                                 )
                             }),
                     )
-                    .children(
-                        group
-                            .pictures
-                            .iter()
-                            .enumerate()
-                            .filter_map(|(picture, source)| {
-                                picture_box(
-                                    SharedString::from(format!(
-                                        "tourney-reward-picture-{index}-{picture}"
-                                    )),
-                                    source,
-                                    size(px(80.), px(40.)),
-                                    base,
-                                )
-                            }),
-                    ),
+                    .children(reward_pictures(
+                        &format!("group-{index}"),
+                        &group.pictures,
+                        base,
+                        colors,
+                    )),
             )
         })
-        .when(!titled && !group.note.is_empty(), |panel| {
-            panel.child(muted(group.note.clone(), colors).text_size(px(12.)))
-        })
-        .children(group.places.into_iter().enumerate().map(|(row, reward)| {
-            reward_row(index * 100 + row, reward, base, colors).when(row > 0 || titled, |line| {
-                line.border_t_1().border_color(colors.border)
-            })
-        }))
+        .children(
+            group
+                .places
+                .into_iter()
+                .enumerate()
+                .map(|(row, reward)| reward_row(index * 100 + row, reward, base, colors)),
+        )
 }
 
+/// One placement: the place, what it wins, and the money in a column of its own.
+/// Every row is built alike, whether an event gives money, an avatar or both.
 fn reward_row(index: usize, reward: rewards::Reward, base: &str, colors: &Tokens) -> Div {
     let medal = match (reward.top, reward.place) {
         (false, 1) => colors.color("league-gold"),
@@ -587,18 +620,23 @@ fn reward_row(index: usize, reward: rewards::Reward, base: &str, colors: &Tokens
         (false, 3) => colors.color("league-bronze"),
         _ => colors.subtle,
     };
-    let place = reward.place.to_string();
+    let first = !reward.top && reward.place == 1;
+    let number = reward.place.to_string();
     let place = if reward.top {
-        t_args("tournaments.overview.rewardTop", &[("count", &place)])
+        t_args("tournaments.overview.rewardTop", &[("count", &number)])
     } else {
-        place
+        number.clone()
     };
+    let money_only = reward.rest.trim().is_empty();
     div()
         .flex()
         .items_center()
         .gap(px(10.))
-        .min_h(px(40.))
+        .min_h(px(42.))
+        .px(px(8.))
         .py(px(6.))
+        .rounded(colors.radius("md"))
+        .when(first, |row| row.bg(medal.opacity(0.08)))
         .child(
             div()
                 .flex_none()
@@ -612,40 +650,49 @@ fn reward_row(index: usize, reward: rewards::Reward, base: &str, colors: &Tokens
                 .border_color(medal.opacity(0.45))
                 .bg(medal.opacity(0.16))
                 .text_color(medal)
+                .text_size(px(13.))
                 .rounded(colors.radius("sm"))
                 .font_weight(FontWeight::BOLD)
                 .child(place),
         )
-        .child(div().min_w_0().flex_1().text_size(px(13.)).when(
-            !reward.rest.is_empty(),
-            |description| {
-                description.child(rich_document(
-                    ("tourney-reward-place", index),
-                    &reward.rest,
-                    base,
-                ))
-            },
-        ))
-        .children(
-            reward
-                .pictures
-                .iter()
-                .enumerate()
-                .filter_map(|(picture, source)| {
-                    picture_box(
-                        SharedString::from(format!("tourney-place-picture-{index}-{picture}")),
-                        source,
-                        size(px(64.), px(32.)),
-                        base,
-                    )
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .map(|text| {
+                    if money_only && !reward.top {
+                        text.text_color(colors.muted).child(t_args(
+                            "tournaments.overview.rewardPlace",
+                            &[("place", &number)],
+                        ))
+                    } else if money_only {
+                        text
+                    } else {
+                        text.child(rich_document(
+                            ("tourney-reward-place", index),
+                            &reward.rest,
+                            base,
+                        ))
+                    }
                 }),
         )
+        .children(reward_pictures(
+            &format!("place-{index}"),
+            &reward.pictures,
+            base,
+            colors,
+        ))
         .when(!reward.cash.is_empty(), |row| {
             row.child(
                 div()
                     .flex_none()
+                    .min_w(px(56.))
+                    .text_right()
                     .text_size(px(16.))
                     .font_weight(FontWeight::SEMIBOLD)
+                    .when(first, |cash| cash.text_color(medal))
                     .child(reward.cash),
             )
         })
@@ -728,44 +775,62 @@ fn format_cell(label: String, value: String, more: Option<String>, colors: &Toke
 
 /// A titled list: what each line is on the left, its value on the right. A line
 /// without a value is a sentence of its own.
-fn fact_list(label: String, rows: Vec<(String, String)>, colors: &Tokens) -> Div {
+/// How many rows a list of facts shows before the rest is folded away.
+const FACT_ROWS: usize = 5;
+
+fn fact_list(
+    key: &'static str,
+    rows: Vec<(String, String)>,
+    d: &DetailContext<'_>,
+    cx: &App,
+) -> Div {
+    let colors = d.colors;
+    let hidden = rows.len().saturating_sub(FACT_ROWS);
+    let open = d.toggled(key, cx);
+    let shown = if open { rows.len() } else { FACT_ROWS };
     div()
         .flex()
         .flex_col()
         .min_w_0()
         .child(
-            muted(label, colors)
+            muted(t(key), colors)
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .mb(px(4.)),
         )
-        .children(rows.into_iter().enumerate().map(|(index, (name, value))| {
-            div()
-                .flex()
-                .items_baseline()
-                .gap(colors.space(3))
-                .py(px(5.))
-                .text_size(px(13.))
-                .line_height(px(19.))
-                .when(index > 0, |row| {
-                    row.border_t_1().border_color(colors.border)
-                })
-                .child(
+        .children(
+            rows.into_iter()
+                .take(shown)
+                .enumerate()
+                .map(|(index, (name, value))| {
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .when(value.is_empty(), |name| name.text_color(colors.muted))
-                        .child(name),
-                )
-                .when(!value.is_empty(), |row| {
-                    row.child(
-                        div()
-                            .flex_none()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(value),
-                    )
-                })
-        }))
+                        .flex()
+                        .items_baseline()
+                        .gap(colors.space(3))
+                        .py(px(5.))
+                        .text_size(px(13.))
+                        .line_height(px(19.))
+                        .when(index > 0, |row| {
+                            row.border_t_1().border_color(colors.border)
+                        })
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .when(value.is_empty(), |name| name.text_color(colors.muted))
+                                .child(name),
+                        )
+                        .when(!value.is_empty(), |row| {
+                            row.child(
+                                div()
+                                    .flex_none()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(value),
+                            )
+                        })
+                }),
+        )
+        .children(d.more(key, hidden, open))
 }
 
 /// The days of the event, one to a line, the first with its starting time.
@@ -797,12 +862,36 @@ fn schedule_rows(event: &Tourney) -> Vec<(String, String)> {
 
 /// The format in columns with a rule between them: who plays how, how long the
 /// matches are, and on which days. Below each other where there is no room.
-fn format_panel(event: &Tourney, narrow: bool, colors: &Tokens) -> Div {
+fn format_panel(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
+    let (narrow, colors) = (d.narrow_rules, d.colors);
     let mut facts = div().flex().flex_col().min_w_0().gap(px(14.)).children(
         format_cells(event)
             .into_iter()
             .map(|(label, value)| format_cell(t(label), value, None, colors)),
     );
+    // Who may enter and how many fit: questions until it has begun.
+    for (label, value) in [
+        (
+            "tournaments.section.players",
+            if event.status == TourneyStatus::Signup {
+                present::field_limits(
+                    event.competition == Competition::FreeForAll || event.team_size == 1,
+                    event.min_teams,
+                    event.max_teams,
+                )
+            } else {
+                String::new()
+            },
+        ),
+        (
+            "tournaments.overview.ratingRequirements",
+            present::rating_line(&event.rating),
+        ),
+    ] {
+        if !value.is_empty() {
+            facts = facts.child(format_cell(t(label), value, None, colors));
+        }
+    }
     if event.stop_at_alive > 0 {
         let progress = if event.early_finish.is_some() {
             Some(t("tournaments.overview.stopAtReached"))
@@ -831,7 +920,7 @@ fn format_panel(event: &Tourney, narrow: bool, colors: &Tokens) -> Div {
     ]
     .into_iter()
     .filter(|(_, rows)| !rows.is_empty())
-    .map(|(label, rows)| fact_list(t(label), rows, colors));
+    .map(|(label, rows)| fact_list(label, rows, d, cx));
     let strip = div()
         .flex()
         .when(narrow, |strip| strip.flex_col().gap(px(14.)))
@@ -1395,7 +1484,10 @@ fn match_plan(event: &Tourney) -> Vec<(String, String)> {
     rows
 }
 
-pub(super) fn stats(event: &Tourney, colors: &Tokens) -> Div {
+/// The event in numbers, in three parts: its size and what has been played as
+/// one row of figures, then what was played on, and who brought the most rating.
+pub(super) fn stats(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Div {
+    let colors = d.colors;
     let solo = event.team_size == 1 || event.formation == Formation::Solo;
     let ratings = event
         .players
@@ -1453,134 +1545,85 @@ pub(super) fn stats(event: &Tourney, colors: &Tokens) -> Div {
         }
     }
     let played = maps.values().filter(|(_, uses)| *uses > 0).count();
-    let mut counts = vec![("tournaments.stats.signups", event.players.len(), None)];
-    if !solo {
-        counts.extend([
-            (
-                "tournaments.stats.onTeams",
-                on_teams,
-                Some("tournaments.stats.onTeamsSub"),
-            ),
-            ("tournaments.stats.teams", full_teams.len(), None),
-        ]);
-    }
-    counts.extend([
-        ("tournaments.stats.series", series, None),
+    let average = (!ratings.is_empty()).then(|| {
+        let sum = ratings.iter().map(|&r| f64::from(r)).sum::<f64>();
+        t_args(
+            "tournaments.stats.signupsSub",
+            &[
+                (
+                    "rating",
+                    &((sum / ratings.len() as f64 + 0.5).floor() as i32).to_string(),
+                ),
+                ("count", &ratings.len().to_string()),
+            ],
+        )
+    });
+    // What an event has none of is left out, so no figure is a bare zero.
+    let figures = [
+        (
+            "tournaments.stats.signups",
+            event.players.len(),
+            average.unwrap_or_default(),
+        ),
+        (
+            "tournaments.stats.teams",
+            if solo { 0 } else { full_teams.len() },
+            format!("{on_teams} · {}", t("tournaments.stats.onTeams")),
+        ),
+        ("tournaments.stats.series", series, String::new()),
         (
             "tournaments.stats.games",
             games,
-            Some("tournaments.stats.gamesSub"),
+            t("tournaments.stats.gamesSub"),
         ),
-    ]);
-    counts.extend(
-        [
-            ("tournaments.stats.mapsInDb", event.map_db.len()),
-            ("tournaments.stats.mapsPlayed", played),
-            ("tournaments.stats.vetoes", vetoes),
-            ("tournaments.stats.forfeits", forfeits),
-        ]
-        .into_iter()
-        .filter(|(_, value)| *value > 0)
-        .map(|(key, value)| (key, value, None)),
+        ("tournaments.stats.vetoes", vetoes, String::new()),
+        (
+            "tournaments.stats.forfeits",
+            forfeits,
+            if walkovers > 0 {
+                t_count("tournaments.stats.forfeitsSub", walkovers as i64)
+            } else {
+                String::new()
+            },
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, value, _)| *value > 0)
+    .collect::<Vec<_>>();
+    let columns = figures.len().clamp(1, if d.narrow { 3 } else { 6 });
+    let mut contents = stack(colors).gap(colors.space(4)).child(
+        div()
+            .id("tourney-stats-numbers")
+            .role(Role::List)
+            .aria_label(t("tournaments.stats.numbers"))
+            .grid()
+            .grid_cols(columns as u16)
+            .gap(colors.space(3))
+            .children(figures.into_iter().map(|(key, value, note)| {
+                page_panel(colors)
+                    .gap(px(2.))
+                    .px(px(16.))
+                    .pt(px(14.))
+                    .pb(px(14.))
+                    .child(
+                        muted(t(key), colors)
+                            .text_size(px(12.))
+                            .line_height(px(17.)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(26.))
+                            .line_height(px(34.))
+                            .font_weight(FontWeight::BOLD)
+                            .child(value.to_string()),
+                    )
+                    .when(!note.is_empty(), |cell| {
+                        cell.child(muted(note, colors).text_size(px(12.)).line_height(px(17.)))
+                    })
+            })),
     );
-    let mut contents = stack(colors);
-    if let Some(champion) = &event.champion_team_id {
-        contents = contents.child(
-            panel(colors)
-                .child(heading(
-                    "tourney-stats-champion",
-                    t("tournaments.overview.champion"),
-                ))
-                .child(
-                    div()
-                        .text_size(px(20.))
-                        .child(name_of(event, Some(champion))),
-                ),
-        );
-    }
-    contents = contents.child(
-        panel(colors)
-            .child(heading(
-                "tourney-stats-numbers",
-                t("tournaments.stats.numbers"),
-            ))
-            .child(
-                actions(colors).children(counts.into_iter().map(|(key, count, sub)| {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(colors.space(1))
-                        .p(colors.space(2))
-                        .min_w(px(108.))
-                        .rounded(colors.radius("sm"))
-                        .bg(colors.surface_raised)
-                        .child(
-                            div()
-                                .text_size(px(20.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(count.to_string()),
-                        )
-                        .child(muted(t(key), colors))
-                        .children(sub.map(|sub| {
-                            div()
-                                .max_w(px(140.))
-                                .text_size(px(11.))
-                                .text_color(colors.muted)
-                                .child(t(sub))
-                        }))
-                })),
-            )
-            .when(!ratings.is_empty(), |p| {
-                let average = (ratings.iter().map(|&r| f64::from(r)).sum::<f64>()
-                    / ratings.len() as f64
-                    + 0.5)
-                    .floor() as i32;
-                p.child(muted(
-                    t_args(
-                        "tournaments.stats.signupsSub",
-                        &[
-                            ("rating", &average.to_string()),
-                            ("count", &ratings.len().to_string()),
-                        ],
-                    ),
-                    colors,
-                ))
-            })
-            .when(walkovers > 0, |p| {
-                p.child(muted(
-                    t_count("tournaments.stats.forfeitsSub", walkovers as i64),
-                    colors,
-                ))
-            }),
-    );
-    if !solo && !full_teams.is_empty() {
-        let mut totals = full_teams
-            .into_iter()
-            .map(|team| (team.display_name(&event.players), event.team_rating(team)))
-            .collect::<Vec<_>>();
-        totals.sort_by_key(|(_, rating)| std::cmp::Reverse(*rating));
-        contents = contents.child(
-            panel(colors)
-                .child(heading(
-                    "tourney-stats-team-ratings",
-                    t("tournaments.stats.teamRatings"),
-                ))
-                .children(
-                    totals
-                        .into_iter()
-                        .take(8)
-                        .enumerate()
-                        .map(|(i, (name, rating))| {
-                            actions(colors)
-                                .child(muted((i + 1).to_string(), colors))
-                                .child(div().flex_1().child(name))
-                                .child(rating.to_string())
-                        }),
-                )
-                .child(muted(t("tournaments.stats.teamRatingsNote"), colors)),
-        );
-    }
-    if !maps.is_empty() {
+    let maps_panel = (played > 0).then(|| {
+        let len = maps.len();
         let mut rows = maps
             .into_values()
             .map(|(name, count)| (name.to_owned(), count))
@@ -1589,81 +1632,75 @@ pub(super) fn stats(event: &Tourney, colors: &Tokens) -> Div {
             b.1.cmp(&a.1)
                 .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
         });
-        let max = rows[0].1.max(1);
-        let len = rows.len();
-        let mut buckets = BTreeMap::new();
-        for (_, count) in &rows {
-            *buckets.entry(*count).or_insert(0i64) += 1;
-        }
-        let buckets = buckets
-            .into_iter()
-            .rev()
-            .map(|(times, count)| {
-                if times == 0 {
-                    t_count("tournaments.stats.bucketNever", count)
-                } else {
-                    t_plural(
-                        "tournaments.stats.bucketPlayed",
-                        count,
-                        &[("times", &times.to_string())],
-                    )
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" · ");
-        let palette = colors.clone();
-        contents = contents.child(
-            panel(colors)
-                .child(heading(
-                    "tourney-stats-map-use",
-                    t("tournaments.stats.mapUsage"),
-                ))
-                .child(muted(
-                    t_args(
-                        "tournaments.stats.mapSummary",
-                        &[
-                            ("count", &len.to_string()),
-                            ("played", &played.to_string()),
-                            ("unused", &(len - played).to_string()),
-                        ],
+        page_panel(colors)
+            .child(
+                div()
+                    .child(panel_label(
+                        "tourney-stats-map-use",
+                        t("tournaments.stats.mapUsage"),
+                        colors,
+                    ))
+                    .child(
+                        muted(
+                            t_plural(
+                                "tournaments.stats.mapSummary",
+                                len as i64,
+                                &[
+                                    ("played", &played.to_string()),
+                                    ("unused", &(len - played).to_string()),
+                                ],
+                            ),
+                            colors,
+                        )
+                        .text_size(px(12.)),
                     ),
-                    colors,
-                ))
-                .child(muted(buckets, colors))
-                .child(crate::scrollbars::uniform(
-                    uniform_list("tourney-stats-maps", len, move |range, _, _| {
-                        range
-                            .map(|i| {
-                                let (name, count) = &rows[i];
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(palette.space(2))
-                                    .h(px(32.))
-                                    .child(div().flex_1().truncate().child(name.clone()))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .h(palette.space(2))
-                                            .bg(palette.surface_raised)
-                                            .rounded(palette.radius("sm"))
-                                            .child(
-                                                div()
-                                                    .h_full()
-                                                    .w(relative(*count as f32 / max as f32))
-                                                    .bg(palette.accent)
-                                                    .rounded(palette.radius("sm")),
-                                            ),
-                                    )
-                                    .child(div().w(px(36.)).text_right().child(count.to_string()))
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                    .h(px((len as f32 * 32.).min(384.))),
-                    None,
-                )),
-        );
-    }
+            )
+            .child(bar_rows("tourney-stats-maps", rows, 10, d, cx))
+    });
+    let teams_panel = (!solo && !full_teams.is_empty()).then(|| {
+        let mut totals = full_teams
+            .into_iter()
+            .map(|team| {
+                (
+                    team.display_name(&event.players),
+                    event.team_rating(team).max(0) as usize,
+                )
+            })
+            .collect::<Vec<_>>();
+        totals.sort_by_key(|(_, rating)| std::cmp::Reverse(*rating));
+        page_panel(colors)
+            .child(
+                div()
+                    .child(panel_label(
+                        "tourney-stats-team-ratings",
+                        t("tournaments.stats.teamRatings"),
+                        colors,
+                    ))
+                    .child(
+                        muted(t("tournaments.stats.teamRatingsNote"), colors).text_size(px(12.)),
+                    ),
+            )
+            .child(bar_rows("tourney-stats-teams", totals, 10, d, cx))
+    });
+    contents = contents.child(
+        div()
+            .flex()
+            .items_start()
+            .gap(colors.space(4))
+            .when(d.narrow, |row| row.flex_col())
+            .children(
+                [maps_panel, teams_panel]
+                    .into_iter()
+                    .flatten()
+                    .map(|panel| {
+                        if d.narrow {
+                            panel.w_full()
+                        } else {
+                            panel.flex_1()
+                        }
+                    }),
+            ),
+    );
     contents
 }
 

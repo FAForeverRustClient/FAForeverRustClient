@@ -291,7 +291,6 @@ fn round_block(
                     )
                     .text_size(px(12.)),
                 )
-                .child(div().flex_1())
                 .child(pools::round_tools(
                     event,
                     (side, number),

@@ -11,18 +11,21 @@ use gpui_kit::component::WindowExt;
 use super::*;
 use presentation::{column_label, columns, deepest_round, division, phantom, pitches};
 
-/// A round column as wide as the web's (`flex: 1 0 264px`, grown by the
-/// organiser's round controls in its header to about 304).
-const COLUMN_WIDTH: f32 = 264.;
-const ORGANISER_COLUMN_WIDTH: f32 = 304.;
+/// The least a round column is given, and with the organiser's round controls in
+/// its header.
+const COLUMN_WIDTH: f32 = 300.;
+const ORGANISER_COLUMN_WIDTH: f32 = 340.;
+/// A short bracket spreads over the page, but no card gets wider than reads well.
+const WIDEST_COLUMN: f32 = 440.;
 /// The web's column padding, and the elbow a column with lines into it adds
 /// on the left (`--col-pad`, `--elbow`).
 const COLUMN_PAD: f32 = 14.;
 const ELBOW: f32 = 20.;
-const CARD_HEIGHT: f32 = 86.;
-const PITCH: f32 = 108.;
-const ROW_CENTERS: [f32; 2] = [15., 43.5];
-const PAIR_CENTER: f32 = 29.5;
+const ROW_HEIGHT: f32 = 32.;
+const CARD_HEIGHT: f32 = 98.;
+const PITCH: f32 = 124.;
+const ROW_CENTERS: [f32; 2] = [1. + ROW_HEIGHT / 2., 1. + ROW_HEIGHT * 1.5];
+const PAIR_CENTER: f32 = 1. + ROW_HEIGHT;
 /// The most rows drawn at their full height: a field of 32. Taller boards
 /// scroll inside themselves, and only draw what shows.
 const FULL_ROWS: usize = 16;
@@ -42,14 +45,18 @@ pub(super) fn card_width(width: f32, column: usize) -> f32 {
     width - inset(column) - COLUMN_PAD
 }
 
-/// The column width for a board: wider where the organiser's round controls
-/// share the header.
-pub(super) fn column_width(organiser: bool) -> f32 {
-    if organiser {
+/// The column width for boards of up to `rounds` columns in a page of `width`:
+/// they share out the page, and scroll where that leaves a card too little. The
+/// organiser's round controls need more of the header.
+pub(super) fn column_width(organiser: bool, rounds: usize, width: Pixels) -> f32 {
+    let least = if organiser {
         ORGANISER_COLUMN_WIDTH
     } else {
         COLUMN_WIDTH
-    }
+    };
+    // The page keeps a scrollbar's width free at its right edge.
+    let share = (f32::from(width) - 24.) / rounds.max(1) as f32;
+    share.floor().clamp(least, WIDEST_COLUMN)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -423,7 +430,7 @@ impl Card {
                     .flex()
                     .items_center()
                     .gap(colors.space(2))
-                    .h(px(28.))
+                    .h(px(ROW_HEIGHT))
                     .flex_none()
                     .border_l_2()
                     .border_color(colors.accent.opacity(0.))
@@ -431,7 +438,7 @@ impl Card {
                         row.border_color(colors.accent)
                     })
                     .pl(px(6.))
-                    .text_size(px(12.))
+                    .text_size(px(13.))
                     .child(
                         div()
                             .w(px(20.))
@@ -463,7 +470,7 @@ impl Card {
                     .child(
                         div()
                             .id(("bracket-score", slot))
-                            .w(px(30.))
+                            .w(px(34.))
                             .h_full()
                             .flex_none()
                             .flex()
@@ -563,7 +570,6 @@ impl MatchTools {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(1.))
             .children(replay_menu(
                 &self.replays,
                 self.hide_count,
@@ -858,6 +864,8 @@ pub(super) fn replay_menu(
             .icon(crate::theme::icon("play").size(px(12.)).text_color(tone))
             .compact()
             .h(px(22.))
+            .min_w(px(22.))
+            .px(px(3.))
             .ghost()
     };
     let core = core.clone();
@@ -1019,6 +1027,20 @@ pub(super) fn render(
         if sides.is_empty() {
             continue;
         }
+        // The boards of one tree are ruled alike, by the one with most rounds.
+        let column_width = column_width(
+            organiser,
+            sides
+                .iter()
+                .map(|side| {
+                    side.iter()
+                        .filter(|column| column.matches.iter().any(|entry| !phantom(entry)))
+                        .count()
+                })
+                .max()
+                .unwrap_or(1),
+            d.width,
+        );
         let has_losers = sides
             .iter()
             .flatten()
@@ -1071,7 +1093,7 @@ pub(super) fn render(
                             .min_w_0()
                             .flex_1()
                             .truncate()
-                            .text_size(px(12.)),
+                            .text_size(px(13.)),
                     );
                 if organiser
                     && current.is_some()
@@ -1125,7 +1147,7 @@ pub(super) fn render(
                         .gap(colors.space(1))
                         .child(
                             actions(colors)
-                                .w(px(card_width(column_width(organiser), 1)))
+                                .w(px(card_width(column_width, 1)))
                                 .flex_nowrap()
                                 .gap(px(6.))
                                 .child(
@@ -1158,7 +1180,7 @@ pub(super) fn render(
                                 )),
                         )
                         .child(Card::for_match(event, entry, state, d).render(
-                            card_width(column_width(organiser), 1),
+                            card_width(column_width, 1),
                             colors,
                             cx,
                         ))
@@ -1193,7 +1215,7 @@ pub(super) fn render(
                 )
                 .child(board(
                     key,
-                    column_width(organiser),
+                    column_width,
                     headers,
                     cards,
                     pitch,

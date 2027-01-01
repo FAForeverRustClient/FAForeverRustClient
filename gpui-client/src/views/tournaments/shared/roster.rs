@@ -393,19 +393,69 @@ impl Column {
         }
     }
 
-    fn cell(self, cell: Div) -> Div {
-        match self {
-            Self::Rank => cell.w(px(32.)).flex_none(),
-            Self::Rating => cell.w(px(64.)).flex_none(),
-            Self::Action => cell.w(px(76.)).flex_none(),
-            // As wide as they need, no wider: in a wide window the facts of one
-            // player would otherwise end up a hand's breadth apart.
-            Self::Player => cell.flex_1().min_w(px(76.)).max_w(px(280.)),
-            Self::Team => cell.flex_1().min_w_0().max_w(px(240.)),
-            Self::Discord => cell.flex_1().min_w_0().max_w(px(200.)),
-            Self::Standing => cell.flex_1().min_w_0().max_w(px(220.)),
-        }
+    /// As wide as its longest entry, give or take: a row then shares out what is
+    /// left evenly between its columns, and no two are further apart than others.
+    fn width(self, rows: &[RosterRow]) -> Pixels {
+        let text = |text: &str| text.chars().count() as f32 * 7.4;
+        let longest = |of: &dyn Fn(&RosterRow) -> f32| rows.iter().map(of).fold(0., f32::max);
+        let content: f32 = match self {
+            Self::Rank => 24.,
+            Self::Rating => longest(&|row| {
+                let capped = row.player.rating_actual.is_some()
+                    && row.player.rating_actual != row.player.rating;
+                if capped {
+                    84.
+                } else {
+                    34.
+                }
+            }),
+            Self::Action => 64.,
+            Self::Player => longest(&|row| {
+                let player = &row.player;
+                let marks = [player.pending, player.late, player.manual]
+                    .into_iter()
+                    .filter(|mark| *mark)
+                    .count() as f32;
+                let note = if player.note.is_empty() {
+                    0.
+                } else {
+                    text(&player.note) + 18.
+                };
+                56. + text(&player.name) + note + marks * 64.
+            })
+            .min(340.),
+            Self::Team => longest(&|row| row.team.as_deref().map_or(20., text)).min(260.),
+            Self::Discord => longest(&|row| text(&row.player.discord) + 20.).min(220.),
+            Self::Standing => longest(&|row| {
+                let seed = if row.seed.is_some() { 56. } else { 0. };
+                let checked = if row.checked_in { 92. } else { 0. };
+                let place = if row.place.is_some() { 76. } else { 0. };
+                seed + checked + place
+            }),
+        };
+        px(content.max(text(&t(self.label()))) + 16.)
     }
+}
+
+/// The cells of one row: the rank, and the rest spread over the row with the
+/// same space between any two.
+fn cells<E: IntoElement>(
+    columns: &[(Column, Pixels)],
+    mut cell: impl FnMut(usize, Column, Div) -> E,
+) -> Div {
+    let mut made = columns.iter().enumerate().map(|(index, &(column, width))| {
+        cell(index, column, div().w(width).min_w_0().overflow_hidden()).into_any_element()
+    });
+    let rank = made.next();
+    div().flex().w_full().items_center().children(rank).child(
+        div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .justify_between()
+            .children(made),
+    )
 }
 
 struct RosterRow {
@@ -480,6 +530,10 @@ impl PlayerTable<'_> {
                 }
             })
             .collect();
+        let columns: Vec<_> = columns
+            .into_iter()
+            .map(|column| (column, column.width(&rows)))
+            .collect();
         let core = core.clone();
         let len = rows.len();
         // Rows end before the scrollbar, so their rules never run through it.
@@ -493,7 +547,7 @@ impl PlayerTable<'_> {
             .role(Role::Row)
             .border_b_1()
             .border_color(colors.border)
-            .children(columns.iter().copied().enumerate().map(|(index, column)| {
+            .child(cells(&columns, |index, column, cell| {
                 let label = if matches!(column, Column::Action) {
                     self.action
                         .as_ref()
@@ -501,16 +555,11 @@ impl PlayerTable<'_> {
                 } else {
                     t(column.label())
                 };
-                column
-                    .cell(
-                        div()
-                            .px(colors.space(2))
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(12.))
-                            .text_color(colors.muted)
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
+                cell.px(colors.space(2))
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(colors.muted)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .id(("roster-column", index))
                     .role(Role::ColumnHeader)
                     .aria_label(label.clone())
@@ -551,7 +600,7 @@ impl RosterRow {
     fn render(
         &self,
         rank: usize,
-        columns: &[Column],
+        columns: &[(Column, Pixels)],
         action: Option<&PlayerTableAction>,
         core: &Entity<Core>,
         window: &mut Window,
@@ -578,7 +627,7 @@ impl RosterRow {
                 row.border_t_1().border_color(palette.border.opacity(0.6))
             })
             .when(self.own_team, |row| row.bg(palette.surface_raised))
-            .children(columns.iter().copied().enumerate().map(|(index, column)| {
+            .child(cells(columns, |index, column, cell| {
                 let content = match column {
                     Column::Rank => div()
                         .text_color(palette.muted)
@@ -612,8 +661,7 @@ impl RosterRow {
                         |action| (action.render)(&self.player, window, cx),
                     ),
                 };
-                column
-                    .cell(div().px(palette.space(2)).min_w_0().overflow_hidden())
+                cell.px(palette.space(2))
                     .id(("roster-cell", index))
                     .role(Role::Cell)
                     .child(content)

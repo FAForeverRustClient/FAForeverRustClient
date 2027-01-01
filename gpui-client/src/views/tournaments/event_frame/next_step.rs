@@ -46,6 +46,19 @@ impl NextStep {
         self
     }
 
+    /// The same without the countdown to the start, for where the date is
+    /// already in sight.
+    pub(super) fn without_start(mut self, event: &Tourney, now: u32) -> Self {
+        let starts = starts_in(event, now);
+        self.detail = self
+            .detail
+            .split(" · ")
+            .filter(|part| *part != starts)
+            .collect::<Vec<_>>()
+            .join(" · ");
+        self
+    }
+
     fn jump(mut self, label: &'static str, section: Section) -> Self {
         self.jump = Some((label, section));
         self

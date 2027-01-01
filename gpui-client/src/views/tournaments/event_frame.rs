@@ -3,9 +3,9 @@ use std::cell::OnceCell;
 use std::rc::Rc;
 
 use faf_domain::state::tourney::{
-    BracketKind, BracketSide, Competition, Formation, MatchStatus, PendingItem, ProposalState,
-    SeriesColour, Stream, Tourney, TourneyAdmin, TourneyCategory, TourneyLoadStatus, TourneyRead,
-    TourneyState, TourneyStatus, TourneyWrite,
+    BracketKind, BracketSide, Competition, MatchStatus, PendingItem, ProposalState, SeriesColour,
+    Stream, Tourney, TourneyAdmin, TourneyCategory, TourneyLoadStatus, TourneyRead, TourneyState,
+    TourneyStatus, TourneyWrite,
 };
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::{Disableable, IconName};
@@ -114,6 +114,8 @@ const PAGE_WIDTH: f32 = 1380.;
 pub(super) struct FrameLayout {
     pub(super) stacked_catalogue: bool,
     pub(super) catalogue_width: Pixels,
+    /// The room a section has from edge to edge.
+    pub(super) width: Pixels,
     pub(super) narrow_detail: bool,
     pub(super) narrow_rules: bool,
     pub(super) narrow_hero: bool,
@@ -239,6 +241,7 @@ impl EventFrame {
                 core,
                 display,
                 ui,
+                width: layout.width,
                 narrow: layout.narrow_detail,
                 narrow_rules: layout.narrow_rules,
                 colors: &colors,
@@ -326,7 +329,6 @@ pub(super) struct Frame {
     category: TourneyCategory,
     series_colour: SeriesColour,
     status: TourneyStatus,
-    draft: bool,
     rounds: bool,
     /// Each fact's picture, the name it goes by, and what it says.
     facts: Vec<(&'static str, &'static str, String)>,
@@ -357,8 +359,6 @@ impl Frame {
                     .playoffs
                     .as_ref()
                     .is_some_and(|playoffs| playoffs.made || playoffs.built));
-        let draft =
-            event.competition != Competition::FreeForAll && event.formation == Formation::Draft;
         let days = present::event_days(&event.event_days);
         let when = if event.status == TourneyStatus::Finished {
             present::date(event.event_date, true)
@@ -367,11 +367,6 @@ impl Frame {
         };
         let day_count = if days.len() > 1 {
             t_count("tournaments.list.dayCount", days.len() as i64)
-        } else {
-            String::new()
-        };
-        let teams = if event.competition != Competition::FreeForAll && event.team_size > 1 {
-            t_count("tournaments.hero.teamCount", i64::from(event.team_count))
         } else {
             String::new()
         };
@@ -395,42 +390,7 @@ impl Frame {
                     present::format_line(event.competition, event.team_size, event.bracket_kind)
                 },
             ),
-            (
-                "users",
-                "tournaments.section.players",
-                present::join_facts([
-                    players,
-                    teams,
-                    // How many it takes is only a question until it has begun.
-                    if event.status == TourneyStatus::Signup {
-                        present::field_limits(
-                            event.competition == Competition::FreeForAll || event.team_size == 1,
-                            event.min_teams,
-                            event.max_teams,
-                        )
-                    } else {
-                        String::new()
-                    },
-                ]),
-            ),
-            (
-                "activity",
-                "tournaments.overview.ratingRequirements",
-                present::rating_line(&event.rating),
-            ),
-            (
-                "trophy",
-                "tournaments.overview.prize",
-                event.prize.map(present::prize_text).unwrap_or_default(),
-            ),
-            (
-                "flag",
-                "tournaments.overview.series",
-                present::join_facts([
-                    t(present::category_key(event.category)),
-                    event.series_name.clone(),
-                ]),
-            ),
+            ("users", "tournaments.section.players", players),
         ]
         .into_iter()
         .filter(|(_, _, value)| !value.is_empty())
@@ -476,7 +436,6 @@ impl Frame {
             category: event.category,
             series_colour: event.series_colour,
             status: event.status,
-            draft,
             rounds,
             facts,
             streams: event.streams.clone(),
@@ -491,8 +450,10 @@ impl Frame {
             proposal,
             // A draft has the publish notice below the tabs; its line only
             // gives the entry button a date to stand next to.
+            // The date stands beside it and the list counts down to it.
             next: if event.published {
                 next_step::for_event(event, organiser, display.streamer, now)
+                    .map(|next| next.without_start(event, now))
             } else {
                 may_enter.then(|| next_step::draft(event, now))
             },
@@ -517,6 +478,11 @@ impl Frame {
         let pinned = sections::pinned(&self.id, context, cx);
         let section_context = sections::DetailContext {
             narrow: context.narrow || pinned.is_some(),
+            width: if pinned.is_some() && !context.narrow {
+                context.width - px(sections::PINNED_WIDTH) - colors.space(4)
+            } else {
+                context.width
+            },
             ..*context
         };
         let body = self.section_body(section, base, &section_context, cx);
@@ -539,7 +505,10 @@ impl Frame {
                         div()
                             .flex()
                             .gap(colors.space(4))
+                            // Each as tall as it is: a pinned chat ends under
+                            // its composer, not at the foot of the page.
                             .when(context.narrow, |layout| layout.flex_col())
+                            .when(!context.narrow, |layout| layout.items_start())
                             .child(
                                 div()
                                     .min_w_0()
@@ -566,16 +535,15 @@ impl Frame {
             )
     }
 
-    /// The head of the page: the event's picture, its name, the facts a player
-    /// decides by and how far it has come. What the reader can do about it
-    /// stands at the right. Each fact is said once.
+    /// The head of the page: the event's picture, its name, and one line with
+    /// where it stands and what a player decides by. The rest has its own place
+    /// on the overview. What the reader can do about it stands at the right.
     fn hero(
         &self,
         narrow: bool,
         colors: &Tokens,
         cx: &mut Context<TournamentsView>,
     ) -> impl IntoElement {
-        let gutter = colors.space(2) * 3.;
         let glow = self.series_tone(colors);
         // Beside the text and never behind it: organisers draw banners with
         // lettering and light artwork, and no dimming makes a title readable
@@ -584,10 +552,11 @@ impl Frame {
             .banner
             .as_ref()
             .filter(|_| !narrow)
-            .map(|src| crate::http::pictures::poster(src.clone(), px(104.), px(400.)))
+            .map(|src| crate::http::pictures::poster(src.clone(), px(88.), px(340.)))
             .map(|picture| picture.flex_none().rounded(colors.radius("lg")));
+        let has_actions = !self.entry.is_empty() || !self.logged_in;
         div()
-            .px(gutter)
+            .px(colors.space(3) * 2.)
             .py(px(18.))
             // The series colour glows from the top right corner.
             .bg(linear_gradient(
@@ -598,12 +567,11 @@ impl Frame {
             .child(
                 div()
                     .w_full()
-                    .max_w(px(PAGE_WIDTH))
                     .flex()
                     .flex_wrap()
                     .items_center()
-                    .gap_x(px(20.))
-                    .gap_y(px(14.))
+                    .gap_x(colors.space(3) * 2.)
+                    .gap_y(colors.space(3))
                     .children(poster)
                     .child(
                         div()
@@ -615,46 +583,42 @@ impl Frame {
                                     .role(Role::Heading)
                                     .aria_level(2)
                                     .aria_label(self.name.clone())
-                                    .text_size(if narrow { px(20.) } else { px(26.) })
-                                    .line_height(if narrow { px(26.) } else { px(32.) })
+                                    .text_size(if narrow { px(22.) } else { px(28.) })
+                                    .line_height(if narrow { px(28.) } else { px(34.) })
                                     .font_weight(FontWeight::BOLD)
                                     .child(self.name.clone()),
                             )
-                            .child(self.facts(colors).mt(px(6.)))
-                            .child(
-                                div()
-                                    .mt(px(12.))
-                                    .flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_x(px(24.))
-                                    .gap_y(px(6.))
-                                    .child(self.stage(narrow, colors))
-                                    .children(self.standing(colors)),
-                            ),
+                            .child(self.facts(colors, cx).mt(px(8.))),
                     )
-                    .children(self.entry_buttons(colors, cx)),
+                    .when(has_actions, |row| row.child(self.entry_buttons(colors, cx))),
             )
     }
 
-    /// Where the event and the reader stand, in a few words after its stages.
-    fn standing(&self, colors: &Tokens) -> Option<Stateful<Div>> {
-        let next = self.next.as_ref()?;
+    /// Where the event and the reader stand, in a few words.
+    fn standing(
+        &self,
+        colors: &Tokens,
+        cx: &mut Context<TournamentsView>,
+    ) -> Option<Stateful<Div>> {
+        let Some(next) = self.next.as_ref() else {
+            // Nothing to add, and still the reader should see how far it is.
+            let (status, tone) = present::status(self.status, false, false, colors);
+            return Some(
+                present::status_dot(t(status), tone, self.status == TourneyStatus::Running)
+                    .id("tournament-status"),
+            );
+        };
         let tint = match next.tone {
             Tone::Act => colors.color("warn-text"),
-            Tone::In => colors.color("ok-text"),
-            Tone::Go | Tone::Info => colors.muted,
+            Tone::In | Tone::Go => colors.color("ok-text"),
+            Tone::Info => colors.text,
         };
-        // The stage before it and the button beside it already say that
-        // signups are open; what is left is until when.
-        let title = if self.entry.contains(&Entry::SignUp) && next.tone == Tone::Go {
-            String::new()
-        } else {
-            next.title.clone()
-        };
-        if title.is_empty() && next.detail.is_empty() {
-            return None;
-        }
+        // Only what waits on the reader leads to where it is done: where to
+        // look is what the tabs are for.
+        let jump = Some(next)
+            .filter(|next| next.tone == Tone::Act)
+            .and_then(|next| next.jump)
+            .filter(|(_, target)| self.sections.iter().any(|(shown, _)| shown == target));
         Some(
             div()
                 .id("tourney-turn")
@@ -666,30 +630,30 @@ impl Frame {
                 .min_w_0()
                 .flex()
                 .items_center()
-                .gap(px(6.))
-                .text_size(px(12.))
-                .line_height(px(17.))
+                .gap(px(7.))
                 .child(
-                    crate::theme::icon(if title.is_empty() { "clock" } else { next.icon })
+                    crate::theme::icon(next.icon)
                         .size(px(14.))
                         .flex_none()
                         .text_color(tint),
                 )
-                .when(!title.is_empty(), |line| {
-                    line.child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if next.tone == Tone::Info {
-                                colors.text
-                            } else {
-                                tint
-                            })
-                            .child(title),
-                    )
-                })
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tint)
+                        .child(next.title.clone()),
+                )
                 .when(!next.detail.is_empty(), |line| {
-                    line.child(div().text_color(colors.muted).child(next.detail.clone()))
-                }),
+                    line.child(div().text_color(colors.text).child(next.detail.clone()))
+                })
+                .children(jump.map(|(label, target)| {
+                    crate::controls::button("tourney-turn-go")
+                        .link()
+                        .h(px(20.))
+                        .px(px(2.))
+                        .label(t(label))
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_section(target, cx)))
+                })),
         )
     }
 
@@ -702,44 +666,14 @@ impl Frame {
         present::series_tone(self.series_colour, plain, colors)
     }
 
-    /// What the reader can do with the event now. `None` when there is nothing:
-    /// where to look is what the tabs are for.
-    fn entry_buttons(&self, colors: &Tokens, cx: &mut Context<TournamentsView>) -> Option<Div> {
-        // Only what waits on the reader earns a button to where it is done.
-        let jump = self
-            .next
-            .as_ref()
-            .filter(|next| matches!(next.tone, Tone::Act | Tone::Go))
-            .and_then(|next| next.jump)
-            .filter(|(_, target)| self.sections.iter().any(|(shown, _)| shown == target))
-            .map(|(label, target)| {
-                crate::controls::button("tourney-turn-go")
-                    .h(px(40.))
-                    .px(px(16.))
-                    .label(t(label))
-                    .primary()
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_section(target, cx)))
-            });
-        let sign_in = !self.logged_in && self.status == TourneyStatus::Signup;
-        if self.entry.is_empty() && jump.is_none() && !sign_in {
-            return None;
-        }
-        let buttons = div()
-            .flex_none()
+    /// What the reader can do with the event now.
+    fn entry_buttons(&self, colors: &Tokens, cx: &mut Context<TournamentsView>) -> Div {
+        div()
             .flex()
             .items_center()
             .flex_wrap()
+            .justify_end()
             .gap(colors.space(2))
-            .when(sign_in, |node| {
-                node.child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(colors.muted)
-                        .child(t("tournaments.action.signInFirst")),
-                )
-            })
-            .children(jump)
-            // The way forward is the first button.
             .children(self.entry.iter().map(|&action| {
                 let tournament_id = self.id.clone();
                 let key = match action {
@@ -748,30 +682,25 @@ impl Frame {
                     Entry::CheckIn(false) => "tournaments.teams.undoCheckIn",
                     Entry::Withdraw => "tournaments.action.withdraw",
                 };
-                let forward = match action {
-                    Entry::SignUp => Some(IconName::Plus),
-                    Entry::CheckIn(true) => Some(IconName::Check),
-                    Entry::CheckIn(false) | Entry::Withdraw => None,
-                };
                 crate::controls::button(key)
                     .h(px(34.))
-                    .px(px(14.))
                     .disabled(self.busy)
                     .label(t(key))
-                    .map(|button| match forward {
-                        Some(icon) => button
+                    .when(matches!(action, Entry::SignUp), |button| {
+                        button
                             .primary()
-                            .h(px(40.))
-                            .min_w(px(180.))
-                            .text_size(px(14.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .icon(icon),
-                        // Leaving is a real button too, in the colour of
-                        // what it does.
-                        None if matches!(action, Entry::Withdraw) => {
-                            button.text_color(colors.color("error-text"))
-                        }
-                        None => button,
+                            .min_w(px(200.))
+                            .h(px(48.))
+                            .text_size(px(15.))
+                            .icon(IconName::Plus)
+                    })
+                    .when(matches!(action, Entry::CheckIn(true)), |button| {
+                        button
+                            .primary()
+                            .min_w(px(200.))
+                            .h(px(48.))
+                            .text_size(px(15.))
+                            .icon(IconName::Check)
                     })
                     .on_click(cx.listener(move |this, _, window, cx| match action {
                         Entry::SignUp => this.launch_signup(&tournament_id, window, cx),
@@ -789,96 +718,19 @@ impl Frame {
                             cx,
                         ),
                     }))
-            }));
-        Some(buttons)
-    }
-
-    /// How far the event has come. In a narrow pane only the stage it is at
-    /// has room for its name; the others say theirs on hover.
-    fn stage(&self, narrow: bool, colors: &Tokens) -> Stateful<Div> {
-        let active = match self.status {
-            TourneyStatus::Signup | TourneyStatus::Unknown => 0,
-            TourneyStatus::Draft | TourneyStatus::Drafted => 1,
-            TourneyStatus::Running => 2,
-            TourneyStatus::Finished => 3,
-        };
-        let labels = [
-            "tournaments.stage.signups",
-            if self.draft {
-                "tournaments.stage.draft"
-            } else {
-                "tournaments.stage.teams"
-            },
-            Section::Bracket.label(self.rounds),
-            "tournaments.stage.results",
-        ];
-        div()
-            .id("tourney-stage")
-            .role(Role::List)
-            .aria_label(t("tournaments.stage.label"))
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .children(labels.into_iter().enumerate().map(|(index, key)| {
-                let foreground = if index == active {
-                    colors.text
-                } else if index < active {
-                    colors.muted
-                } else {
-                    colors.subtle
-                };
-                let done = colors.muted.blend(self.series_tone(colors).opacity(0.6));
-                let ahead = colors.text.opacity(0.28);
-                let dot = match index.cmp(&active) {
-                    std::cmp::Ordering::Less => done,
-                    std::cmp::Ordering::Equal => colors.accent,
-                    std::cmp::Ordering::Greater => ahead,
-                };
-                div()
-                    .id(key)
-                    .role(Role::ListItem)
-                    .aria_label(t(key))
-                    .flex()
-                    .min_w_0()
-                    .items_center()
-                    .gap(colors.space(2))
-                    .when(index > 0, |step| {
-                        step.child(
-                            div()
-                                .w(px(28.))
-                                .min_w(px(8.))
-                                .h(px(1.))
-                                .bg(if index <= active { done } else { ahead }),
-                        )
-                    })
-                    .child(
-                        present::dot(px(8.), dot, index == active)
-                            .when(index == active, |mark| mark.mx(px(3.))),
-                    )
-                    .when(!narrow || index == active, |step| {
-                        step.child(
-                            div()
-                                .text_size(px(12.))
-                                .line_height(px(17.))
-                                .min_w_0()
-                                .truncate()
-                                .text_color(foreground)
-                                .when(index == active, |label| {
-                                    label.font_weight(FontWeight::SEMIBOLD)
-                                })
-                                .child(t(key)),
-                        )
-                    })
-                    .when(narrow && index != active, |step| {
-                        step.tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(t(key)).build(window, cx)
-                        })
-                    })
             }))
+            .when(!self.logged_in, |node| {
+                node.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(colors.muted)
+                        .child(t("tournaments.action.signInFirst")),
+                )
+            })
     }
 
     /// The facts in one line: a picture each, and its name on hover.
-    fn facts(&self, colors: &Tokens) -> Div {
+    fn facts(&self, colors: &Tokens, cx: &mut Context<TournamentsView>) -> Div {
         let fact = |id: &'static str, picture: &'static str| {
             let name = t(id);
             div()
@@ -907,7 +759,8 @@ impl Frame {
             .gap_y(px(4.))
             .text_size(px(13.))
             .line_height(px(20.))
-            .text_color(colors.text)
+            .text_color(colors.muted)
+            .children(self.standing(colors, cx))
             .children(
                 self.facts
                     .iter()

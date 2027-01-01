@@ -986,23 +986,6 @@ impl EventRow {
                                     .text_color(colors.muted)
                                     .child(meta),
                             )
-                            .children(clock.map(|clock| {
-                                div()
-                                    .mt(px(3.))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(5.))
-                                    .text_size(px(12.))
-                                    .line_height(px(17.))
-                                    .text_color(colors.muted)
-                                    .child(
-                                        icon("clock")
-                                            .size(px(12.))
-                                            .flex_none()
-                                            .text_color(colors.subtle),
-                                    )
-                                    .child(clock)
-                            }))
                             .children(self.proposal.as_ref().map(|chip| {
                                 div()
                                     .mt(px(6.))
@@ -1013,6 +996,32 @@ impl EventRow {
                             })),
                     ),
             )
+            // The clock has the foot of the card to itself: it is what a list
+            // of coming events is scanned for.
+            .children(clock.map(|clock| {
+                div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(colors.space(2))
+                    .min_h(px(38.))
+                    .px(px(14.))
+                    .py(px(6.))
+                    .border_t_1()
+                    .border_color(colors.border_strong)
+                    .text_size(px(14.))
+                    .line_height(px(20.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.text)
+                    .child(
+                        icon("clock")
+                            .size(px(15.))
+                            .flex_none()
+                            .text_color(colors.accent),
+                    )
+                    .child(clock)
+            }))
             .children(
                 self.todo
                     .as_ref()

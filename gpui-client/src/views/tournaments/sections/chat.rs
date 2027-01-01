@@ -2,19 +2,75 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use faf_domain::state::tourney::{
-    ChatPost, ChatRoom, RoomBadge, TourneyAction, TourneyLoadStatus, TourneyStatus,
+    ChatPost, ChatRoom, RoomBadge, Tourney, TourneyAction, TourneyLoadStatus, TourneyStatus,
 };
 use faf_domain::state::{JoinState, ReplayStatus};
 use gpui_kit::base::SelectableText;
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{IconName, Selectable};
 
-use super::super::super::chrome::{count_chip, failure_text, section_tab};
+use super::super::super::chrome::{count_chip, failure_text};
 use super::*;
-use crate::i18n::{t_args, t_count};
-use crate::tab_keys::tab_key_target;
+use crate::i18n::t_args;
+use crate::tab_keys::list_key_target;
 use crate::theme::tokens;
+
+/// The head of a room, in the page and in the panel beside it.
+const HEADER_HEIGHT: f32 = 64.;
+
+/// The group of the rooms that belong to no match.
+const GENERAL: &str = "general";
+
+/// The event's own rooms first, then the matches' by round: rounds with a match
+/// still to play before those that are over, each in the bracket's order.
+fn room_groups(event: &Tourney, rooms: &[ChatRoom]) -> Vec<RoomGroup> {
+    let mut general = Vec::new();
+    let mut rounds: Vec<(usize, RoomGroup)> = Vec::new();
+    for room in rooms {
+        let place = room
+            .id
+            .strip_prefix("match:")
+            .and_then(|id| event.matches.iter().position(|entry| entry.id == id));
+        let Some(place) = place else {
+            general.push(room.clone());
+            continue;
+        };
+        let entry = &event.matches[place];
+        let key = format!("{}:{}", entry.bracket.as_wire(), entry.round);
+        match rounds.iter_mut().find(|(_, group)| group.key == key) {
+            Some((first, group)) => {
+                *first = (*first).min(place);
+                group.settled &= room.done;
+                group.rooms.push(room.clone());
+            }
+            None => rounds.push((
+                place,
+                RoomGroup {
+                    key,
+                    title: matches::event_match_label(event, entry),
+                    rooms: vec![room.clone()],
+                    settled: room.done,
+                },
+            )),
+        }
+    }
+    rounds.sort_by_key(|(first, group)| (group.settled, *first));
+    let general = (!general.is_empty()).then(|| RoomGroup {
+        key: GENERAL.to_owned(),
+        title: t("tournaments.chat.groupGeneral"),
+        rooms: general,
+        settled: false,
+    });
+    general
+        .into_iter()
+        .chain(rounds.into_iter().map(|(_, mut group)| {
+            group.rooms.sort_by_key(|room| room.done);
+            group
+        }))
+        .collect()
+}
 
 #[derive(Default)]
 struct Draft {
@@ -22,12 +78,19 @@ struct Draft {
     reply: Option<(String, String, String)>,
 }
 
-struct RoomSnapshot {
+/// The rooms of one round, or those of the event itself.
+struct RoomGroup {
+    key: String,
+    title: String,
     rooms: Vec<ChatRoom>,
+    /// Every match in it has been played.
+    settled: bool,
+}
+
+struct RoomSnapshot {
+    groups: Vec<RoomGroup>,
     active: Option<ChatRoom>,
     posts: Rc<Vec<ChatPost>>,
-    completed: usize,
-    completed_attention: bool,
     organisers: Vec<String>,
     contact: Vec<String>,
     prestart: bool,
@@ -47,7 +110,8 @@ pub(super) struct Room {
     owner: WeakEntity<TournamentsView>,
     event: String,
     pinned: bool,
-    show_completed: bool,
+    /// The groups of rooms the reader has opened or closed.
+    folds: HashMap<String, bool>,
     room: Option<String>,
     initially_opened: bool,
     drafts: HashMap<String, Draft>,
@@ -77,7 +141,7 @@ impl Room {
             owner,
             event,
             pinned,
-            show_completed: false,
+            folds: HashMap::new(),
             room: None,
             initially_opened: false,
             drafts: HashMap::new(),
@@ -86,7 +150,7 @@ impl Room {
             _input_events: Vec::new(),
             search: false,
             search_index: 0,
-            tail: ListState::new(0, ListAlignment::Bottom, px(360.)),
+            tail: ListState::new(0, ListAlignment::Top, px(360.)),
             posts: Rc::default(),
             sending: false,
             placeholder: String::new(),
@@ -112,19 +176,11 @@ impl Room {
                 .iter()
                 .find(|room| Some(&room.id) == room_id.as_ref())
                 .cloned();
-            let (open, completed) = state.chat_groups();
-            let count = completed.len();
-            let rooms =
-                if self.pinned {
-                    Vec::new()
-                } else {
-                    open.into_iter()
-                        .chain(completed.into_iter().filter(|room| {
-                            self.show_completed || Some(&room.id) == room_id.as_ref()
-                        }))
-                        .cloned()
-                        .collect()
-                };
+            let groups = if self.pinned {
+                Vec::new()
+            } else {
+                room_groups(event, &state.chat_rooms)
+            };
             let organiser = event.viewer.organiser && !player_view;
             let changing_room =
                 self.room.as_deref() != active.as_ref().map(|room| room.id.as_str());
@@ -156,15 +212,13 @@ impl Room {
                 &state.chat_posts
             };
             Some(RoomSnapshot {
-                rooms,
+                groups,
                 active,
                 posts: if self.posts.as_ref() == posts {
                     self.posts.clone()
                 } else {
                     Rc::new(posts.clone())
                 },
-                completed: count,
-                completed_attention: state.completed_wants_attention(),
                 organisers: if self.pinned {
                     Vec::new()
                 } else {
@@ -451,36 +505,21 @@ impl Render for Room {
             self.posts = room.posts.clone();
         }
 
+        let side_by_side = window.viewport_size().width > px(900.);
+        let many = room
+            .groups
+            .iter()
+            .map(|group| group.rooms.len())
+            .sum::<usize>()
+            > 1;
         if !self.pinned {
-            let room_focus: Rc<Vec<FocusHandle>> = Rc::new(
-                room.rooms
-                    .iter()
-                    .map(|tab| match self.room_focus.get(&tab.id) {
-                        Some(focus) => focus.clone(),
-                        None => self
-                            .room_focus
-                            .entry(tab.id.clone())
-                            .or_insert_with(|| cx.focus_handle())
-                            .clone(),
-                    })
-                    .collect(),
-            );
-            // Rooms that went away leave handles behind; only then is there
-            // anything to drop, so the check stays out of the usual render.
-            if self.room_focus.len() > room.rooms.len() {
-                let open: HashSet<&str> = room.rooms.iter().map(|tab| tab.id.as_str()).collect();
-                self.room_focus.retain(|id, _| open.contains(id.as_str()));
-            }
-            let room_ids: Rc<Vec<String>> =
-                Rc::new(room.rooms.iter().map(|tab| tab.id.clone()).collect());
-            // One Tab stop for the strip: the open room, else the first.
-            let tab_stop = room_ids
-                .iter()
-                .position(|id| self.room.as_ref() == Some(id))
-                .unwrap_or(0);
             if !self.initially_opened
                 && room.active.is_none()
-                && room.rooms.iter().any(|r| r.id == "global")
+                && room
+                    .groups
+                    .iter()
+                    .flat_map(|group| &group.rooms)
+                    .any(|r| r.id == "global")
             {
                 self.initially_opened = true;
                 let core = self.core.clone();
@@ -498,125 +537,22 @@ impl Render for Room {
                     }
                 });
             }
-            tabs = Some(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(colors.space(1))
-                    .border_b_1()
-                    .border_color(colors.border)
-                    .id("room-tabs")
-                    .role(Role::TabList)
-                    .aria_label(t("tournaments.chat.roomsAria"))
-                    .children(room.rooms.iter().enumerate().map(|(index, tab)| {
-                        let count = match tab.badge() {
-                            RoomBadge::Mentioned => Some(("@".to_owned(), true)),
-                            RoomBadge::Unread => Some((tab.unread.to_string(), false)),
-                            RoomBadge::None => None,
-                        };
-                        let called = tab.needs_organiser && room.organiser;
-                        let hint = if called {
-                            Some("tournaments.chat.needsOrganiser")
-                        } else if matches!(tab.badge(), RoomBadge::Mentioned) {
-                            Some("tournaments.chat.mentioned")
-                        } else {
-                            None
-                        };
-                        let room_id = tab.id.clone();
-                        let active = self.room.as_ref() == Some(&room_id);
-                        section_tab(
-                            (ElementId::from("room"), SharedString::from(room_id.clone())),
-                            active,
-                            &colors,
-                        )
-                        .role(Role::Tab)
-                        .aria_selected(active)
-                        .aria_label(tab.name.clone())
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .child(crate::theme::icon("chat").size(px(15.)))
-                                .child(tab.name.clone())
-                                .when(called, |label| {
-                                    label.child(crate::theme::icon("bell").size(px(14.)))
-                                }),
-                        )
-                        .children(count.map(|(count, named)| count_chip(count, named, &colors)))
-                        .when_some(hint, |tab, hint| {
-                            tab.tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(t(hint))
-                                    .build(window, cx)
-                            })
-                        })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.read(
-                                TourneyRead::OpenRoom {
-                                    tournament_id: this.event.clone(),
-                                    room_id: room_id.clone(),
-                                },
-                                cx,
-                            )
-                        }))
-                        .track_focus(&room_focus[index])
-                        .tab_stop(index == tab_stop)
-                        .on_key_down({
-                            let room_focus = room_focus.clone();
-                            let room_ids = room_ids.clone();
-                            cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                                let Some(next) = tab_key_target(event, index, room_ids.len())
-                                else {
-                                    return;
-                                };
-                                room_focus[next].focus(window, cx);
-                                this.read(
-                                    TourneyRead::OpenRoom {
-                                        tournament_id: this.event.clone(),
-                                        room_id: room_ids[next].clone(),
-                                    },
-                                    cx,
-                                );
-                                cx.stop_propagation();
-                            })
-                        })
-                    }))
-                    .when(room.completed > 0, |p| {
-                        let mut label =
-                            t_count("tournaments.chat.completed", room.completed as i64);
-                        if room.completed_attention && !self.show_completed {
-                            label.push_str(" · !");
-                        }
-                        p.child(
-                            button("tourney-completed-rooms", label)
-                                .ghost()
-                                .text_color(colors.muted)
-                                .icon(
-                                    crate::theme::icon(if self.show_completed {
-                                        "chevronDown"
-                                    } else {
-                                        "chevronRight"
-                                    })
-                                    .size(px(14.)),
-                                )
-                                .selected(self.show_completed)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.show_completed = !this.show_completed;
-                                    cx.notify();
-                                })),
-                        )
-                    }),
-            );
+            if many {
+                tabs = Some(self.room_list(&room, side_by_side, &colors, window, cx));
+            }
         }
 
         let Some(active) = &room.active else {
-            let empty = t(if room.rooms.is_empty() {
+            let empty = t(if room.groups.is_empty() {
                 "tournaments.chat.none"
             } else {
                 "tournaments.chat.pickRoom"
             });
-            return body.children(tabs).child(muted(empty, &colors));
+            return body
+                .flex_row()
+                .items_start()
+                .children(tabs)
+                .child(muted(empty, &colors));
         };
         let active_id = active.id.clone();
         let pinned = room.pinned.as_ref() == Some(&active_id);
@@ -644,8 +580,10 @@ impl Render for Room {
         body = body.child(
             actions(&colors)
                 .flex_nowrap()
+                // As tall in the panel as in the main chat, so that two rooms
+                // side by side stand level from head to composer.
+                .h(px(HEADER_HEIGHT))
                 .px(edge)
-                .py(px(if self.pinned { 8. } else { 14. }))
                 .border_b_1()
                 .border_color(colors.border_strong)
                 .bg(colors.surface_raised)
@@ -839,7 +777,7 @@ impl Render for Room {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .h(self.log_height(window))
+                    .h(self.log_height(room.pinned.is_some(), window))
                     .child(muted(
                         t(if matches!(room.status, TourneyLoadStatus::Loading) {
                             "tournaments.chat.loading"
@@ -855,7 +793,8 @@ impl Render for Room {
         if can_post {
             body = body.child(
                 self.composer(active, &room, &colors, cx)
-                    .p(px(if self.pinned { 8. } else { 12. }))
+                    .p(px(if self.pinned { 10. } else { 12. }))
+                    .py(px(12.))
                     .border_t_1()
                     .border_color(colors.border),
             );
@@ -875,12 +814,10 @@ impl Render for Room {
                 .border_color(colors.border),
             );
         }
-        let side_by_side = window.viewport_size().width > px(900.);
-        let roster = (!self.pinned).then(|| {
+        let mut roster = (!self.pinned).then(|| {
             panel(&colors)
                 .p_0()
                 .rounded(colors.radius("lg"))
-                .when(side_by_side, |panel| panel.w(px(240.)).flex_none())
                 .child(
                     stack(&colors)
                         .gap(px(1.))
@@ -970,20 +907,26 @@ impl Render for Room {
         div()
             .id("tourney-chat-layout")
             .flex()
-            .flex_col()
-            .gap(colors.space(3))
+            .items_start()
+            .gap(colors.space(4))
+            .when(!side_by_side || self.pinned, |columns| {
+                columns.flex_col().items_stretch()
+            })
+            // The rooms, and who runs them, in one column: the conversation
+            // keeps the width, also beside a pinned room.
+            .when(!self.pinned && side_by_side, |columns| {
+                columns.child(
+                    stack(&colors)
+                        .w(px(236.))
+                        .flex_none()
+                        .gap(colors.space(3))
+                        .children(tabs.take())
+                        .children(roster.take()),
+                )
+            })
             .children(tabs)
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(colors.space(4))
-                    .when(!side_by_side || self.pinned, |columns| {
-                        columns.flex_col().items_stretch()
-                    })
-                    .child(body)
-                    .children(roster),
-            )
+            .child(body)
+            .children(roster)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let find = event.keystroke.modifiers.control
                     && event.keystroke.key.eq_ignore_ascii_case("f");
@@ -1003,18 +946,344 @@ fn nick_color(core: &Entity<Core>, name: &str, colors: &Tokens, cx: &App) -> Hsl
 }
 
 impl Room {
+    /// The avatars of everyone who wrote here, by name in lower case: entrants
+    /// come with theirs, anybody else has one while they are online.
+    fn avatars(&self, cx: &App) -> HashMap<String, String> {
+        let authors = self
+            .posts
+            .iter()
+            .filter(|post| !post.system && !post.from_discord)
+            .map(|post| (post.author.to_lowercase(), post.faf_id))
+            .collect::<HashMap<_, _>>();
+        self.core.read(cx).read(|state| {
+            let mut found = HashMap::new();
+            for player in &state.social.players {
+                let name = player.login.to_lowercase();
+                if !player.avatar_url.is_empty() && authors.contains_key(&name) {
+                    found.insert(name, player.avatar_url.clone());
+                }
+            }
+            for (name, id) in &authors {
+                let entrant = state
+                    .tourney
+                    .entrant_profiles
+                    .iter()
+                    .find(|profile| Some(profile.id) == *id && !profile.avatar_url.is_empty());
+                if let Some(entrant) = entrant {
+                    found.insert(name.clone(), entrant.avatar_url.clone());
+                }
+            }
+            found
+        })
+    }
+
     /// The space between the frame and what stands in it.
     fn edge(&self) -> Pixels {
         px(if self.pinned { 10. } else { 16. })
     }
 
-    fn log_height(&self, window: &Window) -> Pixels {
-        let viewport = window.viewport_size().height;
-        if self.pinned {
-            (viewport - px(620.)).clamp(px(144.), px(285.))
-        } else {
-            (viewport - px(620.)).clamp(px(180.), px(820.))
+    /// What the window leaves between the head of the page and the composer. A
+    /// short conversation takes only the room it needs, unless another room is
+    /// pinned beside it: then both are as tall.
+    fn log_height(&self, beside: bool, window: &Window) -> Pixels {
+        let full = (window.viewport_size().height - px(440.)).clamp(px(220.), px(860.));
+        if beside {
+            return full;
         }
+        let lines = self
+            .posts
+            .iter()
+            .map(|post| {
+                let wrapped = post.body.chars().count() / 90 + post.body.matches('\n').count();
+                30. + 21. * wrapped as f32 + if post.reply_to.is_some() { 19. } else { 0. }
+            })
+            .sum::<f32>();
+        full.min(px((lines + 60.).max(240.)))
+    }
+
+    /// The rooms in groups that open and close, a round each: an event has one
+    /// for every match. What waits on the reader in a closed group is counted
+    /// on its heading.
+    fn room_list(
+        &mut self,
+        room: &RoomSnapshot,
+        side_by_side: bool,
+        colors: &Tokens,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        // The first round still being played is open, and the open room's.
+        let current = room
+            .groups
+            .iter()
+            .position(|group| group.key != GENERAL && !group.settled);
+        let groups = room
+            .groups
+            .iter()
+            .enumerate()
+            .map(|(index, group)| {
+                let open = self.folds.get(&group.key).copied().unwrap_or_else(|| {
+                    group.key == GENERAL
+                        || Some(index) == current
+                        || group
+                            .rooms
+                            .iter()
+                            .any(|held| Some(&held.id) == self.room.as_ref())
+                });
+                (group, open)
+            })
+            .collect::<Vec<_>>();
+        let room_ids: Rc<Vec<String>> = Rc::new(
+            groups
+                .iter()
+                .filter(|(_, open)| *open)
+                .flat_map(|(group, _)| group.rooms.iter().map(|tab| tab.id.clone()))
+                .collect(),
+        );
+        let room_focus: Rc<Vec<FocusHandle>> = Rc::new(
+            room_ids
+                .iter()
+                .map(|id| {
+                    self.room_focus
+                        .entry(id.clone())
+                        .or_insert_with(|| cx.focus_handle())
+                        .clone()
+                })
+                .collect(),
+        );
+        // Rooms that went away leave handles behind.
+        if self.room_focus.len() > room_ids.len() {
+            self.room_focus.retain(|id, _| room_ids.contains(id));
+        }
+        // One Tab stop for the list: the open room, else the first.
+        let tab_stop = room_ids
+            .iter()
+            .position(|id| self.room.as_ref() == Some(id))
+            .unwrap_or(0);
+        let mut index = 0;
+        let several = groups.len() > 1;
+        let mut rows = Vec::new();
+        for (group, open) in groups {
+            if several {
+                rows.push(self.room_heading(group, open, room.organiser, colors, cx));
+            }
+            if !open {
+                continue;
+            }
+            for tab in &group.rooms {
+                rows.push(self.room_row(
+                    tab,
+                    index,
+                    tab_stop,
+                    &room_focus,
+                    &room_ids,
+                    room,
+                    colors,
+                    cx,
+                ));
+                index += 1;
+            }
+        }
+        panel(colors).p_0().rounded(colors.radius("lg")).child(
+            div()
+                .id("room-tabs")
+                .role(Role::TabList)
+                .aria_label(t("tournaments.chat.roomsAria"))
+                .max_h(if side_by_side {
+                    self.log_height(true, window) - px(60.)
+                } else {
+                    px(200.)
+                })
+                .overflow_y_scrollbar()
+                .child(div().flex().flex_col().gap(px(1.)).p(px(6.)).children(rows)),
+        )
+    }
+
+    fn room_heading(
+        &self,
+        group: &RoomGroup,
+        open: bool,
+        organiser: bool,
+        colors: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let hover = colors.surface_hover;
+        let unread = group
+            .rooms
+            .iter()
+            .map(|room| room.unread.max(0))
+            .sum::<i32>();
+        let named = group.rooms.iter().any(|room| room.mentioned);
+        let called = organiser && group.rooms.iter().any(|room| room.needs_organiser);
+        let badge = if open {
+            None
+        } else if named {
+            Some(("@".to_owned(), true))
+        } else {
+            (unread > 0).then(|| (unread.to_string(), false))
+        };
+        let key = group.key.clone();
+        div()
+            .id((
+                ElementId::from("room-group"),
+                SharedString::from(group.key.clone()),
+            ))
+            .role(Role::Button)
+            .aria_expanded(open)
+            .aria_label(group.title.clone())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .h(px(32.))
+            .px(px(6.))
+            .rounded(colors.radius("sm"))
+            .cursor_pointer()
+            .hover(move |style| style.bg(hover))
+            .text_size(px(12.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(if group.settled {
+                colors.subtle
+            } else {
+                colors.muted
+            })
+            .child(
+                crate::theme::icon(if open { "chevronDown" } else { "chevronRight" })
+                    .size(px(13.))
+                    .flex_none(),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(group.title.clone()),
+            )
+            .when(called && !open, |row| {
+                row.child(
+                    crate::theme::icon("bell")
+                        .size(px(13.))
+                        .text_color(colors.color("warn-text")),
+                )
+            })
+            .map(|row| match badge {
+                Some((count, named)) => row.child(count_chip(count, named, colors)),
+                None => row.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(colors.subtle)
+                        .child(group.rooms.len().to_string()),
+                ),
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.folds.insert(key.clone(), !open);
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn room_row(
+        &self,
+        tab: &ChatRoom,
+        index: usize,
+        tab_stop: usize,
+        room_focus: &Rc<Vec<FocusHandle>>,
+        room_ids: &Rc<Vec<String>>,
+        room: &RoomSnapshot,
+        colors: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let count = match tab.badge() {
+            RoomBadge::Mentioned => Some(("@".to_owned(), true)),
+            RoomBadge::Unread => Some((tab.unread.to_string(), false)),
+            RoomBadge::None => None,
+        };
+        let called = tab.needs_organiser && room.organiser;
+        // The name is cut where the column ends, so the hint has all of it.
+        let hint = if called {
+            format!("{}\n{}", tab.name, t("tournaments.chat.needsOrganiser"))
+        } else if matches!(tab.badge(), RoomBadge::Mentioned) {
+            format!("{}\n{}", tab.name, t("tournaments.chat.mentioned"))
+        } else {
+            tab.name.clone()
+        };
+        let room_id = tab.id.clone();
+        let active = self.room.as_ref() == Some(&room_id);
+        let hover = colors.surface_hover;
+        let ring = colors.accent;
+        div()
+            .id((ElementId::from("room"), SharedString::from(room_id.clone())))
+            .role(Role::Tab)
+            .aria_selected(active)
+            .aria_label(tab.name.clone())
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .h(px(32.))
+            .pl(px(10.))
+            .pr(px(6.))
+            .rounded(colors.radius("sm"))
+            .border_1()
+            .border_color(ring.opacity(0.))
+            .cursor_pointer()
+            .text_size(px(13.))
+            .text_color(if tab.done && !active {
+                colors.muted
+            } else {
+                colors.text
+            })
+            .when(active, |row| {
+                row.bg(colors.accent.opacity(0.16))
+                    .font_weight(FontWeight::SEMIBOLD)
+            })
+            .when(!active, |row| row.hover(move |style| style.bg(hover)))
+            .focus_visible(move |style| style.border_color(ring))
+            .child(div().flex_1().min_w_0().truncate().child(tab.name.clone()))
+            .when(called, |row| {
+                row.child(
+                    crate::theme::icon("bell")
+                        .size(px(13.))
+                        .text_color(colors.color("warn-text")),
+                )
+            })
+            .children(count.map(|(count, named)| count_chip(count, named, colors)))
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.read(
+                    TourneyRead::OpenRoom {
+                        tournament_id: this.event.clone(),
+                        room_id: room_id.clone(),
+                    },
+                    cx,
+                )
+            }))
+            .track_focus(&room_focus[index])
+            .tab_stop(index == tab_stop)
+            .on_key_down({
+                let room_focus = room_focus.clone();
+                let room_ids = room_ids.clone();
+                cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                    let Some(next) = list_key_target(event, index, room_ids.len()) else {
+                        return;
+                    };
+                    room_focus[next].focus(window, cx);
+                    this.read(
+                        TourneyRead::OpenRoom {
+                            tournament_id: this.event.clone(),
+                            room_id: room_ids[next].clone(),
+                        },
+                        cx,
+                    );
+                    cx.stop_propagation();
+                })
+            })
+            .into_any_element()
     }
 
     fn composer(
@@ -1202,8 +1471,10 @@ impl Room {
             .iter()
             .map(|name| name.to_lowercase())
             .collect::<HashSet<_>>();
-        let height = self.log_height(window);
+        let height = self.log_height(room.pinned.is_some(), window);
         let edge = self.edge();
+        let compact = self.pinned;
+        let avatars = self.avatars(cx);
         // The name's column: as wide as in the chat, which the reader may have
         // set, and narrower in the panel.
         let (chosen, text_size) = core.read(cx).read(|state| {
@@ -1213,7 +1484,7 @@ impl Room {
                 f32::from(chat.font_size.clamp(11, 24)),
             )
         });
-        let sender_width = px(if self.pinned { chosen.min(84.) } else { chosen });
+        let sender_width = px(chosen);
         let text_size = px(if self.pinned {
             text_size.min(13.)
         } else {
@@ -1243,15 +1514,40 @@ impl Room {
                     !post.from_discord && organisers.contains(&post.author.to_lowercase());
                 // As the chat has it: who on the left, what they said beside it,
                 // when at the right. A follow-up leaves the name out.
-                let sender = div()
+                // The panel is too narrow for columns: there the name stands over
+                // the text, with the time at its end.
+                let picture = avatars
+                    .get(&post.author.to_lowercase())
+                    .filter(|_| !follows && !post.system && !post.from_discord);
+                let avatar = div()
                     .flex_none()
-                    .w(sender_width)
+                    .w(px(32.))
+                    .h(px(18.))
+                    .overflow_hidden()
+                    .children(picture.map(|url| crate::avatar::avatar(url.clone(), 32., 18.)));
+                let clock = post.at.map(|at| {
+                    div()
+                        .flex_none()
+                        .min_w(px(36.))
+                        .text_right()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(palette.subtle)
+                        .child(crate::datetime::time(i64::from(at)))
+                });
+                let sender = div()
                     .flex()
                     .items_center()
-                    .justify_end()
                     .gap(px(4.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(ink)
+                    .map(|cell| {
+                        if compact {
+                            cell.flex_1().min_w_0()
+                        } else {
+                            cell.flex_none().w(sender_width).justify_end()
+                        }
+                    })
                     .when(!follows && !post.system, |cell| {
                         cell.when(organises, |cell| {
                             cell.child(
@@ -1273,7 +1569,11 @@ impl Room {
                                     }),
                             )
                         })
-                        .child(div().min_w_0().truncate().child(format!("{name}:")))
+                        .child(div().min_w_0().truncate().child(if compact {
+                            name.clone()
+                        } else {
+                            format!("{name}:")
+                        }))
                     });
                 let quote = post.reply_to.as_ref().map(|quoted| {
                     div()
@@ -1306,9 +1606,9 @@ impl Room {
                     .relative()
                     .w_full()
                     .flex()
-                    .items_start()
-                    .gap(gap)
-                    .px(edge - px(2.))
+                    .pl(edge - px(2.))
+                    // The scrollbar's strip follows at the right.
+                    .pr(px(4.))
                     .pt(px(if follows { 1. } else { 5. }))
                     .pb(px(1.))
                     .text_size(text_size)
@@ -1321,30 +1621,39 @@ impl Room {
                     })
                     .when(emphasize && !post.system, |row| {
                         row.border_color(tint).bg(tint.opacity(0.08))
-                    })
-                    .child(sender)
+                    });
+                let text = div()
+                    .min_w_0()
+                    // What the service reports is not somebody talking.
+                    .text_color(if post.system { palette.muted } else { ink })
+                    .children(quote)
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            // What the service reports is not somebody talking.
-                            .text_color(if post.system { palette.muted } else { ink })
-                            .children(quote)
-                            .child(
-                                SelectableText::new("message-body", post.body.clone())
-                                    .document_order(i as u64),
-                            ),
-                    )
-                    .children(post.at.map(|at| {
-                        div()
-                            .flex_none()
-                            .min_w(px(36.))
-                            .pt(px(2.))
-                            .text_right()
-                            .text_size(px(11.))
-                            .text_color(palette.subtle)
-                            .child(crate::datetime::time(i64::from(at)))
-                    }));
+                        SelectableText::new("message-body", post.body.clone())
+                            .document_order(i as u64),
+                    );
+                row = if compact {
+                    row.flex_col()
+                        .when(!follows && !post.system, |row| {
+                            row.child(
+                                div()
+                                    .flex()
+                                    .w_full()
+                                    .items_center()
+                                    .gap(gap)
+                                    .when(picture.is_some(), |line| line.child(avatar))
+                                    .child(sender)
+                                    .children(clock),
+                            )
+                        })
+                        .child(text.w_full())
+                } else {
+                    row.items_start()
+                        .gap(gap)
+                        .child(avatar.mt(px(2.)))
+                        .child(sender)
+                        .child(text.flex_1())
+                        .children(clock.map(|clock| clock.pt(px(2.))))
+                };
                 if !post.system && (can_post || organiser) {
                     // Out of the way until the pointer is on the message, and
                     // then over the line above it rather than over its text.
@@ -1380,7 +1689,7 @@ impl Room {
                     let mut controls = div()
                         .absolute()
                         .top(px(if i == 0 { 0. } else { -10. }))
-                        .right(edge + px(40.))
+                        .right(px(46.))
                         .flex()
                         .items_center()
                         .gap(px(2.))
@@ -1472,7 +1781,9 @@ impl Room {
                     .into_any_element()
             })
             .h(height),
-        );
+        )
+        // The time must not run under the scrollbar.
+        .with_gutter();
         div()
             .relative()
             .min_w_0()

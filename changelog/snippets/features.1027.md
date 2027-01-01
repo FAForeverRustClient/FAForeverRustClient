@@ -8,3 +8,5 @@
 - The tournament chat reads like the normal chat, with names beside the messages and your friend and foe colours.
 - The bracket lines up ratings in a column and heads Swiss matches with the record of both sides.
 - The tournament page has a shorter header, and the format lists match lengths and days line by line.
+- Tournament chat rooms are grouped by round and fold away, and messages show the sender's avatar.
+- The tournament statistics and vetoes are laid out in clear sections, with long lists folded.

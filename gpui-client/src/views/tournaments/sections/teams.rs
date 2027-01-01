@@ -137,9 +137,7 @@ pub(super) fn render(
             }
             let mut cards = card_row(colors).items_start();
             for team in ids.iter().filter_map(|id| event.team(id)) {
-                let mut card = team_card(event, state, team, d, organiser, cx)
-                    .w(px(TEAM_CARD))
-                    .max_w_full();
+                let mut card = team_card(event, state, team, d, organiser, cx).map(team_width);
                 if organiser
                     && key == "tournaments.teams.waiting"
                     && !lineup.participants.is_empty()
@@ -180,7 +178,7 @@ pub(super) fn render(
                 cards = cards.child(card);
             }
             if !ids.is_empty() {
-                group = group.child(cards);
+                group = group.child(cards.children(row_end()));
             }
             if key == "tournaments.teams.forming" {
                 forming = Some(group);
@@ -235,19 +233,23 @@ pub(super) fn render(
                                 ))
                                 .child(div().flex_1().h(px(1.)).bg(colors.border_strong)),
                         )
-                        .child(card_row(colors).children(group.iter().map(|team| {
-                            team_card(event, state, team, d, organiser, cx)
-                                .w(px(TEAM_CARD))
-                                .max_w_full()
-                        }))),
+                        .child(
+                            card_row(colors)
+                                .children(group.iter().map(|team| {
+                                    team_card(event, state, team, d, organiser, cx).map(team_width)
+                                }))
+                                .children(row_end()),
+                        ),
                 );
             }
         } else {
-            body = body.child(card_row(colors).children(teams.into_iter().map(|team| {
-                team_card(event, state, team, d, organiser, cx)
-                    .w(px(TEAM_CARD))
-                    .max_w_full()
-            })));
+            body = body.child(
+                card_row(colors)
+                    .children(teams.into_iter().map(|team| {
+                        team_card(event, state, team, d, organiser, cx).map(team_width)
+                    }))
+                    .children(row_end()),
+            );
         }
     }
 
@@ -530,7 +532,22 @@ pub(super) fn render(
 const TEAM_CARD: f32 = 318.;
 
 fn card_row(colors: &Tokens) -> Div {
-    div().flex().flex_wrap().gap(colors.space(3))
+    div().flex().flex_wrap().gap_x(colors.space(3))
+}
+
+/// A card takes its share of the row, so a full row ends where the panels above
+/// and below it do.
+fn team_width(card: Stateful<Div>) -> Stateful<Div> {
+    card.flex_basis(px(TEAM_CARD))
+        .flex_grow(1.)
+        .max_w_full()
+        .mb(px(12.))
+}
+
+/// Empty places behind the last card, so that a row which is not full keeps its
+/// cards as wide as those above.
+fn row_end() -> impl Iterator<Item = Div> {
+    (0..6).map(|_| div().flex_basis(px(TEAM_CARD)).flex_grow(1.).h(px(0.)))
 }
 
 /// The line under a group's title (`.tournament-team-section-hint`).

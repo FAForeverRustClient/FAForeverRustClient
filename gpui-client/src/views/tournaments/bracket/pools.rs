@@ -141,96 +141,96 @@ pub(super) fn round_tools(
             let event_id = event.id.clone();
             let player_view = d.display.player_view;
             tools = tools.child(
-                // The pool's name never fitted beside the round's: it is in the
-                // hint, and in the title of what this opens.
-                crate::controls::button("round-pool")
-                    .icon(crate::theme::icon("maps").size(px(14.)))
-                    .accessibility_label(name.clone())
-                    .compact()
-                    .size(px(26.))
-                    .tooltip(hint)
-                    .on_click(move |_, window, cx| {
-                        let core = core.clone();
-                        let ui = ui.clone();
-                        let event_id = event_id.clone();
-                        let pool_id = pool_id.clone();
-                        let label = label.clone();
-                        window.open_dialog(cx, move |dialog, window, cx| {
-                            crate::controls::dialog_frame(dialog, cx)
-                                .title(label.clone())
-                                .width(px(620.).min(window.viewport_size().width - px(32.)))
-                                .child(core.read(cx).read(|state| {
-                                    let colors = crate::theme::tokens(cx);
-                                    let Some(event) = state
-                                        .tourney
-                                        .open_event()
-                                        .filter(|event| event.id == event_id)
-                                    else {
-                                        return div().into_any_element();
-                                    };
-                                    let Some(pool) = event.map_pools.iter().find(|pool| {
-                                        pool.id == pool_id && (organiser || pool.published)
-                                    }) else {
-                                        return div().into_any_element();
-                                    };
-                                    let visible = event.pool_maps(pool);
-                                    let mut display = TourneyDisplay::default();
-                                    display.player_view = player_view;
-                                    let context = DetailContext {
-                                        core: &core,
-                                        display: &display,
-                                        ui: &ui,
-                                        narrow: window.viewport_size().width < px(650.),
-                                        narrow_rules: window.viewport_size().width <= px(520.),
-                                        colors,
-                                    };
-                                    let map_count = t_count(
-                                        "tournaments.bracket.poolCount",
-                                        pool.map_ids.len() as i64,
-                                    );
-                                    let best_of = numbered(
-                                        "tournaments.matches.bestOf",
-                                        "count",
-                                        pool.best_of.unwrap_or(1),
-                                    );
-                                    div()
-                                        .id("round-pool-maps")
-                                        .max_h(
-                                            (window.viewport_size().height - px(170.))
-                                                .max(px(160.)),
-                                        )
-                                        .overflow_y_scrollbar()
-                                        .child(
-                                            stack(colors)
-                                                .child(heading(
-                                                    "round-pool-name",
-                                                    pool.name.clone(),
-                                                ))
-                                                .child(muted(
-                                                    format!("{best_of} · {map_count}"),
-                                                    colors,
-                                                ))
-                                                .child(if visible.is_empty() {
-                                                    muted(t("tournaments.pools.empty"), colors)
-                                                        .into_any_element()
-                                                } else {
-                                                    maps::grid(
-                                                        &ui.read(cx).map_grids,
-                                                        &format!("round:{pool_id}"),
-                                                        visible,
-                                                        event,
-                                                        state,
-                                                        &context,
-                                                        organiser,
-                                                        false,
-                                                    )
-                                                })
-                                                .child(veto_order(event, pool, colors)),
-                                        )
-                                        .into_any_element()
-                                }))
-                        });
-                    }),
+                // How many maps the round is played on; the pool's name never
+                // fitted beside the round's and is in the hint.
+                button(
+                    "round-pool",
+                    t_count("tournaments.bracket.poolCount", pool.map_ids.len() as i64),
+                )
+                .icon(crate::theme::icon("maps").size(px(14.)))
+                .accessibility_label(name.clone())
+                .compact()
+                .h(px(26.))
+                .px(px(8.))
+                .text_size(px(12.))
+                .tooltip(hint)
+                .on_click(move |_, window, cx| {
+                    let core = core.clone();
+                    let ui = ui.clone();
+                    let event_id = event_id.clone();
+                    let pool_id = pool_id.clone();
+                    let label = label.clone();
+                    window.open_dialog(cx, move |dialog, window, cx| {
+                        crate::controls::dialog_frame(dialog, cx)
+                            .title(label.clone())
+                            .width(px(620.).min(window.viewport_size().width - px(32.)))
+                            .child(core.read(cx).read(|state| {
+                                let colors = crate::theme::tokens(cx);
+                                let Some(event) = state
+                                    .tourney
+                                    .open_event()
+                                    .filter(|event| event.id == event_id)
+                                else {
+                                    return div().into_any_element();
+                                };
+                                let Some(pool) = event.map_pools.iter().find(|pool| {
+                                    pool.id == pool_id && (organiser || pool.published)
+                                }) else {
+                                    return div().into_any_element();
+                                };
+                                let visible = event.pool_maps(pool);
+                                let mut display = TourneyDisplay::default();
+                                display.player_view = player_view;
+                                let context = DetailContext {
+                                    core: &core,
+                                    display: &display,
+                                    ui: &ui,
+                                    width: px(588.),
+                                    narrow: window.viewport_size().width < px(650.),
+                                    narrow_rules: window.viewport_size().width <= px(520.),
+                                    colors,
+                                };
+                                let map_count = t_count(
+                                    "tournaments.bracket.poolCount",
+                                    pool.map_ids.len() as i64,
+                                );
+                                let best_of = numbered(
+                                    "tournaments.matches.bestOf",
+                                    "count",
+                                    pool.best_of.unwrap_or(1),
+                                );
+                                div()
+                                    .id("round-pool-maps")
+                                    .max_h((window.viewport_size().height - px(170.)).max(px(160.)))
+                                    .overflow_y_scrollbar()
+                                    .child(
+                                        stack(colors)
+                                            .child(heading("round-pool-name", pool.name.clone()))
+                                            .child(muted(
+                                                format!("{best_of} · {map_count}"),
+                                                colors,
+                                            ))
+                                            .child(if visible.is_empty() {
+                                                muted(t("tournaments.pools.empty"), colors)
+                                                    .into_any_element()
+                                            } else {
+                                                maps::grid(
+                                                    &ui.read(cx).map_grids,
+                                                    &format!("round:{pool_id}"),
+                                                    visible,
+                                                    event,
+                                                    state,
+                                                    &context,
+                                                    organiser,
+                                                    false,
+                                                )
+                                            })
+                                            .child(veto_order(event, pool, colors)),
+                                    )
+                                    .into_any_element()
+                            }))
+                    });
+                }),
             );
         } else {
             tools = tools.child(

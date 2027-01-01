@@ -8,7 +8,6 @@ use faf_domain::state::{AppState, MapGeneratorCommand, MapsCommand};
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::WindowExt;
 
-use super::super::super::site::rich_document;
 use super::*;
 use crate::i18n::{t_args, t_plural};
 use crate::views::map_zoom;
@@ -406,7 +405,6 @@ struct Tile {
     used: Vec<String>,
     info: Vec<(String, String)>,
     note: String,
-    base: String,
     core: Entity<Core>,
 }
 
@@ -565,7 +563,6 @@ pub(super) fn grid(
                 } else {
                     map.description.clone()
                 },
-                base: state.tourney.asset_base.clone(),
                 core: d.core.clone(),
             }
         })
@@ -677,21 +674,24 @@ fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
                 .items_end()
                 .justify_between()
                 .gap(colors.space(2))
-                .pt(px(24.))
-                .pb(colors.space(2))
+                .pt(px(64.))
+                .pb(px(10.))
                 .px(px(10.))
                 .bg(linear_gradient(
                     180.,
                     linear_color_stop(picture_bg.opacity(0.), 0.),
-                    linear_color_stop(picture_bg, 1.),
+                    // Solid well before the name: a light map must not show
+                    // through the letters.
+                    linear_color_stop(picture_bg.opacity(0.94), 0.62),
                 ))
                 .text_color(colors.color("on-picture"))
                 .child(
                     div()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .font_weight(FontWeight::BOLD)
                         .child(label),
                 )
                 .children(map.size.as_ref().map(|size| {
@@ -773,10 +773,10 @@ fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
         .bg(colors.surface_raised)
         .child(face);
     let badges = details && (!map.status.is_empty() || map.secret.is_some() || map.unused);
-    let (mut rows, note) = if details {
+    let mut rows = if details {
         note_rows(&map.note)
     } else {
-        Default::default()
+        Vec::new()
     };
     if details {
         // What the organiser entered as facts leads; a note often repeats it.
@@ -793,7 +793,7 @@ fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
             }
         }
     }
-    if !badges && rows.is_empty() && note.is_empty() && map.seed.is_none() {
+    if !badges && rows.is_empty() && map.seed.is_none() {
         return card;
     }
     card =
@@ -870,14 +870,7 @@ fn tile(map: &Tile, colors: &Tokens, details: bool) -> Stateful<Div> {
                     map.seed
                         .clone()
                         .map(|seed| muted(seed, colors).text_size(px(11.))),
-                )
-                .when(!note.is_empty(), |footer| {
-                    footer.child(
-                        div()
-                            .text_color(colors.muted)
-                            .child(rich_document("map-note", &note, &map.base)),
-                    )
-                }),
+                ),
         );
     card
 }
@@ -894,12 +887,11 @@ fn same_fact(a: &str, b: &str) -> bool {
     plain(a) == plain(b)
 }
 
-/// The facts an organiser typed into a map's note as "Name: value" lines, and
-/// the rest of the note, its line breaks kept. A name alone on its line takes
-/// the next line as its value.
-fn note_rows(note: &str) -> (Vec<(String, String)>, String) {
+/// The facts an organiser typed into a map's note as "Name: value" lines. A name
+/// alone on its line takes the next line as its value. What a note says beyond
+/// that describes the map, which its picture and the map vault do better.
+fn note_rows(note: &str) -> Vec<(String, String)> {
     let mut rows = Vec::new();
-    let mut rest = Vec::new();
     let mut lines = note
         .lines()
         .map(str::trim)
@@ -920,10 +912,10 @@ fn note_rows(note: &str) -> (Vec<(String, String)>, String) {
                 let value = lines.next().unwrap_or_default();
                 rows.push((name.trim().to_owned(), value.to_owned()));
             }
-            _ => rest.push(line),
+            _ => {}
         }
     }
-    (rows, rest.join("  \n"))
+    rows
 }
 
 /// The large preview of a map with what the map vault offers there: wheel and
@@ -1145,7 +1137,7 @@ mod tests {
 
     #[test]
     fn facts_typed_into_a_note_become_rows() {
-        let (rows, rest) =
+        let rows =
             note_rows("Mapcode: \nneroxis_1\nSpawns Team 1: 1, 3\nhttps://example.com\nHave fun");
         assert_eq!(
             rows,
@@ -1154,7 +1146,6 @@ mod tests {
                 ("Spawns Team 1".to_owned(), "1, 3".to_owned()),
             ]
         );
-        assert_eq!(rest, "https://example.com  \nHave fun");
         assert!(same_fact("Spawns Team 1", "Spawns team 1"));
         assert!(!same_fact("Spawns Team 1", "Spawns team 2"));
     }

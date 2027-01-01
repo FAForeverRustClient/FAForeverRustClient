@@ -313,24 +313,22 @@ pub(super) fn vetoes(
         .collect::<Vec<_>>();
     let show_all = mine.is_none() || d.ui.read(cx).show_all_vetoes;
     let header = mine.map(|_| {
-        panel(colors).child(
-            actions(colors).children(
-                [
-                    (false, "tournaments.vetoes.mine", own.len()),
-                    (true, "tournaments.vetoes.all", all.len()),
-                ]
-                .map(|(all, key, count)| {
-                    let ui = d.ui.clone();
-                    button(key, t_count(key, count as i64))
-                        .selected(show_all == all)
-                        .on_click(move |_, _, cx| {
-                            ui.update(cx, |ui, cx| {
-                                ui.show_all_vetoes = all;
-                                App::notify(cx, ui.owner.entity_id());
-                            })
+        actions(colors).children(
+            [
+                (false, "tournaments.vetoes.mine", own.len()),
+                (true, "tournaments.vetoes.all", all.len()),
+            ]
+            .map(|(all, key, count)| {
+                let ui = d.ui.clone();
+                button(key, t_count(key, count as i64))
+                    .selected(show_all == all)
+                    .on_click(move |_, _, cx| {
+                        ui.update(cx, |ui, cx| {
+                            ui.show_all_vetoes = all;
+                            App::notify(cx, ui.owner.entity_id());
                         })
-                }),
-            ),
+                    })
+            }),
         )
     });
     let total = all.len();
@@ -339,173 +337,233 @@ pub(super) fn vetoes(
         .into_iter()
         .partition(|m| m.status != MatchStatus::Done && !veto_settled(event, m));
     for rows in [&mut open, &mut settled] {
-        rows.sort_by_key(|m| (std::cmp::Reverse(m.round), m.index));
+        rows.sort_by_key(|m| (std::cmp::Reverse(m.round), m.bracket.as_wire(), m.index));
     }
-    stack(colors)
-        .children(header)
-        .when(open.is_empty() && settled.is_empty(), |p| {
-            p.child(
-                page_panel(colors)
-                    .child(muted(t("tournaments.vetoes.emptyMine"), colors))
-                    .when(!show_all && total > 0, |p| {
-                        p.child(muted(
-                            t_args(
-                                "tournaments.vetoes.emptyMineOthers",
-                                &[("count", &total.to_string())],
-                            ),
-                            colors,
-                        ))
-                    }),
-            )
+    let mut main = stack(colors).gap(colors.space(4)).children(header);
+    if open.is_empty() && settled.is_empty() {
+        main = main.child(
+            page_panel(colors)
+                .child(muted(t("tournaments.vetoes.emptyMine"), colors))
+                .when(!show_all && total > 0, |p| {
+                    p.child(muted(
+                        t_args(
+                            "tournaments.vetoes.emptyMineOthers",
+                            &[("count", &total.to_string())],
+                        ),
+                        colors,
+                    ))
+                }),
+        );
+    }
+    if !open.is_empty() {
+        main = main.child(
+            page_panel(colors)
+                .child(veto_title("tournaments.vetoes.pending", open.len(), colors))
+                .child(veto_rows(&open, true, event, d)),
+        );
+    }
+    if !settled.is_empty() {
+        let mut panel = page_panel(colors).child(veto_title(
+            "tournaments.vetoes.settled",
+            settled.len(),
+            colors,
+        ));
+        // Sorted by round already, so each round is one run of rows. The
+        // latest is open, the ones before it open on demand.
+        let rounds = settled
+            .chunk_by(|a, b| a.round == b.round && a.bracket == b.bracket)
+            .collect::<Vec<_>>();
+        let several = rounds.len() > 1;
+        panel = panel.child(
+            div()
+                .flex()
+                .flex_col()
+                .children(rounds.into_iter().enumerate().map(|(index, rows)| {
+                    if !several {
+                        return veto_rows(rows, false, event, d);
+                    }
+                    let key = format!("veto:{}:{}", rows[0].bracket.as_wire(), rows[0].round);
+                    let open = d.toggled(&key, cx) != (index == 0);
+                    let hover = colors.surface_hover;
+                    div()
+                        .when(index > 0, |group| {
+                            group.border_t_1().border_color(colors.border)
+                        })
+                        .child(
+                            div()
+                                .id(SharedString::from(key.clone()))
+                                .role(Role::Button)
+                                .aria_expanded(open)
+                                .flex()
+                                .items_center()
+                                .gap(colors.space(2))
+                                .h(px(40.))
+                                .px(px(6.))
+                                .rounded(colors.radius("sm"))
+                                .cursor_pointer()
+                                .hover(move |style| style.bg(hover))
+                                .text_size(px(13.))
+                                .child(
+                                    crate::theme::icon(if open {
+                                        "chevronDown"
+                                    } else {
+                                        "chevronRight"
+                                    })
+                                    .size(px(14.))
+                                    .text_color(colors.muted),
+                                )
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(event_match_label(event, rows[0])),
+                                )
+                                .child(muted(rows.len().to_string(), colors))
+                                .on_click(d.toggle(&key)),
+                        )
+                        .when(open, |group| {
+                            group.child(veto_rows(rows, false, event, d).pb(px(8.)))
+                        })
+                })),
+        );
+        main = main.child(panel);
+    }
+    let figures = veto_statistics(event, d, cx);
+    div()
+        .flex()
+        .items_start()
+        .gap(colors.space(4))
+        .when(d.narrow, |page| page.flex_col())
+        .child(if d.narrow {
+            main.w_full()
+        } else {
+            main.flex_1()
         })
-        .when(!open.is_empty(), |p| {
-            p.child(match_list(
-                "tournaments.vetoes.pending",
-                open,
-                None,
-                event,
-                d,
-            ))
-        })
-        .when(!settled.is_empty(), |p| {
-            p.child(match_list(
-                "tournaments.vetoes.settled",
-                settled,
-                None,
-                event,
-                d,
-            ))
-        })
-        .children(veto_statistics(event, d))
+        .children(figures.map(|figures| {
+            if d.narrow {
+                figures.w_full()
+            } else {
+                figures
+                    .w(relative(0.34))
+                    .min_w(px(260.))
+                    .max_w(px(400.))
+                    .flex_none()
+            }
+        }))
 }
 
-fn match_list(
-    key: &'static str,
-    matches: Vec<&TourneyMatch>,
-    empty: Option<&str>,
-    event: &Tourney,
-    d: &DetailContext<'_>,
-) -> Div {
+fn veto_title(key: &'static str, count: usize, colors: &Tokens) -> Div {
+    div()
+        .flex()
+        .items_baseline()
+        .gap(colors.space(2))
+        .child(panel_label(key, t(key), colors))
+        .child(muted(count.to_string(), colors))
+}
+
+/// One line per veto: who plays, the maps it came to, where it stands, and the
+/// way to all of it. `rounds` says each row's round, for a list across several.
+fn veto_rows(rows: &[&TourneyMatch], rounds: bool, event: &Tourney, d: &DetailContext<'_>) -> Div {
     let colors = d.colors;
-    let len = matches.len();
-    let mut body = page_panel(colors).child(panel_label(
-        (key, 0usize),
-        format!("{} · {len}", t(key)),
-        colors,
-    ));
-    if len == 0 {
-        return body.children(empty.map(|key| muted(t(key), colors)));
-    }
-    let rows = matches
-        .into_iter()
-        .map(|m| {
-            (
-                m.id.clone(),
-                event_match_label(event, m),
-                matchup(event, m, d.display),
-                veto_tag(key, m)
-                    .map(|tag| present::join_facts([t(tag), status(event, m, d.display)]))
-                    .unwrap_or_else(|| status(event, m, d.display)),
-                owed(event, m),
-            )
-        })
-        .collect::<Vec<_>>();
-    let palette = colors.clone();
-    let ui = d.ui.clone();
-    let core = d.core.clone();
-    let event_id = event.id.clone();
-    body = body.child(
-        div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .text_color(colors.muted)
-            .child(
-                div()
-                    .w(px(108.))
-                    .child(crate::i18n::label("tournaments.matches.round")),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .child(crate::i18n::label("tournaments.matches.result")),
-            )
-            .child(
-                div()
-                    .w(px(132.))
-                    .child(crate::i18n::label("tournaments.matches.status")),
-            )
-            .child(
-                div()
-                    .id((key, 2usize))
-                    .role(Role::ColumnHeader)
-                    .aria_label(crate::i18n::label("tournaments.matches.actions"))
-                    .w(px(112.)),
-            ),
-    );
-    body = body.child(
-        div()
-            .id((key, 1usize))
-            .role(Role::List)
-            .child(crate::scrollbars::uniform(
-                uniform_list("match-rows", len, move |range, _, _| {
-                    range
-                        .map(|i| {
-                            let (id, round, matchup, state, owed) = &rows[i];
-                            let id = id.clone();
-                            let ui = ui.clone();
-                            let core = core.clone();
-                            let event_id = event_id.clone();
-                            let title = round.clone();
-                            div()
-                                .id((ElementId::from("match"), SharedString::from(id.clone())))
-                                .role(Role::ListItem)
-                                .flex()
-                                .w_full()
-                                .h(px(42.))
-                                .items_center()
-                                .gap(palette.space(2))
-                                .border_t_1()
-                                .border_color(palette.border)
-                                .child(muted(round.clone(), &palette).w(px(108.)).truncate())
-                                .child(div().flex_1().min_w_0().truncate().child(matchup.clone()))
-                                .child(muted(state.clone(), &palette).w(px(132.)).truncate())
-                                .child(
-                                    div().min_w(px(112.)).flex().justify_end().child(
-                                        button(
-                                            "details",
-                                            if *owed > 0 {
-                                                t_count(
-                                                    "tournaments.matches.yourVeto",
-                                                    i64::from(*owed),
-                                                )
-                                            } else {
-                                                t("tournaments.matches.details")
-                                            },
-                                        )
-                                        .on_click(
-                                            move |_, window, cx| {
-                                                open_details(
-                                                    core.clone(),
-                                                    ui.clone(),
-                                                    event_id.clone(),
-                                                    id.clone(),
-                                                    title.clone(),
-                                                    window,
-                                                    cx,
-                                                );
-                                            },
-                                        ),
-                                    ),
-                                )
-                        })
+    div()
+        .flex()
+        .flex_col()
+        .min_w_0()
+        .children(rows.iter().enumerate().map(|(index, m)| {
+            let owed = owed(event, m);
+            let round = event_match_label(event, m);
+            let decided = m
+                .veto
+                .as_ref()
+                .filter(|_| !d.display.masked(m))
+                .map(|run| {
+                    run.picks
+                        .iter()
+                        .map(|pick| pick.map.as_str())
+                        .chain(run.decider.iter().map(|pick| pick.map.as_str()))
+                        .map(|id| maps::map_name(event, id))
                         .collect::<Vec<_>>()
+                        .join(", ")
                 })
-                .h(px((len as f32 * 42.).min(420.))),
-                None,
-            )),
-    );
-    body
+                .filter(|names| !names.is_empty());
+            let (core, ui) = (d.core.clone(), d.ui.clone());
+            let (event_id, id, title) = (event.id.clone(), m.id.clone(), round.clone());
+            div()
+                .id((ElementId::from("veto"), SharedString::from(m.id.clone())))
+                .flex()
+                .items_center()
+                .gap(colors.space(3))
+                .min_h(px(52.))
+                .py(px(8.))
+                .px(px(6.))
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .when(index > 0, |row| {
+                    row.border_t_1().border_color(colors.border)
+                })
+                .when(rounds, |row| {
+                    row.child(
+                        muted(round, colors)
+                            .w(px(96.))
+                            .flex_none()
+                            .truncate()
+                            .text_size(px(12.)),
+                    )
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(matchup(event, m, d.display)),
+                        )
+                        .children(decided.map(|names| {
+                            muted(names, colors)
+                                .text_size(px(12.))
+                                .line_height(px(17.))
+                                .line_clamp(2)
+                        })),
+                )
+                .when(rounds, |row| {
+                    row.child(
+                        muted(status(event, m, d.display), colors)
+                            .flex_none()
+                            .text_size(px(12.)),
+                    )
+                })
+                .child(
+                    button(
+                        "details",
+                        if owed > 0 {
+                            t_count("tournaments.matches.yourVeto", i64::from(owed))
+                        } else {
+                            t("tournaments.matches.details")
+                        },
+                    )
+                    .h(px(28.))
+                    .flex_none()
+                    .map(|button| {
+                        if owed > 0 {
+                            button.primary()
+                        } else {
+                            button.ghost()
+                        }
+                    })
+                    .on_click(move |_, window, cx| {
+                        open_details(
+                            core.clone(),
+                            ui.clone(),
+                            event_id.clone(),
+                            id.clone(),
+                            title.clone(),
+                            window,
+                            cx,
+                        );
+                    }),
+                )
+        }))
 }
 
 fn detail(
@@ -1174,6 +1232,7 @@ impl Render for MatchDetails {
                     core: &self.core,
                     display,
                     ui: &self.ui,
+                    width: px(588.),
                     narrow: false,
                     narrow_rules: false,
                     colors,
@@ -1924,19 +1983,6 @@ fn veto_panel(
 
 /// In the vetoes lists, a finished veto is a Result and a match that ended
 /// without one is Closed. The web client's tags in `VetoesPanel`.
-fn veto_tag(list: &str, m: &TourneyMatch) -> Option<&'static str> {
-    if !list.starts_with("tournaments.vetoes.") {
-        return None;
-    }
-    if m.veto.as_ref().is_some_and(|run| run.done) {
-        Some("tournaments.vetoes.resultTag")
-    } else if m.status == MatchStatus::Done {
-        Some("tournaments.vetoes.closedTag")
-    } else {
-        None
-    }
-}
-
 /// The series game by game: its map, "Map not picked yet", or the decider.
 /// Without a faction veto only the games that have a map are listed. The web
 /// client's games list in `VetoPanel`.
@@ -2066,7 +2112,7 @@ fn faction_name(faction: TourneyFaction) -> String {
     })
 }
 
-fn veto_statistics(event: &Tourney, d: &DetailContext<'_>) -> Option<Div> {
+fn veto_statistics(event: &Tourney, d: &DetailContext<'_>, cx: &App) -> Option<Div> {
     if d.display.streamer {
         return None;
     }
@@ -2089,28 +2135,24 @@ fn veto_statistics(event: &Tourney, d: &DetailContext<'_>) -> Option<Div> {
         return None;
     }
     Some(
-        panel(d.colors)
-            .child(heading(
-                "tourney-veto-stats",
-                t("tournaments.vetoes.statsTitle"),
-            ))
-            .children(
-                [
-                    ("tournaments.vetoes.mostBanned", bans),
-                    ("tournaments.vetoes.mostPlayed", picks),
-                ]
-                .into_iter()
-                .filter(|(_, rows)| !rows.is_empty())
-                .map(|(key, rows)| {
-                    let mut rows = rows.into_iter().collect::<Vec<_>>();
-                    rows.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-                    stack(d.colors)
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(t(key)))
-                        .children(rows.into_iter().take(5).map(|(id, count)| {
-                            muted(format!("{} · {count}", maps::map_name(event, id)), d.colors)
-                        }))
-                }),
-            ),
+        stack(d.colors).gap(d.colors.space(4)).children(
+            [
+                ("tournaments.vetoes.mostBanned", bans),
+                ("tournaments.vetoes.mostPlayed", picks),
+            ]
+            .into_iter()
+            .filter(|(_, rows)| !rows.is_empty())
+            .map(|(key, rows)| {
+                let mut rows = rows
+                    .into_iter()
+                    .map(|(id, count)| (maps::map_name(event, id), count))
+                    .collect::<Vec<_>>();
+                rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                page_panel(d.colors)
+                    .child(panel_label(key, t(key), d.colors))
+                    .child(bar_rows(key, rows, 5, d, cx))
+            }),
+        ),
     )
 }
 
