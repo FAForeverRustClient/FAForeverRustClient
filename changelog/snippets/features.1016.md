@@ -1,0 +1,4 @@
+- Maps, mods and replays use a more compact and consistent search panel and result toolbar.
+- Vault searches apply filter changes automatically after a short pause; Search and Enter still submit immediately.
+- Advanced online replay filters are grouped into tabs with active filter counts, and the pagination shows the last page when its number is known.
+- The Mods vault opens on All mods by default.
