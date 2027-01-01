@@ -1,0 +1,2 @@
+- Joining a game on a generated map no longer fails when Neroxis changes its log format.
+- Random map generation now ignores surrounding punctuation in reported map names.
