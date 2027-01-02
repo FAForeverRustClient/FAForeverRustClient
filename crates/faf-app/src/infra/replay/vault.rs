@@ -102,6 +102,10 @@ pub struct ReplayVault {
     /// Held while the stored map names are read, added to and written back, so
     /// two pages resolving at once do not lose each other's names.
     map_names: Mutex<()>,
+    /// Held while games' mod lists are read from their files and stored. A
+    /// search typed over an unfinished one asks about the same games, and
+    /// finds them stored instead of reading them a second time.
+    sim_mod_lists: Mutex<()>,
 }
 
 struct SharedOrder {
@@ -123,6 +127,7 @@ impl ReplayVault {
             shared_order: std::sync::Mutex::new(None),
             local_filtered: std::sync::Mutex::new(None),
             map_names: Mutex::new(()),
+            sim_mod_lists: Mutex::new(()),
         }
     }
 }
@@ -135,6 +140,12 @@ const MAP_NAMES_CACHE_KIND: &str = "replay-maps";
 const MAP_NAMES_CACHE_KEY: &str = "names";
 /// How many map names are kept, the newest games first.
 const MAP_NAMES_KEPT: usize = 5_000;
+
+/// One file for the mod list of every game a search has read.
+const SIM_MODS_CACHE_KIND: &str = "replay-sim-mods";
+const SIM_MODS_CACHE_KEY: &str = "lists";
+/// How many games' mod lists are kept, the newest games first.
+const SIM_MODS_KEPT: usize = 10_000;
 
 /// Add names to the stored ones, dropping the oldest games past the limit.
 fn merge_map_names(stored: &mut BTreeMap<i32, String>, maps: HashMap<i32, String>) {
@@ -307,6 +318,9 @@ impl ReplayVaultPort for ReplayVault {
 /// body's mod table of all but the most heavily modded games.
 const SIM_MODS_HEAD_BYTES: u64 = 8 * 1024;
 
+/// How many replay files a search for a simulation mod reads at once.
+const SIM_MOD_READS: usize = 8;
+
 const MAX_REPLAY_DOWNLOAD_REDIRECTS: usize = 5;
 
 /// The relationships a vault row needs to render: map, mod, the roster with
@@ -355,6 +369,41 @@ const SCAN_ORDER: &str = "-startTime,-id";
 /// requests when it is reached: a search whose matches turn up early stops at
 /// the first page.
 const LOCAL_SCAN_PAGES: u32 = 16;
+
+/// How far a search for a simulation mod reads ahead.
+///
+/// Less far than [`LOCAL_SCAN_PAGES`]: the API does not say which mods a game
+/// ran with, so every game is one more request, for the head of its replay
+/// file. Five hundred games is where that stays a matter of seconds, and the
+/// form says that the search ends there.
+const SIM_MOD_SCAN_PAGES: u32 = 5;
+
+/// How many API pages this search may read.
+fn scan_page_limit(query: &ReplayQuery) -> u32 {
+    if query.names_sim_mods() {
+        SIM_MOD_SCAN_PAGES
+    } else {
+        LOCAL_SCAN_PAGES
+    }
+}
+
+/// Whether the game came out of a matchmaker queue, which runs no simulation
+/// mods: its file does not have to be read to know that.
+fn from_a_queue(replay: &VaultReplay) -> bool {
+    !replay.leaderboard.is_empty() && replay.leaderboard != "global"
+}
+
+/// Where the content server keeps a replay, which is where the vault's own
+/// address ends up after two redirects.
+fn content_replay_path(uid: i32) -> String {
+    format!(
+        "/replays/{}/{}/{}/{}/{uid}.fafreplay",
+        uid / 100_000_000,
+        uid / 1_000_000 % 100,
+        uid / 10_000 % 100,
+        uid / 100 % 100,
+    )
+}
 
 /// The point at which a shared-games scan stops and says so.
 ///
@@ -442,7 +491,7 @@ fn matches_configured_route(
 #[derive(Clone, Default)]
 struct LocalScan {
     matched: Vec<VaultReplay>,
-    /// How many API pages were read. Equal to [`LOCAL_SCAN_PAGES`] means there
+    /// How many API pages were read. Equal to [`scan_page_limit`] means there
     /// is no more to be had without raising the ceiling.
     scanned: u32,
     /// The vault ran out before the ceiling did, so `matched` is every match
@@ -488,12 +537,16 @@ impl ScanCursor {
 /// enough**, which is the one case where more is known to be there. Having run
 /// into the scan ceiling is not that case: nothing more will be fetched, so
 /// nothing more may be offered. Neither is having read the vault to the end.
-fn local_filter_total_pages(scan: &LocalScan, page: usize, page_size: usize) -> i32 {
+fn local_filter_total_pages(
+    scan: &LocalScan,
+    page_limit: u32,
+    page: usize,
+    page_size: usize,
+) -> i32 {
     let full_pages =
         i32::try_from(scan.matched.len().div_ceil(page_size.max(1))).unwrap_or(i32::MAX);
-    let stopped_because_it_had_enough = !scan.exhausted
-        && scan.scanned < LOCAL_SCAN_PAGES
-        && scan.matched.len() >= page * page_size;
+    let stopped_because_it_had_enough =
+        !scan.exhausted && scan.scanned < page_limit && scan.matched.len() >= page * page_size;
     if stopped_because_it_had_enough {
         full_pages.max(i32::try_from(page + 1).unwrap_or(i32::MAX))
     } else {
@@ -539,6 +592,130 @@ impl ReplayVault {
         .unwrap_or_default()
     }
 
+    async fn stored_sim_mods(&self) -> BTreeMap<i32, Vec<String>> {
+        crate::infra::response_cache::read(
+            SIM_MODS_CACHE_KIND,
+            SIM_MODS_CACHE_KEY.into(),
+            &self.endpoints.api_base,
+        )
+        .await
+        .map(|cached| cached.value)
+        .unwrap_or_default()
+    }
+
+    /// The simulation mods each of these games ran with, for those whose
+    /// replay file says so. A finished game never changes them, so a list is
+    /// read once and kept.
+    async fn sim_mods_of(&self, uids: &[i32]) -> Result<HashMap<i32, Vec<String>>, String> {
+        let _reading = self.sim_mod_lists.lock().await;
+        let mut stored = self.stored_sim_mods().await;
+        let mut known: HashMap<i32, Vec<String>> = uids
+            .iter()
+            .filter_map(|uid| stored.get(uid).map(|mods| (*uid, mods.clone())))
+            .collect();
+        let missing: Vec<i32> = uids
+            .iter()
+            .copied()
+            .filter(|uid| !known.contains_key(uid))
+            .collect();
+        if missing.is_empty() {
+            return Ok(known);
+        }
+
+        let mut fresh = self.fetch_sim_mods(missing).await?;
+        if !fresh.is_empty() {
+            known.extend(fresh.iter().map(|(uid, mods)| (*uid, mods.clone())));
+            stored.append(&mut fresh);
+            while stored.len() > SIM_MODS_KEPT {
+                stored.pop_first();
+            }
+            crate::infra::response_cache::write_now(
+                SIM_MODS_CACHE_KIND,
+                SIM_MODS_CACHE_KEY.into(),
+                &self.endpoints.api_base,
+                stored,
+                1,
+            )
+            .await;
+        }
+        Ok(known)
+    }
+
+    /// Read these games' mods from their replay files, a few at a time. A file
+    /// that cannot be read is left out.
+    async fn fetch_sim_mods(&self, uids: Vec<i32>) -> Result<BTreeMap<i32, Vec<String>>, String> {
+        let started = std::time::Instant::now();
+        let asked = uids.len();
+        let reads: Vec<(i32, Result<Vec<String>, String>)> = stream::iter(uids)
+            .map(|uid| async move { (uid, self.read_sim_mods(uid).await) })
+            .buffer_unordered(SIM_MOD_READS)
+            .collect()
+            .await;
+        let mut fresh = BTreeMap::new();
+        let mut failed = None;
+        for (uid, read) in reads {
+            match read {
+                Ok(mods) => {
+                    fresh.insert(uid, mods);
+                }
+                Err(reason) => failed = Some(reason),
+            }
+        }
+        tracing::info!(
+            asked,
+            read = fresh.len(),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "read the simulation mods of vault replays"
+        );
+        // One unreadable file is a game that cannot be found by its mods. Not
+        // one readable file among many is the connection, and "no replays
+        // found" would be untrue.
+        if let Some(reason) = failed.filter(|_| fresh.is_empty() && asked >= SIM_MOD_READS) {
+            return Err(reason);
+        }
+        Ok(fresh)
+    }
+
+    /// One game's mods for a search, which asks about hundreds: straight from
+    /// the content server, and only where that does not answer by the vault's
+    /// own address with its two redirects.
+    async fn read_sim_mods(&self, uid: i32) -> Result<Vec<String>, String> {
+        let direct = format!(
+            "{}{}",
+            self.endpoints.content_base.trim_end_matches('/'),
+            content_replay_path(uid)
+        );
+        if let Ok(head) = self
+            .fetch_replay_bytes_from(&direct, uid, Some(SIM_MODS_HEAD_BYTES), &|_, _| {})
+            .await
+        {
+            if let Some(mods) = sim_mods_from_replay_head(&head) {
+                return Ok(mods);
+            }
+        }
+        self.replay_sim_mods(uid).await
+    }
+
+    /// Those of these rows whose game ran with every simulation mod the
+    /// search names.
+    async fn retain_with_sim_mods(
+        &self,
+        query: &ReplayQuery,
+        mut replays: Vec<VaultReplay>,
+    ) -> Result<Vec<VaultReplay>, String> {
+        if !query.names_sim_mods() {
+            return Ok(replays);
+        }
+        replays.retain(|replay| replay.replay_available && !from_a_queue(replay));
+        let uids: Vec<i32> = replays.iter().map(|replay| replay.uid).collect();
+        let mods = self.sim_mods_of(&uids).await?;
+        replays.retain(|replay| {
+            mods.get(&replay.uid)
+                .is_some_and(|mods| replay_query::matches_sim_mods(&query.sim_mods, mods))
+        });
+        Ok(replays)
+    }
+
     async fn fetch_vault_replay(
         &self,
         uid: i32,
@@ -562,12 +739,25 @@ impl ReplayVault {
         head: Option<u64>,
         on_bytes: &(dyn Fn(u64, Option<u64>) + Sync),
     ) -> Result<Vec<u8>, String> {
-        let raw = format!(
+        let address = format!(
             "{}/{}",
             self.endpoints.vault_host.trim_end_matches('/'),
             uid
         );
-        let mut url = url::Url::parse(&raw)
+        self.fetch_replay_bytes_from(&address, uid, head, on_bytes)
+            .await
+    }
+
+    /// The same from any of the addresses a replay has
+    /// ([`validate_replay_download_url`]).
+    async fn fetch_replay_bytes_from(
+        &self,
+        address: &str,
+        uid: i32,
+        head: Option<u64>,
+        on_bytes: &(dyn Fn(u64, Option<u64>) + Sync),
+    ) -> Result<Vec<u8>, String> {
+        let mut url = url::Url::parse(address)
             .map_err(|_| "configured FAF replay URL is invalid".to_string())?;
 
         for redirect_count in 0..=MAX_REPLAY_DOWNLOAD_REDIRECTS {
@@ -714,6 +904,7 @@ impl ReplayVault {
                         shared
                     }
                 };
+                let ids = self.shared_with_sim_mods(query, ids).await?;
                 *self.shared_games.lock_or_recover() = Some((key, ids.clone()));
                 ids
             }
@@ -784,13 +975,33 @@ impl ReplayVault {
         })
     }
 
+    /// Those of these shared games that ran with the simulation mods the
+    /// search names, looked for among as many of the newest as any other
+    /// search for a mod reads. Before paging, so that a page is full.
+    async fn shared_with_sim_mods(
+        &self,
+        query: &ReplayQuery,
+        mut ids: Vec<i32>,
+    ) -> Result<Vec<i32>, String> {
+        if !query.names_sim_mods() {
+            return Ok(ids);
+        }
+        ids.truncate((SIM_MOD_SCAN_PAGES * API_PAGE_SIZE) as usize);
+        let mods = self.sim_mods_of(&ids).await?;
+        ids.retain(|uid| {
+            mods.get(uid)
+                .is_some_and(|mods| replay_query::matches_sim_mods(&query.sim_mods, mods))
+        });
+        Ok(ids)
+    }
+
     /// A search whose filters the API cannot express, paged the way a reader
     /// expects.
     ///
     /// Reads API pages from the first one, keeping the rows that survive
-    /// `accepts_locally`, until it has enough of them for the page that was
-    /// asked for or it runs out of vault or of ceiling
-    /// (`LOCAL_SCAN_PAGES` x `API_PAGE_SIZE` games).
+    /// `accepts_locally` and the simulation mods, until it has enough of them
+    /// for the page that was asked for or it runs out of vault or of ceiling
+    /// (`scan_page_limit` x `API_PAGE_SIZE` games).
     ///
     /// **The page count is the part worth reading twice.** It may only promise
     /// a page this can actually fill. Advertising one more page than there are
@@ -826,7 +1037,7 @@ impl ReplayVault {
         *self.local_filtered.lock_or_recover() = Some((key, scan.clone()));
 
         let total = i32::try_from(scan.matched.len()).unwrap_or(i32::MAX);
-        let total_pages = local_filter_total_pages(&scan, page, page_size);
+        let total_pages = local_filter_total_pages(&scan, scan_page_limit(query), page, page_size);
         let start = (page - 1) * page_size;
         // The scan read them newest-first; this is where the user's own order
         // is applied, to the matches rather than to the vault.
@@ -859,14 +1070,15 @@ impl ReplayVault {
     ) -> Result<LocalScan, String> {
         let started = std::time::Instant::now();
         let mut scan = previous.unwrap_or_default();
+        let page_limit = scan_page_limit(query);
         if scan.exhausted
-            || scan.scanned >= LOCAL_SCAN_PAGES
+            || scan.scanned >= page_limit
             || (scan.matched.len() >= needed && !query.sort_by.sorts_locally())
         {
             return Ok(scan);
         }
 
-        for scan_page in scan.scanned + 1..=LOCAL_SCAN_PAGES {
+        for scan_page in scan.scanned + 1..=page_limit {
             let mut url = url::Url::parse(&format!("{}/data/game", self.endpoints.api_base))
                 .map_err(|e| format!("invalid API base: {e}"))?;
             {
@@ -901,8 +1113,11 @@ impl ReplayVault {
             let rows = parse_vault_replays(&doc);
             let received = rows.len();
             let cursor = rows.last().and_then(ScanCursor::after);
+            let matching = self
+                .retain_with_sim_mods(query, retain_locally_matching(query, rows))
+                .await?;
             scan.matched.extend(
-                retain_locally_matching(query, rows)
+                matching
                     .into_iter()
                     .filter(|replay| scan.seen.insert(replay.uid)),
             );
@@ -1580,7 +1795,12 @@ Content-Length: {}
         // page for as long as somebody kept clicking.
         for page in 1..=3 {
             assert_eq!(
-                local_filter_total_pages(&scan(30, LOCAL_SCAN_PAGES, false), page, 50),
+                local_filter_total_pages(
+                    &scan(30, LOCAL_SCAN_PAGES, false),
+                    LOCAL_SCAN_PAGES,
+                    page,
+                    50
+                ),
                 1,
                 "page {page}"
             );
@@ -1592,24 +1812,39 @@ Content-Length: {}
         // Stopped early because it filled page one, and well short of the
         // ceiling: there is demonstrably more vault to read, so the pager may
         // say so even though only one page of matches is in hand.
-        assert_eq!(local_filter_total_pages(&scan(60, 1, false), 1, 50), 2);
+        assert_eq!(
+            local_filter_total_pages(&scan(60, 1, false), LOCAL_SCAN_PAGES, 1, 50),
+            2
+        );
         // And once it holds three pages' worth it says three, not two.
-        assert_eq!(local_filter_total_pages(&scan(160, 2, false), 1, 50), 4);
+        assert_eq!(
+            local_filter_total_pages(&scan(160, 2, false), LOCAL_SCAN_PAGES, 1, 50),
+            4
+        );
     }
 
     #[test]
     fn an_exhausted_scan_reports_exactly_what_it_found() {
         // The vault ran out, so the count is exact and there is no next page
         // whatever the current one is.
-        assert_eq!(local_filter_total_pages(&scan(120, 3, true), 1, 50), 3);
-        assert_eq!(local_filter_total_pages(&scan(120, 3, true), 3, 50), 3);
+        assert_eq!(
+            local_filter_total_pages(&scan(120, 3, true), LOCAL_SCAN_PAGES, 1, 50),
+            3
+        );
+        assert_eq!(
+            local_filter_total_pages(&scan(120, 3, true), LOCAL_SCAN_PAGES, 3, 50),
+            3
+        );
     }
 
     #[test]
     fn no_matches_at_all_is_still_one_page() {
         // An empty result is one empty page, not zero pages: the pager has to
         // have something to be on.
-        assert_eq!(local_filter_total_pages(&scan(0, 4, true), 1, 50), 1);
+        assert_eq!(
+            local_filter_total_pages(&scan(0, 4, true), LOCAL_SCAN_PAGES, 1, 50),
+            1
+        );
     }
 
     #[test]
@@ -1670,6 +1905,101 @@ Content-Length: {}
         let bytes = client.fetch_vault_replay(27_457_062, &|_, _| {}).await;
         assert_eq!(bytes.as_deref(), Ok(b"replay".as_slice()));
         assert_eq!(server.requests(), ["/27457062", API, CONTENT]);
+    }
+
+    fn replay_head(mods: &[&str]) -> Vec<u8> {
+        let mods: serde_json::Map<_, _> = mods
+            .iter()
+            .map(|name| (format!("uid-{name}"), serde_json::json!(name)))
+            .collect();
+        format!("{}\n", serde_json::json!({ "sim_mods": mods })).into_bytes()
+    }
+
+    /// Straight from the content server, and by the vault's address where that
+    /// has no such file under the usual path.
+    #[tokio::test]
+    async fn a_mod_search_reads_the_mods_from_the_replay_files() {
+        use crate::infra::game_updater::test_support::FakeServer;
+        use crate::infra::region::{test_region, Region};
+
+        const MOVED: &str = "/replays/moved/27457063.fafreplay";
+        let _region = test_region::enter(Region::Russia);
+        let (server, http) = FakeServer::start_regional(
+            vec![
+                (content_replay_path(27_457_062), replay_head(&["Mayhem"])),
+                (MOVED.into(), replay_head(&[])),
+            ],
+            vec![("/27457063", "content", MOVED)],
+        )
+        .await;
+        let mut config = replay_config();
+        config.vault_host = server.regional("replay", "");
+        config.api_base = server.regional("api", "");
+        config.content_base = server.regional("content", "");
+        let mut client = ReplayVault::new(&config, TokenStore::new(), ReplayLibrary::shared());
+        client.download_http = http;
+
+        // The third one has no file anywhere, which costs only itself.
+        let mods = client
+            .fetch_sim_mods(vec![27_457_062, 27_457_063, 27_457_064])
+            .await
+            .expect("two of the files can be read");
+        assert_eq!(
+            mods,
+            BTreeMap::from([
+                (27_457_062, vec!["Mayhem".to_owned()]),
+                (27_457_063, Vec::new()),
+            ])
+        );
+        assert!(!server.requests().contains(&"/27457062".to_owned()));
+
+        let nothing = client.fetch_sim_mods((1..=SIM_MOD_READS as i32).collect());
+        assert!(
+            nothing.await.is_err(),
+            "no file could be read, which is not the same as no match"
+        );
+    }
+
+    #[test]
+    fn a_replays_content_path_is_its_id_in_pairs_without_padding() {
+        assert_eq!(
+            content_replay_path(27_457_062),
+            "/replays/0/27/45/70/27457062.fafreplay"
+        );
+        assert_eq!(
+            content_replay_path(27_050_307),
+            "/replays/0/27/5/3/27050307.fafreplay"
+        );
+    }
+
+    #[test]
+    fn a_mod_search_stops_at_its_own_ceiling() {
+        let query = ReplayQuery {
+            sim_mods: "Mayhem".into(),
+            ..ReplayQuery::default()
+        };
+        assert_eq!(scan_page_limit(&query), SIM_MOD_SCAN_PAGES);
+        assert_eq!(scan_page_limit(&ReplayQuery::default()), LOCAL_SCAN_PAGES);
+        assert_eq!(
+            local_filter_total_pages(
+                &scan(50, SIM_MOD_SCAN_PAGES, false),
+                SIM_MOD_SCAN_PAGES,
+                1,
+                50
+            ),
+            1,
+            "nothing further is read, so nothing further is offered"
+        );
+    }
+
+    #[test]
+    fn only_a_game_nobody_queued_for_is_asked_for_its_mods() {
+        let mut replay = scan(1, 1, true).matched.remove(0);
+        assert!(!from_a_queue(&replay), "an unrated game names no board");
+        replay.leaderboard = "global".into();
+        assert!(!from_a_queue(&replay));
+        replay.leaderboard = "tmm_2v2".into();
+        assert!(from_a_queue(&replay));
     }
 
     #[test]

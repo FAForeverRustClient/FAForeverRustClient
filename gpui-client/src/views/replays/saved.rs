@@ -212,6 +212,7 @@ fn preset_summary(preset: &SearchPreset) -> Option<String> {
     for (key, label) in [
         ("host", "replays.filters.host"),
         ("mapAuthor", "replays.filters.mapAuthor"),
+        ("simMods", "replays.search.simMod"),
         ("recorder", "replays.search.recorder"),
         ("playerSlot", "replays.search.slot"),
     ] {

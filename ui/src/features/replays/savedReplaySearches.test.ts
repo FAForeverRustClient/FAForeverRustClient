@@ -100,6 +100,7 @@ describe("savedReplaySearches", () => {
     const first: ReplayQuery = {
       ...EMPTY_REPLAY_QUERY,
       player: "  Tagada ",
+      simMods: " Total Mayhem ",
       factions: [3, 1],
       replayIds: ["101"],
       page: 1,
@@ -108,6 +109,7 @@ describe("savedReplaySearches", () => {
     const second: ReplayQuery = {
       ...EMPTY_REPLAY_QUERY,
       player: "Tagada",
+      simMods: "Total Mayhem",
       factions: [1, 3],
       replayIds: ["101", "202"],
       page: 3,

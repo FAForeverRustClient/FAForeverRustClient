@@ -1,4 +1,5 @@
 import type { LocalReplay, ReplayNote } from "../../../ipc/bindings";
+import { matchesSimMods } from "../../../shared/replayQuery";
 import { noteForReplay } from "../../../shared/rules/replayNotes";
 import { matchesLocalGameMode, type LocalGameMode } from "./localGameModes";
 
@@ -150,7 +151,7 @@ export function filterLocalReplays(
       && (!query.title || contains(replay.title || replay.fileName, query.title))
       && matchesNotes(replay)
       && (!query.recorder || contains(replay.recorder, query.recorder))
-      && (!query.simMod || replay.simMods.some((mod) => contains(mod, query.simMod)))
+      && matchesSimMods(query.simMod, replay.simMods)
       && (query.minRating === null || replay.averageRating !== null && replay.averageRating >= query.minRating)
       && (query.maxRating === null || replay.averageRating !== null && replay.averageRating <= query.maxRating)
       && (query.minDurationMinutes === null

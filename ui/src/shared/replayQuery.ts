@@ -78,6 +78,16 @@ export function personalReplayQuery(player: string, after: string): ReplayQuery 
  */
 export const COOP_FEATURED_MOD = "coop";
 
+/**
+ * Whether a game that ran with `mods` answers a search for `wanted`: every
+ * comma-separated name in it is a part of some mod's name, in any case. Twin of
+ * `matches_sim_mods` in faf-domain.
+ */
+export function matchesSimMods(wanted: string, mods: readonly string[]): boolean {
+  const names = wanted.split(",").map((name) => name.trim().toLowerCase()).filter(Boolean);
+  return names.every((name) => mods.some((mod) => mod.toLowerCase().includes(name)));
+}
+
 /** Number of logical filters hidden by the replay search's compact view. */
 export function advancedReplayFilterCount(query: ReplayQuery): number {
   return [
@@ -92,6 +102,7 @@ export function advancedReplayFilterCount(query: ReplayQuery): number {
     query.title.trim() !== "",
     query.host !== "",
     query.mapAuthor !== "",
+    (query.simMods ?? "").trim() !== "",
     query.factions.length > 0,
     query.victoryConditions.length > 0,
     query.mapMinPlayers !== null || query.mapMaxPlayers !== null,

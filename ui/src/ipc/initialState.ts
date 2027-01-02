@@ -158,6 +158,7 @@ export const INITIAL_STATE: AppState = {
       "replayIds": [],
       "host": "",
       "featuredMods": [],
+      "simMods": "",
       "leaderboards": [],
       "factions": [],
       "victoryConditions": [],

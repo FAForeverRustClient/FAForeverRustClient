@@ -10492,6 +10492,14 @@ export type ReplayQuery = {
 	 *  A list, not one value: the Java client's mod filter is a checkbox list.
 	 */
 	featuredMods: string[],
+	/**
+	 *  Simulation mods the game ran with, comma-separated: every one of them
+	 *  has to match, each as a part of a mod's name.
+	 *
+	 *  The API does not record them, only the replay file does, so this is
+	 *  applied to the rows the API returned: see [`matches_sim_mods`].
+	 */
+	simMods?: string,
 	/**  Leaderboard technical names (`ladder_1v1`, `global`, …). Empty = any. */
 	leaderboards: string[],
 	/**  Factions any player took: 1=UEF, 2=Aeon, 3=Cybran, 4=Seraphim. */
