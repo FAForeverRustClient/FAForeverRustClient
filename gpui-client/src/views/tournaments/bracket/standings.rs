@@ -24,6 +24,17 @@ struct Row {
     result: String,
 }
 
+/// One table of the page, before its columns have their widths.
+struct Table {
+    id: ElementId,
+    title: String,
+    name_key: &'static str,
+    metrics: Vec<&'static str>,
+    result_key: Option<&'static str>,
+    rows: Vec<Row>,
+    note: Option<String>,
+}
+
 pub(super) fn render(event: &Tourney, state: &TourneyState, d: &DetailContext<'_>) -> Div {
     let colors = d.colors;
     if d.display.streamer {
@@ -34,12 +45,8 @@ pub(super) fn render(event: &Tourney, state: &TourneyState, d: &DetailContext<'_
     }
     if event.imported && (!event.imported_groups.is_empty() || !event.imported_standings.is_empty())
     {
-        let mut body = stack(colors);
+        let mut list = Vec::new();
         for (index, group) in event.imported_groups.iter().enumerate() {
-            let columns = [
-                "tournaments.standings.winLoss",
-                "tournaments.standings.games",
-            ];
             let rows = group
                 .rows
                 .iter()
@@ -57,15 +64,18 @@ pub(super) fn render(event: &Tourney, state: &TourneyState, d: &DetailContext<'_
                     result: String::new(),
                 })
                 .collect();
-            body = body.child(table(
-                ("imported-group", index),
-                group.name.clone(),
-                "tournaments.standings.player",
-                &columns,
-                None,
+            list.push(Table {
+                id: ("imported-group", index).into(),
+                title: group.name.clone(),
+                name_key: "tournaments.standings.player",
+                metrics: vec![
+                    "tournaments.standings.winLoss",
+                    "tournaments.standings.games",
+                ],
+                result_key: None,
                 rows,
-                d,
-            ));
+                note: None,
+            });
         }
         if !event.imported_standings.is_empty() {
             let rows = event
@@ -82,20 +92,17 @@ pub(super) fn render(event: &Tourney, state: &TourneyState, d: &DetailContext<'_
                     result: String::new(),
                 })
                 .collect();
-            body = body.child(
-                table(
-                    "imported-final",
-                    t("tournaments.standings.finalPlacings"),
-                    "tournaments.standings.player",
-                    &[],
-                    None,
-                    rows,
-                    d,
-                )
-                .child(muted(t("tournaments.standings.placingsNote"), colors)),
-            );
+            list.push(Table {
+                id: "imported-final".into(),
+                title: t("tournaments.standings.finalPlacings"),
+                name_key: "tournaments.standings.player",
+                metrics: Vec::new(),
+                result_key: None,
+                rows,
+                note: Some(t("tournaments.standings.placingsNote")),
+            });
         }
-        return body;
+        return tables(list, d);
     }
 
     let rows = event.standings();
@@ -103,34 +110,33 @@ pub(super) fn render(event: &Tourney, state: &TourneyState, d: &DetailContext<'_
         return page_panel(colors).child(muted(t("tournaments.standings.none"), colors));
     }
     if event.standings_kind() != StandingsKind::Swiss {
-        return from_standings(
+        let main = from_standings(
             "standings-main",
             t("tournaments.section.standings"),
             event,
             rows,
             state,
-            d,
         );
+        return tables(vec![main], d);
     }
 
-    let mut body = stack(colors);
+    let mut list = Vec::new();
     let divisions = presentation::swiss_divisions(event);
     if divisions > 0 {
         for number in 1..=divisions {
             let own = presentation::division_event(event, number);
             let rows = own.standings();
             if !rows.is_empty() {
-                body = body.child(from_standings(
+                list.push(from_standings(
                     ("swiss-standings-division", number as usize),
                     division_label(number),
                     &own,
                     rows,
                     state,
-                    d,
                 ));
             }
         }
-        return body;
+        return tables(list, d);
     }
     if let Some(playoffs) = event
         .playoffs
@@ -148,25 +154,24 @@ pub(super) fn render(event: &Tourney, state: &TourneyState, d: &DetailContext<'_
             .retain(|entry| entry.bracket != BracketSide::Swiss);
         let rows = view.standings();
         if !rows.is_empty() {
-            body = body.child(from_standings(
+            list.push(from_standings(
                 "playoff-standings",
                 t("tournaments.standings.playoffTitle"),
                 &view,
                 rows,
                 state,
-                d,
             ));
         }
     }
     // What it takes to go through is in each row's status.
-    body.child(from_standings(
+    list.push(from_standings(
         "swiss-standings",
         t("tournaments.standings.swissTitle"),
         event,
         rows,
         state,
-        d,
-    ))
+    ));
+    tables(list, d)
 }
 
 fn from_standings(
@@ -175,8 +180,7 @@ fn from_standings(
     event: &Tourney,
     rows: Vec<Standing>,
     state: &TourneyState,
-    d: &DetailContext<'_>,
-) -> Div {
+) -> Table {
     let kind = event.standings_kind();
     let beaten = kind == StandingsKind::Swiss && rows.iter().any(|row| row.beaten.is_some());
     let columns = match kind {
@@ -264,19 +268,19 @@ fn from_standings(
             }
         })
         .collect();
-    table(
-        id,
+    Table {
+        id: id.into(),
         title,
-        if event.team_size == 1 {
+        name_key: if event.team_size == 1 {
             "tournaments.standings.player"
         } else {
             "tournaments.standings.team"
         },
-        &columns,
-        last_col,
+        metrics: columns,
+        result_key: last_col,
         rows,
-        d,
-    )
+        note: None,
+    }
 }
 
 fn outcome(outcome: &StandingOutcome) -> String {
@@ -335,66 +339,110 @@ fn cut_status(cuts: SwissCuts, row: &Standing) -> String {
     .join(" · ")
 }
 
-fn table(
-    id: impl Into<ElementId>,
-    title: String,
-    name_key: &str,
-    metrics: &[&str],
-    result_key: Option<&'static str>,
-    rows: Vec<Row>,
-    d: &DetailContext<'_>,
-) -> Div {
+/// The widths of a table's columns.
+struct Widths {
+    place: f32,
+    name: f32,
+    rating: Option<f32>,
+    metrics: Vec<f32>,
+    result: Option<f32>,
+}
+
+impl Widths {
+    /// Each column is as wide as what stands in it and the table as wide as its
+    /// columns: a short line is followed from the name to its numbers at a glance.
+    fn new(table: &Table) -> Self {
+        let rows = &table.rows;
+        let widest = |texts: &mut dyn Iterator<Item = f32>| texts.fold(0., f32::max);
+        let rated = rows.iter().any(|row| {
+            (row.player.as_ref())
+                .and_then(|(_, profile)| profile.as_ref()?.headline_rating())
+                .is_some()
+        });
+        Self {
+            place: text_width(&t("tournaments.standings.place")).max(PLACE_WIDTH),
+            name: widest(&mut rows.iter().map(|row| {
+                text_width(&row.name)
+                    + if row.player.is_some() {
+                        AVATAR_WIDTH
+                    } else {
+                        0.
+                    }
+            }))
+            .clamp(140., 300.),
+            rating: rated.then(|| text_width(&t("tournaments.entrants.ratingColumn"))),
+            metrics: (table.metrics.iter().enumerate())
+                .map(|(index, key)| {
+                    widest(
+                        &mut rows
+                            .iter()
+                            .filter_map(|row| row.numeric.get(index))
+                            .map(|value| text_width(value)),
+                    )
+                    .max(text_width(&t(key)))
+                })
+                .collect(),
+            result: table.result_key.map(|key| {
+                widest(&mut rows.iter().map(|row| text_width(&row.result)))
+                    .max(text_width(&t(key)))
+                    .min(300.)
+            }),
+        }
+    }
+
+    fn total(&self, colors: &Tokens) -> f32 {
+        let columns = [self.place, self.name]
+            .into_iter()
+            .chain(self.rating)
+            .chain(self.metrics.iter().copied())
+            .chain(self.result)
+            .collect::<Vec<_>>();
+        columns.iter().sum::<f32>()
+            + (columns.len() - 1) as f32 * f32::from(colors.space(3))
+            + f32::from(colors.space(2)) * 2.
+            + f32::from(crate::scrollbars::GUTTER)
+    }
+}
+
+/// The tables of the page under each other, all as wide as the widest needs to
+/// be and with their names in one column.
+fn tables(list: Vec<Table>, d: &DetailContext<'_>) -> Div {
+    let mut widths = list.iter().map(Widths::new).collect::<Vec<_>>();
+    let name = widths.iter().map(|widths| widths.name).fold(0., f32::max);
+    for widths in &mut widths {
+        widths.name = name;
+    }
+    let width = (widths.iter())
+        .map(|widths| widths.total(d.colors))
+        .fold(0., f32::max);
+    stack(d.colors).children(
+        list.into_iter()
+            .zip(widths)
+            .map(|(entry, widths)| table(entry, widths, width, d)),
+    )
+}
+
+fn table(table: Table, widths: Widths, width: f32, d: &DetailContext<'_>) -> Div {
+    let Table {
+        id,
+        title,
+        name_key,
+        metrics,
+        result_key,
+        rows,
+        note,
+    } = table;
+    let Widths {
+        place: place_width,
+        name: name_width,
+        rating: rating_width,
+        metrics: metric_widths,
+        result: result_width,
+    } = widths;
     let colors = d.colors;
     let core = d.core.clone();
     let len = rows.len();
-    // Each column is as wide as what stands in it and the table as wide as its
-    // columns: a short line is followed from the name to its numbers at a glance.
-    let widest = |texts: &mut dyn Iterator<Item = f32>| texts.fold(0., f32::max);
-    let result_width = result_key.map_or(0., |key| {
-        widest(&mut rows.iter().map(|row| text_width(&row.result)))
-            .max(text_width(&t(key)))
-            .min(300.)
-    });
-    let name_width = widest(&mut rows.iter().map(|row| {
-        text_width(&row.name)
-            + if row.player.is_some() {
-                AVATAR_WIDTH
-            } else {
-                0.
-            }
-    }))
-    .clamp(140., 300.);
-    let metric_widths = metrics
-        .iter()
-        .enumerate()
-        .map(|(index, key)| {
-            widest(
-                &mut rows
-                    .iter()
-                    .filter_map(|row| row.numeric.get(index))
-                    .map(|value| text_width(value)),
-            )
-            .max(text_width(&t(key)))
-        })
-        .collect::<Vec<_>>();
-    let rating_width = text_width(&t("tournaments.entrants.ratingColumn"));
-    let rated = rows.iter().any(|row| {
-        (row.player.as_ref())
-            .and_then(|(_, profile)| profile.as_ref()?.headline_rating())
-            .is_some()
-    });
-    let place_width = text_width(&t("tournaments.standings.place")).max(PLACE_WIDTH);
     let gap = f32::from(colors.space(3));
-    let columns = [place_width, name_width]
-        .into_iter()
-        .chain(rated.then_some(rating_width))
-        .chain(metric_widths.iter().copied())
-        .chain(result_key.map(|_| result_width))
-        .collect::<Vec<_>>();
-    let width = columns.iter().sum::<f32>()
-        + (columns.len() - 1) as f32 * gap
-        + f32::from(colors.space(2)) * 2.
-        + f32::from(crate::scrollbars::GUTTER);
     let palette = colors.clone();
     let cell = |text: String, width| div().w(px(width)).flex_none().truncate().child(text);
     let labels = div()
@@ -410,9 +458,7 @@ fn table(
         .text_color(colors.muted)
         .child(cell(t("tournaments.standings.place"), place_width))
         .child(cell(t(name_key), name_width))
-        .when(rated, |labels| {
-            labels.child(cell(t("tournaments.entrants.ratingColumn"), rating_width))
-        })
+        .children(rating_width.map(|width| cell(t("tournaments.entrants.ratingColumn"), width)))
         .children(metrics.iter().zip(&metric_widths).map(|(key, width)| {
             cell(t(key), *width)
                 .id(SharedString::from((*key).to_owned()))
@@ -427,39 +473,41 @@ fn table(
                     })
                 })
         }))
-        .children(result_key.map(|key| cell(t(key), result_width)));
+        .children((result_key.zip(result_width)).map(|(key, width)| cell(t(key), width)));
     // The panel's own padding and border around the table.
-    page_panel(colors).max_w(px(width + PANEL_EDGES)).child(
-        div()
-            .id(id)
-            .role(Role::Table)
-            .aria_label(title.clone())
-            .flex()
-            .flex_col()
-            .gap(colors.space(2))
-            .child(panel_label("standings-heading", title, colors))
-            .child(
-                div()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .min_w(px(width))
-                            .flex()
-                            .flex_col()
-                            .child(labels)
-                            .child(
-                                crate::scrollbars::uniform(
-                                    uniform_list("standings-rows", len, move |range, _, cx| {
-                                        range
-                                            .map(|index| {
-                                                let row = &rows[index];
-                                                let medal = match row.place.as_str() {
-                                                    "1" => Some(palette.color("league-gold")),
-                                                    "2" => Some(palette.color("league-silver")),
-                                                    "3" => Some(palette.color("league-bronze")),
-                                                    _ => None,
-                                                };
-                                                div()
+    page_panel(colors)
+        .max_w(px(width + PANEL_EDGES))
+        .child(
+            div()
+                .id(id)
+                .role(Role::Table)
+                .aria_label(title.clone())
+                .flex()
+                .flex_col()
+                .gap(colors.space(2))
+                .child(panel_label("standings-heading", title, colors))
+                .child(
+                    div()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .min_w(px(width))
+                                .flex()
+                                .flex_col()
+                                .child(labels)
+                                .child(
+                                    crate::scrollbars::uniform(
+                                        uniform_list("standings-rows", len, move |range, _, cx| {
+                                            range
+                                                .map(|index| {
+                                                    let row = &rows[index];
+                                                    let medal = match row.place.as_str() {
+                                                        "1" => Some(palette.color("league-gold")),
+                                                        "2" => Some(palette.color("league-silver")),
+                                                        "3" => Some(palette.color("league-bronze")),
+                                                        _ => None,
+                                                    };
+                                                    div()
                                                     .id((
                                                         ElementId::from("standing"),
                                                         SharedString::from(row.id.clone()),
@@ -539,7 +587,7 @@ fn table(
                                                                 },
                                                             ),
                                                     )
-                                                    .when(rated, |line| {
+                                                    .when_some(rating_width, |line, rating_width| {
                                                         let profile = row.player.as_ref().and_then(
                                                             |(_, profile)| profile.as_ref(),
                                                         );
@@ -557,20 +605,21 @@ fn table(
                                                             },
                                                         ),
                                                     )
-                                                    .children(result_key.map(|_| {
+                                                    .children(result_width.map(|result_width| {
                                                         cell(row.result.clone(), result_width)
                                                     }))
-                                            })
-                                            .collect::<Vec<_>>()
-                                    })
-                                    .h(px((len as f32 * 38.).min(456.))),
-                                    None,
-                                )
-                                .with_gutter(),
-                            ),
-                    )
-                    .overflow_x_scrollbar()
-                    .id("standings-scroll"),
-            ),
-    )
+                                                })
+                                                .collect::<Vec<_>>()
+                                        })
+                                        .h(px((len as f32 * 38.).min(456.))),
+                                        None,
+                                    )
+                                    .with_gutter(),
+                                ),
+                        )
+                        .overflow_x_scrollbar()
+                        .id("standings-scroll"),
+                ),
+        )
+        .children(note.map(|note| muted(note, colors)))
 }
