@@ -1912,7 +1912,7 @@ mod tests {
     use faf_domain::state::tourney::ChatPost;
     use gpui_kit::{px, ListAlignment, ListState};
 
-    use super::{continues, splice_posts};
+    use super::splice_posts;
 
     #[test]
     fn tournament_chat_splices_capped_and_edited_room_history() {
