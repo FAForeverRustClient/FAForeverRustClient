@@ -505,58 +505,125 @@ fn veto_order(event: &Tourney, pool: &MapPool, colors: &Tokens) -> Div {
         VetoTeamA::Random => "tournaments.vetoPlan.random",
         VetoTeamA::Manual => "tournaments.vetoPlan.manual",
     });
-    // Each step in its turn, and last the map nobody took.
-    let step = |number: usize, action: String, tone: Hsla, team: Option<String>| {
-        div()
-            .flex()
-            .items_center()
-            .gap(colors.space(2))
-            .h(px(32.))
-            .px(px(10.))
-            .rounded(colors.radius("md"))
-            .border_1()
-            .border_color(colors.border)
-            .bg(colors.surface_raised)
-            .text_size(px(13.))
-            .child(muted(number.to_string(), colors).text_size(px(12.)))
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(tone)
-                    .child(action),
-            )
-            .children(team.map(|team| muted(team, colors)))
-    };
-    let last = pool.sequence.len() + 1;
-    let steps = pool.sequence.iter().enumerate().map(|(index, entry)| {
-        let team = t(if entry.team == PoolSide::A {
-            "tournaments.pools.teamA"
-        } else {
-            "tournaments.pools.teamB"
-        });
-        let (action, tone) = if entry.action == PoolAction::Ban {
-            ("tournaments.veto.logBan", "error-text")
-        } else {
-            ("tournaments.veto.logPick", "ok-text")
-        };
-        step(index + 1, t(action), colors.color(tone), Some(team))
-    });
     let mode = t(if event.veto.mode == VetoMode::Continuous {
         "tournaments.vetoPlan.continuous"
     } else {
         "tournaments.vetoPlan.upfront"
     });
-    body = body.child(actions(colors).children(steps).child(step(
-        last,
+    // One step after the other on a line from left to right: who does what, and
+    // which game a picked map is played in. Last comes the map nobody took.
+    let mut game = 0;
+    let mut steps = pool
+        .sequence
+        .iter()
+        .map(|entry| {
+            let team = t(if entry.team == PoolSide::A {
+                "tournaments.pools.teamA"
+            } else {
+                "tournaments.pools.teamB"
+            });
+            if entry.action == PoolAction::Ban {
+                return (t("tournaments.veto.logBan"), "error-text", team, None);
+            }
+            game += 1;
+            (t("tournaments.veto.logPick"), "ok-text", team, Some(game))
+        })
+        .collect::<Vec<_>>();
+    steps.push((
         t("tournaments.veto.logDecider"),
-        colors.text,
-        None,
-    )));
-    body.child(
-        muted(format!("{sides} {mode}"), colors)
-            .text_size(px(12.))
-            .line_height(px(18.)),
-    )
+        "accent",
+        t("tournaments.vetoPlan.lastStanding"),
+        Some(game + 1),
+    ));
+    let count = steps.len();
+    let columns = if count <= 10 { count } else { 8 };
+    let line = |from: f32, to: f32| {
+        div()
+            .absolute()
+            .top(px(15.))
+            .left(relative(from))
+            .right(relative(1. - to))
+            .h(px(2.))
+            .bg(colors.border_strong)
+    };
+    let steps = steps
+        .into_iter()
+        .enumerate()
+        .map(|(index, (action, tone, who, game))| {
+            let tone = colors.color(tone);
+            div()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .items_center()
+                .text_center()
+                .child(
+                    div()
+                        .relative()
+                        .w_full()
+                        .flex()
+                        .justify_center()
+                        .when(index > 0, |rail| rail.child(line(0., 0.5)))
+                        .when(index + 1 < count, |rail| rail.child(line(0.5, 1.)))
+                        .child(
+                            div()
+                                .relative()
+                                .size(px(32.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .border_2()
+                                .border_color(tone)
+                                .bg(colors.surface)
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(tone)
+                                .child((index + 1).to_string()),
+                        ),
+                )
+                .child(
+                    div()
+                        .pt(px(8.))
+                        .text_size(px(14.))
+                        .line_height(px(20.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tone)
+                        .child(action),
+                )
+                .child(
+                    div()
+                        .max_w_full()
+                        .px(px(4.))
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .child(who),
+                )
+                .children(game.map(|game| {
+                    muted(
+                        t_args("tournaments.veto.game", &[("game", &game.to_string())]),
+                        colors,
+                    )
+                    .text_size(px(12.))
+                    .line_height(px(18.))
+                }))
+        });
+    let note = |text: String| muted(text, colors).text_size(px(13.)).line_height(px(18.));
+    body = body
+        .child(note(sides))
+        .child(
+            div()
+                .grid()
+                .grid_cols(columns as u16)
+                .gap_y(px(20.))
+                .py(px(20.))
+                .rounded(colors.radius("lg"))
+                .border_1()
+                .border_color(colors.border)
+                .children(steps),
+        )
+        .child(note(mode));
+    body
 }
 
 /// How wide the window with a round's maps is: four columns need more room

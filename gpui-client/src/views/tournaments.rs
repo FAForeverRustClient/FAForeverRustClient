@@ -619,7 +619,8 @@ impl TournamentsView {
                 div()
                     .flex()
                     .items_center()
-                    .overflow_hidden()
+                    .gap(px(2.))
+                    .p(px(2.))
                     .border_1()
                     .border_color(colors.border_strong)
                     .rounded(colors.radius("md"))
@@ -655,16 +656,9 @@ impl TournamentsView {
                             Some(
                                 crate::controls::button(label)
                                     .ghost()
-                                    .h(px(30.))
+                                    .h(px(28.))
                                     .px(px(11.))
-                                    .rounded(px(0.))
-                                    .when(
-                                        action != HotkeyAction::PlayerView
-                                            && (organiser || action == HotkeyAction::Streamer),
-                                        |button| {
-                                            button.border_l_1().border_color(colors.border_strong)
-                                        },
-                                    )
+                                    .rounded(colors.radius("sm"))
                                     .accessibility_label(t(label))
                                     .child(
                                         div()

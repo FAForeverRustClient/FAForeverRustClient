@@ -4,7 +4,7 @@ use faf_domain::state::tourney::{
     TourneyMatch, TourneyStatus,
 };
 use faf_domain::state::{
-    AppState, HostGameConfig, LobbyCommand, NavCommand, PlayMode, ReplayCommand, Tab,
+    AppState, HostGameConfig, LobbyCommand, NavCommand, PlayMode, PlayerSummary, ReplayCommand, Tab,
 };
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -198,23 +198,27 @@ pub(super) fn vetoes(
         .collect::<Vec<_>>();
     let show_all = mine.is_none() || d.ui.read(cx).show_all_vetoes;
     let header = mine.map(|_| {
-        actions(colors).children(
+        actions(colors).child(crate::views::settings::segmented_control(
+            "tourney-vetoes-shown",
+            t("tournaments.section.vetoes"),
             [
                 (false, "tournaments.vetoes.mine", own.len()),
                 (true, "tournaments.vetoes.all", all.len()),
             ]
-            .map(|(all, key, count)| {
+            .map(|(all, key, count)| (all, t_count(key, count as i64)))
+            .into(),
+            show_all,
+            {
                 let ui = d.ui.clone();
-                button(key, t_count(key, count as i64))
-                    .selected(show_all == all)
-                    .on_click(move |_, _, cx| {
-                        ui.update(cx, |ui, cx| {
-                            ui.show_all_vetoes = all;
-                            App::notify(cx, ui.owner.entity_id());
-                        })
+                move |all, _, cx: &mut App| {
+                    ui.update(cx, |ui, cx| {
+                        ui.show_all_vetoes = all;
+                        App::notify(cx, ui.owner.entity_id());
                     })
-            }),
-        )
+                }
+            },
+            colors,
+        ))
     });
     let total = all.len();
     let selected = if show_all { all } else { own };
@@ -584,6 +588,15 @@ fn shown_team<'a>(
         .and_then(|id| event.team(id))
 }
 
+/// The account of the one player a team of a 1v1 is made of.
+fn solo_profile<'a>(
+    event: &Tourney,
+    team: &faf_domain::state::tourney::TourneyTeam,
+    state: &'a TourneyState,
+) -> Option<&'a PlayerSummary> {
+    state.profile_of(event.player(team.player_ids.first()?)?)
+}
+
 /// The match at a glance: both sides, the score between them, and below it
 /// where the match stands.
 fn scoreboard(
@@ -600,8 +613,7 @@ fn scoreboard(
         // they are its captain.
         let note = shown_team(event, m, d, slot).and_then(|team| {
             if event.team_size == 1 {
-                let player = event.player(team.player_ids.first()?)?;
-                let rating = state.profile_of(player)?.headline_rating()?;
+                let rating = solo_profile(event, team, state)?.headline_rating()?;
                 return Some(rating.to_string());
             }
             let captain = event.player(team.captain_id.as_deref()?)?;
@@ -618,14 +630,34 @@ fn scoreboard(
             .flex_col()
             .when(slot == 1, |side| side.items_end().text_right())
             .child(
+                // The avatars stand on the inside, next to the score.
                 div()
                     .max_w_full()
-                    .truncate()
-                    .text_size(px(18.))
-                    .line_height(px(26.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .when(decided && !won, |name| name.text_color(colors.muted))
-                    .child(match_slot(event, m, d.display, slot, id)),
+                    .flex()
+                    .when(slot == 1, |line| line.flex_row_reverse())
+                    .items_center()
+                    .gap(px(10.))
+                    .children(
+                        shown_team(event, m, d, slot)
+                            .filter(|_| event.team_size == 1)
+                            .and_then(|team| solo_profile(event, team, state))
+                            .filter(|profile| !profile.avatar_url.is_empty())
+                            .map(|profile| {
+                                shared::avatar_slot(Some(profile), colors)
+                                    .w(px(48.))
+                                    .h(px(24.))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(20.))
+                            .line_height(px(28.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .when(decided && !won, |name| name.text_color(colors.muted))
+                            .child(match_slot(event, m, d.display, slot, id)),
+                    ),
             )
             .children(note.map(|note| {
                 muted(note, colors)
@@ -634,16 +666,6 @@ fn scoreboard(
                     .text_size(px(12.))
                     .line_height(px(18.))
             }))
-            .when(won, |side| {
-                side.child(
-                    div()
-                        .text_size(px(12.))
-                        .line_height(px(18.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors.color("ok-text"))
-                        .child(t("tournaments.matches.winner")),
-                )
-            })
     };
     let score = match_score(m, d.display);
     let facts = present::join_facts([
@@ -696,6 +718,23 @@ fn detail(
     let masked = d.display.masked(m);
     let busy = match_busy(&state.tourney, m);
     let steps = next_steps(event, m, &state.tourney, d, organiser, cx);
+    // The vetoes have the wide column, the games and who played stand beside
+    // them. Without vetoes those two share the width.
+    let vetoes = has_veto(event, m).then(|| {
+        if masked {
+            muted(t("tournaments.display.vetoHidden"), colors)
+        } else {
+            veto_panel(event, m, state, d, organiser, armed, cx)
+        }
+    });
+    let wide = vetoes.is_some() && !d.narrow;
+    let beside = [
+        games_section(event, m, d),
+        players_section(event, m, &state.tourney, d, wide, cx),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
     stack(colors)
         .gap(px(16.))
         .child(scoreboard(event, m, &state.tourney, d))
@@ -703,15 +742,38 @@ fn detail(
             body.child(actions(colors).children(steps))
         })
         .children(pending_report(event, m, d, busy))
-        .when(has_veto(event, m), |body| {
-            body.child(if masked {
-                muted(t("tournaments.display.vetoHidden"), colors)
-            } else {
-                veto_panel(event, m, state, d, organiser, armed, cx)
-            })
+        .when(vetoes.is_some() || !beside.is_empty(), |body| {
+            body.child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(16.))
+                    .when(d.narrow, |parts| parts.flex_col())
+                    .children(vetoes.map(|vetoes| {
+                        if d.narrow {
+                            vetoes.w_full()
+                        } else {
+                            vetoes.flex_1()
+                        }
+                    }))
+                    .when(!beside.is_empty(), |parts| {
+                        parts.child(
+                            stack(colors)
+                                .gap(px(16.))
+                                .map(|side| {
+                                    if wide {
+                                        side.w(px(440.)).flex_none()
+                                    } else if d.narrow {
+                                        side.w_full()
+                                    } else {
+                                        side.flex_1()
+                                    }
+                                })
+                                .children(beside),
+                        )
+                    }),
+            )
         })
-        .children(games_section(event, m, d))
-        .children(players_section(event, m, &state.tourney, d, cx))
         .when(organiser, |body| {
             body.children(organiser_section(event, m, d, busy))
         })
@@ -957,13 +1019,14 @@ fn games_section(event: &Tourney, m: &TourneyMatch, d: &DetailContext<'_>) -> Op
     )
 }
 
-/// Who plays for the two teams, side by side. In a 1v1 the scoreboard has said
+/// Who plays for the two teams, side by side or `stacked` in a narrow column. In a 1v1 the scoreboard has said
 /// it all.
 fn players_section(
     event: &Tourney,
     m: &TourneyMatch,
     state: &TourneyState,
     d: &DetailContext<'_>,
+    stacked: bool,
     cx: &App,
 ) -> Option<Div> {
     if event.team_size == 1 {
@@ -980,58 +1043,71 @@ fn players_section(
             t("tournaments.section.players"),
             colors,
         )
-        .child(div().flex().items_start().gap(px(24.)).children(
-            teams.into_iter().enumerate().map(|(side, team)| {
-                let players = team.map(|team| event.members(team)).unwrap_or_default();
-                let empty = team.is_some() && players.is_empty();
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .children(team.map(|team| {
-                        div()
-                            .truncate()
-                            .pb(px(6.))
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(team.display_name(&event.players))
-                    }))
-                    .when(empty, |list| {
-                        list.child(muted(t("tournaments.matches.noPlayers"), colors))
-                    })
-                    .children(players.into_iter().enumerate().map(|(index, player)| {
-                        let profile = state.profile_of(player);
-                        let captain = team.is_some_and(|team| {
-                            team.captain_id.as_deref() == Some(player.id.as_str())
-                        });
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(colors.space(2))
-                            .h(px(34.))
-                            .border_t_1()
-                            .border_color(colors.border)
-                            .text_size(px(13.))
-                            .child(div().flex_1().min_w_0().child(shared::entrant_name_unrated(
-                                ("match-player", side * 100 + index),
-                                &player.name,
-                                player.faf_id,
-                                profile,
-                                d.core,
-                                cx,
-                            )))
-                            .when(captain, |row| {
-                                row.child(
-                                    muted(t("tournaments.matches.captain"), colors)
-                                        .flex_none()
-                                        .text_size(px(11.)),
-                                )
-                            })
-                            .child(shared::rating_cell(profile, colors))
-                    }))
-            }),
-        )),
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(24.))
+                .when(stacked, |teams| teams.flex_col())
+                .children(teams.into_iter().enumerate().map(|(side, team)| {
+                    let players = team.map(|team| event.members(team)).unwrap_or_default();
+                    let empty = team.is_some() && players.is_empty();
+                    div()
+                        .map(|side| {
+                            if stacked {
+                                side.w_full()
+                            } else {
+                                side.flex_1()
+                            }
+                        })
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .children(team.map(|team| {
+                            div()
+                                .truncate()
+                                .pb(px(6.))
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(team.display_name(&event.players))
+                        }))
+                        .when(empty, |list| {
+                            list.child(muted(t("tournaments.matches.noPlayers"), colors))
+                        })
+                        .children(players.into_iter().enumerate().map(|(index, player)| {
+                            let profile = state.profile_of(player);
+                            let captain = team.is_some_and(|team| {
+                                team.captain_id.as_deref() == Some(player.id.as_str())
+                            });
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(colors.space(2))
+                                .h(px(34.))
+                                .border_t_1()
+                                .border_color(colors.border)
+                                .text_size(px(13.))
+                                .child(div().flex_1().min_w_0().child(
+                                    shared::entrant_name_unrated(
+                                        ("match-player", side * 100 + index),
+                                        &player.name,
+                                        player.faf_id,
+                                        profile,
+                                        d.core,
+                                        cx,
+                                    ),
+                                ))
+                                .when(captain, |row| {
+                                    row.child(
+                                        muted(t("tournaments.matches.captain"), colors)
+                                            .flex_none()
+                                            .text_size(px(11.)),
+                                    )
+                                })
+                                .child(shared::rating_cell(profile, colors))
+                        }))
+                })),
+        ),
     )
 }
 
@@ -1269,7 +1345,7 @@ pub(super) fn open_match_dialog(
     window.open_dialog(cx, move |dialog, window, cx| {
         crate::controls::dialog_frame(dialog, cx)
             .title(title.clone())
-            .width(px(800.).min(window.viewport_size().width - px(32.)))
+            .width(px(1200.).min(window.viewport_size().width - px(32.)))
             .child(view.clone())
     });
 }
@@ -1438,8 +1514,8 @@ impl Render for MatchDetails {
                     core: &self.core,
                     display,
                     ui: &self.ui,
-                    width: px(752.),
-                    narrow: false,
+                    width: px(1152.),
+                    narrow: window.viewport_size().width < px(1060.),
                     narrow_rules: false,
                     colors,
                 };
@@ -1845,48 +1921,53 @@ fn map_veto(
         .when(!run.remaining.is_empty() && !run.done, |section| {
             section
                 .child(veto_part("tournaments.veto.remaining", colors))
-                .child(div().grid().grid_cols(5).gap(px(10.)).children(
-                    run.remaining.iter().enumerate().map(|(i, map_id)| {
-                        let name = maps::map_name(event, map_id);
-                        let choose = current.as_ref().filter(|_| can_act).map(|turn| {
-                            let command = TourneyWrite::VetoAct {
-                                tournament_id: event.id.clone(),
-                                match_id: m.id.clone(),
-                                map_id: map_id.clone(),
-                            };
-                            let key = ArmedVeto::Map(
-                                run.step_index,
-                                turn.action,
-                                turn.team_id.clone(),
-                                map_id.clone(),
-                            );
-                            let selected = armed == Some(&key);
-                            let label = if selected {
-                                t(if turn.action == PoolAction::Ban {
-                                    "tournaments.veto.confirmBan"
+                .child(
+                    div()
+                        .grid()
+                        .grid_cols(even_columns(run.remaining.len(), 6))
+                        .gap(px(12.))
+                        .children(run.remaining.iter().enumerate().map(|(i, map_id)| {
+                            let name = maps::map_name(event, map_id);
+                            let choose = current.as_ref().filter(|_| can_act).map(|turn| {
+                                let command = TourneyWrite::VetoAct {
+                                    tournament_id: event.id.clone(),
+                                    match_id: m.id.clone(),
+                                    map_id: map_id.clone(),
+                                };
+                                let key = ArmedVeto::Map(
+                                    run.step_index,
+                                    turn.action,
+                                    turn.team_id.clone(),
+                                    map_id.clone(),
+                                );
+                                let selected = armed == Some(&key);
+                                let label = if selected {
+                                    t(if turn.action == PoolAction::Ban {
+                                        "tournaments.veto.confirmBan"
+                                    } else {
+                                        "tournaments.veto.confirmPick"
+                                    })
                                 } else {
-                                    "tournaments.veto.confirmPick"
-                                })
-                            } else {
-                                veto_act(turn.action)
-                            };
-                            button(("veto-map", i), label.clone())
-                                .accessibility_label(format!("{label}: {name}"))
-                                .h(px(28.))
-                                .px(px(6.))
-                                .w_full()
-                                .text_size(px(12.))
-                                .selected(selected)
-                                .disabled(busy)
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.arm_veto(&key, &command, cx)
-                                }))
-                        });
-                        veto_card(event, map_id, state, d, cx)
-                            .child(map_card_name(name))
-                            .children(choose)
-                    }),
-                ))
+                                    veto_act(turn.action)
+                                };
+                                button(("veto-map", i), label.clone())
+                                    .accessibility_label(format!("{label}: {name}"))
+                                    .h(px(28.))
+                                    .px(px(6.))
+                                    .w_full()
+                                    .max_w(px(MAP_CARD))
+                                    .text_size(px(12.))
+                                    .selected(selected)
+                                    .disabled(busy)
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        view.arm_veto(&key, &command, cx)
+                                    }))
+                            });
+                            veto_card(event, map_id, state, d, cx)
+                                .child(map_card_name(name))
+                                .children(choose)
+                        })),
+                )
         })
         .children(veto_games(event, m, run, state, d, cx))
         .when(!run.banned.is_empty(), |section| {
@@ -1895,27 +1976,34 @@ fn map_veto(
                 .child(
                     div()
                         .grid()
-                        .grid_cols(2)
-                        .gap_x(px(20.))
-                        .gap_y(px(8.))
+                        .grid_cols(even_columns(run.banned.len(), 4))
+                        .gap(px(12.))
                         .text_size(px(13.))
                         .children(run.banned.iter().map(|choice| {
                             div()
                                 .flex()
                                 .items_center()
                                 .min_w_0()
-                                .gap(colors.space(2))
+                                .gap(px(10.))
                                 .child(
-                                    map_line(event, &choice.map, px(36.), state, d, cx)
-                                        .flex_1()
-                                        .text_color(colors.muted),
+                                    maps::thumbnail(event, &choice.map, state, d, cx)
+                                        .size(px(44.))
+                                        .opacity(0.6),
                                 )
                                 .child(
-                                    muted(name_of(event, Some(&choice.by)), colors)
-                                        .flex_none()
-                                        .max_w(px(120.))
-                                        .truncate()
-                                        .text_size(px(12.)),
+                                    div()
+                                        .min_w_0()
+                                        .line_height(px(18.))
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .child(maps::map_name(event, &choice.map)),
+                                        )
+                                        .child(
+                                            muted(name_of(event, Some(&choice.by)), colors)
+                                                .truncate()
+                                                .text_size(px(12.)),
+                                        ),
                                 )
                         })),
                 )
@@ -2012,16 +2100,51 @@ fn veto_part(key: &str, colors: &Tokens) -> Div {
 
 /// A map as a card: its picture, for the caller to write under.
 fn veto_card(event: &Tourney, id: &str, state: &AppState, d: &DetailContext<'_>, cx: &App) -> Div {
-    div().flex().flex_col().min_w_0().gap(px(6.)).child(
-        maps::thumbnail(event, id, state, d, cx)
-            .w_full()
-            .aspect_ratio(1.)
-            .rounded(d.colors.radius("md")),
-    )
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .text_center()
+        .min_w_0()
+        .gap(px(8.))
+        .child(
+            maps::thumbnail(event, id, state, d, cx)
+                .w_full()
+                .max_w(px(MAP_CARD))
+                .aspect_ratio(1.)
+                .rounded(d.colors.radius("md")),
+        )
+}
+
+/// The widest a map's picture gets on its card.
+const MAP_CARD: f32 = 220.;
+
+/// Columns that spread `count` things over the whole width, in rows of much the
+/// same length when they do not fit in one of `most`.
+fn even_columns(count: usize, most: usize) -> u16 {
+    let rows = count.max(1).div_ceil(most);
+    count.max(1).div_ceil(rows) as u16
+}
+
+/// The map of one game of the series, and who picked it or that it is the
+/// decider.
+fn game_map<'a>(event: &Tourney, run: &'a MatchVeto, game: i32) -> Option<(&'a str, String)> {
+    run.picks
+        .iter()
+        .enumerate()
+        .find(|(index, choice)| choice.game.unwrap_or(*index as i32 + 1) == game)
+        .map(|(_, choice)| (choice.map.as_str(), name_of(event, Some(&choice.by))))
+        .or_else(|| {
+            run.decider
+                .as_ref()
+                .filter(|decider| decider.game == game)
+                .map(|decider| (decider.map.as_str(), t("tournaments.veto.logDecider")))
+        })
 }
 
 fn map_card_name(name: String) -> Div {
     div()
+        .max_w_full()
         .truncate()
         .text_size(px(13.))
         .line_height(px(18.))
@@ -2041,19 +2164,7 @@ fn veto_games(
     cx: &App,
 ) -> Option<Div> {
     let colors = d.colors;
-    let map_of = |game: i32| {
-        run.picks
-            .iter()
-            .enumerate()
-            .find(|(index, choice)| choice.game.unwrap_or(*index as i32 + 1) == game)
-            .map(|(_, choice)| (choice.map.as_str(), name_of(event, Some(&choice.by))))
-            .or_else(|| {
-                run.decider
-                    .as_ref()
-                    .filter(|decider| decider.game == game)
-                    .map(|decider| (decider.map.as_str(), t("tournaments.veto.logDecider")))
-            })
-    };
+    let map_of = |game: i32| game_map(event, run, game);
     let factions = m.faction_veto.as_ref().filter(|_| event.faction_veto_on());
     let count = m
         .best_of
@@ -2065,7 +2176,7 @@ fn veto_games(
     if games.is_empty() {
         return None;
     }
-    let columns = games.len().clamp(4, 5) as u16;
+    let columns = even_columns(games.len(), 5);
     Some(
         stack(colors)
             .child(veto_part("tournaments.veto.picked", colors))
@@ -2090,7 +2201,7 @@ fn veto_games(
                         };
                         let facts = present::join_facts([label, by.unwrap_or_default()]);
                         card.child(
-                            div().min_w_0().child(map_card_name(name)).child(
+                            div().w_full().min_w_0().child(map_card_name(name)).child(
                                 muted(facts, colors)
                                     .truncate()
                                     .text_size(px(12.))
@@ -2138,30 +2249,19 @@ fn veto_panel(
             .when(factions_only, |p| {
                 p.child(muted(t("tournaments.faction.onlyTitle"), colors))
             })
-            .children(run.games.iter().map(|game| {
-                let number = game.game.to_string();
+            .children(run.games.iter().enumerate().map(|(index, game)| {
                 let mut line = stack(colors)
                     .id(("faction-veto-game", game.game as usize))
-                    .child(
-                        actions(colors)
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(t_args("tournaments.veto.game", &[("game", &number)])),
-                            )
-                            .when(factions_only, |row| {
-                                row.child(muted(
-                                    t_args("tournaments.faction.nthMap", &[("game", &number)]),
-                                    colors,
-                                ))
-                            }),
-                    );
-                if let Some(result) = game.result {
-                    line = line.child(div().child(format!(
-                        "{} · {}",
-                        faction_name(result.team1),
-                        faction_name(result.team2)
-                    )));
+                    // A rule across and air on both sides of it: the next game.
+                    .when(index > 0, |line| {
+                        line.mt(px(4.))
+                            .pt(px(16.))
+                            .border_t_1()
+                            .border_color(colors.border_strong)
+                    })
+                    .child(faction_game(event, m, game, own_slot, state, d, cx));
+                if game.result.is_some() {
+                    // The icons beside the players say it.
                 } else if closed {
                     line = line.child(muted(t("tournaments.faction.closed"), colors));
                 } else if let Some(step) = game.next {
@@ -2200,24 +2300,31 @@ fn veto_panel(
                                 game: game.game,
                                 faction,
                             };
-                            let label = faction_name(faction);
+                            let name = faction_name(faction);
                             let key = ArmedVeto::Faction(game.game, step.index, faction);
                             let selected = armed == Some(&key);
-                            button(
-                                faction.as_wire(),
-                                if selected {
-                                    t_args("tournaments.faction.confirm", &[("faction", &label)])
-                                } else {
-                                    label
-                                },
-                            )
-                            .selected(selected)
-                            .disabled(busy || used)
-                            .on_click(
-                                cx.listener(move |view, _, _, cx| {
+                            let prompt = selected.then(|| {
+                                t_args("tournaments.faction.confirm", &[("faction", &name)])
+                            });
+                            crate::controls::button(faction.as_wire())
+                                .h(px(40.))
+                                .min_w(px(48.))
+                                .px(px(10.))
+                                .accessibility_label(prompt.clone().unwrap_or(name.clone()))
+                                .tooltip(name)
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(colors.space(2))
+                                        .child(faction_mark(faction, 22., cx))
+                                        .children(prompt),
+                                )
+                                .selected(selected)
+                                .disabled(busy || used)
+                                .on_click(cx.listener(move |view, _, _, cx| {
                                     view.arm_veto(&key, &command, cx)
-                                }),
-                            )
+                                }))
                         })))
                         .child(muted(
                             format!(
@@ -2329,6 +2436,168 @@ fn veto_panel(
         );
     }
     body
+}
+
+/// One game of a faction veto: its map, and a line for each player with what
+/// they play. What the reader chose so far is theirs alone to see.
+fn faction_game(
+    event: &Tourney,
+    m: &TourneyMatch,
+    game: &faf_domain::state::tourney::FactionVetoGame,
+    own_slot: Option<i32>,
+    state: &AppState,
+    d: &DetailContext<'_>,
+    cx: &App,
+) -> Div {
+    let colors = d.colors;
+    let number = game.game.to_string();
+    let map = m
+        .veto
+        .as_ref()
+        .filter(|_| event.veto.enabled)
+        .and_then(|run| game_map(event, run, game.game))
+        .map(|(id, _)| id);
+    let side = |slot: i32| {
+        let team = shown_team(event, m, d, slot);
+        let player = team
+            .and_then(|team| team.player_ids.first())
+            .and_then(|id| event.player(id));
+        let id = if slot == 1 { &m.team1 } else { &m.team2 };
+        let done = if slot == 1 {
+            game.team1_done
+        } else {
+            game.team2_done
+        };
+        let played = game.result.map(|result| {
+            if slot == 1 {
+                result.team1
+            } else {
+                result.team2
+            }
+        });
+        let mine = game.mine.as_ref().filter(|_| own_slot == Some(slot));
+        let named = |key: &str, factions: &[TourneyFaction]| {
+            (!factions.is_empty()).then(|| {
+                div()
+                    .id(SharedString::from(key.to_owned()))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(muted(t(key), colors).text_size(px(12.)))
+                    .children(
+                        factions
+                            .iter()
+                            .map(|faction| faction_mark(*faction, 18., cx)),
+                    )
+            })
+        };
+        div()
+            .id(("faction-side", slot as usize))
+            .flex()
+            .items_center()
+            .gap(px(16.))
+            .h(px(32.))
+            .text_size(px(13.))
+            .child(
+                div().w(px(220.)).flex_none().min_w_0().child(match player {
+                    Some(player) => shared::entrant_name_unrated(
+                        ("faction-player", (game.game * 2 + slot) as usize),
+                        &player.name,
+                        player.faf_id,
+                        state.tourney.profile_of(player),
+                        d.core,
+                        cx,
+                    ),
+                    None => div()
+                        .truncate()
+                        .child(match_slot(event, m, d.display, slot, id.as_deref()))
+                        .into_any_element(),
+                }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .children(played.map(|faction| faction_mark(faction, 24., cx)))
+                    .when(played.is_none() && mine.is_none(), |cell| {
+                        cell.child(
+                            crate::theme::icon(if done { "check" } else { "hourglass" })
+                                .size(px(16.))
+                                .text_color(if done {
+                                    colors.color("ok-text")
+                                } else {
+                                    colors.muted
+                                }),
+                        )
+                    })
+                    .children(mine.and_then(|mine| named("tournaments.veto.logBan", &mine.bans)))
+                    .children(mine.and_then(|mine| named("tournaments.veto.logPick", &mine.picks))),
+            )
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(16.))
+        .child(
+            maps::thumbnail(event, map.unwrap_or_default(), state, d, cx)
+                .size(px(64.))
+                .rounded(colors.radius("md")),
+        )
+        .child(
+            div()
+                .w(px(130.))
+                .flex_none()
+                .child(
+                    div()
+                        .text_size(px(14.))
+                        .line_height(px(20.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(t_args("tournaments.veto.game", &[("game", &number)])),
+                )
+                .child(
+                    muted(
+                        map.map_or_else(
+                            || t_args("tournaments.faction.nthMap", &[("game", &number)]),
+                            |id| maps::map_name(event, id),
+                        ),
+                        colors,
+                    )
+                    .truncate()
+                    .text_size(px(12.))
+                    .line_height(px(17.)),
+                ),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(side(1))
+                .child(side(2).border_t_1().border_color(colors.border)),
+        )
+}
+
+/// A faction's sign in its colour, its name on hover.
+fn faction_mark(faction: TourneyFaction, size: f32, cx: &App) -> Stateful<Div> {
+    let id = match faction {
+        TourneyFaction::Uef => 1,
+        TourneyFaction::Aeon => 2,
+        TourneyFaction::Cybran => 3,
+        TourneyFaction::Seraphim => 4,
+    };
+    let name = faction_name(faction);
+    div()
+        .id(faction.as_wire())
+        .flex_none()
+        .aria_label(name.clone())
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(window, cx)
+        })
+        .child(crate::views::leaderboard::player_card::faction_mark(
+            id, size, cx,
+        ))
 }
 
 fn faction_name(faction: TourneyFaction) -> String {
@@ -2778,22 +3047,38 @@ impl ReportEditor {
         } else {
             ("tournaments.report.forfeit", self.forfeit)
         };
-        actions(colors)
-            .id(key)
-            .child(muted(t(key), colors))
-            .children(self.names.iter().enumerate().map(|(i, name)| {
-                button(("report-team", i), name.clone())
-                    .selected(selected == Some(i))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let field = if winner {
-                            &mut this.winner
-                        } else {
-                            &mut this.forfeit
-                        };
-                        *field = if *field == Some(i) { None } else { Some(i) };
-                        cx.notify();
-                    }))
-            }))
+        actions(colors).id(key).child(muted(t(key), colors)).child(
+            crate::views::settings::segmented_control(
+                if winner {
+                    "report-winner"
+                } else {
+                    "report-forfeit"
+                },
+                t(key),
+                self.names
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| (Some(i), name.clone()))
+                    .collect(),
+                selected,
+                {
+                    let this = cx.weak_entity();
+                    // The side in force, pressed again, is taken back.
+                    move |side: Option<usize>, _, cx: &mut App| {
+                        let _ = this.update(cx, |this, cx| {
+                            let field = if winner {
+                                &mut this.winner
+                            } else {
+                                &mut this.forfeit
+                            };
+                            *field = if *field == side { None } else { side };
+                            cx.notify();
+                        });
+                    }
+                },
+                colors,
+            ),
+        )
     }
 }
 

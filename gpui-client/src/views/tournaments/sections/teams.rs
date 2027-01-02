@@ -2,8 +2,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use std::collections::BTreeMap;
 
 use faf_domain::state::tourney::{TourneyAdmin, TourneyPlayer, TourneyStatus, TourneyTeam};
-use gpui_kit::component::button::ButtonVariants;
-use gpui_kit::component::{Selectable, WindowExt};
+use gpui_kit::component::WindowExt;
 
 use super::*;
 use crate::i18n::{t_args, t_count};
@@ -297,46 +296,26 @@ pub(super) fn render(
                 )
                 .flex_1(),
             )
-            .child(
-                div()
-                    .id("tourney-agent-sort")
-                    .role(Role::Group)
-                    .aria_label(crate::i18n::label("tournaments.teams.sortBy"))
-                    .flex()
-                    .items_center()
-                    .border_1()
-                    .border_color(colors.border_strong)
-                    .rounded(colors.radius("md"))
-                    .overflow_hidden()
-                    .children(
-                        [
-                            (FreeAgentSort::Rating, "tournaments.teams.sortRating"),
-                            (FreeAgentSort::Name, "tournaments.teams.sortName"),
-                            (FreeAgentSort::Newest, "tournaments.teams.sortNewest"),
-                        ]
-                        .map(|(order, key)| {
-                            let ui = d.ui.clone();
-                            button(key, t(key))
-                                .ghost()
-                                .h(px(28.))
-                                .rounded(px(0.))
-                                .text_size(px(11.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .when(sort != order, |button| button.text_color(colors.muted))
-                                .when(order != FreeAgentSort::Rating, |button| {
-                                    button.border_l_1().border_color(colors.border_strong)
-                                })
-                                .selected(sort == order)
-                                .when(sort == order, |button| button.primary())
-                                .on_click(move |_, _, cx| {
-                                    ui.update(cx, |ui, cx| {
-                                        ui.free_agent_sort = order;
-                                        App::notify(cx, ui.owner.entity_id());
-                                    })
-                                })
-                        }),
-                    ),
-            );
+            .child(crate::views::settings::segmented_control(
+                "tourney-agent-sort",
+                crate::i18n::label("tournaments.teams.sortBy").to_string(),
+                vec![
+                    (FreeAgentSort::Rating, t("tournaments.teams.sortRating")),
+                    (FreeAgentSort::Name, t("tournaments.teams.sortName")),
+                    (FreeAgentSort::Newest, t("tournaments.teams.sortNewest")),
+                ],
+                sort,
+                {
+                    let ui = d.ui.clone();
+                    move |order, _, cx: &mut App| {
+                        ui.update(cx, |ui, cx| {
+                            ui.free_agent_sort = order;
+                            App::notify(cx, ui.owner.entity_id());
+                        })
+                    }
+                },
+                colors,
+            ));
         if organiser && open {
             let choices = free
                 .iter()

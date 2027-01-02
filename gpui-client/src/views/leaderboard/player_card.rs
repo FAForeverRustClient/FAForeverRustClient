@@ -20,6 +20,7 @@ pub(crate) mod parts;
 mod ratings;
 mod results;
 mod statistics;
+pub(crate) use statistics::faction_mark;
 
 use crate::menu::AccessibleMenu;
 use std::rc::Rc;

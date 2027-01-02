@@ -12,3 +12,4 @@
 - The tournament statistics and vetoes are laid out in clear sections, with long lists folded.
 - Tournament matches are listed in full under their rounds, and the tournament chat uses the whole height of the window.
 - The details of a tournament match are sorted into score, vetoes, games and players, and maps show their picture in the statistics, vetoes and map pools.
+- Tournament pages use one kind of switch for every either-or choice, and faction vetoes show the faction icons and the map of each game.

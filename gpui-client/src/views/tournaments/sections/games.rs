@@ -5,10 +5,9 @@
 
 use faf_domain::state::tourney::{BracketSide, TourneyGame, TourneyMatch};
 use faf_domain::state::ReplayCommand;
-use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::{Selectable, Sizable};
+use gpui_kit::component::Sizable;
 use std::rc::Rc;
 
 use super::bracket::round_pool;
@@ -605,17 +604,18 @@ impl GamesEditor<'_> {
                         .id(("game-winner", index))
                         .role(Role::Group)
                         .aria_label(format!("{label}: {}", t("tournaments.games.winner")))
-                        .children(winners.into_iter().enumerate().map(
-                            |(choice, (winner, name))| {
+                        .child(crate::views::settings::segmented_control(
+                            "game-winner-choice",
+                            format!("{label}: {}", t("tournaments.games.winner")),
+                            winners.into_iter().collect(),
+                            row.winner,
+                            {
                                 let on_edit = self.on_edit.clone();
-                                let picked = row.winner == winner;
-                                button(("game-winner-choice", index * 3 + choice), name)
-                                    .when(picked, |button| button.primary())
-                                    .selected(picked)
-                                    .on_click(move |_, window, cx| {
-                                        on_edit(GameEdit::Winner(index, winner), window, cx)
-                                    })
+                                move |winner, window: &mut Window, cx: &mut App| {
+                                    on_edit(GameEdit::Winner(index, winner), window, cx)
+                                }
                             },
+                            colors,
                         )),
                 ),
             field,

@@ -120,36 +120,27 @@ pub(super) fn render(
             .id("swiss-round-nav")
             .role(Role::Navigation)
             .aria_label(t("tournaments.bracket.roundNav"))
-            .p(px(2.))
-            .gap(px(2.))
-            .rounded(colors.radius("md"))
-            .bg(colors.bg)
-            .children(
+            .child(crate::views::settings::segmented_control(
+                "swiss-round-tab",
+                t("tournaments.bracket.roundNav"),
                 std::iter::once(Round::All)
                     .chain((1..=played).map(Round::Swiss))
                     .chain(deciders_exist.then_some(Round::Deciders))
                     .chain(final_exists.then_some(Round::Final))
-                    .map(|round| {
-                        let ui = d.ui.clone();
-                        let id = match round {
-                            Round::All => 0,
-                            Round::Final => usize::MAX,
-                            Round::Deciders => usize::MAX - 1,
-                            Round::Swiss(n) => n as usize,
-                        };
-                        button(("swiss-round-tab", id), label(round))
-                            .h(px(28.))
-                            .ghost()
-                            .selected(round == chosen)
-                            .when(round == chosen, |tab| tab.bg(colors.surface_hover))
-                            .on_click(move |_, _, cx| {
-                                ui.update(cx, |ui, cx| {
-                                    ui.bracket.swiss_round = Some(round);
-                                    App::notify(cx, ui.owner.entity_id());
-                                })
-                            })
-                    }),
-            )
+                    .map(|round| (round, label(round)))
+                    .collect(),
+                chosen,
+                {
+                    let ui = d.ui.clone();
+                    move |round, _, cx: &mut App| {
+                        ui.update(cx, |ui, cx| {
+                            ui.bracket.swiss_round = Some(round);
+                            App::notify(cx, ui.owner.entity_id());
+                        })
+                    }
+                },
+                colors,
+            ))
     });
     let mut body = page_panel(colors).max_w(px(width));
     if chosen == Round::All {

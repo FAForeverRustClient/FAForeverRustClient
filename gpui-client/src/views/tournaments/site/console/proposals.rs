@@ -463,27 +463,31 @@ impl Render for TakeForm {
             .child(muted(t_args(key, &[("by", &card.by)]), &colors))
             .child(field(
                 t("tournaments.proposal.runAs"),
-                actions(&colors).children(
-                    [
+                actions(&colors).child(crate::views::settings::segmented_control(
+                    "tournament-take-category",
+                    t("tournaments.proposal.runAs"),
+                    vec![
                         (
                             TourneyCategory::Official,
-                            "tournaments.proposal.runOfficialShort",
+                            t("tournaments.proposal.runOfficialShort"),
                         ),
                         (
                             TourneyCategory::Community,
-                            "tournaments.proposal.runCommunity",
+                            t("tournaments.proposal.runCommunity"),
                         ),
-                    ]
-                    .into_iter()
-                    .map(|(category, key)| {
-                        button(("tournament-take-category", category as usize), t(key))
-                            .when(self.category == category, |button| button.primary())
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                    ],
+                    self.category,
+                    {
+                        let this = cx.weak_entity();
+                        move |category, _, cx: &mut App| {
+                            let _ = this.update(cx, |this, cx| {
                                 this.category = category;
                                 cx.notify();
-                            }))
-                    }),
-                ),
+                            });
+                        }
+                    },
+                    &colors,
+                )),
                 &colors,
             ))
             .child(muted(t("tournaments.proposal.runOfficialHint"), &colors))

@@ -128,18 +128,25 @@ pub(super) fn render(
                 .role(Role::Navigation)
                 .aria_label(t("tournaments.swiss.divisionNav"))
                 .child(muted(t("tournaments.swiss.divisionNav"), d.colors))
-                .children((1..=divisions).map(|number| {
-                    let ui = d.ui.clone();
-                    button(("swiss-division", number as usize), division_label(number))
-                        .selected(active == number)
-                        .on_click(move |_, _, cx| {
+                .child(crate::views::settings::segmented_control(
+                    "swiss-division",
+                    t("tournaments.swiss.divisionNav"),
+                    (1..=divisions)
+                        .map(|number| (number, division_label(number)))
+                        .collect(),
+                    active,
+                    {
+                        let ui = d.ui.clone();
+                        move |number, _, cx: &mut App| {
                             ui.update(cx, |ui, cx| {
                                 ui.bracket.division = Some(number);
                                 ui.bracket.swiss_round = None;
                                 App::notify(cx, ui.owner.entity_id());
                             })
-                        })
-                })),
+                        }
+                    },
+                    d.colors,
+                )),
         );
         division = Some(active);
     }

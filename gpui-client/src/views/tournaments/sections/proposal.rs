@@ -3,7 +3,7 @@ use faf_domain::state::tourney::{ProposalArea, ProposalState, TourneyAdmin, Tour
 use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::{Selectable, WindowExt};
+use gpui_kit::component::WindowExt;
 
 use super::news::{open_editor, EditOptions};
 use super::*;
@@ -426,20 +426,25 @@ impl Render for SubmitForm {
                     .child(muted(t("tournaments.proposal.mayChangeHint"), &colors))
                     .child(heading("proposal-after", t("tournaments.proposal.after")))
                     .child(
-                        actions(&colors).children(
-                            [
-                                (false, "tournaments.proposal.handOverShort"),
-                                (true, "tournaments.proposal.keepMe"),
-                            ]
-                            .map(|(keep, key)| {
-                                button(key, t(key)).selected(keep == self.keep).on_click(
-                                    cx.listener(move |form, _, _, cx| {
+                        actions(&colors).child(crate::views::settings::segmented_control(
+                            "proposal-keep",
+                            t("tournaments.proposal.after"),
+                            vec![
+                                (false, t("tournaments.proposal.handOverShort")),
+                                (true, t("tournaments.proposal.keepMe")),
+                            ],
+                            self.keep,
+                            {
+                                let form = cx.weak_entity();
+                                move |keep, _, cx: &mut App| {
+                                    let _ = form.update(cx, |form, cx| {
                                         form.keep = keep;
                                         cx.notify();
-                                    }),
-                                )
-                            }),
-                        ),
+                                    });
+                                }
+                            },
+                            &colors,
+                        )),
                     )
                     .child(muted(t("tournaments.proposal.handOverHint"), &colors))
                     .child(div().child(label.clone()))
