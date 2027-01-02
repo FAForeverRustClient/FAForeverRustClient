@@ -354,7 +354,7 @@ pub(in crate::views) fn field(key: &str, control: impl IntoElement, cx: &App) ->
         .flex()
         .flex_col()
         .gap(px(3.))
-        .child(label(key, cx))
+        .child(label(key, cx).truncate())
         .child(control)
 }
 
@@ -374,7 +374,9 @@ pub(in crate::views) fn preset(
 ) -> Button {
     use gpui_kit::component::Selectable;
     button(id, key)
+        .h(px(28.))
         .px(px(10.))
+        .rounded(px(5.))
         .selected(selected)
         .toggled(selected)
         .when(!selected, |button| button.ghost())

@@ -19,8 +19,8 @@ impl Category {
     pub const ALL: [(Self, &str); 7] = [
         (Self::All, "mods.view.preset.all"),
         (Self::Featured, "mods.view.preset.recommended"),
-        (Self::Mine, "mods.view.preset.mine"),
         (Self::Favorites, "mods.view.preset.favorites"),
+        (Self::Mine, "mods.view.preset.mine"),
         (Self::Rating, "mods.view.preset.rating"),
         (Self::Ui, "mods.view.preset.ui"),
         (Self::Newest, "mods.view.preset.newest"),

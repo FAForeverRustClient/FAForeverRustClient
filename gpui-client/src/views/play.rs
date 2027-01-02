@@ -848,16 +848,6 @@ fn quick_filters_button(id: &'static str, expanded: bool, active: usize) -> Butt
         .aria_expanded(expanded)
 }
 
-fn quick_filters_row(checks: Vec<AnyElement>, cx: &App) -> Div {
-    div()
-        .w_full()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap(tokens(cx).space(2))
-        .children(checks)
-}
-
 fn actions(gap: Pixels, cancel: Button, confirm: Button) -> Div {
     div()
         .flex()

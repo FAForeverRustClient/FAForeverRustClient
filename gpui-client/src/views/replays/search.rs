@@ -85,7 +85,7 @@ impl Field {
             | Self::Mod
             | Self::Recorder
             | Self::Note
-            | Self::SimMod => "",
+            | Self::SimMod => "common.any",
             Self::Tags => "replays.notes.tagsPlaceholder",
             Self::PlayersMin | Self::PlayersMax | Self::SlotsMin | Self::SlotsMax => "",
             Self::RatingMin | Self::DurationMin | Self::SizeMin | Self::ReviewMin => {
@@ -297,6 +297,8 @@ impl Form {
                 Field::DurationMin,
                 Field::SizeMin,
                 Field::ReviewMin,
+                Field::PlayersMin,
+                Field::SlotsMin,
             ]
         } else {
             &[Field::RatingMin]
@@ -609,18 +611,8 @@ impl Form {
                         .build(window, cx)
                     }),
             )
-            .field(search_bar::side_field(
-                self.input_state(Field::Map),
-                Field::Map.label(),
-                130.,
-                cx,
-            ))
-            .field(search_bar::side_field(
-                self.input_state(Field::Id),
-                Field::Id.label(),
-                105.,
-                cx,
-            ))
+            .side(130., self.control(Field::Map, cx))
+            .side(105., self.control(Field::Id, cx))
             .tool(
                 vault::submit_text(
                     if online {
@@ -677,7 +669,7 @@ impl Form {
             )
             .chips(chips.into_iter().map(|(_, chip)| chip).collect())
             .panel(panel)
-            .render(cx)
+            .render(window, cx)
     }
 
     /// The additional filters, grouped by what they describe rather than by
@@ -702,23 +694,28 @@ impl Form {
             AdvancedTab::Players => self.player_fields(online, cx),
             AdvancedTab::Map => vec![
                 (1, self.range_field(Field::SizeMin, cx)),
-                (1, self.text_field(Field::MapAuthor, cx)),
+                (1, self.range_field(Field::SlotsMin, cx)),
                 (
                     1,
-                    search_bar::beside(
-                        Checkbox::new("replays-ranked-map")
-                            .search_panel_label(cx, t("replays.filters.rankedMapsOnly"))
-                            .checked(self.ranked_map_only)
-                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                this.online_form.ranked_map_only = *checked;
-                                this.queue_filter_search(true, cx);
-                                cx.notify();
-                            })),
-                    ),
+                    search_bar::panel_toggle(
+                        "replays-ranked-map",
+                        t("replays.filters.rankedMapsOnly"),
+                        self.ranked_map_only,
+                        cx,
+                    )
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.online_form.ranked_map_only = *checked;
+                        this.queue_filter_search(true, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element(),
                 ),
+                (1, self.text_field(Field::MapAuthor, cx)),
             ],
             AdvancedTab::Replay if online => vec![
                 (1, self.range_field(Field::ReviewMin, cx)),
+                (1, self.text_field(Field::Title, cx)),
+                (1, self.text_field(Field::Host, cx)),
                 (1, self.tag_choices(core, online, cx)),
             ],
             AdvancedTab::Replay => vec![
@@ -727,19 +724,14 @@ impl Form {
                     vault::field("replays.search.status", self.status_menu(cx), cx)
                         .into_any_element(),
                 ),
-                (1, self.text_field(Field::Recorder, cx)),
-                (1, self.text_field(Field::Note, cx)),
+                (1, self.text_field(Field::Title, cx)),
                 (1, self.tag_choices(core, online, cx)),
+                (1, self.text_field(Field::Note, cx)),
+                (1, self.text_field(Field::Recorder, cx)),
             ],
         };
-        let tabs = div()
-            .id("replays-advanced-tabs")
-            .role(Role::Group)
-            .aria_label(t("replays.search.moreFilters"))
-            .flex()
-            .flex_wrap()
-            .gap(px(4.))
-            .children(all.iter().enumerate().map(|(index, &tab)| {
+        let tabs = search_bar::switch(
+            all.iter().enumerate().map(|(index, &tab)| {
                 let count = counts(tab);
                 let title = if count > 0 {
                     format!("{} ({count})", t(tab.key()))
@@ -751,13 +743,18 @@ impl Form {
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.select_advanced_tab(online, tab, cx);
                     }))
-            }));
+            }),
+            cx,
+        )
+        .id("replays-advanced-tabs")
+        .role(Role::Group)
+        .aria_label(t("replays.search.moreFilters"));
         vec![div()
             .flex()
             .flex_col()
             .min_w_0()
             .gap(tokens(cx).space(3))
-            .child(tabs)
+            .child(div().flex().child(tabs))
             .child(
                 div()
                     .id(selected.key())
@@ -799,27 +796,39 @@ impl Form {
         if !online {
             return vec![
                 (2, date),
-                (1, self.text_field(Field::Title, cx)),
+                (2, self.rating_field(online, cx)),
                 (1, self.text_field(Field::Mod, cx)),
                 (1, self.text_field(Field::SimMod, cx)),
             ];
         }
         let mut fields = vec![
             (2, date),
-            (1, search_bar::beside(self.recent_filter(cx))),
+            (1, self.recent_filter(cx)),
             (1, self.range_field(Field::DurationMin, cx)),
+            (2, self.rating_field(online, cx)),
         ];
         fields.extend(game_type.map(|field| (1, field)));
-        fields.extend([
-            (1, self.victory_choices(cx)),
-            (1, self.text_field(Field::Title, cx)),
-            (1, self.text_field(Field::Host, cx)),
-        ]);
+        fields.push((1, self.victory_choices(cx)));
         fields
     }
 
     fn player_fields(&self, online: bool, cx: &mut Context<ReplaysView>) -> Vec<(u16, AnyElement)> {
-        let rating = self.slider_field(
+        let slot = super::slots::field(Field::Slot.label(), self.control(Field::Slot, cx), cx)
+            .into_any_element();
+        let exact = self.exact_filter(online, cx);
+        if !online {
+            return vec![(1, slot), (1, exact)];
+        }
+        vec![
+            (1, self.range_field(Field::PlayersMin, cx)),
+            (1, self.faction_choices(cx)),
+            (1, slot),
+            (1, exact),
+        ]
+    }
+
+    fn rating_field(&self, online: bool, cx: &App) -> AnyElement {
+        self.slider_field(
             Field::RatingMin,
             if online {
                 "replays.search.ratingPerPlayer"
@@ -827,26 +836,7 @@ impl Form {
                 "replays.search.rating"
             },
             cx,
-        );
-        let slot = vault::field(
-            Field::Slot.label(),
-            super::slots::field(self.control(Field::Slot, cx), cx),
-            cx,
         )
-        .into_any_element();
-        let mut fields = vec![(2, rating), (1, slot)];
-        if online {
-            fields.extend([
-                (1, self.faction_choices(cx)),
-                (
-                    1,
-                    self.small_range(Field::PlayersMin, Field::PlayersMax, cx),
-                ),
-                (1, self.small_range(Field::SlotsMin, Field::SlotsMax, cx)),
-            ]);
-        }
-        fields.push((1, search_bar::beside(self.exact_filter(online, cx))));
-        fields
     }
 
     fn range_field(&self, low: Field, cx: &App) -> AnyElement {
@@ -908,7 +898,6 @@ impl Form {
     }
 
     fn slider_field(&self, low: Field, label: &str, cx: &App) -> AnyElement {
-        let colors = tokens(cx);
         let Some((high, min, max, _, unit)) = range_spec(low) else {
             return div().into_any_element();
         };
@@ -925,127 +914,12 @@ impl Form {
                 search_bar::range_text(&bound(from), &bound(to))
             }
         };
-        let unbounded = readout.is_none();
-        div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap(px(3.))
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .flex_wrap()
-                    .justify_between()
-                    .gap_x(colors.space(2))
-                    .gap_y(px(2.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(4.))
-                            .flex_none()
-                            .max_w_full()
-                            .min_w_0()
-                            .child(vault::label(label, cx)),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .max_w_full()
-                            .min_w_0()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(if readout.is_some() {
-                                colors.text
-                            } else {
-                                colors.subtle
-                            })
-                            .child(readout.unwrap_or_else(|| t("common.any"))),
-                    ),
-            )
-            .child(div().h(px(34.)).mx(px(4.)).flex().items_center().child(
-                super::slider::ReplaySlider {
-                    state: state.clone(),
-                    label: t(label),
-                    unbounded,
-                },
-            ))
-            .into_any_element()
+        let hint = (low == Field::PlayersMin).then(|| local_filter_hint(readout.is_some(), cx));
+        super::slider::range_box(state.clone(), t(label), readout, hint, cx).into_any_element()
     }
 
-    /// Integer counts use the same two short inputs as map slot filters.
-    /// No slider is subscribed here: typing an exact endpoint is lossless,
-    /// including a blank (unbounded) lower or upper limit.
-    fn small_range(&self, low: Field, high: Field, cx: &App) -> AnyElement {
-        let colors = tokens(cx);
-        let label = t(low.label());
-        let active = !self.value(low, cx).is_empty() || !self.value(high, cx).is_empty();
-        let min = if low == Field::PlayersMin { 1 } else { 2 };
-        let error = count_range_error(&self.value(low, cx), &self.value(high, cx), min);
-        let message = error.map(|error| match error {
-            CountRangeError::Bounds => t_args(
-                "replays.filters.countBounds",
-                &[("min", &min.to_string()), ("max", "16")],
-            ),
-            CountRangeError::Order => t("replays.filters.countOrder"),
-        });
-        let bound = |field, visible, aria| {
-            div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .gap(colors.space(1))
-                .child(vault::label(visible, cx))
-                .child(
-                    div().min_w(px(44.)).flex_1().child(
-                        self.control(field, cx)
-                            .aria_label(t_args(aria, &[("label", &label)])),
-                    ),
-                )
-        };
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(3.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(colors.space(1))
-                    .child(vault::label(low.label(), cx))
-                    .when(low == Field::PlayersMin, |row| {
-                        row.child(local_filter_hint(active, cx))
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(colors.space(2))
-                    .child(bound(low, "maps.view.slots.min", "replays.range.minAria"))
-                    .child(bound(high, "maps.view.slots.max", "replays.range.maxAria")),
-            )
-            .children(message.map(|message| {
-                div()
-                    .text_size(px(11.))
-                    .text_color(colors.error)
-                    .child(message)
-            }))
-            .into_any_element()
-    }
-
-    pub(super) fn count_ranges_valid(&self, cx: &App) -> bool {
-        [
-            (Field::PlayersMin, Field::PlayersMax, 1),
-            (Field::SlotsMin, Field::SlotsMax, 2),
-        ]
-        .into_iter()
-        .all(|(low, high, min)| {
-            count_range_error(&self.value(low, cx), &self.value(high, cx), min).is_none()
-        })
+    fn count_valid(&self, low: Field, high: Field, min: i32, cx: &App) -> bool {
+        count_range_error(&self.value(low, cx), &self.value(high, cx), min).is_none()
     }
 
     /// Do not turn unfinished dates, invalid numbers or reversed ranges into
@@ -1073,10 +947,13 @@ impl Form {
             return Some(AdvancedTab::Match);
         }
         let slot = raw(Field::Slot);
-        if !self.count_ranges_valid(cx)
+        if !self.count_valid(Field::PlayersMin, Field::PlayersMax, 1, cx)
             || (!slot.is_empty() && !slot.parse::<i32>().is_ok_and(|value| value > 0))
         {
             return Some(AdvancedTab::Players);
+        }
+        if !self.count_valid(Field::SlotsMin, Field::SlotsMax, 2, cx) {
+            return Some(AdvancedTab::Map);
         }
         for (tab, lo, hi, min, max, integer) in [
             (
@@ -1088,7 +965,7 @@ impl Form {
                 true,
             ),
             (
-                AdvancedTab::Players,
+                AdvancedTab::Match,
                 Field::RatingMin,
                 Field::RatingMax,
                 -1000.,
@@ -1155,23 +1032,26 @@ impl Form {
     }
 
     fn recent_filter(&self, cx: &mut Context<ReplaysView>) -> AnyElement {
-        Checkbox::new("replays-recent-only")
-            .search_panel_label(cx, t("replays.search.recentOnly"))
-            .tooltip(crate::i18n::label("replays.search.recentOnlyHint"))
-            .checked(self.recent_selected(cx))
-            .on_click(cx.listener(|view, checked: &bool, window, cx| {
-                let form = &mut view.online_form;
-                form.all_time_after = !*checked;
-                let date = if *checked {
-                    crate::datetime::date_field_text(&filters::near_date(365))
-                } else {
-                    String::new()
-                };
-                form.set_text(Field::After, date, window, cx);
-                view.queue_filter_search(true, cx);
-                cx.notify();
-            }))
-            .into_any_element()
+        search_bar::panel_toggle(
+            "replays-recent-only",
+            t("replays.search.recentOnly"),
+            self.recent_selected(cx),
+            cx,
+        )
+        .tooltip(crate::i18n::label("replays.search.recentOnlyHint"))
+        .on_click(cx.listener(|view, checked: &bool, window, cx| {
+            let form = &mut view.online_form;
+            form.all_time_after = !*checked;
+            let date = if *checked {
+                crate::datetime::date_field_text(&filters::near_date(365))
+            } else {
+                String::new()
+            };
+            form.set_text(Field::After, date, window, cx);
+            view.queue_filter_search(true, cx);
+            cx.notify();
+        }))
+        .into_any_element()
     }
 
     fn short_selected(&self, online: bool, cx: &App) -> bool {
@@ -1220,16 +1100,19 @@ impl Form {
     }
 
     fn exact_filter(&self, online: bool, cx: &mut Context<ReplaysView>) -> AnyElement {
-        Checkbox::new("replays-exact")
-            .search_panel_label(cx, t("replays.search.exactPlayer"))
-            .tooltip(crate::i18n::label("replays.search.exactPlayerHint"))
-            .checked(self.exact)
-            .on_click(cx.listener(move |view, checked: &bool, _, cx| {
-                view.form_mut(online).exact = *checked;
-                view.queue_filter_search(online, cx);
-                cx.notify();
-            }))
-            .into_any_element()
+        search_bar::panel_toggle(
+            "replays-exact",
+            t("replays.search.exactPlayer"),
+            self.exact,
+            cx,
+        )
+        .tooltip(crate::i18n::label("replays.search.exactPlayerHint"))
+        .on_click(cx.listener(move |view, checked: &bool, _, cx| {
+            view.form_mut(online).exact = *checked;
+            view.queue_filter_search(online, cx);
+            cx.notify();
+        }))
+        .into_any_element()
     }
 
     fn only_filter(&self, online: bool, cx: &mut Context<ReplaysView>) -> Checkbox {
@@ -1523,13 +1406,13 @@ impl Form {
                 |form, _, _| form.victory.clear(),
             ),
             (
-                Match,
+                Replay,
                 Field::Title.label(),
                 typed(Field::Title),
                 |form, window, cx| form.clear_fields(&[Field::Title], window, cx),
             ),
             (
-                Match,
+                Replay,
                 Field::Host.label(),
                 typed(Field::Host),
                 |form, window, cx| form.clear_fields(&[Field::Host], window, cx),
@@ -1547,7 +1430,7 @@ impl Form {
                 |form, window, cx| form.clear_fields(&[Field::SimMod], window, cx),
             ),
             (
-                Players,
+                Match,
                 "replays.search.rating",
                 self.bounds_text(Field::RatingMin, Field::RatingMax, cx),
                 |form, window, cx| {
@@ -1575,7 +1458,7 @@ impl Form {
                 },
             ),
             (
-                Players,
+                Map,
                 Field::SlotsMin.label(),
                 self.bounds_text(Field::SlotsMin, Field::SlotsMax, cx),
                 |form, window, cx| {
@@ -1637,7 +1520,8 @@ impl Form {
                 |form, window, cx| form.clear_fields(&[Field::Tags], window, cx),
             ),
         ];
-        set.into_iter()
+        let mut chips: Vec<_> = set
+            .into_iter()
             .filter_map(|(tab, name, value, reset)| {
                 let value = value?;
                 let owner = cx.weak_entity();
@@ -1655,7 +1539,10 @@ impl Form {
                 };
                 Some((tab, chip))
             })
-            .collect()
+            .collect();
+        // In the order of the groups they are set in.
+        chips.sort_by_key(|(tab, _)| *tab as u8);
+        chips
     }
 
     fn presets(
@@ -1980,6 +1867,8 @@ fn range_spec(low: Field) -> Option<(Field, f32, f32, f32, Unit)> {
         Field::DurationMin => (Field::DurationMax, 0., 60., 1., Unit::Minutes),
         Field::SizeMin => (Field::SizeMax, 0., 40., 1., Unit::Kilometres),
         Field::ReviewMin => (Field::ReviewMax, 0., 5., 0.5, Unit::Stars),
+        Field::PlayersMin => (Field::PlayersMax, 1., 16., 1., Unit::Plain),
+        Field::SlotsMin => (Field::SlotsMax, 2., 16., 1., Unit::Plain),
         _ => return None,
     })
 }
@@ -2537,8 +2426,10 @@ mod tests {
         assert_eq!(unit_text(3.5, Unit::Stars), "3.5\u{2605}");
         let (high, min, max, step, _) = range_spec(Field::ReviewMin).expect("review range");
         assert!(high == Field::ReviewMax && min == 0. && max == 5. && step == 0.5);
-        assert!(range_spec(Field::SlotsMin).is_none());
-        assert!(range_spec(Field::PlayersMin).is_none());
+        let (high, min, max, step, _) = range_spec(Field::SlotsMin).expect("slot range");
+        assert!(high == Field::SlotsMax && min == 2. && max == 16. && step == 1.);
+        let (high, min, max, step, _) = range_spec(Field::PlayersMin).expect("player range");
+        assert!(high == Field::PlayersMax && min == 1. && max == 16. && step == 1.);
         assert!(range_spec(Field::SlotsMax).is_none());
     }
 

@@ -470,7 +470,7 @@ impl LeaderboardView {
             .aria_label(crate::i18n::label("leaderboard.ratings.whichPlayers"))
             .flex()
             .flex_wrap()
-            .gap(px(4.))
+            .gap(px(2.))
             .children(
                 [
                     (true, "leaderboard.ratings.activeThisMonth"),
@@ -569,7 +569,7 @@ impl LeaderboardView {
             )
             .chips(chips)
             .panel(panel)
-            .render(cx)
+            .render(window, cx)
     }
 
     fn summary(&self, cx: &mut Context<Self>) -> impl IntoElement {

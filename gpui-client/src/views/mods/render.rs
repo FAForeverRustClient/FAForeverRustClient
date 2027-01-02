@@ -152,12 +152,10 @@ impl ModsView {
                 "mods.view.mod",
                 cx,
             ))
-            .field(search_bar::side_field(
-                &self.fields.creator,
-                "mods.view.creator",
+            .side(
                 170.,
-                cx,
-            ))
+                search_bar::side_field(&self.fields.creator, "mods.view.creator", cx),
+            )
             .tool(
                 vault::submit("mods-search")
                     .on_click(cx.listener(|this, _, _, cx| this.submit_search(cx))),
@@ -253,30 +251,19 @@ impl ModsView {
         )
         .chips(chips)
         .panel(if self.advanced {
-            vec![search_bar::grid(
-                vec![
-                    (1, self.scope_field(cx)),
-                    (
-                        1,
-                        rating_fields(
-                            "mods-review-score",
-                            &self.fields.rating_min,
-                            &self.fields.rating_max,
-                        ),
-                    ),
-                    (
-                        2,
-                        self.date_period(window, search_bar::panel_width(window, cx) < 320., cx)
-                            .into_any_element(),
-                    ),
-                ],
-                window,
-                cx,
-            )]
+            let score = rating_fields(
+                "mods-review-score",
+                &self.fields.rating_min,
+                &self.fields.rating_max,
+            );
+            let mut fields = vec![(1, score)];
+            fields.extend(self.date_fields(window, cx));
+            fields.push((1, self.scope_field(cx)));
+            vec![search_bar::grid(fields, window, cx)]
         } else {
             Vec::new()
         })
-        .render(cx)
+        .render(window, cx)
     }
 
     /// The filters set in the vault's panel, as many as its button counts.
@@ -357,60 +344,33 @@ impl ModsView {
         .into_any_element()
     }
 
-    fn date_period(
-        &self,
-        window: &Window,
-        stacked: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let colors = tokens(cx);
-        let mode = div()
-            .id("mods-period-mode")
-            .role(Role::Group)
-            .aria_label(t("mods.view.dateField"))
-            .flex()
-            .flex_wrap()
-            .gap(px(2.))
-            .children(DATE_OPTIONS.into_iter().map(|(updated, key)| {
-                let active = self.date_updated == updated;
-                vault::button(("mods-period-mode", usize::from(updated)), key)
-                    .ghost()
-                    .toggled(active)
-                    .h(px(22.))
-                    .px(px(6.))
-                    .text_size(px(12.))
-                    .border_0()
-                    .when(active, |button| button.bg(colors.surface_hover))
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        view.date_updated = updated;
-                        view.schedule_search(window, cx);
-                    }))
-            }));
-        div()
-            .id("mods-period")
-            .role(Role::Group)
-            .aria_label(t("mods.view.period"))
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(3.))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap(colors.space(2))
-                    .child(vault::label("mods.view.period", cx))
-                    .child(mode),
-            )
-            .child(crate::views::date_input::search_range(
+    fn date_fields(&self, window: &Window, cx: &mut Context<Self>) -> [(u16, AnyElement); 2] {
+        let period = vault::field(
+            "mods.view.period",
+            crate::views::date_input::search_range(
                 ("mods-after", &self.fields.after),
                 ("mods-before", &self.fields.before),
-                stacked,
+                search_bar::panel_width(window, cx) < 320.,
                 window,
                 cx,
-            ))
+            ),
+            cx,
+        );
+        let kind = vault::field(
+            "mods.view.dateField",
+            choice(
+                "mods-period-mode",
+                self.date_updated,
+                &DATE_OPTIONS,
+                cx,
+                |this, updated, window, cx| {
+                    this.date_updated = updated;
+                    this.schedule_search(window, cx);
+                },
+            ),
+            cx,
+        );
+        [(2, period.into_any_element()), (1, kind.into_any_element())]
     }
 
     fn installed_search(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -447,12 +407,10 @@ impl ModsView {
                 "mods.view.mod",
                 cx,
             ))
-            .field(search_bar::side_field(
-                &self.library_creator,
-                "mods.view.creator",
+            .side(
                 170.,
-                cx,
-            ))
+                search_bar::side_field(&self.library_creator, "mods.view.creator", cx),
+            )
             .tool(
                 search_bar::more_button(
                     "installed-mods-advanced-toggle",
@@ -546,7 +504,7 @@ impl ModsView {
             } else {
                 Vec::new()
             })
-            .render(cx)
+            .render(window, cx)
     }
 
     fn browser(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

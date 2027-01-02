@@ -597,7 +597,7 @@ impl ReplaysView {
         } else {
             Vec::new()
         };
-        bar.chips(chips).panel(panel).render(cx)
+        bar.chips(chips).panel(panel).render(window, cx)
     }
 
     /// The choices made in the panel, named as its menus name them.

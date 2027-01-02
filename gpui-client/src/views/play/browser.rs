@@ -208,7 +208,7 @@ impl PlayView {
         );
     }
 
-    fn toolbar(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn toolbar(&self, compact: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let current_sort = self.preferences.sort;
         let sort_menu = crate::controls::button("game-sort")
             .h(vault::CONTROL_HEIGHT)
@@ -330,11 +330,11 @@ impl PlayView {
                     .disabled(self.status != LobbyStatus::Connected)
                     .on_click(cx.listener(|this, _, window, cx| this.open_host(None, window, cx))),
             )
-            .field(search_bar::main_field(
-                &self.search,
-                "lobby.toolbar.searchAria",
-                cx,
-            ))
+            .field(
+                // Leaves room for the two buttons beside it in a small window.
+                search_bar::main_field(&self.search, "lobby.toolbar.searchAria", cx)
+                    .flex_basis(px(170.)),
+            )
             .tool(
                 crate::controls::button("manage-game-filters")
                     .h(px(34.))
@@ -353,7 +353,7 @@ impl PlayView {
                 ),
             );
             if self.quick_filters {
-                bar = bar.panel(vec![quick_filters_row(checks, cx).into_any_element()]);
+                bar = bar.panel(vec![search_bar::even(checks, cx).into_any_element()]);
             }
         } else {
             bar = checks.into_iter().fold(bar, SearchBar::filter);
@@ -450,7 +450,7 @@ impl PlayView {
                     cx.notify();
                 })),
         )
-        .render(cx)
+        .render(window, cx)
     }
 
     fn save_detail_width(&mut self, width: u32, cx: &mut Context<Self>) {
@@ -568,7 +568,7 @@ impl PlayView {
             .min_h_0()
             .flex_col()
             .gap(px(12.))
-            .child(self.toolbar(stacked, cx))
+            .child(self.toolbar(stacked, window, cx))
             .children(self.hover_card(window, cx))
             .child(crate::scrollbars::panel(
                 div()

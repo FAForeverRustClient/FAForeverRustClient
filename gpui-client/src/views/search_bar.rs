@@ -31,11 +31,14 @@ use crate::theme::{icon, tokens};
 /// The main field wraps its neighbours onto the next line below this width.
 const MAIN_WIDTH: f32 = 240.;
 /// Wide enough for a name; a wider field only moves the buttons away from it.
-const MAX_MAIN_WIDTH: f32 = 480.;
+const MAX_MAIN_WIDTH: f32 = 560.;
 /// The least width of a column in the filter panel.
-const COLUMN_WIDTH: f32 = 170.;
-const MAX_COLUMN_WIDTH: f32 = 360.;
+/// A slider with its value over it needs this much.
+const COLUMN_WIDTH: f32 = 200.;
+const MAX_COLUMN_WIDTH: f32 = 400.;
 const MAX_COLUMNS: u16 = 7;
+/// Below this the filters of the second line stand in even columns.
+const NARROW: f32 = 620.;
 
 type Remove = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -76,7 +79,8 @@ impl Chip {
 #[derive(Default)]
 pub(in crate::views) struct SearchBar {
     lead: Option<AnyElement>,
-    fields: Vec<AnyElement>,
+    main: Option<AnyElement>,
+    sides: Vec<(f32, AnyElement)>,
     tools: Vec<AnyElement>,
     scopes: Vec<AnyElement>,
     filters: Vec<AnyElement>,
@@ -96,9 +100,16 @@ impl SearchBar {
         self
     }
 
-    /// The main field first, then the fields beside it.
+    /// The field the bar is for.
     pub fn field(mut self, field: impl IntoElement) -> Self {
-        self.fields.push(field.into_any_element());
+        self.main = Some(field.into_any_element());
+        self
+    }
+
+    /// A second text field beside the main one. These move to the next line
+    /// together, so none of them is left alone there.
+    pub fn side(mut self, basis: f32, field: impl IntoElement) -> Self {
+        self.sides.push((basis, field.into_any_element()));
         self
     }
 
@@ -139,9 +150,16 @@ impl SearchBar {
         self
     }
 
-    pub fn render(self, cx: &App) -> Div {
+    pub fn render(self, window: &Window, cx: &App) -> Div {
         let theme = tokens(cx);
         let gap = theme.space(2);
+        let narrow = panel_width(window, cx) < NARROW;
+        let sides_width = self.sides.iter().map(|(basis, _)| basis).sum::<f32>()
+            + f32::from(gap) * self.sides.len().saturating_sub(1) as f32;
+        let sides = self
+            .sides
+            .into_iter()
+            .map(|(basis, field)| vault::track(field, basis));
         let group = |children: Vec<AnyElement>| {
             div()
                 .flex()
@@ -154,6 +172,7 @@ impl SearchBar {
         };
         let line = || div().flex().flex_wrap().items_center().min_w_0().gap_y(gap);
         let second = !(self.scopes.is_empty() && self.filters.is_empty() && self.end.is_empty());
+        let row_has_scopes = !self.scopes.is_empty();
         let chips = self.panel.is_empty() && !self.chips.is_empty();
         div()
             .flex_none()
@@ -170,24 +189,43 @@ impl SearchBar {
                 line()
                     .gap_x(gap)
                     .children(self.lead)
-                    .children(self.fields)
+                    .children(self.main)
+                    .when(sides_width > 0., |row| {
+                        row.child(
+                            div()
+                                .flex()
+                                .flex_grow(1.)
+                                .flex_shrink(1.)
+                                .flex_basis(px(sides_width))
+                                .min_w_0()
+                                .gap(gap)
+                                .children(sides),
+                        )
+                    })
                     .when(!self.tools.is_empty(), |row| {
                         row.child(group(self.tools).flex_none())
                     }),
             )
             .when(second, |bar| {
+                let scopes = (!self.scopes.is_empty()).then(|| switch(self.scopes, cx));
+                let end = (!self.end.is_empty()).then(|| group(self.end).ml_auto());
+                let row = line().gap_x(theme.space(4)).children(scopes);
+                if narrow && !self.filters.is_empty() {
+                    let (above, below) = if row_has_scopes {
+                        (end, None)
+                    } else {
+                        (None, end)
+                    };
+                    return bar
+                        .when(row_has_scopes, |bar| bar.child(row.children(above)))
+                        .child(even(self.filters, cx))
+                        .children(below.map(|end| line().child(end)));
+                }
                 bar.child(
-                    line()
-                        .gap_x(theme.space(4))
-                        .when(!self.scopes.is_empty(), |row| {
-                            row.child(group(self.scopes).gap(px(4.)))
-                        })
-                        .when(!self.filters.is_empty(), |row| {
-                            row.child(group(self.filters))
-                        })
-                        .when(!self.end.is_empty(), |row| {
-                            row.child(group(self.end).ml_auto())
-                        }),
+                    row.when(!self.filters.is_empty(), |row| {
+                        row.child(group(self.filters))
+                    })
+                    .children(end),
                 )
             })
             .when(chips, |bar| bar.child(chip_row(self.chips, cx)))
@@ -204,6 +242,48 @@ impl SearchBar {
                 )
             })
     }
+}
+
+/// A choice of one among a few, as one framed strip.
+pub(in crate::views) fn switch(
+    options: impl IntoIterator<Item = impl IntoElement>,
+    cx: &App,
+) -> Div {
+    let theme = tokens(cx);
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .min_w_0()
+        .max_w_full()
+        .gap(px(2.))
+        .p(px(1.))
+        .bg(theme.bg)
+        .border_1()
+        .border_color(theme.border)
+        .rounded(theme.radius("md"))
+        .children(options)
+}
+
+/// Filters of a narrow bar in two even columns, a last odd one over both.
+pub(in crate::views) fn even(filters: Vec<AnyElement>, cx: &App) -> Div {
+    let count = filters.len();
+    div()
+        .grid()
+        .grid_cols(2)
+        .w_full()
+        .min_w_0()
+        .gap(tokens(cx).space(2))
+        .children(filters.into_iter().enumerate().map(|(index, filter)| {
+            div()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .when(count % 2 == 1 && index + 1 == count, |cell| {
+                    cell.col_span(2)
+                })
+                .child(filter)
+        }))
 }
 
 fn chip_row(chips: Vec<Chip>, cx: &App) -> impl IntoElement {
@@ -282,13 +362,8 @@ pub(in crate::views) fn main_field(state: &Entity<InputState>, name: &str, cx: &
 }
 
 /// A second text field beside the main one.
-pub(in crate::views) fn side_field(
-    state: &Entity<InputState>,
-    name: &str,
-    basis: f32,
-    cx: &App,
-) -> Div {
-    vault::track(input(state, name, cx), basis)
+pub(in crate::views) fn side_field(state: &Entity<InputState>, name: &str, cx: &App) -> Input {
+    input(state, name, cx)
 }
 
 /// The button of a choice on the second line: its name, then its value. As
@@ -345,7 +420,7 @@ pub(in crate::views) fn quick_button(
         .collect();
     marked(crate::controls::button(id), active, cx)
         .h(CONTROL_HEIGHT)
-        .max_w(px(280.))
+        .max_w_full()
         .px(px(10.))
         .font_weight(FontWeight::NORMAL)
         .accessibility_label(format!("{name}: {value}"))
@@ -474,15 +549,17 @@ pub(in crate::views) fn panel_width(window: &Window, cx: &App) -> f32 {
         - 2. * f32::from(crate::theme::page_padding(cx) + tokens(cx).space(3))
 }
 
-/// A checkbox in the filter panel, level with the fields beside it rather
-/// than with their captions.
-pub(in crate::views) fn beside(control: impl IntoElement) -> AnyElement {
-    div()
-        .min_h(FIELD_HEIGHT)
-        .flex()
-        .items_center()
-        .child(control)
-        .into_any_element()
+/// A yes or no filter in the filter panel: a box like the fields beside it,
+/// level with them rather than with their captions.
+pub(in crate::views) fn panel_toggle(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    checked: bool,
+    cx: &App,
+) -> Checkbox {
+    quick_toggle(id, label, checked, cx)
+        .w_full()
+        .h(FIELD_HEIGHT)
 }
 
 /// The fields of the filter panel in even columns, each with the number of
@@ -493,7 +570,9 @@ pub(in crate::views) fn grid(
     cx: &App,
 ) -> AnyElement {
     let gap = tokens(cx).space(3);
-    let columns = columns(panel_width(window, cx), f32::from(gap));
+    let most = columns(panel_width(window, cx), f32::from(gap));
+    let spans: Vec<_> = fields.iter().map(|(span, _)| *span).collect();
+    let columns = fitting_columns(&spans, most);
     div()
         .grid()
         .grid_cols(columns)
@@ -517,6 +596,28 @@ fn columns(width: f32, gap: f32) -> u16 {
     (((width + gap) / (COLUMN_WIDTH + gap)) as u16).clamp(1, MAX_COLUMNS)
 }
 
+/// Of up to `most` columns as many as take the fewest rows, and of those the
+/// number that leaves the fewest gaps: the fields get wider instead of one of
+/// them standing alone below the others.
+fn fitting_columns(spans: &[u16], most: u16) -> u16 {
+    let layout = |columns: u16| {
+        let (mut rows, mut used, mut taken) = (1_u16, 0, 0);
+        for span in spans {
+            let span = (*span).clamp(1, columns);
+            if used + span > columns {
+                rows += 1;
+                used = 0;
+            }
+            used += span;
+            taken += span;
+        }
+        (rows, rows * columns - taken)
+    };
+    (1..=most.max(1))
+        .min_by_key(|columns| layout(*columns))
+        .unwrap_or(1)
+}
+
 /// Two optional bounds in words: "4 to 8", "From 4", "Up to 8". Empty when
 /// neither is set.
 pub(in crate::views) fn range_text(low: &str, high: &str) -> Option<String> {
@@ -533,15 +634,26 @@ pub(in crate::views) fn range_text(low: &str, high: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::columns;
+    use super::{columns, fitting_columns};
     // `gpui_kit::*` brings GPUI's own `test` attribute; the standard one is meant.
     use std::prelude::rust_2021::test;
 
     #[test]
     fn the_filter_panel_fills_its_width_with_even_columns() {
         assert_eq!(columns(0., 12.), 1);
-        assert_eq!(columns(352., 12.), 2);
-        assert_eq!(columns(351., 12.), 1);
+        assert_eq!(columns(412., 12.), 2);
+        assert_eq!(columns(411., 12.), 1);
         assert_eq!(columns(4000., 12.), 7);
+    }
+
+    #[test]
+    fn no_field_is_left_alone_in_the_last_row() {
+        let many = [2, 1, 1, 2, 1, 1];
+        assert_eq!(fitting_columns(&many, 7), 4);
+        assert_eq!(fitting_columns(&many, 2), 2);
+        assert_eq!(fitting_columns(&[1; 4], 7), 4);
+        assert_eq!(fitting_columns(&[1; 4], 3), 2);
+        assert_eq!(fitting_columns(&[2], 1), 1);
+        assert_eq!(fitting_columns(&[], 5), 1);
     }
 }

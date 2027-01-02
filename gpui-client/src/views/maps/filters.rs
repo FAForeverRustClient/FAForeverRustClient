@@ -30,10 +30,10 @@ pub(super) enum Preset {
 }
 
 const VAULT_PRESETS: [Preset; 7] = [
+    Preset::All,
     Preset::Featured,
     Preset::Favorites,
     Preset::Mine,
-    Preset::All,
     Preset::Rating,
     Preset::Newest,
     Preset::Played,
@@ -1042,12 +1042,10 @@ impl MapsView {
         let typed = filled(&form.name) || filled(&form.author);
         let mut bar = SearchBar::new()
             .field(search_bar::main_field(&form.name, "maps.view.map", cx))
-            .field(search_bar::side_field(
-                &form.author,
-                "maps.view.author",
+            .side(
                 140.,
-                cx,
-            ));
+                search_bar::side_field(&form.author, "maps.view.author", cx),
+            );
         if online {
             bar = bar.tool(
                 vault::submit("maps-submit")
@@ -1123,7 +1121,7 @@ impl MapsView {
         } else {
             Vec::new()
         })
-        .render(cx)
+        .render(window, cx)
     }
 
     fn preset_buttons(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -1295,30 +1293,17 @@ impl MapsView {
     fn advanced_filters(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let online = self.online();
         let form = &self.forms[self.section_index()];
-        let slot = |label, state| {
-            div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .gap(tokens(cx).space(1))
-                .child(vault::label(label, cx))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(44.))
-                        .child(search_bar::input(state, label, cx)),
-                )
-        };
-        let slots = vault::field(
+        let slots = range(
+            "maps-player-slots",
             "maps.view.playerSlots",
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(tokens(cx).space(2))
-                .child(slot("maps.view.slots.min", &form.min_players))
-                .child(slot("maps.view.slots.max", &form.max_players)),
-            cx,
+            Scale {
+                min: 1.,
+                max: 16.,
+                step: 1.,
+            },
+            &form.min_players,
+            &form.max_players,
+            |value| value.to_string(),
         );
         let score = range(
             "maps-review-score",
@@ -1332,11 +1317,13 @@ impl MapsView {
             &form.max_rating,
             |value| format!("{value}★"),
         );
-        let mut fields: Vec<_> = self
-            .size_fields(cx)
-            .map(|field| (1, field.into_any_element()))
-            .into();
-        fields.extend([(1, slots.into_any_element()), (1, score)]);
+        // What is asked for most comes first.
+        let mut fields = vec![(1, slots)];
+        fields.extend(
+            self.size_fields(cx)
+                .map(|field| (1, field.into_any_element())),
+        );
+        fields.push((1, score));
         if !online {
             fields.extend(self.terrain_fields(cx).into_iter().map(|field| (1, field)));
             fields.push((1, self.terrain_scan_field(cx).into_any_element()));

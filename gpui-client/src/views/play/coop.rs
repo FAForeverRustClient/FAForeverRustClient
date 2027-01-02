@@ -34,7 +34,7 @@ use crate::views::search_bar::{self, SearchBar};
 
 use super::filters;
 use super::maps::{MapIndex, PreviewCache};
-use super::{button, quick_filters_button, quick_filters_row, PlayView};
+use super::{button, quick_filters_button, PlayView};
 use model::{
     coop_empty_reason, coop_failure_action, display_scenario_option_label, format_duration,
     format_short_date, is_open_coop_game, joinable_coop_game, plain_error, sort_coop_missions,
@@ -436,6 +436,7 @@ impl CoopView {
         &self,
         selected_mission: Option<i32>,
         compact: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let current_sort = self.preferences.sort;
@@ -557,11 +558,11 @@ impl CoopView {
                         this.open_host(selected_mission, None, window, cx)
                     })),
             )
-            .field(search_bar::main_field(
-                &self.search,
-                "lobby.toolbar.searchAria",
-                cx,
-            ))
+            .field(
+                // Leaves room for the two buttons beside it in a small window.
+                search_bar::main_field(&self.search, "lobby.toolbar.searchAria", cx)
+                    .flex_basis(px(170.)),
+            )
             .tool(
                 crate::controls::button("coop-manage-filters")
                     .h(px(34.))
@@ -584,7 +585,7 @@ impl CoopView {
                 ),
             );
             if self.quick_filters {
-                bar = bar.panel(vec![quick_filters_row(checks, cx).into_any_element()]);
+                bar = bar.panel(vec![search_bar::even(checks, cx).into_any_element()]);
             }
         } else {
             bar = checks.into_iter().fold(bar, SearchBar::filter);
@@ -658,7 +659,7 @@ impl CoopView {
                 .tooltip(crate::i18n::label("lobby.coop.refresh"))
                 .on_click(cx.listener(|this, _, _, cx| this.send(CoopCommand::RefreshCatalog, cx))),
         )
-        .render(cx)
+        .render(window, cx)
     }
 
     fn render_games_pane(
@@ -1539,7 +1540,7 @@ impl Render for CoopView {
             .flex_col()
             .gap(colors.space(3))
             .children(catalog_banner)
-            .child(self.toolbar(selected_mission_id, stacked, cx))
+            .child(self.toolbar(selected_mission_id, stacked, window, cx))
             .child(content)
     }
 }

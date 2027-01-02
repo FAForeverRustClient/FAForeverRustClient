@@ -760,7 +760,12 @@ impl LeaderboardView {
         )
     }
 
-    fn league_filters(&self, with_details: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn league_filters(
+        &self,
+        with_details: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let colors = tokens(cx).clone();
         let division = self.league.division.as_deref();
         let keys = divisions(&self.state.tiers);
@@ -821,7 +826,7 @@ impl LeaderboardView {
             ))
             .tool(division_menu)
             .tool(subdivision_menu)
-            .render(cx)
+            .render(window, cx)
             // The filters end where the table does, not above the details.
             .when(with_details, |filters| {
                 filters.mr(px(DETAIL_WIDTH) + colors.space(3))
@@ -914,7 +919,7 @@ impl LeaderboardView {
                                 .child(chart)
                         })),
                 )
-                .child(self.league_filters(with_details, cx))
+                .child(self.league_filters(with_details, window, cx))
                 .child(
                     div()
                         .flex()

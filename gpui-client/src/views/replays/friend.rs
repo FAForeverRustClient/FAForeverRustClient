@@ -2,6 +2,10 @@ use super::*;
 
 pub(super) fn trigger(cx: &mut Context<ReplaysView>) -> AnyElement {
     vault::button("replays-friends", "replays.search.friends")
+        .ghost()
+        .h(px(28.))
+        .px(px(10.))
+        .rounded(px(5.))
         .icon(crate::theme::icon("users").size(px(15.)))
         .tooltip(t("replays.search.friendsHint"))
         .on_click(cx.listener(|view, _, window, cx| Picker::open(view, window, cx)))
